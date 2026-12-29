@@ -157,11 +157,9 @@ public sealed partial class Realm
     public int BedsToLet(Family f)
     {
         int beds = Roofed(f) ? Math.Max(0, f.Home!.Beds * 2 - f.Members.Count - 2 * Families.Count(g => !g.Gone && g.LodgesWith == f.Id && !Roofed(g))) : 0;
-        if (Works.Exists(w => w.Owner == f.Id && w.Done && w.Plan is "inn" or "waystation")) beds += InnBeds;
+        foreach (var w in Works) if (w.Owner == f.Id && w.Done && w.Plan is "inn" or "waystation") beds += Rooms.OfPlan(w.Plan)?.Beds.Length ?? 0;      // the beds that stand in it, two to a bed
         return beds;
     }
-    /// <summary>The beds in a house built to be an inn.</summary>
-    public const int InnBeds = 12;
 
     // ---- a stall that buys ----
 

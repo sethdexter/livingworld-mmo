@@ -126,18 +126,18 @@ public sealed partial class Realm
     /// </summary>
     public CheerToHave? CheerAt(Settler guest, Point at)
     {
-        if (!_settlers.Contains(guest)) return null; string? had = guest.CheeredOn == Day ? "You have had your evening's cheer today." : null;
+        if (!_settlers.Contains(guest)) return null; string? had = null;     // an inn is a public house: a drink is bought by the mug, as many as they like
         var b = _bars.Where(b => b.Keeper != guest && b.Ready && Map.Distance(b.At, at) < Chest.Near).OrderBy(b => Map.Distance(b.At, at)).FirstOrDefault();
         if (b != null && PlaceAt(b.At) is { } s && _hostels.Find(x => x.Keeper == b.Keeper && x.Place == s.Id) is { } h)
         {
             string? why = had ?? (!b.Serves ? "Nothing is served here now." : !DoorKept(h) ? "Nobody is here to serve you." : AleLeft(h) < AleInCheer ? "The ale has run out."
-                : ServedToday(h) + h.CheerWalked > CheerADay - 1 ? "They have served all they can today." : guest.Coins < h.CheerAsks ? $"An evening's cheer is {h.CheerAsks} coins." : null);
+                : guest.Coins < h.CheerAsks ? $"A mug of ale is {h.CheerAsks} coins." : null);
             return new(b, h, -1, h.CheerAsks, why);
         }
         if (PlaceAt(at, 400) is not { } v) return null; Family? inn = null; double near = HomeWithin;
         foreach (int i in v.Families) { var f = Families[i]; if (f.Gone || !f.Members.Exists(k => Souls[k].Calling == Job.Innkeeper) || Math.Min(Map.Distance(HomeOf(f), at), Works.Where(w => w.Done && w.Owner == f.Id && w.Plan is "inn" or "waystation").Select(w => Map.Distance(w.Place.At, at)).DefaultIfEmpty(1e9).Min()) is var far && far >= near) continue; near = far; inn = f; }       // at their door, or in the inn they keep
         if (inn == null) return null; var m = Places[v.Market.Seat].Market; int price = Math.Max(1, (int)Math.Ceiling(Math.Max(inn.Ask[(int)Ware.Cheer], m.Price[(int)Ware.Cheer])));
-        string? no = had ?? (Shuns(inn, guest) ? "They will not serve you." : inn.Stock[(int)Ware.Ale] < AleInCheer ? "Their ale has run out." : guest.Coins < price ? $"An evening's cheer is {price} coins." : null);
+        string? no = had ?? (Shuns(inn, guest) ? "They will not serve you." : inn.Stock[(int)Ware.Ale] < AleInCheer ? "Their ale has run out." : guest.Coins < price ? $"A mug of ale is {price} coins." : null);
         return new(null, null, inn.Id, price, no);
     }
     /// <summary>
@@ -149,7 +149,7 @@ public sealed partial class Realm
         if (CheerAt(guest, at) is not { Why: null } o || o.Price != price || guest.Coins < price) return false;
         if (o.Hostel is { } h) { var s = Places[Places[h.Place].Market.Seat]; guest.Pay(-price); long got = Levy(s, price); h.Books.Coins += got; h.Books.Took += got; s.Market.SoldToday[(int)Ware.Cheer]++; s.Market.PaidToday[(int)Ware.Cheer] += price; h.CheerWalked += 1; h.Keeper.Touch(); }
         else { var f = Families[o.Family]; var s = Places[Places[f.Place].Market.Seat]; guest.Pay(-price); long got = Levy(s, price); f.Coins += got; f.Took += got; Serve(f, Ware.Cheer, 1); s.Market.SoldToday[(int)Ware.Cheer]++; s.Market.PaidToday[(int)Ware.Cheer] += price; Know(guest, f.Id); }
-        guest.CheeredOn = Day; guest.CheerDue = Math.Max(0, guest.CheerDue - 1); guest.Touch(); return true;
+        /* the first mug of the day is the evening out; more do not mend the heart further */ if (guest.CheeredOn != Day) guest.CheerDue = Math.Max(0, guest.CheerDue - 1); guest.CheeredOn = Day; guest.Touch(); return true;
     }
 
     /// <summary>The evenings of cheer their bars there could serve today: what one person serves in a day, as far as the ale laid by goes.</summary>

@@ -1435,6 +1435,11 @@
    "description": "Posts and a beam over 4 m of bar, with two lit lanterns and mugs on hooks; placed like the middle of the bar",
    "triangles": 410
   },
+  "bar_canopy_short": {
+   "file": "prop_bar_canopy_short.gltf",
+   "description": "Posts and a beam over 2 m of bar, with one lit lantern and mugs on hooks",
+   "triangles": 258
+  },
   "back_bar": {
    "file": "prop_back_bar.gltf",
    "description": "Wall behind a bar, 2 m along X with its back on -Z: two tapped casks lying on a stillage under shelves of mugs, jugs and bottles",
@@ -7700,14 +7705,6 @@
      "storey": 0
     },
     {
-     "prop": "barrel",
-     "x": -2.6,
-     "y": 0.0,
-     "z": 3.5,
-     "rot_y": 0,
-     "storey": 0
-    },
-    {
      "prop": "crate",
      "x": -3.6,
      "y": 0.0,
@@ -7720,6 +7717,14 @@
      "x": -2.4,
      "y": 0.0,
      "z": 2.6,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "sign_cup",
+     "x": 0.0,
+     "y": 2.5,
+     "z": 4,
      "rot_y": 0,
      "storey": 0
     }
@@ -38106,8 +38111,16 @@
      "storey": 1
     },
     {
+     "prop": "sign_cup",
+     "x": 0.0,
+     "y": 2.5,
+     "z": 2,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
      "prop": "bar_run",
-     "x": 1.0,
+     "x": 1.4,
      "y": 0.0,
      "z": -0.6,
      "rot_y": 0,
@@ -38115,25 +38128,25 @@
     },
     {
      "prop": "back_bar",
-     "x": 1.0,
+     "x": 1.4,
      "y": 0.0,
      "z": -1.7,
      "rot_y": 0,
      "storey": 0
     },
     {
-     "prop": "stool",
-     "x": 1.0,
+     "prop": "bar_canopy_short",
+     "x": 1.4,
      "y": 0.0,
-     "z": 0.25,
+     "z": -0.6,
      "rot_y": 0,
      "storey": 0
     },
     {
-     "prop": "crate",
-     "x": -0.7,
+     "prop": "stool",
+     "x": 1.4,
      "y": 0.0,
-     "z": -1.65,
+     "z": 0.3,
      "rot_y": 0,
      "storey": 0
     },
@@ -47251,6 +47264,7 @@
     "bar_run",
     "bar_flap",
     "bar_canopy",
+    "bar_canopy_short",
     "back_bar",
     "table",
     "bench",

@@ -24,11 +24,11 @@ sealed partial class Dealings
     }
     /// <summary>The evening to be had at the bar of somebody else's that they stand at, with no wall in between.</summary>
     CheerToHave? AtBar() => _realm.CheerAt(Me, At) is { Bar: { } bar } o && !Yards.Between(At, bar.At, 0, true) ? o : null;
-    Sheet? EveningPage() => AtBar() is not { } o ? null : new("A bar", $"{Me.Coins:N0} coins on you.", new[] { new Line($"Cheer is served here, at {_realm.Places[o.Hostel!.Place].Name}. {Longing()}"), HearRow(o) }, Village(Talk.Cheer));
+    Sheet? EveningPage() => AtBar() is not { } o ? null : new("A bar", $"{Me.Coins:N0} coins on you.", new[] { new Line($"Ale is served here by the mug to anybody who comes in, at {_realm.Places[o.Hostel!.Place].Name}. {Longing()}"), HearRow(o) }, Village(Talk.Cheer));
     /// <summary>On the page about themselves: an evening to be had where they stand, or that they feel the want of one.</summary>
     void CheerRows(List<Line> rows)
     {
-        if (_realm.CheerAt(Me, At) is { } o && (o.Bar == null || AtBar() != null)) rows.Add(o.Bar != null ? new($"Cheer is served over a bar here, at {Coin(o.Price)} coins for an evening. {Longing()}", new Knob("evening", "Speak to them", true)) : new($"The {_realm.NameOf(_realm.Families[o.Family])} family keep an inn here, and an evening among people is {Coin(o.Price)} coins. {(int)_realm.Families[o.Family].Stock[(int)Ware.Ale]} mugs of ale stand in their barrels. Speak to whoever keeps the bar, or knock at their door. {Longing()}"));
+        if (_realm.CheerAt(Me, At) is { } o && (o.Bar == null || AtBar() != null)) rows.Add(o.Bar != null ? new($"Ale is served over a bar here to anybody who comes in, at {Coin(o.Price)} coins a mug. {Longing()}", new Knob("evening", "Speak to them", true)) : new($"The {_realm.NameOf(_realm.Families[o.Family])} family keep an inn here, and an evening among people is {Coin(o.Price)} coins. {(int)_realm.Families[o.Family].Stock[(int)Ware.Ale]} mugs of ale stand in their barrels. Speak to whoever keeps the bar, or knock at their door. {Longing()}"));
         else if (Me.CheerDue > 1) rows.Add(new(Faint($"{Longing()} An inn, or a bar that somebody keeps, would mend that.")));
     }
     string Longing() => Me.CheerDue >= Realm.CheerDueAtMost - 0.01 ? "It is long since you had one, and your work goes a tenth heavier for it." : Me.CheerDue > 1 ? $"You feel the want of one, and your work goes {Math.Max(1, (1 - Realm.Heart(Me)) * 100):0} in a hundred heavier for it." : "You do not feel the want of one yet.";

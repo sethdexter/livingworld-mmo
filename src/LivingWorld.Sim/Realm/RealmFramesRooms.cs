@@ -65,6 +65,22 @@ public sealed partial class RealmFrames
     public const double StoreReach = 1.0;
     /// <summary>Every household's chest: where it stands, and whether under canvas, on the bare ground.</summary>
     public List<(Point At, bool Tent)> Stores() { if (!_roofsKnown) Roofs(); var all = new List<(Point, bool)>(); foreach (var o in _roofs.Values) if (o.Family >= 0 && !Realm.Families[o.Family].Gone) all.Add((o.Store, o.Rooms == Rooms.Tent)); return all; }
+    /// <summary>Mugs of ale to a cask in an inn's store. Claude's number: an inn pours about 18 on a full day.</summary>
+    public const double CaskHolds = 12;
+    // shortcut: the places are written here, not in the kit; move them into the plan's furnish list when a third plan keeps ale.
+    static readonly Dictionary<string, (float X, float Z)[]> CaskSpots = new() { ["inn"] = new[] { (-2.45f, 3.55f), (-2.45f, 2.95f), (-3.05f, 3.55f) }, ["waystation"] = new[] { (0.0f, -1.6f), (-0.6f, -1.6f), (-1.2f, -1.6f) } };
+    /// <summary>The casks standing in every inn's store: as many as the ale its keepers really have fills, the last one part full.</summary>
+    public List<Point> Casks()
+    {
+        var all = new List<Point>();
+        foreach (var w in Realm.Works)
+        {
+            if (!w.Done || !CaskSpots.TryGetValue(w.Plan, out var spots) || w.Owner < 0 || w.Owner >= Realm.Families.Count || Realm.Families[w.Owner].Gone) continue;
+            int n = (int)Math.Min(spots.Length, Math.Ceiling(Realm.Families[w.Owner].Stock[(int)Ware.Ale] / CaskHolds));
+            for (int i = 0; i < n; i++) all.Add(Rooms.On(w.Place, new Stand(spots[i].X, 0, spots[i].Z, 0)).At);
+        }
+        return all;
+    }
     /// <summary>The household whose chest is within reach of a spot, or -1.</summary>
     public int StoreAt(Point at, double within = StoreReach) { if (!_roofsKnown) Roofs(); foreach (var o in _roofs.Values) if (o.Family >= 0 && !Realm.Families[o.Family].Gone && Map.Distance(o.Store, at) <= within) return o.Family; return -1; }
     /// <summary>Where a household's chest stands. Null for one that lodges under another's roof.</summary>

@@ -1197,12 +1197,13 @@ def trade(kind):
         m.box((-0.7, 1.0, -0.2), (0.7, 1.07, 0.4), 'blackoak')
         for x in (-0.7, 0.62): m.box((x, 0, -0.1), (x + 0.08, 1.0, 0.22), 'planks')
         for z in (-0.1, 0.3): m.box((0.5, 1.07, z - 0.03), (0.62, 1.09, z + 0.03), 'wrought')
-    if kind == 'bar_canopy':  # posts off the bar top and a beam over 4 m of bar, two lit lanterns and mugs on hooks
-        for x in (-2, 1.92): m.box((x, 1.09, 0.0), (x + 0.08, 2.6, 0.08), 'blackoak')
-        m.box((-2, 2.6, -0.05), (2, 2.78, 0.13), 'blackoak')
-        for x in (-1.4, -1.1, 0.1, 0.4, 1.3):
+    if kind in ('bar_canopy', 'bar_canopy_short'):  # posts off the bar top and a beam over 4 m of bar (2 m for the short one), lit lanterns and mugs on hooks
+        h = 2 if kind == 'bar_canopy' else 1
+        for x in (-h, h - 0.08): m.box((x, 1.09, 0.0), (x + 0.08, 2.6, 0.08), 'blackoak')
+        m.box((-h, 2.6, -0.05), (h, 2.78, 0.13), 'blackoak')
+        for x in ((-1.4, -1.1, 0.1, 0.4, 1.3) if h == 2 else (-0.6, -0.3, 0.6)):
             m.box((x - 0.01, 2.47, 0.03), (x + 0.01, 2.6, 0.05), 'wrought'); prism(m, x, 0.04, 0.05, 2.35, 2.47, 'planks', n=6)
-        for x in (-0.7, 0.8):
+        for x in ((-0.7, 0.8) if h == 2 else (0.15,)):
             m.box((x - 0.02, 2.56, 0.1), (x + 0.02, 2.6, 0.4), 'wrought'); m.box((x - 0.01, 2.3, 0.36), (x + 0.01, 2.58, 0.38), 'wrought')
             m.box((x - 0.09, 2.05, 0.28), (x + 0.09, 2.3, 0.46), 'window'); m.box((x - 0.11, 2.3, 0.26), (x + 0.11, 2.33, 0.48), 'wrought'); m.box((x - 0.11, 2.02, 0.26), (x + 0.11, 2.05, 0.48), 'wrought')
     if kind == 'back_bar':    # the wall behind a bar, 2 m along X, back to the wall on -Z: two casks lying tapped on a stillage, mugs, jugs and bottles above
@@ -1231,7 +1232,7 @@ TRADE = {'hearth_cauldron': 'Cooking fire in a stone ring with an iron cauldron 
          'mannequin': 'Dress stand with a half-made coat (tailor)', 'cloth_shelf': 'Shelves of folded cloth (clothier)', 'tanning_frame': 'Hide stretched on a leaning frame (leatherworker)', 'tanning_vat': 'Tanning vat, 1.9 m across (leatherworker)',
          'healer_cot': 'Sick bed with blanket, head towards -Z (healer)', 'apothecary_shelf': 'Shelves of bottles and jars (healer)', 'mortar_table': 'Small table with mortar, pestle and herbs (healer)',
          'writing_desk': 'Sloped writing desk with parchment, inkpot and stool (scribe, lawyer); sit on the +Z side', 'bookshelf': 'Bookshelf (scribe, lawyer)', 'bar_counter': 'Bar counter 3 m with two kegs behind; serve from the -Z side (innkeeper)',
-         'brewing_vat': 'Brewing copper over a firebox (brewer)', 'bar_run': 'Built-in bar, 2 m along X with a dark top and a foot rail; guests on +Z, serve from -Z; runs join end to end', 'bar_flap': 'Lift-up flap closing the end of a bar, 1.4 m along X', 'bar_canopy': 'Posts and a beam over 4 m of bar, with two lit lanterns and mugs on hooks; placed like the middle of the bar', 'back_bar': 'Wall behind a bar, 2 m along X with its back on -Z: two tapped casks lying on a stillage under shelves of mugs, jugs and bottles', 'stool': 'Three-legged stool'}
+         'brewing_vat': 'Brewing copper over a firebox (brewer)', 'bar_run': 'Built-in bar, 2 m along X with a dark top and a foot rail; guests on +Z, serve from -Z; runs join end to end', 'bar_flap': 'Lift-up flap closing the end of a bar, 1.4 m along X', 'bar_canopy': 'Posts and a beam over 4 m of bar, with two lit lanterns and mugs on hooks; placed like the middle of the bar', 'bar_canopy_short': 'Posts and a beam over 2 m of bar, with one lit lantern and mugs on hooks', 'back_bar': 'Wall behind a bar, 2 m along X with its back on -Z: two tapped casks lying on a stillage under shelves of mugs, jugs and bottles', 'stool': 'Three-legged stool'}
 
 def anvil():
     m = Mesh(); prism(m, 0, 0, 0.3, 0, 0.5, 'planks', n=6, r1=0.26)
@@ -2357,13 +2358,14 @@ def furnish(nx, nz, storeys, door, use=None, **_):
     if nx >= 4:
         put('table', xs[1], nz - 1.0, 0, 0); put('bench', xs[1], nz - 1.75, 0, 0); put('barrel', -nx + 0.6, nz - 0.6, 0, 0)
         for j in range(nz): put('bed', nx - 2.4, -nz + 1 + 2 * j, 0, top)
-    if _.get('bar') == 'inn':   # the taproom: four metres of bar down the +X wall with the casks behind it, a flap at its end; and a corner walled off as the store room (the front corner beside the door, where the cupboard and a barrel stand already)
+    if _.get('bar') == 'inn':   # the taproom: four metres of bar down the +X wall with the casks behind it, a flap at its end; and a corner walled off as the store room; the casks in it are the game's own, as many as there is ale (RealmFramesRooms.CaskSpots) (the front corner beside the door, where the cupboard and a barrel stand already)
         for z in (-3, -1): put('bar_run', 2.5, z, -90, 0); put('back_bar', 3.7, z, -90, 0)
         put('bar_canopy', 2.5, -2, -90, 0); put('bar_flap', 3.2, -0.2, 0, 0)
         for z in (-3, -2, -1): put('stool', 1.75, z, 0, 0)
-        put('partition_timber_door', -3, 2, 0, 0); put('partition_timber', -2, 3, 90, 0); put('barrel', -2.6, 3.5, 0, 0); put('crate', -3.6, 2.55, 0, 0); put('sack', -2.4, 2.6, 0, 0)
+        put('partition_timber_door', -3, 2, 0, 0); put('partition_timber', -2, 3, 90, 0); put('crate', -3.6, 2.55, 0, 0); put('sack', -2.4, 2.6, 0, 0)
+    if _.get('bar'): put('sign_cup', xs[door] + 1.0, nz, 0, 0); F[-1]['y'] = 2.5     # the house's sign, beside its door
     if _.get('bar') == 'waystation':   # only four metres deep: one run against the back wall, open at the fire's end
-        put('bar_run', 1.0, -0.6, 0, 0); put('back_bar', 1.0, -1.7, 0, 0); put('stool', 1.0, 0.25, 0, 0); put('crate', -0.7, -1.65, 0, 0); put('sack', -3.5, -1.6, 0, 0)
+        put('bar_run', 1.4, -0.6, 0, 0); put('back_bar', 1.4, -1.7, 0, 0); put('bar_canopy_short', 1.4, -0.6, 0, 0); put('stool', 1.4, 0.3, 0, 0); put('sack', -3.5, -1.6, 0, 0)
     return F
 
 def wonk_params(seed):
@@ -2667,7 +2669,7 @@ TRADES = {
     'butcher': _tr('food', 'townsman', ['butchers_shop'], ['butcher_block', 'meat_rack'], None, ['chop', 'serve']),
     'cook': _tr('food', 'innkeeper', ['inn'], ['hearth_cauldron', 'spit_roast', 'fireplace_stone'], None, ['fork', 'knead']),
     'brewer': _tr('hospitality', 'innkeeper', ['inn'], ['brewing_vat', 'barrel'], None, ['fork', 'carry']),
-    'innkeeper': _tr('hospitality', 'innkeeper', ['inn', 'waystation'], ['bar_counter', 'bar_run', 'bar_flap', 'bar_canopy', 'back_bar', 'table', 'bench', 'bed', 'stool'], None, ['serve', 'carry']),
+    'innkeeper': _tr('hospitality', 'innkeeper', ['inn', 'waystation'], ['bar_counter', 'bar_run', 'bar_flap', 'bar_canopy', 'bar_canopy_short', 'back_bar', 'table', 'bench', 'bed', 'stool'], None, ['serve', 'carry']),
     'smith': _tr('making', 'smith', ['smithy'], ['forge', 'anvil', 'workbench', 'trough'], 'tool_hammer', ['hammer', 'fork']),
     'carpenter': _tr('infrastructure', 'carpenter', ['workshop'], ['workbench', 'sawhorse', 'plank_stack', 'footbridge_plank'], 'tool_saw', ['saw', 'hammer', 'carry']),
     'builder': _tr('infrastructure', 'builder', ['workshop'], ['mason_bench', 'block_stack', 'plank_stack', 'stone_pile'], 'tool_hammer', ['hammer', 'carry']),

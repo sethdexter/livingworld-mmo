@@ -22,7 +22,7 @@ public class Inns
             {
                 var f = r.Families[i]; if (f.Gone || !f.Members.Exists(k => r.Souls[k].Calling == Job.Innkeeper)) continue; inns++; int spare = r.BedsToLet(f);
                 Assert.True(spare >= 0); if (!Realm.Roofed(f) && !r.Works.Exists(w => w.Owner == f.Id && w.Done && w.Plan is "inn" or "waystation")) Assert.Equal(0, spare);
-                if (Realm.Roofed(f)) Assert.True(spare <= Math.Max(0, f.Home!.Design.Beds * 2 - f.Members.Count) + (r.Works.Exists(w => w.Owner == f.Id && w.Done && w.Plan is "inn" or "waystation") ? Realm.InnBeds : 0));
+                if (Realm.Roofed(f)) Assert.True(spare <= Math.Max(0, f.Home!.Design.Beds * 2 - f.Members.Count) + r.Works.Where(w => w.Owner == f.Id && w.Done && w.Plan is "inn" or "waystation").Sum(w => Rooms.OfPlan(w.Plan)!.Beds.Length));
                 // They offer whoever plays a bed only while they have one.
                 if (spare == 0) Assert.DoesNotContain(beds, b => b.Family == i && b.Inn); else { let++; if (!r.Shuns(f, who)) Assert.Contains(beds, b => b.Family == i && b.Inn); }
             }
@@ -214,14 +214,24 @@ public class Inns
     [Fact]
     public void AnInnIsWhereAVillageSpendsItsEveningsOverAleDiceAndTales()
     {
-        var frames = new RealmFrames(new Realm(new RealmOptions { Seed = 3 })); frames.Skip((8 * World.DaysPerYear + 20) * 24); var r = frames.Realm; int ale = 0, dice = 0, tales = 0, evenings = 0, most = 0;
+        var frames = new RealmFrames(new Realm(new RealmOptions { Seed = 3 })); frames.Skip((8 * World.DaysPerYear + 20) * 24); var r = frames.Realm; int ale = 0, dice = 0, tales = 0, evenings = 0, most = 0, dry = 0;
         for (int h = 0; h < 10 * 24; h++)
         {
             var f = frames.Next(); if (f.Hour != 20) continue; evenings++; int here = 0;
-            for (int i = 0; i < r.Souls.Count; i++) { if (!r.Souls[i].Alive) continue; string at = frames.Busy(i); if (!at.Contains("in the inn")) continue; here++; Assert.True(r.Families[r.Souls[i].Family].CheeredOn > 0, "sits in the inn without having paid for an evening"); if (at.StartsWith("Tells")) tales++; else if (at.StartsWith("Plays")) dice++; else ale++; }
+            for (int i = 0; i < r.Souls.Count; i++) { if (!r.Souls[i].Alive) continue; string at = frames.Busy(i); if (!at.Contains("in the inn")) continue; here++; if (at.Contains("for the company")) dry++; if (at.Contains("over ale")) Assert.True(r.Families[r.Souls[i].Family].CheeredOn > 0, "sits in the inn without having paid for an evening"); if (at.StartsWith("Tells")) tales++; else if (at.StartsWith("Plays")) dice++; else ale++; }
             most = Math.Max(most, here);
         }
-        Assert.True(ale > 0 && dice > 0 && tales > 0 && most >= 4, $"over {evenings} evenings: {ale} over ale, {dice} at dice, {tales} telling a tale, {most} in the inns at most");
+        Assert.True(dry > 0, "nobody sits in the inn without a mug: it is not open to all"); Assert.True(ale > dry && dice > 0 && tales > 0 && most >= 4, $"over {evenings} evenings: {ale} over ale, {dice} at dice, {tales} telling a tale, {most} in the inns at most");
+    }
+
+    [Fact]
+    public void AnInnsCasksAreTheAleItsKeepersHave()
+    {
+        var frames = new RealmFrames(new Realm(new RealmOptions { Seed = 3 })); frames.Skip((8 * World.DaysPerYear + 20) * 24); var r = frames.Realm;
+        var inns = r.Works.Where(w => w.Done && w.Plan is "inn" or "waystation" && w.Owner >= 0 && !r.Families[w.Owner].Gone).ToList(); Assert.True(inns.Count > 0, string.Join(", ", r.Works.Where(w => w.Plan is "inn" or "waystation").Select(w => $"{w.Plan} done {w.Done} owner {w.Owner}")));
+        foreach (var w in inns) r.Families[w.Owner].Stock[(int)Ware.Ale] = 0; int none = frames.Casks().Count(c => inns.Any(w => Map.Distance(c, w.Place.At) < 8));
+        r.Families[inns[0].Owner].Stock[(int)Ware.Ale] = 13; int two = frames.Casks().Count(c => Map.Distance(c, inns[0].Place.At) < 8);
+        Assert.True(none == 0 && two == 2, $"{none} casks with no ale, {two} with 13 mugs");
     }
 
     [Fact]
