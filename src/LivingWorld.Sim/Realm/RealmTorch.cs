@@ -3,7 +3,7 @@ namespace LivingWorld.Sim;
 // A torch is made of a log, burns for some hours, and is held in the left hand. It lights the way, and it shows whoever carries it as
 // plainly as by day. The land's own people take one from the household's firewood when they go out in the dark, on the same terms.
 //
-// shortcut: the years before anybody comes burn no torches, and rain does not put one out.
+// shortcut: the years before anybody comes burn no torches.
 
 public sealed partial class Settler
 {
@@ -31,10 +31,11 @@ public sealed partial class Realm
         who.TorchLit = true; who.Touch(); return "You light a torch. You see by it, and are seen by it from as far as by day.";
     }
     /// <summary>A lit torch burns for so many hours. Returns what to tell them if it is out, or null.</summary>
-    public string? Burn(Settler who, double hours, Arm arm)
+    public string? Burn(Settler who, double hours, Arm arm, bool rained = false)
     {
         if (!who.TorchLit) return null; who.TorchLeft = Math.Max(0, who.TorchLeft - hours);
         if (who.TorchLeft <= 0) { who.TorchLit = false; who.Touch(); return "Your torch has burnt out."; }
+        if (rained) { who.TorchLit = false; who.Touch(); return "The rain puts your torch out."; }
         if (BothHands(arm) || who.LiesAt != null) { who.TorchLit = false; who.Touch(); return "You put the torch out."; }
         return null;
     }

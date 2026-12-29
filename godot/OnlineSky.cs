@@ -50,7 +50,7 @@ public partial class OnlineMain
     {
         RenderingServer.RenderLoopEnabled = false; _rig.Zoom(1.9f); int n = 0; _visit.Spoke += (who, loud, text) => { GD.Print($"weather: said '{text}'"); if (text.Contains("storm") || text.Contains("Feel that")) n++; };
         double Now() => _frame!.Day * 24.0 + _frame.Hour + Math.Min(_visit.Part, 1); Point here = MyPoint; double In() => Sky.StormIn(_visit.Seed, here, Now(), 40);
-        async Task Go(Point to, double near) { for (int i = 0; i < 500 && Map.Distance(MyPoint, to) > near; i++) { if (i % 8 == 0) { var way = Round(MyPoint, to); _me.Goal = way.Count < 2 ? Main.V(to) : Main.V(way[Math.Min(way.Count - 1, 6)]); } await wait(0.1); } _me.Goal = null; }
+        async Task Go(Point to, double near) { int was = n; for (int i = 0; i < 500 && n == was && Map.Distance(MyPoint, to) > near; i++) { if (i % 8 == 0) { var way = Round(MyPoint, to); _me.Goal = way.Count < 2 ? Main.V(to) : Main.V(way[Math.Min(way.Count - 1, 6)]); } await wait(0.1); } _me.Goal = null; }
         async Task Till(Func<bool> so) { ulong end = Time.GetTicksMsec() + 400_000; while (!so() && Time.GetTicksMsec() < end) await wait(0.1); }
         var town = _frame!.Places.OrderBy(p => Map.Distance(p.Centre, MyPoint)).First(); here = town.Centre; await Go(here, 6); GD.Print($"weather: at {town.Name}, {Map.Distance(MyPoint, town.Centre):0} m from its well, storm in {In():0.0} hours");
         var herd = _frame.Herds.Where(h => h.Beasts > 3 && !h.Ploughs).OrderBy(h => Map.Distance(h.At, MyPoint)).FirstOrDefault(); GD.Print($"weather: nearest herd {herd.Beasts} at {Map.Distance(herd.At, MyPoint):0} m");
