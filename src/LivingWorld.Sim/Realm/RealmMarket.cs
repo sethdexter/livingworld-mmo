@@ -170,7 +170,7 @@ public sealed partial class Realm
             int lack = home.PlanksWanted(2) - (int)f.Stock[(int)Ware.Plank]; if (lack > 0) { double before = m.UnmetToday[(int)Ware.Plank]; Buy(f, null, m, Ware.Plank, lack, m.Worth[(int)Ware.Plank] * 1.6); m.UnmetToday[(int)Ware.Plank] = Math.Min(m.UnmetToday[(int)Ware.Plank], before + 3); }
             TakePlanks(f, 60);
             double hands = home.Planks > 0 || home.TakesDownNext ? 1.5 : 0;
-            if (hands > 0) Buy(f, null, m, Ware.Building, hands, m.Worth[(int)Ware.Building] * (0.8 + 0.5 * Math.Min(2, rich)), from: (b, n) => { home.Build(n, Roofed(f)); SendTo(b, home.Pitch.Door); });
+            if (hands > 0) Buy(f, null, m, Ware.Building, hands, m.Worth[(int)Ware.Building] * (0.8 + 0.5 * Math.Min(2, rich)), from: (b, n) => { home.Build(n, Roofed(f), Day); SendTo(b, home.Pitch.Door); });
         }
 
         BuysABeast(f, Places[f.Place], m, rich); Yoke(f, m);

@@ -90,6 +90,13 @@ public partial class Rig : Node3D
         GoalDist = Mathf.Clamp(GoalDist * factor, OnFoot ? 9 : 22, OnFoot ? 160 : MaxDist);
     }
 
+    /// <summary>
+    /// From behind the shoulder the pointer steers the view: out beyond the middle of the screen it comes round to that side, faster the nearer
+    /// the edge. Across is -1 at the left edge and 1 at the right.
+    /// </summary>
+    public void Steer(float across, float dt) { if (Shoulder && Mathf.Abs(across) is > SteersBeyond and <= 1) Yaw -= Mathf.Sign(across) * (Mathf.Abs(across) - SteersBeyond) / (1 - SteersBeyond) * SteersAt * dt; }
+    const float SteersBeyond = 0.5f, SteersAt = 1.4f;
+
     public void Pan(Vector2 screen)
     {
         var right = new Vector3(Mathf.Cos(Yaw), 0, -Mathf.Sin(Yaw));

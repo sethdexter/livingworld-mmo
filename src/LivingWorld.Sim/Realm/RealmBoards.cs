@@ -29,7 +29,9 @@ public sealed partial class Realm
         if (s.Works.Exists(w => w.Plan == NoticeBoard) || FearOfStrangers(s) <= AsksPassesAbove || GuardOf(s.Id) < 0) return;
         long cost = (long)Math.Ceiling(CostOf(NoticeBoard, s.Market)); if (s.Treasury < cost) return;
         if (s.Streets.Look(ref _rng, Nature.Middling, new[] { s.Centre }, null, 2, 2, true, p => 4 * Map.Distance(p, s.Centre)) is not { } pitch || Map.Distance(pitch.Middle, s.Centre) > 60) return;
-        TakeGround(pitch, s); s.Treasury -= cost; var b = Start(s, NoticeBoard, -1, new Plot(pitch.Middle, pitch.Place.Facing, 0)); b.Planks = b.NeedPlanks; b.Days = b.NeedDays;
+        // The price is paid to the household that makes it, a builder's if the place has one and else the one with least, so that no coin is lost.
+        if (s.Families.Select(i => Families[i]).Where(f => !f.Gone).OrderBy(f => f.Members.Exists(m => Souls[m].Calling == Job.Builder) ? 0 : 1).ThenBy(f => f.Coins).ThenBy(f => f.Id).FirstOrDefault() is not { } makes) return;
+        TakeGround(pitch, s); s.Treasury -= cost; makes.Coins += cost; var b = Start(s, NoticeBoard, -1, new Plot(pitch.Middle, pitch.Place.Facing, 0)); b.Planks = b.NeedPlanks; b.Days = b.NeedDays;
         Tell("board", $"{s.Name} puts up a notice board, so that strangers know what is asked of them.");
     }
 

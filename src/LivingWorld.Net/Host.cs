@@ -30,6 +30,8 @@ public sealed class HostOptions
     public bool Outfit;
     /// <summary>For the same: the first who comes is a grown stranger with finished workshops in a village and stuff for a piece at each, and the others stand by.</summary>
     public bool Benches;
+    /// <summary>For trying things out and for pictures: somebody new has a day's building agreed on a house that is going up, and comes to stand at its door.</summary>
+    public bool Builds;
     /// <summary>Whether death is for good. Off: what would have been a death is counted and they come round.</summary>
     public bool DeathIsFinal;
 }
@@ -123,7 +125,7 @@ public sealed partial class Host : IDisposable
             if (_hasReady) { _now = _ready; _hasReady = false; _part = Math.Min(_part - 1, 0.3); }
             else _part = 1;
         }
-        foreach (var g in _guests.Values) if (!g.Brawl.Fray.Swinging) g.Leave = Math.Min(g.Leave + delta * Protocol.Fastest * (1 + (g.Stood?.Swifter ?? 0)) * 1.1 * (g.Gait == Gait.Crouch ? Protocol.CrouchPace : 1), g.Gait == Gait.Crouch ? 2 : 12);
+        foreach (var g in _guests.Values) if (!g.Brawl.Fray.Swinging) g.Leave = Math.Min(g.Leave + delta * Protocol.Fastest * (1 + (g.Stood?.Swifter ?? 0)) * 1.1 * (g.Gait == Gait.Crouch ? Protocol.CrouchPace : g.Stood?.Along.Cart == true ? Protocol.WalksOfARun : 1), g.Gait == Gait.Crouch ? 2 : 12);
         ComeAndGo(); See(delta); Torches(delta); TellOfFolk(); ShowBuilt();
         if (_o.File != null && _time >= _savedAt + _o.SaveEvery && _next == null && _saving is not { IsCompleted: false }) { _savedAt = _time; Save(false); }
     }

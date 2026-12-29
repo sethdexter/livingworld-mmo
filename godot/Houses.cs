@@ -52,7 +52,14 @@ public partial class Houses : Node3D
     readonly Dictionary<Mesh, KitBatch> _far = new();
     LivingWorld.Sim.Home[] _town = Array.Empty<LivingWorld.Sim.Home>();
     /// <summary>The pieces of each house that is going up, kept until another piece is laid.</summary>
-    readonly Dictionary<int, (int Version, Placed[] Up)> _rising = new();
+    readonly Dictionary<int, (int Version, int Shown, Placed[] Up)> _rising = new();
+    /// <summary>
+    /// What is not up yet of each house somebody is building: the rest of today's work, and what a day's building would put up next. It is
+    /// drawn pale where it will stand, so that whoever comes to lend a hand sees what is wanted of them, and whoever watches sees a day's work go up.
+    /// </summary>
+    readonly List<(Transform3D Xf, float Seed, float Size, Placed[] Pieces)> _pale = new();
+    readonly List<(MultiMesh Mesh, MultiMeshInstance3D At)> _paleAt = new(); ShaderMaterial? _paleLook; Vector3 _paleFrom; float _hour; int _toGoUp = -1;
+    const float PaleWithin = 220, PaleAgain = 50; const int PaleAtMost = 120; static readonly Color Chalked = new(0.95f, 0.86f, 0.62f, 0.6f);
     KitBatch[] _pieces = Array.Empty<KitBatch>();
     Home[] _homes = Array.Empty<Home>();
     int _count;
@@ -123,7 +130,7 @@ public partial class Houses : Node3D
         for (int i = 0; i < _count; i++) was[_homes[i].Middle] = _homes[i].Near;
         int most = _town.Length + TownPlan.InnPlots + TownPlan.Landmarks.Length + _works.Length;
         if (_homes.Length < most) _homes = new Home[most + 256];
-        _count = 0; BeingBuilt = 0;
+        _count = 0; BeingBuilt = 0; _pale.Clear();
 
         void Add(Plot plot, KitPlan plan, uint hash, Placed[] up, bool finished, int version, float lightsAt)
         {
@@ -154,9 +161,13 @@ public partial class Houses : Node3D
             // A steady number for each home, so the same windows go dark first each night.
             float lightsAt = lived ? 0.03f + 0.97f * Pal.Unit(hash >> 8) : 2;
             if (home.Standing == null) { _rising.Remove(i); Add(home.Place, plan, hash, plan.All, true, home.Version, lightsAt); continue; }
-            if (!_rising.TryGetValue(i, out var rising) || rising.Version != home.Version) _rising[i] = rising = (home.Version, _kit.Lay(home.Standing));
+            // A day's building goes up piece after piece through the working day: what the hour has not come to yet is not there, only marked.
+            int shown = home.Standing.Length - home.StillToGoUp(_hour);
+            if (!_rising.TryGetValue(i, out var rising) || rising.Version != home.Version || rising.Shown != shown) _rising[i] = rising = (home.Version, shown, _kit.Lay(home.Standing, 0, shown));
             BeingBuilt++;
             if (rising.Up.Length > 0) Add(home.Place, plan, hash, rising.Up, false, home.Version, lightsAt);
+            var marked = _kit.Lay(home.Standing, shown); if (home.Wanted != null) marked = marked.Concat(_kit.Lay(home.Wanted)).ToArray();
+            if (marked.Length > 0) _pale.Add((Stand(home.Place, plan), hash % Wonk.Seeds, plan.Size, marked));
         }
         LayWorks();
         // The town's own buildings stand from the first day: the market hall, the chapel, towers, waystations, mills and barns.
@@ -225,6 +236,7 @@ public partial class Houses : Node3D
         var where = camera.GlobalTransform;
         if (_changed) { Lay(); _changed = false; _laidAfresh = true; }
         bool redraw = _laidAfresh, laid = _laidAfresh;
+        if (laid || where.Origin.DistanceTo(_paleFrom) > PaleAgain) Pale(where.Origin);
         if (_laidAfresh)
         {
             _laidAfresh = false;
@@ -499,8 +511,30 @@ public partial class Houses : Node3D
     }
 
     /// <summary>Windows: a few lit by day, most in the evening, hardly any in the small hours.</summary>
+    /// <summary>The marked pieces of the building sites near the eye, nearest first, each as its own pale shape.</summary>
+    void Pale(Vector3 eye)
+    {
+        _paleFrom = eye; int n = 0;
+        foreach (var site in _pale.Where(s => s.Xf.Origin.DistanceTo(eye) < PaleWithin).OrderBy(s => s.Xf.Origin.DistanceSquaredTo(eye)))
+            foreach (var p in site.Pieces)
+            {
+                if (n >= PaleAtMost) break;
+                if (n == _paleAt.Count)
+                {
+                    _paleLook ??= Chalk(); var mesh = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, InstanceCount = 1 };
+                    var at = new MultiMeshInstance3D { Multimesh = mesh, MaterialOverride = _paleLook, ExtraCullMargin = 60, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off }; AddChild(at); _paleAt.Add((mesh, at));
+                }
+                var (mm, node) = _paleAt[n++]; mm.Mesh = _kit.Pieces[p.Piece].Mesh; node.Visible = true; var m = site.Xf.Basis; var o = site.Xf.Origin;
+                mm.Buffer = new float[] { m.X.X, m.Y.X, m.Z.X, o.X, m.X.Y, m.Y.Y, m.Z.Y, o.Y, m.X.Z, m.Y.Z, m.Z.Z, o.Z, site.Seed, site.Size, Kit.AllBuilt, 2, p.At.X, p.At.Y, p.At.Z, p.Turn };
+            }
+        for (; n < _paleAt.Count; n++) _paleAt[n].At.Visible = false;
+        ShaderMaterial Chalk() { var look = new ShaderMaterial { Shader = _kit.Ghost.Shader }; look.SetShaderParameter("tex", _kit.Ghost.GetShaderParameter("tex")); look.SetShaderParameter("ghost", Chalked); return look; }
+    }
+
     public void SetTime(float hour, float day)
     {
+        // When the hour comes to the next piece of a day's building anywhere, the homes are laid afresh.
+        _hour = hour; int left = 0; foreach (var h in _town) if (h.Today > 0) left += h.StillToGoUp(hour); if (left != _toGoUp) { _toGoUp = left; _changed = true; }
         float evening = Pal.Smooth(16, 18.5f, hour) * (1 - Pal.Smooth(21.5f, 23.5f, hour)), morning = Pal.Smooth(4.5f, 6, hour) * (1 - Pal.Smooth(7.5f, 9, hour));
         float share = Mathf.Max(0.1f, Mathf.Max(evening * 0.92f, Mathf.Max(morning * 0.6f, day * 0.3f)));
         _kit.SetWindows(share, Mathf.Lerp(2.6f, 1.2f, day));

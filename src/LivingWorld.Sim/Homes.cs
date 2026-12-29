@@ -51,9 +51,10 @@ public sealed class House
     bool[]? _up;                    // null: all of it
     List<Laid>? _old;               // pieces of the last drawing still in the way of this one
     double _begun;                  // work already put into the piece in hand, in planks
+    List<int>? _today; int _todayOn;        // what the village's own builders put up on that day, in order: it is seen going up as the day goes
 
     /// <summary>What it is meant to be. Setting it says it stands so already; see <see cref="Redraw"/> for changing one that stands.</summary>
-    public Design Design { get => _design; set { _design = value; _timber = -1; _plan = null; _up = null; _old = null; Version++; } }
+    public Design Design { get => _design; set { _design = value; _timber = -1; _plan = null; _up = null; _old = null; _today = null; Version++; } }
     /// <summary>True when nothing is left to do, furniture and all.</summary>
     public bool Complete => _up == null && _old == null;
     int _bedsWere = -1;             // the beds it had when it was last drawn again
@@ -73,6 +74,43 @@ public sealed class House
         for (int i = 0; i < _plan!.Length; i++) if (_up == null || _up[i]) all.Add(_plan[i]);
         if (_old != null) all.AddRange(_old);
         return all;
+    }
+
+    /// <summary>
+    /// Every piece standing, with those the village's own builders put up on this day last, and how many those are. A day's building is
+    /// so many pieces: whoever looks on sees them go up one after another through the working day, not all at once.
+    /// </summary>
+    public List<Laid> Standing(int day, out int today)
+    {
+        today = 0; if (_today == null || _todayOn != day || _up == null) return Standing();
+        var all = new List<Laid>(Plan.Length);
+        for (int i = 0; i < _plan!.Length; i++) if (_up[i] && !_today.Contains(i)) all.Add(_plan[i]);
+        if (_old != null) all.AddRange(_old);
+        foreach (int i in _today) if (i < _plan.Length && _up[i]) { all.Add(_plan[i]); today++; }
+        return all;
+    }
+
+    /// <summary>
+    /// The pieces a day's building would put up next, in order, as far as the planks on the plot go: what is wanted of whoever comes to
+    /// build here. Nothing while old work has to come down first.
+    /// </summary>
+    public List<Laid> Quota(double days = 1)
+    {
+        var all = new List<Laid>(); if (_up == null || _old != null) return all;
+        double left = days * Carpentry.PlanksPerDay; int planks = Planks; var plan = Plan;
+        for (int i = 0; i < _up.Length && left > 1e-9; i++)
+        {
+            if (_up[i]) continue; int needs = Lots.PartOf(plan[i].Piece)?.Planks ?? 0; if (planks < needs) break;
+            left -= Architect.Effort(plan[i].Piece); planks -= needs; all.Add(plan[i]);      // the last of a day is finished, not left half up
+        }
+        return all;
+    }
+
+    /// <summary>The next piece goes up whole under somebody's own hands, if its planks are on the plot.</summary>
+    internal bool PutUpNext(bool lived)
+    {
+        if (Next() is not { Down: false } next) return false; int planks = Lots.PartOf(next.Piece)?.Planks ?? 0; if (Planks < planks) return false;
+        _up![Array.IndexOf(_up, false)] = true; Planks -= planks; _begun = 0; Settle(lived); return true;
     }
 
     /// <summary>Starts from bare ground on a drawing.</summary>
@@ -160,8 +198,8 @@ public sealed class House
     /// <summary>True while the next thing to do is to take a piece of the old drawing down, which wants hands and no planks.</summary>
     public bool TakesDownNext => _old is { Count: > 0 };
 
-    /// <summary>Works on it for some days, as far as the planks on the plot last. Returns the days used.</summary>
-    public double Build(double days, bool lived)
+    /// <summary>Works on it for some days, as far as the planks on the plot last. Returns the days used. Said with the day, what goes up is kept as that day's work.</summary>
+    public double Build(double days, bool lived, int day = -1)
     {
         double left = days * Carpentry.PlanksPerDay, start = left; bool changed = false;
         if (_up != null && Next() == null) { Settle(lived); return 0; }       // nothing was left to do: one kept from before such a drawing counted as done
@@ -173,7 +211,11 @@ public sealed class House
             if (need > left) { _begun += left; left = 0; break; }
             left -= need; _begun = 0; changed = true;
             if (next.Down) { _old!.RemoveAt(_old.Count - 1); Planks += planks; if (_old.Count == 0) _old = null; }
-            else { _up![Array.IndexOf(_up, false)] = true; Planks -= planks; }
+            else
+            {
+                int at = Array.IndexOf(_up!, false); _up![at] = true; Planks -= planks;
+                if (day >= 0) { if (_today == null || _todayOn != day) { _today = new(); _todayOn = day; } _today.Add(at); }
+            }
         }
         if (changed) Settle(lived);
         return (start - left) / Carpentry.PlanksPerDay;

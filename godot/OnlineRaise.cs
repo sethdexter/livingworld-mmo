@@ -47,6 +47,43 @@ public partial class OnlineMain
         int blows = (int)(gone + 0.5); if (blows == _hammered) return true; bool last = blows % (raise ? 3 : 2) == 0; if (blows > 0) _sounds.Play(last ? Noise.CleanChop : Noise.Chop, 0.8f, pitch: raise ? last ? 1.15f : 1.6f : last ? 1.2f : 1); if (raise && last && blows > 0) Shake(0.05f); _hammered = blows; return true;
     }
 
+    /// <summary>
+    /// For trying it without hands, on a server started with --builds: the pieces marked on somebody's house for a day's building, the hammer
+    /// at them, and the house with the day's work on it; then a house the village's own builders are at today, as the hours bring it up.
+    /// </summary>
+    async System.Threading.Tasks.Task Building(Func<double, System.Threading.Tasks.Task> wait, Func<string, System.Threading.Tasks.Task> snap)
+    {
+        async System.Threading.Tasks.Task Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await wait(0.05); }
+        string Sites() { var homes = _frame!.Homes; float hour = _frame.Hour + (float)Math.Min(_visit.Part, 1); return $"hour {hour:0.0}: {homes.Count(h => h.Standing != null)} houses going up, something wanted at {homes.Count(h => h.Wanted != null)} ({homes.Sum(h => h.Wanted?.Length ?? 0)} pieces), built on today {homes.Count(h => h.Today > 0)} ({homes.Sum(h => h.Today)} pieces, {homes.Sum(h => h.StillToGoUp(hour))} not up yet)"; }
+        await Till(() => _visit.Stands.Purse != "" && _frame != null, 20); await wait(3); _rig.Zoom(0.3f); _rig.Zoom(2.2f);
+        for (int i = 0; i < 100 && !_visit.Stands.Prompt.Contains("marked"); i++) { if (_visit.Stands.Way != "") _me.Goal = Main.V(_visit.Stands.To); await wait(0.2); }
+        _me.Goal = null; await wait(1.5); GD.PrintErr($"builds: prompt '{_visit.Stands.Prompt}', way '{_visit.Stands.Way}'; {Sites()}");
+        await snap("1-marked-for-today"); _visit.Do("use"); await Till(() => _visit.Stands.Doing == Busy.Raise, 4); await wait(2.6); string at = _visit.Stands.Prompt; await snap("2-putting-them-up");
+        await Till(() => _visit.Stands.Doing == Busy.None, 90); await wait(1.5); await snap("3-the-days-work-stands");
+        GD.PrintErr($"builds: at work '{at}', then '{_visit.Stands.Prompt}', told '{string.Join(" / ", _told)}', purse '{_visit.Stands.Purse}'; {Sites()}");
+        // The nearest house that the village's own are building today, while some of the day's pieces are still to go up, and again two hours on.
+        float Hour() => _frame!.Hour + (float)Math.Min(_visit.Part, 1);
+        if (_frame!.Homes.Where(h => h.StillToGoUp(Hour() + 1) > 0).OrderBy(h => Map.Distance(h.Place.At, MyPoint)).Cast<LivingWorld.Sim.Home?>().FirstOrDefault() is not { } theirs || Map.Distance(theirs.Place.At, MyPoint) > 250) { GD.PrintErr($"builds: no house near that the village is building today; {Sites()}"); return; }
+        var front = new Point(theirs.Place.At.X + 9 * Math.Cos(theirs.Place.Facing), theirs.Place.At.Y + 9 * Math.Sin(theirs.Place.Facing));
+        for (int i = 0; i < 300 && Map.Distance(front, MyPoint) > 1.5; i++) { if (i % 8 == 0) { var way = Round(MyPoint, front); _me.Goal = way.Count < 2 ? Main.V(front) : Main.V(way[Math.Min(way.Count - 1, 3)]); } await wait(0.05); }
+        _me.Goal = null; _me.Face(Main.V(theirs.Place.At)); await wait(1.5); GD.PrintErr($"builds: at a village site {Map.Distance(theirs.Place.At, MyPoint):0} m off, {theirs.Today} pieces today, {theirs.StillToGoUp(Hour())} not up yet; {Sites()}"); await snap("4-the-villages-own-day");
+        float then = Hour(); await Till(() => Hour() >= then + 2 || Hour() < then, 200); await wait(1); GD.PrintErr($"builds: two hours on; {Sites()}"); await snap("5-two-hours-on");
+    }
+
+    /// <summary>For trying it without hands: from behind the shoulder, the pointer put up to the right, out to the left and low down, and where the figure looks and how far the view comes round each time.</summary>
+    async System.Threading.Tasks.Task Pointing(Func<double, System.Threading.Tasks.Task> wait, Func<string, System.Threading.Tasks.Task> snap)
+    {
+        var size = GetViewport().GetVisibleRect().Size; _rig.Zoom(0.1f); _rig.Zoom(0.1f); await wait(1.5); _points = true;
+        foreach (var (name, x, y) in new[] { ("6-pointer-right-in-the-sky", 0.9f, 0.12f), ("7-pointer-left", 0.08f, 0.8f), ("8-pointer-low", 0.35f, 0.9f) })
+        {
+            var to = new Vector2(size.X * x, size.Y * y); GetViewport().WarpMouse(to); Input.ParseInputEvent(new InputEventMouseMotion { Position = to, GlobalPosition = to }); float yaw = _rig.Yaw; await wait(1.2);
+            var ahead = new Vector3(-Mathf.Sin(_rig.Yaw), 0, -Mathf.Cos(_rig.Yaw)); var looks = new Vector3(Mathf.Cos((float)_me.Facing), 0, -Mathf.Sin((float)_me.Facing));
+            GD.PrintErr($"builds: shoulder {_rig.Shoulder}, pointer at {GetViewport().GetMousePosition()} of {size}, over '{GetViewport().GuiGetHoveredControl()?.Name}', leads {PointerLeads}; the figure looks {Mathf.RadToDeg(ahead.SignedAngleTo(looks, Vector3.Up)):0} degrees off the view, which came round {Mathf.RadToDeg(_rig.Yaw - yaw):0} meanwhile");
+            await snap(name);
+        }
+        _points = false;
+    }
+
     /// <summary>For trying it without hands: finds room for a house near by, marks it out, and raises it with the planks they were given; then splits logs.</summary>
     async System.Threading.Tasks.Task Raising(Func<double, System.Threading.Tasks.Task> wait, Func<string, System.Threading.Tasks.Task> snap, string which)
     {

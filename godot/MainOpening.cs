@@ -19,12 +19,15 @@ public partial class RealmMain
     /// <summary>How many years a land has behind it when somebody new comes into it, and how large a place has to be for them to turn up there.</summary>
     const int GrownYears = 8, Peopled = 25;
 
+    /// <summary>They chose, at the door of the shared land, a land of their own to watch and to try things in: what can be done there, and where the new things are.</summary>
+    public void Alone(bool kept) { OnlineDoor.Alone = true; _asked = false; Opening(kept); _hud.Flash("A land on your own, to watch and to try things. What is new goes into the shared land only: \"Play with others\" leads back there."); }
+
     void Opening(bool kept)
     {
         if (_liveNext) { _liveNext = false; BeginLife(); return; } if (_shots != null) return;
         // The game is a shared one: started plainly, it goes straight into the shared land, and whoever leaves that stands at its door again.
-        // Nobody plays alone by mistake. The card, and a land of one's own, are for runs with arguments, which test things.
-        if (OnlineDoor.Plain) { Together(!_asked, kept); _asked = true; return; }
+        // Nobody plays alone by mistake: a land of one's own, to watch and to test, is behind a button at that door which says so.
+        if (OnlineDoor.Plain && !OnlineDoor.Alone) { Together(!_asked, kept); _asked = true; return; }
         if (_asked || _opened) return; _asked = true;
         _wasPaused = _paused; _paused = true; _hud.ClearFlash(); void Off() { _card?.QueueFree(); _card = null; _paused = _wasPaused; _hud.SetButtons(_speed, _paused, _running); }
         var life = ("Begin a new life", "A land grows from a few families for some years, which takes about half a minute, and you walk into one of its villages with 500 coins and an axe.", (Action)(() => { Off(); if (!kept) { BeginLife(); return; } _liveNext = true; Do("new"); }));
