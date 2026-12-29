@@ -40,6 +40,8 @@ public partial class Houses : Node3D
         /// <summary>How high it shows from far away.</summary>
         public float FarHeight;
         public bool Near, Wanted, Finished;
+        /// <summary>What its door goes by (Visit.DoorOpen), or <see cref="NoDoor"/>; the leaves of it; and the middle of its doorway on the straight plan, with the way the wall runs.</summary>
+        public int Key; public Placed[] Leaves; public Vector3 Doorway; public float Along;
     }
 
     Kit _kit = null!;
@@ -132,7 +134,7 @@ public partial class Houses : Node3D
         if (_homes.Length < most) _homes = new Home[most + 256];
         _count = 0; BeingBuilt = 0; _pale.Clear();
 
-        void Add(Plot plot, KitPlan plan, uint hash, Placed[] up, bool finished, int version, float lightsAt)
+        void Add(Plot plot, KitPlan plan, uint hash, Placed[] up, bool finished, int version, float lightsAt, int key = NoDoor)
         {
             var xf = Stand(plot, plan);
             var middle = xf.Origin + new Vector3(0, 4, 0);
@@ -142,6 +144,7 @@ public partial class Houses : Node3D
                 Triangles = finished ? plan.Triangles : _kit.TrianglesOf(up), FarHeight = finished ? Kit.AllBuilt : _kit.HeightOf(up),
                 Near = was.TryGetValue(middle, out bool near) && near,
             };
+            Hang(ref _homes[_count - 1], key);
         }
 
         for (int i = 0; i < TownPlan.InnPlots && !Wider; i++)       // inns and alehouses stand round the market and are always lit
@@ -160,7 +163,7 @@ public partial class Houses : Node3D
             bool lived = i < _lived.Length && _lived[i] && home.Livable;
             // A steady number for each home, so the same windows go dark first each night.
             float lightsAt = lived ? 0.03f + 0.97f * Pal.Unit(hash >> 8) : 2;
-            if (home.Standing == null) { _rising.Remove(i); Add(home.Place, plan, hash, plan.All, true, home.Version, lightsAt); continue; }
+            if (home.Standing == null) { _rising.Remove(i); Add(home.Place, plan, hash, plan.All, true, home.Version, lightsAt, i); continue; }
             // A day's building goes up piece after piece through the working day: what the hour has not come to yet is not there, only marked.
             int shown = home.Standing.Length - home.StillToGoUp(_hour);
             if (!_rising.TryGetValue(i, out var rising) || rising.Version != home.Version || rising.Shown != shown) _rising[i] = rising = (home.Version, shown, _kit.Lay(home.Standing, 0, shown));
@@ -196,6 +199,7 @@ public partial class Houses : Node3D
                 Plan = plan, Xf = xf, Middle = middle, Seed = Pal.Hash((uint)work.Id + 50000) % Wonk.Seeds, LightsAt = done && work.Plan is "inn" or "waystation" or "chapel" ? 0 : 2, Up = pieces, Finished = done, Version = work.Standing,
                 Triangles = done ? plan.Triangles : _kit.TrianglesOf(pieces), FarHeight = done ? Kit.AllBuilt : _kit.HeightOf(pieces),
             };
+            Hang(ref _homes[_count - 1], done ? -1 - work.Id : NoDoor);
         }
     }
 
@@ -257,6 +261,7 @@ public partial class Houses : Node3D
         redraw |= Cutaway(delta);
         if (laid || where != _camera || lens != _lens) { _camera = where; _lens = lens; redraw |= Choose(where, lens); }
         if (redraw) Draw();
+        Swing(delta, redraw);
         Solidify();
     }
 
@@ -334,7 +339,7 @@ public partial class Houses : Node3D
     {
         foreach (var batch in _whole.Values) batch.Clear();
         foreach (var batch in _far.Values) batch.Clear();
-        foreach (var batch in _pieces) batch.Clear();
+        foreach (var batch in _pieces) batch.Clear();        // the leaves of doors among them: Swing puts those back
         for (int i = 0; i < _count; i++)
         {
             ref var home = ref _homes[i];
@@ -350,7 +355,7 @@ public partial class Houses : Node3D
                 continue;
             }
             foreach (var piece in home.Up)
-                _pieces[piece.Piece].Put(home.Xf, home.Seed, plan.Size, upTo, home.LightsAt, piece.At, piece.Turn + (_kit.Pieces[piece.Piece].Spins ? Kit.Spinning : 0));
+                if (!_kit.Pieces[piece.Piece].Leaf) _pieces[piece.Piece].Put(home.Xf, home.Seed, plan.Size, upTo, home.LightsAt, piece.At, piece.Turn + (_kit.Pieces[piece.Piece].Spins ? Kit.Spinning : 0));
         }
         foreach (var batch in _whole.Values) batch.Upload();
         foreach (var batch in _far.Values) batch.Upload();
@@ -385,7 +390,7 @@ public partial class Houses : Node3D
                 float dx = home.Middle.X - feet.X, dz = home.Middle.Z - feet.Z, far = dx * dx + dz * dz;
                 if (far > SolidUntil * SolidUntil) continue;
                 _close[home.Middle] = i;
-                bool stale = !_solid.TryGetValue(home.Middle, out var have) || have.Built != home.Version;
+                bool stale = !_solid.TryGetValue(home.Middle, out var have) || have.Built != Solidity(home);
                 if (stale && far < nearest) { nearest = far; next = i; }
             }
             if (first)
@@ -397,7 +402,7 @@ public partial class Houses : Node3D
             if (next < 0) return;
             ref var build = ref _homes[next];
             if (_solid.TryGetValue(build.Middle, out var old)) Drop(old.Body);
-            _solid[build.Middle] = (Solid(build), build.Version);
+            _solid[build.Middle] = (Solid(build), Solidity(build));
         }
     }
 
@@ -417,6 +422,11 @@ public partial class Houses : Node3D
             var piece = _kit.Pieces[placed.Piece];
             if (!piece.Solid || placed.Stage == KitStage.Roof && !piece.Prop) continue;      // nobody can reach the roof, and doors swing aside
             Kit.Corners(piece.Steps ? steps : walls, piece, placed.At, placed.Turn, wonk, home.Xf);
+        }
+        if (Shut(home))
+        {
+            var along = new Basis(Vector3.Up, home.Along) * Vector3.Right; var xf = home.Xf; var middle = home.Doorway; Vector3 At(float x, float y) => xf * Kit.Bent(wonk, middle + along * x + Vector3.Up * y);
+            Barrier(walls, At(-1, 0), At(1, 0), At(1, 2.4f), At(-1, 2.4f));
         }
         var body = Kit.Touchable(walls, steps);
         AddChild(body);

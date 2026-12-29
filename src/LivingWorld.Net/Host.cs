@@ -26,7 +26,7 @@ public sealed class HostOptions
     public bool FreeBuilding;
     /// <summary>Whether there are wolves and boar in the woods. A land that had none has them from the day it is opened with this.</summary>
     public bool Wolves, Travel;
-    /// <summary>Somebody new begins as a son or daughter of thirteen in a household of the land, with what it spares them, and not as a grown stranger with a purse.</summary>
+    /// <summary>Somebody new begins as a grown son in a household of the land, with what it spares them, and not as a grown stranger with a purse.</summary>
     public bool Kin;
     /// <summary>For trying things out and for pictures: somebody new comes as a grown stranger with a bow, arrows, mail, cloth and a dose, by the post of a guard who watches a road if there is one.</summary>
     public bool Outfit;
@@ -58,6 +58,8 @@ public sealed partial class Host : IDisposable
         public required NetPeer Peer; public required int Id; public required Sealed Line;
         /// <summary>Their line is gone, and there is nobody left to tell anything.</summary>
         public bool Gone;
+        /// <summary>The open doors of the land's own buildings they were last told of.</summary>
+        public int[] DoorsTold = Array.Empty<int>();
         public Point At; public float Up, Facing; public Gait Gait; public double LowSince;
         /// <summary>How far they may still go before they have gone too fast, in metres.</summary>
         public double Leave = 4; public int Puts, Stepped; public double Says = 4, NotedAt = -99;

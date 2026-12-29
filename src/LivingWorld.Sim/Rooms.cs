@@ -18,6 +18,8 @@ public sealed class Rooms
 {
     /// <summary>Two to a bed. Seats are on benches and stools. Floor is every free patch of the ground floor, the nearest to the fire first, facing it.</summary>
     public Stand[] Beds = Array.Empty<Stand>(), Seats = Array.Empty<Stand>(), Floor = Array.Empty<Stand>();
+    /// <summary>The middle of the doorway that has a door hung in it, if there is one.</summary>
+    public Stand? Door;
     /// <summary>At the hearth with the pot, and at the bench of whatever trade is carried on here.</summary>
     public Stand? Cook, Work;
     /// <summary>Where a guest stands at the bar, facing whoever serves; and the free floor as places for small groups of two or three who stand turned to one another, group after group.</summary>
@@ -119,7 +121,7 @@ public sealed class Rooms
         Stand Move(Stand s) => s with { X = s.X + by.X, Z = s.Z + by.Z };
         rooms.Beds = rooms.Beds.Select(Move).ToArray(); rooms.Seats = rooms.Seats.Select(Move).ToArray(); rooms.Floor = rooms.Floor.Select(Move).ToArray(); rooms.Bar = rooms.Bar.Select(Move).ToArray(); rooms.Cells = rooms.Cells.Select(c => (c.X + by.X, c.Z + by.Z)).ToArray();
         rooms.Stops = rooms.Stops.Select(s => (Move(s.At), s.Pose)).ToArray(); rooms._walk = rooms._walk.Select(c => (c.X + by.X, c.Z + by.Z)).ToArray(); rooms._inner = rooms._inner.Select(c => (c.X + by.X, c.Z + by.Z, c.Along)).ToArray();
-        if (rooms.Cook is { } c) rooms.Cook = Move(c); if (rooms.Work is { } w) rooms.Work = Move(w); return rooms;
+        if (rooms.Door is { } d) rooms.Door = Move(d); if (rooms.Cook is { } c) rooms.Cook = Move(c); if (rooms.Work is { } w) rooms.Work = Move(w); return rooms;
     });
 
     /// <summary>Under canvas there is only the ground: side by side, feet to the mouth of the tent, and where there are many, a second row between the first.</summary>
@@ -138,6 +140,7 @@ public sealed class Rooms
         var rooms = new Rooms(); var beds = new List<Stand>(); var seats = new List<Stand>(); var bar = new List<Stand>(); var keep = new List<(float X, float Z)>(); Stand? warm = null; var stops = new List<(Stand, Pose)>(); var held = new List<(float X, float Z)>();
         static bool Ground(in Laid p) => p.Y < 1;
         var tables = pieces.Where(p => p.Piece == "table").ToList(); var doors = pieces.Where(p => p.Piece.Contains("_door") && (p.Piece.StartsWith("wall_") || p.Piece.StartsWith("partition_"))).ToList();
+        foreach (var d in doors) if (Ground(d) && d.Piece.StartsWith("wall_") && pieces.Any(q => q.Piece is "door_plank" or "door_barn" && Ground(q) && Math.Abs(q.X - d.X) + Math.Abs(q.Z - d.Z) < 1.2)) rooms.Door ??= new(d.X, 0, d.Z, d.Turn);
         // As a door sees a spot on its own storey: its +z is out of doors. An inner door has a room on either side.
         bool InDoorway(float x, float y, float z, float deep, bool inner)
         {
@@ -152,7 +155,7 @@ public sealed class Rooms
         for (int i = 0; i < pieces.Count; i++)
         {
             var p = pieces[i]; bool thing = i >= shell; if (!thing && !p.Piece.StartsWith("fireplace") && !p.Piece.StartsWith("stairs") && !p.Piece.StartsWith("ladder")) continue;
-            if (thing && InDoorway(p.X, p.Y, p.Z, 0.95f, false)) continue;       // the view leaves out what would stand in a doorway (Kit.InDoorway)
+            if (thing && InDoorway(p.X, p.Y, p.Z, 1.9f, false)) continue;       // the view leaves out what would stand in a doorway (Kit.InDoorway)
             if (Ground(p)) foreach (var (x, z) in Bulk(p.Piece)) { var q = At(p, new Stand(x, 0, z, 0)); keep.Add((q.X, q.Z)); }
             if (Ground(p) && thing && p.Piece is ("barrel" or "crate" or "sack" or "back_bar" or "meat_rack")) held.Add((p.X, p.Z));
             if (!Uses.TryGetValue(p.Piece, out var uses)) continue;

@@ -23,6 +23,9 @@ public sealed partial class Host
     readonly Dictionary<(long, int), ushort> _seeds = new();
     ushort SeedOf(long who, int clothes = 0) => _seeds.TryGetValue((who, clothes), out ushort s) ? s : _seeds[(who, clothes)] = Seed(who, clothes);
 
+    /// <summary>A player's own looks: the figure goes by the seed, so the first that gives a man or a woman as they are. A grown stranger is a man.</summary>
+    ushort OwnSeed(int who, Settler s) { ushort seed = SeedOf(-2L - who - (1L << 41), s.Look); while (Folk.Woman(seed) != (Realm.PersonOf(s)?.Woman ?? false)) seed++; return seed; }
+
     /// <summary>Whose hood is up in the hour on show, whatever they are about.</summary>
     readonly HashSet<int> _hoods = new(); Frame? _hoodsOf;
     /// <summary>What a player looks like with a thing in hand, to others and to themselves: dressed as one person, it is that person's figure and looks.
@@ -30,7 +33,7 @@ public sealed partial class Host
     (Figure Figure, ushort Seed) LooksOf(Guest g, Arm arm)
     {
         var me = g.Deals.Me; if (arm == Arm.None && Realm.TakenFor(me) is { } other) { ushort theirs = SeedOf(other.Id); return (Folk.Of(other.Calling == Job.Guard ? Look.Guard : Look.Commoner, other.Calling, theirs), theirs); }
-        ushort seed = SeedOf(-2L - g.Who - (1L << 41), me.Look);
+        ushort seed = OwnSeed(g.Who, me);
         return (Realm.Child(me) ? Realm.PersonOf(me)!.Woman ? Figure.Girl : Figure.Boy : arm == Arm.None && me.DressedAs != Job.None ? Folk.Of(me.DressedAs == Job.Guard ? Look.Guard : Look.Commoner, me.DressedAs, seed) : Folk.With(arm, seed), seed);
     }
 

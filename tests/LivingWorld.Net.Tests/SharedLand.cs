@@ -108,20 +108,38 @@ public class SharedLand
     }
 
     [Fact]
-    public void NobodyWalksThroughAHouseButEverybodyThroughItsDoor()
+    public void NobodyWalksThroughAHouseNorItsDoorUntilItIsOpened()
     {
-        using var host = Land(); using var a = new Visit("127.0.0.1", host.Port); Assert.True(Until(host, new[] { a }, () => a.Now != null, 40)); var one = new[] { a }; var homes = a.Now!.Homes; int tried = 0;
+        using var host = Land(); using var a = new Visit("127.0.0.1", host.Port); Assert.True(Until(host, new[] { a }, () => a.Now != null, 40)); var one = new[] { a }; var homes = a.Now!.Homes; int tried = 0, used = 0;
         for (int i = 0; i < homes.Length && tried < 6; i++)
         {
             var h = homes[i]; if (!h.Design.Drawn || h.Standing != null) continue; var laid = Architect.Draw(h.Design, out _); var door = laid.First(p => p.Piece.StartsWith("wall_") && p.Piece.Contains("_door") && Lots.FloorOf(p) == 0); double turn = h.Place.Facing + Math.PI / 2, c = Math.Cos(turn), s = Math.Sin(turn);
             Point At(double x, double z) => new(h.Place.At.X + x * c + z * s, h.Place.At.Y + x * s - z * c); double lx = Math.Sin(door.Turn * Math.PI / 180), lz = Math.Cos(door.Turn * Math.PI / 180); if (Math.Abs(lx) > 0.01) continue; tried++;
             Point Before(double off) => At(door.X, door.Z + off); int puts = host.PutBack;
-            SharedFights.Place(host, a, Before(1.2)); Until(host, one, () => Map.Distance(a.At, Before(1.2)) < 0.01); foreach (double off in new[] { 0.6, 0.0, -0.6, -1.0, -0.4, 0.4, 1.2 }) { a.Stand(Before(off), 0.16f, 0, Gait.Walk); Until(host, one, () => false, 0.12); }
+            SharedFights.Place(host, a, Before(1.2)); Until(host, one, () => Map.Distance(a.At, Before(1.2)) < 0.01);
+            a.Stand(Before(-0.6), 0.16f, 0, Gait.Walk); Assert.True(Until(host, one, () => host.PutBack == puts + 1, 2), $"through the shut door of house {i}"); puts++;
+            // Somebody may stand nearer than the door: then it is them F is for, and the door is opened behind their back.
+            SharedFights.Turn(host, a, Before(0)); a.Do("close"); Until(host, one, () => a.Stands.Prompt.Contains("open the door"), 1); if (a.Stands.Prompt.StartsWith("F  open the door")) { a.Do("use"); used++; } else ((HouseWalls)typeof(Host).GetField("_houses", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(host)!).Open.Add(i);
+            Assert.True(Until(host, one, () => a.DoorOpen(i), 3), a.Stands.Prompt); SharedFights.Place(host, a, Before(1.2)); Until(host, one, () => false, 0.1); foreach (double off in new[] { 0.6, 0.0, -0.6, -1.0, -0.4, 0.4, 1.2 }) { a.Stand(Before(off), 0.16f, 0, Gait.Walk); Until(host, one, () => false, 0.12); }
             Assert.Equal(puts, host.PutBack);       // in and out again
             var wall = laid.First(p => p.Piece.StartsWith("wall_") && !p.Piece.Contains("_door") && !p.Piece.Contains("shopfront") && Lots.FloorOf(p) == 0 && p.Turn % 180 == door.Turn % 180 && p.Z == laid.Where(q => q.Piece.StartsWith("wall_") && Lots.FloorOf(q) == 0 && q.Turn % 180 == door.Turn % 180).Min(q => q.Z));
             SharedFights.Place(host, a, At(wall.X, wall.Z - 0.7)); Until(host, one, () => Map.Distance(a.At, At(wall.X, wall.Z - 0.7)) < 0.01); a.Stand(At(wall.X, wall.Z + 0.7), 0.16f, 0, Gait.Walk); Assert.True(Until(host, one, () => host.PutBack == puts + 1, 2), $"through the back wall of house {i}");
         }
-        Assert.Equal(6, tried);
+        Assert.Equal(6, tried); Assert.True(used >= 3, $"only {used} of 6 doors were at hand");
+    }
+
+    /// <summary>By night a household that is in bars its door to strangers, who may knock or force it, and never to its own kin. At ten it shuts what was left open.</summary>
+    [Fact]
+    public void AHouseholdBarsItsDoorByNight()
+    {
+        using var host = new Host(new HostOptions { Port = 0, Years = 3, SecondsPerHour = 600, Kin = true, Opens = 11 }); using var a = new Visit("127.0.0.1", host.Port); var one = new[] { a }; Assert.True(Until(host, one, () => a.Now != null && a.Stands.Purse != "", 60)); var r = host.Realm; var me = r.Settlers[0];
+        object Of(string name) => typeof(Host).GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(host)!; var walls = (HouseWalls)Of("_houses"); var pace = (HostOptions)Of("_o");
+        int i = r.Houses.FindIndex(h => h is { Stage: House.Finished, Household: >= 0 } && r.KinOf(me)!.Id != h.Household && r.Families[h.Household] is { Gone: false }), own = r.Houses.IndexOf(r.KinOf(me)!.Home!); walls.Open.Add(i); walls.Open.Add(own);
+        pace.SecondsPerHour = 0.2; Assert.True(Until(host, one, () => a.Now!.Hour == 23, 60)); pace.SecondsPerHour = 600; Until(host, one, () => false, 1.5); Assert.DoesNotContain(i, walls.Open);
+        void At(int house) { var h = a.Now!.Homes[house]; var (x, front, _) = Architect.WayIn(h.Design); double turn = h.Place.Facing + Math.PI / 2, c = Math.Cos(turn), s = Math.Sin(turn); Point On(double z) => new(h.Place.At.X + x * c + z * s, h.Place.At.Y + x * s - z * c); a.Do("close"); SharedFights.Place(host, a, On(front + 1), On(front)); Until(host, one, () => false, 0.6); }
+        At(own); Assert.StartsWith("F  open the door", a.Stands.Prompt); At(i); Assert.Contains("barred for the night", a.Stands.Prompt);
+        a.Do("use"); bool Can(string id) => a.Page?.Lines.SelectMany(l => l.Knobs).Any(k => k.Id == id && k.Can) == true; Assert.True(Until(host, one, () => Can("knock"))); Assert.False(Can($"forcedoor:{i}")); Assert.DoesNotContain(i, walls.Open);
+        me.Take(Ware.Tool, 1); Assert.True(Until(host, one, () => Can($"forcedoor:{i}"))); a.Do($"forcedoor:{i}"); Assert.True(Until(host, one, () => a.DoorOpen(i), 3)); var wrong = Assert.Single(r.Wrongs); Assert.Equal((CrimeKind.BreakingIn, r.Houses[i].Household), (wrong.Kind, wrong.Family));
     }
 
     [Fact]

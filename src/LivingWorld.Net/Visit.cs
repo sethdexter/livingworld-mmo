@@ -55,6 +55,11 @@ public sealed class Visit : IDisposable
     readonly Dictionary<(Lot Lot, Laid Piece), DoorIs> _doors = new();
     /// <summary>How a door of a house in <see cref="Built"/> is to us.</summary>
     public DoorIs Door(Lot lot, Laid piece) => _doors.GetValueOrDefault((lot, piece));
+    readonly HashSet<int> _open = new();
+    /// <summary>Where a door was last opened or shut near us. The number goes up each time.</summary>
+    public Point? DoorMoved { get; private set; } public int DoorsMoved { get; private set; }
+    /// <summary>Whether the door of one of the land's own buildings stands open: a home by its place in <see cref="Frame.Homes"/>, whatever was put up together by -1 less its number.</summary>
+    public bool DoorOpen(int building) => _open.Contains(building);
     /// <summary>The number of our own yard.</summary>
     public int Who { get; private set; } = -1;
     /// <summary>The land's answer to whether a spot may be built on: where, why not, or nothing, and what the village wants for the square by the day.</summary>
@@ -183,8 +188,12 @@ public sealed class Visit : IDisposable
             case Tells.Body: Body = new(from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetFloat()); BodyTold?.Invoke(); return;
             case Tells.Blow: Felt?.Invoke((Blow)from.GetByte()); return;
             case Tells.Built:
-                using (var lots = new BinaryReader(Protocol.Open(from.GetRemainingBytesMemory()))) for (int i = lots.ReadInt32(); i > 0; i--) { var (yard, may, lot, doors) = Yards.Read(lots); if (_built.TryGetValue((yard, lot.X, lot.Z), out var was)) foreach (var k in _doors.Keys.Where(k => k.Lot == was.Lot).ToList()) _doors.Remove(k); foreach (var d in doors) _doors[(lot, d.Piece)] = d.Is; if (lot.Pieces.Count == 0) _built.Remove((yard, lot.X, lot.Z)); else _built[(yard, lot.X, lot.Z)] = (may, lot); }
+                using (var lots = new BinaryReader(Protocol.Open(from.GetRemainingBytesMemory()))) for (int i = lots.ReadInt32(); i > 0; i--) { var (yard, may, lot, doors) = Yards.Read(lots); if (_built.TryGetValue((yard, lot.X, lot.Z), out var was)) { if (lot.Pieces.Any(p => Yards.IsDoor(p) && was.Lot.Pieces.Contains(p) && (Door(was.Lot, p) == DoorIs.Open) != doors.Contains((p, DoorIs.Open)))) { DoorMoved = new(lot.X, -lot.Z); DoorsMoved++; } foreach (var k in _doors.Keys.Where(k => k.Lot == was.Lot).ToList()) _doors.Remove(k); } foreach (var d in doors) _doors[(lot, d.Piece)] = d.Is; if (lot.Pieces.Count == 0) _built.Remove((yard, lot.X, lot.Z)); else _built[(yard, lot.X, lot.Z)] = (may, lot); }
                 BuiltVersion++; return;
+            case Tells.Doors:
+                var stood = _open.ToHashSet(); _open.Clear(); while (from.AvailableBytes >= 4) _open.Add(from.GetInt()); stood.SymmetricExceptWith(_open);
+                foreach (int k in stood) if ((k < 0 ? Now?.Works.Where(w => w.Id == -1 - k).Select(w => (Point?)w.Place.At).FirstOrDefault() : k < Now?.Homes.Length ? Now.Homes[k].Place.At : null) is { } of && Map.Distance(of, At) < 25) { DoorMoved = of; DoorsMoved++; break; }
+                return;
             case Tells.Site: Site?.Invoke(from.GetFloat(), from.GetFloat(), from.GetString(), from.GetFloat()); return;
             case Tells.Word: Told?.Invoke(from.GetString()); return;
             case Tells.Heard: int who = from.GetInt(); if (from.GetBool()) who = 0; else if (who == 0) who = -1; int loud = from.GetByte(); string heard = from.GetString(Protocol.SayAtMost * 2); Said?.Invoke(who, heard); Spoke?.Invoke(who, loud, heard); return;

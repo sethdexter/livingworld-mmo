@@ -15,15 +15,15 @@ sealed class Yard
     public bool Lets(int who) => who == Keeper || Helpers.Contains(who);
 }
 
-/// <summary>How a door in a player's house is to somebody: it opens to them, it is locked against them, or it has been broken in.</summary>
-public enum DoorIs : byte { Opens, Barred, Broken }
+/// <summary>How a door in a player's house is to somebody: shut but it opens to them, locked against them, broken in, or standing open.</summary>
+public enum DoorIs : byte { Opens, Barred, Broken, Open }
 
 /// <summary>A wall somebody has built, where it really stands once its house has bent. On the map, with the heights it stands between.</summary>
 sealed record BuiltWall(Lot? Lot, Point A, Point B, double Bottom, double Top)
 {
-    /// <summary>For a door, the spot on the map the land knows it by. It stops only those it is locked against.</summary>
+    /// <summary>For a door, the spot on the map the land knows it by. Shut, it stops everybody.</summary>
     public Point? Door;
-    /// <summary>True for the bit of a side wall that gives way beside an open doorway, and must not beside a locked one.</summary>
+    /// <summary>True for the bit of a side wall that gives way beside an open doorway, and must not beside a shut one.</summary>
     public bool Beside;
     /// <summary>Which side of it a spot is on: above nought, below it, or on it.</summary>
     public double Side(Point p) => (B.X - A.X) * (p.Y - A.Y) - (B.Y - A.Y) * (p.X - A.X);
@@ -61,7 +61,7 @@ sealed class Yards
     /// <summary>Goes up with every change, to what stands or to who may build.</summary>
     public int Version;
     readonly Dictionary<int, Yard> _all = new(); readonly Dictionary<Lot, List<BuiltWall>> _ofLot = new(); readonly Dictionary<Lot, List<(Laid Piece, BuiltWall Wall)>> _doors = new();
-    /// <summary>Whether a door is locked against somebody who comes from a spot. With nobody named, whether it is locked at all. The land knows; until it is asked, every door opens.</summary>
+    /// <summary>Whether a door is shut to somebody who comes from a spot. The land knows; until it is asked, every door stands open.</summary>
     public Func<BuiltWall, Point, int, bool> Bars = (_, _, _) => false;
     readonly Dictionary<(int, int), List<BuiltWall>> _walls = new();
     public IEnumerable<Yard> All => _all.Values;
@@ -109,7 +109,7 @@ sealed class Yards
     public static bool IsDoor(in Laid p) => Lots.FloorOf(p) == 0 && p.Piece.Contains("_door") && !p.Piece.StartsWith("partition") && Lots.PartOf(p.Piece) is { Role: Role.Wall, Fit: Fit.Edge };
     public IReadOnlyList<(Laid Piece, BuiltWall Wall)> DoorsOf(Lot lot) => _doors.TryGetValue(lot, out var some) ? some : Array.Empty<(Laid, BuiltWall)>();
     /// <summary>A wall's two ends on its lot's straight plan.</summary>
-    static (Vector2 A, Vector2 B) Line(in Laid p)
+    internal static (Vector2 A, Vector2 B) Line(in Laid p)
     {
         float t = p.Turn * MathF.PI / 180, c = MathF.Cos(t), s = MathF.Sin(t); var half = Lots.PartOf(p.Piece)!.Fit == Fit.Diagonal ? new Vector2(c - s, -s - c) : new Vector2(c, -s); var at = new Vector2(p.X, p.Z); return (at - half, at + half);
     }
@@ -117,11 +117,12 @@ sealed class Yards
 
     /// <summary>Whether a wall stands between two spots for somebody whose feet are so high up.</summary>
     /// <param name="over">True for what goes over a fence: a blow, or a troll.</param>
-    /// <param name="who">Whose feet they are: a locked door opens to some. Nobody's, for a blow or a hand held out.</param>
-    public bool Between(Point a, Point b, double up, bool over, int who = -1)
+    /// <param name="who">Whose feet they are. Nobody's, for a blow or a hand held out.</param>
+    /// <param name="bars">Which doors stop them, if not all that are shut.</param>
+    public bool Between(Point a, Point b, double up, bool over, int who = -1, Func<BuiltWall, Point, int, bool>? bars = null)
     {
-        if (_walls.Count == 0) return false; int x0 = (int)Math.Floor((Math.Min(a.X, b.X) - 2) / Square), x1 = (int)Math.Floor((Math.Max(a.X, b.X) + 2) / Square), y0 = (int)Math.Floor((Math.Min(a.Y, b.Y) - 2) / Square), y1 = (int)Math.Floor((Math.Max(a.Y, b.Y) + 2) / Square);
-        for (int x = x0; x <= x1; x++) for (int y = y0; y <= y1; y++) if (_walls.TryGetValue((x, y), out var here)) foreach (var w in here) if (w.Stops(a, b, up, over) && (w.Door == null || Bars(w, a, who))) return true;
+        bars ??= Bars;         if (_walls.Count == 0) return false; int x0 = (int)Math.Floor((Math.Min(a.X, b.X) - 2) / Square), x1 = (int)Math.Floor((Math.Max(a.X, b.X) + 2) / Square), y0 = (int)Math.Floor((Math.Min(a.Y, b.Y) - 2) / Square), y1 = (int)Math.Floor((Math.Max(a.Y, b.Y) + 2) / Square);
+        for (int x = x0; x <= x1; x++) for (int y = y0; y <= y1; y++) if (_walls.TryGetValue((x, y), out var here)) foreach (var w in here) if (w.Stops(a, b, up, over) && (w.Door == null || bars(w, a, who))) return true;
         return false;
     }
     /// <summary>Whether a piece put up here would go through somebody who stands there.</summary>

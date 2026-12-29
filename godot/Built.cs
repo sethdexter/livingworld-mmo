@@ -73,6 +73,8 @@ public partial class Built : Node3D
         public Node3D? Body;
         public int SolidVersion = -1;
         public float Cut = Kit.AllBuilt, CutGoal = Kit.AllBuilt;
+        /// <summary>The doors at ground level, and how far each stands open just now, from 0 to 1.</summary>
+        public readonly List<Laid> Doors = new(); public readonly Dictionary<Laid, float> Swung = new();
     }
     readonly Dictionary<Lot, Shown> _shown = new();
     readonly List<Lot> _gone = new();
@@ -277,8 +279,10 @@ public partial class Built : Node3D
         // Lots that are gone take their walls with them.
         _gone.Clear();
         foreach (var lot in _shown.Keys) if (!Lots.All.Contains(lot) && !Common.All.Contains(lot)) _gone.Add(lot);
+        _ajar.Clear();
         foreach (var lot in _gone)
         {
+            foreach (var (door, open) in _shown[lot].Swung) _ajar[(lot.X, lot.Z, door)] = open;
             if (_shown[lot].Body is { } body) { Ladders?.Drop(body); RemoveChild(body); body.QueueFree(); }
             _shown.Remove(lot);
         }
@@ -291,10 +295,13 @@ public partial class Built : Node3D
                 {
                     if (shown.Body is { } old) { Ladders?.Drop(old); RemoveChild(old); old.QueueFree(); }
                     shown.Body = Solid(lot);
-                    shown.SolidVersion = lot.Version;
+                    shown.SolidVersion = lot.Version; shown.Doors.Clear(); shown.Doors.AddRange(lot.Pieces.Where(IsDoor));
+                    // A lot comes anew with every change to it: its doors swing on from where they stood.
+                    foreach (var door in shown.Doors) shown.Swung[door] = _ajar.Remove((lot.X, lot.Z, door), out float had) ? had : Goal(lot, door);
                 }
                 if (shown.Body != null && lots == Lots) solid++;
                 redraw |= Cutaway(lot, shown, feet, delta);
+                foreach (var door in shown.Doors) { float was = shown.Swung[door], now = Mathf.MoveToward(was, Goal(lot, door), delta * Houses.Swings); if (now != was) { shown.Swung[door] = now; redraw = true; } }
             }
         SolidCount = solid;
         if (redraw) Draw();
@@ -365,14 +372,14 @@ public partial class Built : Node3D
                 int id = _kit.PieceId(p.Piece);
                 Batch(id).Put(xf, seed, BendSize, cut, LightsAt, at, turn + (_kit.Pieces[id].Spins ? Kit.Spinning : 0));
                 var door = Yields(lot, p); if (door == LivingWorld.Net.DoorIs.Broken) continue;       // the leaf is gone
-                bool shut = door == LivingWorld.Net.DoorIs.Barred;
-                if (LeafOf(p, at, turn) is { } leaf) Batch(_doorLeaf).Put(xf, seed, BendSize, cut, LightsAt, leaf.At, shut ? turn : leaf.Turn);
+                float turned = Mathf.DegToRad(shown != null && shown.Swung.TryGetValue(p, out float open) ? open * Houses.Wide : 35);
+                if (LeafOf(p, at, turn) is { } leaf) Batch(_doorLeaf).Put(xf, seed, BendSize, cut, LightsAt, leaf.At, turn - turned);
                 else if (_barnLeaf >= 0 && p.Piece.StartsWith("wall_") && p.Piece.EndsWith("_door_wide"))
                 {
                     // A wide doorway has two leaves, each standing open on its own side, as the kit's barn has them.
                     var facing = new Basis(Vector3.Up, turn);
-                    Batch(_barnLeaf).Put(xf, seed, BendSize, cut, LightsAt, at + facing * new Vector3(-0.9f, 0, 0), shut ? turn : turn - Mathf.DegToRad(50));
-                    Batch(_barnLeaf).Put(xf, seed, BendSize, cut, LightsAt, at + facing * new Vector3(0.9f, 0, 0), turn + Mathf.DegToRad(shut ? 180 : 230));
+                    Batch(_barnLeaf).Put(xf, seed, BendSize, cut, LightsAt, at + facing * new Vector3(-0.9f, 0, 0), turn - turned);
+                    Batch(_barnLeaf).Put(xf, seed, BendSize, cut, LightsAt, at + facing * new Vector3(0.9f, 0, 0), turn + Mathf.Pi + turned);
                 }
             }
         }
@@ -381,13 +388,19 @@ public partial class Built : Node3D
 
     KitBatch Batch(int piece) => _batches[piece] ??= new KitBatch(this, _kit.Pieces[piece].Mesh, DrawnWithin);
 
-    /// <summary>A wall with a doorway gets its door, hung on the left of the opening and standing a little open.</summary>
+    /// <summary>A wall with a doorway gets its door, hung on the left of the opening. This is how it is hung when it is shut.</summary>
     (Vector3 At, float Turn)? LeafOf(in Laid p, Vector3 at, float turn)
     {
         if (_doorLeaf < 0 || !p.Piece.StartsWith("wall_") || !(p.Piece.EndsWith("_door") || p.Piece.EndsWith("_door_porch"))) return null;
-        return (at + new Basis(Vector3.Up, turn) * new Vector3(-0.5f, 0, 0), turn - Mathf.DegToRad(35));
+        return (at + new Basis(Vector3.Up, turn) * new Vector3(-0.5f, 0, 0), turn);
     }
 
+    /// <summary>What was standing how far open in lots that have just gone, for the same lot come anew.</summary>
+    readonly Dictionary<(int, int, Laid), float> _ajar = new();
+    /// <summary>A door at ground level, as the land counts them (Realm.DoorsIn): one that is opened and shut.</summary>
+    static bool IsDoor(Laid p) => Lots.FloorOf(p) == 0 && p.Piece.Contains("_door") && !p.Piece.StartsWith("partition") && Lots.PartOf(p.Piece) is { Role: Role.Wall, Fit: Fit.Edge };
+    /// <summary>How far a door should stand open: as whoever used it last left it, and for whoever of the land walks through. Played alone they all stand ajar.</summary>
+    float Goal(Lot lot, Laid door) => DoorIs == null ? 35 / Houses.Wide : Yields(lot, door) == LivingWorld.Net.DoorIs.Open || _houses.Passes(new(lot.X + door.X, 0, lot.Z + door.Z)) ? 1 : 0;
     LivingWorld.Net.DoorIs Yields(Lot lot, in Laid p) => DoorIs != null && p.Piece.Contains("_door") ? DoorIs(lot, p) : LivingWorld.Net.DoorIs.Opens;
 
     /// <summary>Walls, floors and furniture to bump into and stairs to climb, bent as the lot is drawn.</summary>
@@ -402,11 +415,11 @@ public partial class Built : Node3D
             if (!_kit.Has(p.Piece)) continue;
             var piece = _kit.Pieces[_kit.PieceId(p.Piece)];
             if (piece.Ladder) ladders.Add(Kit.Climb(piece, new Vector3(p.X, p.Y, p.Z), Mathf.DegToRad(p.Turn), wonk, xf));
-            if (Yields(lot, p) == LivingWorld.Net.DoorIs.Barred)
+            if (DoorIs != null && IsDoor(p) && Yields(lot, p) is LivingWorld.Net.DoorIs.Opens or LivingWorld.Net.DoorIs.Barred)
             {
-                // A door that does not open to us is a wall from post to post, to be bumped into from either side.
+                // A door that is shut is a wall from post to post, to be bumped into from either side.
                 var facing = new Basis(Vector3.Up, Mathf.DegToRad(p.Turn)); var middle = new Vector3(p.X, p.Y, p.Z); Vector3 At(float x, float y) => Real(lot, middle + facing * new Vector3(x, y, 0));
-                Vector3 a = At(-1, 0), b = At(1, 0), c = At(1, 2.4f), d = At(-1, 2.4f); walls.AddRange(new[] { a, b, c, a, c, d, a, c, b, a, d, c });
+                Houses.Barrier(walls, At(-1, 0), At(1, 0), At(1, 2.4f), At(-1, 2.4f));
             }
             if (!piece.Solid) continue;
             Kit.Corners(piece.Steps ? steps : walls, piece, new Vector3(p.X, p.Y, p.Z), Mathf.DegToRad(p.Turn), wonk, xf);

@@ -39,6 +39,7 @@ public sealed partial class Host
             else if (_o.Camps) { who = Realm.Settle(NewcomersCoins); who.Take(Ware.Cloth, Realm.ClothForATent); who.Take(Ware.Log, Realm.PolesForATent); Realm.Hurt(who, 30); at = _camp is { } first ? new Point(first.X + 3, first.Y - 3) : (_camp = Camping(who)).Value; }
             else if (_o.Kin && Realm.SettleAsChild() is { } born) { who = born; at = Clear(Realm.HomeOf(Realm.KinOf(born)!)); }
             else { who = Realm.Settle(_o.Kin ? 0 : NewcomersCoins); at = Arrival(); }
+            Realm.GrowUp(who);
             // They wake where their body lies, which may not be where they lay down, and hear what befell it.
             if (who.LiesAt is { } lay) at = lay; woke = Realm.Wake(who); _abed.Remove(who);
             // Away long enough, they got up and lived on with their household: they are taken up where the day has them.
@@ -46,7 +47,7 @@ public sealed partial class Host
             who.Lodges = false; who.ComeRound();       // if they left while they lay there
         }
         int self = Realm.Settlers.ToList().IndexOf(who); var guest = new Guest { Peer = peer, Line = _knocked[peer].Line!, Id = id, Who = self, At = at, Secret = secret, Deals = new Dealings(_frames, who) { Yards = _yards, Who = self }, Brawl = new Brawl { Fray = new Fray(who) { Winds = true }, Roped = roped, HeldUntil = stocks > 0 ? _time + stocks : 0 } };
-        guest.Deals.Roams = RoamsAt; guest.Deals.ShutIn = () => ShutIn(guest); guest.Deals.ClimbOut = () => ClimbOut(guest); guest.Deals.Demand = id => Demand(guest, id);
+        guest.Deals.Houses = _houses; guest.Deals.DoorOpens = d => OpensNow(guest, d); guest.Deals.Swung = () => _yardsAt = 0; guest.Deals.Roams = RoamsAt; guest.Deals.ShutIn = () => ShutIn(guest); guest.Deals.ClimbOut = () => ClimbOut(guest); guest.Deals.Demand = id => Demand(guest, id);
         guest.Deals.Free = _o.FreeBuilding; guest.Deals.Standing = (p, yard) => YardFor(guest, yard) is var y && y.Lots.Refusal(Aimed(y, p)) != null; guest.Deals.PutUp = (p, yard) => PutUp(guest, YardFor(guest, yard), new(Hand.Put, yard, Array.IndexOf(Yards.Names, p.Piece), p.X, p.Z, p.Floor, p.Turns));
         guest.Deals.Stirred = sleeper => Stirs(guest, sleeper); guest.Deals.Finishes = victim => Finish(guest, victim); guest.Deals.Binds = victim => Ties(guest, victim); guest.Deals.Frees = id => CutsLoose(guest, id); guest.Deals.TellsThem = (who, text) => _guests.Values.FirstOrDefault(o => o.Deals.Me == who)?.Deals.Say(text); if (woke != "") guest.Deals.Say(woke); return guest;
     }
