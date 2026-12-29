@@ -62,7 +62,7 @@ public sealed partial class Realm
     {
         foreach (var f in Families) { f.Drawn = 0; f.Drove = -1; } foreach (var c in Commons) if (c.Today.Count > 0) { c.Ploughs += 0.4 * (c.Today.Count - c.Ploughs); c.Today.Clear(); }
         // What was lent to a played person this morning, or went before their own plough, is not there for others.
-        foreach (var h in _holdings) { h.Word = ""; h.Books.Drawn = h.Keeper.WorkedOn == Day ? Strong(h.Books) * h.Keeper.Worked : 0; h.Books.Drove = -1; if (h.LentOn == Day) foreach (int i in h.Lenders) Families[i].Drawn = Strong(Families[i]); }
+        foreach (var h in _holdings) { h.Word = ""; h.Books.Drawn = h.Keeper.WorkedOn == Day ? Strong(h.Books) * Math.Min(1, h.Keeper.Worked + h.Keeper.EasedToday) : 0; h.Books.Drove = -1; if (h.LentOn == Day) foreach (int i in h.Lenders) Families[i].Drawn = Strong(Families[i]); }
     }
     static double PloughPace(double oxen) => BySpade + EachOx * Math.Min(FullTeam, oxen);
 

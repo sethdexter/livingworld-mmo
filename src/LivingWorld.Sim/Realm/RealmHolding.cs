@@ -192,7 +192,7 @@ public sealed partial class Realm
     public Spell TillHere(Settler who, Point at)
     {
         if (StripAt(at) is not { } x || x.Holder is not { } h || h.Keeper != who) return new(false, "This is not your land."); var f = h.Books;
-        if (who.DayLeft(Day) < 0.01) return new(false, "You have done a day's work. Your back will have no more of it.");
+        if (who.DayLeft(Day) < 0.01) return new(false, "You have done a day's work. Your back will have no more of it until you have slept.");
         if (x.Rough > 0) { Grub(x, Strength(who), f); return new(true, x.Rough > 0 ? $"Trees and stumps come out. {Days(x.Rough)} more." : "The last stump is out. The wood lies on your heap."); }
         if (Season == 0)
         {

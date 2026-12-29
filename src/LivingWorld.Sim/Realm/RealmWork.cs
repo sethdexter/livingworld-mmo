@@ -192,9 +192,25 @@ public sealed partial class Realm
 
     // ---- the fields ----
 
+    /// <summary>How long whoever lies down at noon sleeps, in hours.</summary>
+    public const double NapHours = 2;
+    /// <summary>
+    /// At the plough and at the harvest the diligent who have more before them than a day's work sleep at noon and work on after it, for what sleep gives
+    /// back of the day to anybody: more in their own bed, if it is near enough, than on the ground by the field. It does nothing for the hungry.
+    /// </summary>
+    // shortcut: only on their own fields; let the other trades and hired hands do it when their days have a length to run out of.
+    double Nap(Soul p, Family f, double hand)
+    {
+        if (Season is not (0 or 2) || f.Hunger > 0.15 || p.Nature.Diligent < 0.5) return 0; double wants = 0; Croft? on = null;
+        foreach (var x in f.Fields) { double days = x.Size * (Season == 0 ? x.Tired ? 0 : (1 - x.Sown) * Croft.SowDays / PloughPace(Strong(f)) : x.Sown > 0 ? (1 - x.Reaped) * Croft.ReapDays : 0); if (days > 0) { wants += days; on ??= x; } }
+        if (on == null || wants <= hand) return 0;
+        bool abed = Roofed(f) && Map.Distance(on.At, HomeOf(f)) < 0.06 * Walk && !WithoutABed(f).Contains(p.Id); if (!abed && Sky.At(Options.Seed, on.At, Day * 24.0 + 13).Rain > 0.1) return 0;      // nobody lies down in the rain
+        p.NapOn = Day; p.NapAbed = abed; return NapHours * (p.NapAbed ? BedEasesAnHour : RoughEasesAnHour);
+    }
+
     bool Farm(Soul p, Family f, Settlement s)
     {
-        double left = Hand(p, f, Job.Farmer, true) * (1 - Stormed(s.Centre)), whole = left; Croft? last = null; bool pinched = Larder(f) < Eats(f) * 40;
+        double left = Hand(p, f, Job.Farmer, true) * (1 - Stormed(s.Centre)); left *= 1 + Nap(p, f, left); double whole = left; Croft? last = null; bool pinched = Larder(f) < Eats(f) * 40;
         // Strips are small, and a day's work may run over two or three of them.
         for (int n = 0; n < 4 && left > whole * 0.1; n++)
         {

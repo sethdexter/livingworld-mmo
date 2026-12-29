@@ -126,6 +126,7 @@ public class Inns
                 // Whoever is sick may be tended that day, which mends more than any bed: only the hale show what the night did.
                 var before = new Dictionary<int, double>(); foreach (var f in r.Families) if (!f.Gone && f.Trip is { } t && !r.Souls[t.Who].Sick) before[t.Who] = r.Souls[t.Who].Health;
                 var size = r.Families.Where(f => !f.Gone).ToDictionary(f => f.Id, f => f.Members.Count);       // orphans or a wedding can fill a house the same night
+                var kept = r.Souls.Where(k => k.Calling == Job.Innkeeper).Select(k => k.Id).ToHashSet();       // a turn at the watch that ends that night makes a guard an innkeeper again
                 r.StepDay(); if (r.CountCoins() != r.CoinsBrought) say.Add($"seed {seed}, day {r.Day}: {r.CountCoins() - r.CoinsBrought} coins made out of nothing");
                 var guests = new Dictionary<int, int>();
                 foreach (var f in r.Families)
@@ -136,7 +137,7 @@ public class Inns
                     seenHousehold++; var host = r.Families[t.Host]; if (host.Gone || host.Home == null) continue;       // the household that took them in died out or left its house that same night
                     guests[t.Host] = guests.GetValueOrDefault(t.Host) + 1;
                     if (host.Gone || host.Id == f.Id || host.Place != village.Id || !Realm.Roofed(host)) say.Add($"seed {seed}, day {r.Day}: {p.Name} is said to sleep with a household that is not one of {village.Name}'s under a roof");
-                    if (host.Members.Any(i => r.Souls[i].Calling == Job.Innkeeper)) say.Add($"seed {seed}, day {r.Day}: {p.Name} sleeps at an innkeeper's as if it were anybody's house");
+                    if (host.Members.Any(i => r.Souls[i].Calling == Job.Innkeeper && kept.Contains(i))) say.Add($"seed {seed}, day {r.Day}: {p.Name} sleeps at an innkeeper's as if it were anybody's house");
                 }
                 // Nobody lets a bed they have not got (a child born that night may have taken one since).
                 foreach (var (h, n) in guests) { var host = r.Families[h]; if (n > host.Home!.Design.Beds * 2 - Math.Min(host.Members.Count, size.GetValueOrDefault(h, host.Members.Count)) + 1) say.Add($"seed {seed}, day {r.Day}: {n} off the road sleep with a household of {host.Members.Count} that has {host.Home.Design.Beds * 2} places"); }

@@ -26,6 +26,8 @@ public sealed partial class Soul
     internal int Called;
     /// <summary>How long and how badly they have felt that something else would suit them better.</summary>
     internal double Restive;
+    /// <summary>The last day they lay down at noon to get more out of it, and whether in a bed or on the ground by their work.</summary>
+    public int NapOn { get; internal set; } = -1; public bool NapAbed { get; internal set; }
     /// <summary>What work for others has lately brought them in a day, how much of the time they are asked, what for, and whom they worked for last.</summary>
     public float Share => Asked;
     internal double Hire; internal float Asked; internal Chore Known; internal Job KnownTrade; internal int Taken = -1, LastFor = -1; public int For = -1;

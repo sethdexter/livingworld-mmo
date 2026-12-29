@@ -120,7 +120,7 @@ public class Guests
         long had = guest.Coins; till = h.Till; chest = place.Treasury; Assert.True(r.TakeLetBed(guest, patch[0], price)); Assert.True(r.LetBed(who, patch[0], false)); Assert.Equal(had, guest.Coins); Assert.Equal(till, h.Till); Assert.Equal(chest, place.Treasury);
         Assert.Null(r.LetBedAt(guest, patch[0])); Assert.Equal(r.CoinsBrought, r.CountCoins());
         // With the box emptied the keeper makes it good out of their own purse; the bed taken apart, the same.
-        Assert.True(r.TakeLetBed(guest, patch[2], price)); r.MoveTakings(who, patch[2], -h.Till); long purse = who.Coins; Assert.True(r.BreakUpBed(who, patch[2])); Assert.Equal(had, guest.Coins); Assert.Equal(purse - (price - dues), who.Coins); Assert.Equal(r.CoinsBrought, r.CountCoins());
+        dues = (long)(price * place.Dues); Assert.True(r.TakeLetBed(guest, patch[2], price)); r.MoveTakings(who, patch[2], -h.Till); long purse = who.Coins; Assert.True(r.BreakUpBed(who, patch[2])); Assert.Equal(had, guest.Coins); Assert.Equal(purse - (price - dues), who.Coins); Assert.Equal(r.CoinsBrought, r.CountCoins());
         // Paid for and slept elsewhere: the coin is the keeper's, and the night is whatever it was out there.
         Assert.True(r.TakeLetBed(guest, patch[6], price)); r.Drink(guest, new Point(patch[6].X + 300, patch[6].Y)); Days(r, who, patch[4], 1); Assert.NotEqual(Night.Bed, guest.Slept); Assert.Equal(-1, guest.SleptUnder); Assert.Equal(had - price, guest.Coins);
         // Away from the game after paying: they are taken to have slept there.
