@@ -46,6 +46,6 @@ void fragment() {
 	float grey = dot(c, vec3(0.3, 0.5, 0.2)); c = mix(c, grey * vec3(1.5, 1.2, 0.65), sky_on.z * 0.6) * (1.0 - 0.25 * sky_on.x); c = mix(c, vec3(0.62, 0.68, 0.74), sky_on.y * 0.4);
 	ALBEDO = c * (1.0 - ember);
 	ROUGHNESS = rough;
-	SPECULAR = 0.35;
+	SPECULAR = 0.0;
 	EMISSION = c * glow + ember_color * ember * 3.0;
 }

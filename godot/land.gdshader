@@ -122,5 +122,5 @@ void fragment() {
 	if (eyes.w > 0.0) col = max(col, vec3(0.0)) + vec3(0.055, 0.07, 0.065) * (0.6 + 0.8 * tuft) * eyes.w * smoothstep(24.0, 5.0, distance(world.xz, eyes.xz)) * (1.0 - road);
 	ALBEDO = col;
 	ROUGHNESS = mix(0.96 - 0.35 * sky_on.x, 0.25, max(water, puddle));
-	SPECULAR = mix(0.2, 0.6, water);
+	SPECULAR = 0.6 * max(water, puddle);
 }

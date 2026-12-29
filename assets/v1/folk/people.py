@@ -1,7 +1,7 @@
 # Everybody in the game, sculpted and painted in the manner of our townsperson painting.
 #   python3 people.py <out dir> [kinds to make again, or "all"]     (a part made before is kept in $FOLK_CACHE, default /tmp/folk_cache)
 import sys, os, time, pickle, inspect; from shapes import *
-METAL=lambda **k: Mat('leather',**{**dict(k=.5,edge=.9,dab=.016,mottle=.2,cols=((24,24,28),(66,66,70),(128,128,126))),**k})
+METAL=lambda **k: Mat('leather',**{**dict(k=.5,edge=.9,dab=.016,mottle=.2,cols=((24,24,28),(66,66,70),(108,108,106))),**k})
 STRAW=lambda **k: Mat('linen',**{**dict(k=.6,edge=.6,dab=.014,cols=((54,36,18),(150,116,60),(212,176,104))),**k})
 WOOD=lambda **k: Mat('leather',**{**dict(k=.9,edge=.6,dab=.014,cols=((30,19,12),(98,68,44),(156,116,78))),**k})
 FUR=lambda **k: Mat('wool',**{**dict(edge=.7,dab=.012,cols=((22,17,15),(74,58,46),(138,114,90))),**k})
@@ -167,11 +167,11 @@ def woman_body(sp):
         return C
     return Part('body',(-.56,.04,-.52),(.56,1.5,.50),.0105,2000,L,paint),Part('trim',(-.55,.55,-.30),(.55,1.42,.60),.0050,460,trim)
 # ---- armour: a quilted jack (1), a mail shirt (2) and a coat of plates (3), worn in place of the clothes, with the wearer's own face, legs and colours
-STEEL=lambda **k: METAL(**{**dict(cols=((22,22,26),(60,61,65),(118,118,115)),edge=1.0),**k}); RINGS=lambda: METAL(cols=((14,14,17),(56,57,61),(116,116,114)),edge=.35,k=.3,dab=.010)
+STEEL=lambda **k: METAL(**{**dict(cols=((22,22,26),(60,61,65),(98,98,97)),edge=1.0),**k}); RINGS=lambda: METAL(cols=((14,14,17),(56,57,61),(92,92,92)),edge=.35,k=.3,dab=.010)
 WEARERS=('townsman','townsman_2','townsman_3','courier','townswoman','townswoman_2','townswoman_3','child_boy','child_girl')
 quilt=lambda n,row=0.: (lambda P,th: .013*(1-np.abs(np.sin(th*n)))**3+(.010*(1-np.abs(np.sin(P[:,1]*row)))**3 if row else 0))     # stitched channels
 def rings(P,C,on,th):                                                 # rows of rings, each row half a ring aside of the one above
-    y=P[:,1]/.0165; k=np.floor(y); u=th/.0190+.5*(k%2); a=((u%1)-.5)/.5; b=((y%1)-.5)/.5; q=np.sqrt(a*a+b*b); v=np.clip(.42+1.05*np.exp(-((q-.72)/.24)**2)*(.75+.35*b),0,1.6); C=C.copy(); C[on]*=v[on,None]; return C
+    y=P[:,1]/.046; k=np.floor(y); u=th/.052+.5*(k%2); a=((u%1)-.5)/.5; b=((y%1)-.5)/.5; q=np.sqrt(a*a+b*b); v=np.clip(.42+1.05*np.exp(-((q-.72)/.24)**2)*(.75+.35*b),0,1.6); C=C.copy(); C[on]*=v[on,None]; return C
 def plates(ys,src,out,cut,s=0):                                         # overlapping lames about the body
     def f(P):
         d=[smax(.007,np.abs(lathe(P,src)-out-.016*(i%2)-.22*(y+h-P[:,1])*.5)-.013,np.abs(P[:,1]-y)-h) for i,(y,h) in enumerate(ys)]; return np.maximum(np.min(d,0),cut(P)) if cut else np.min(d,0)
@@ -261,7 +261,7 @@ def limbset(sp,woman):                                                  # shared
 def limbparts(key):
     kind,m,r=key; M=dict(dye=DYE,linen=LINEN,grey=GREY,brown=BROWN,green=GREEN,blue=BLUE)[m]()
     L=limbs(M,M,6 if m in('linen','green') else 11,r); return L[{'arm':0,'fore':1,'leg':2,'shin':3}[kind]]
-DENS=dict(body=225,head=330,trim=300,arm=230,fore=330,leg=200,shin=290,tool=230,hood=260)
+DENS=dict(body=112,head=180,trim=150,arm=115,fore=150,leg=100,shin=130,tool=120,hood=120)      # points of paint to a metre: low on purpose
 FARTRIS=dict(body=400,head=330,trim=70,arm=40,fore=80,leg=30,shin=70,tool=50,hood=120)
 def jobs():
     J={}
@@ -281,7 +281,7 @@ def jobs():
 T0=time.time(); CACHE=os.environ.get('FOLK_CACHE','/tmp/folk_cache'); _J={}
 def part_kind(j): a,b=j.split('/'); return b.split('_')[0] if a=='limb' else 'tool' if a=='tool' else b
 def work(a):
-    j,far=a; p=_J[j](); k=part_kind(j); p.step*=1.25 if far else 1; d=make(p,(260 if 'plateshin' in j else FARTRIS[k]) if far else p.tris,DENS[k]*(.30 if far else 1)); pickle.dump(d,open(f"{CACHE}/{j.replace('/','__')}{'~far' if far else ''}",'wb')); print(round(time.time()-T0),j,'far' if far else '',len(d['f']),d['im'].shape[:2],flush=True)
+    j,far=a; p=_J[j](); k=part_kind(j); p.step*=1.25 if far else 1; d=make(p,(260 if 'plateshin' in j else FARTRIS[k]) if far else p.tris,DENS[k]*(.55 if far else 1)*(1.35 if any(x in j for x in ('armour_2/body','guard_livery/body','mail')) else 1)); pickle.dump(d,open(f"{CACHE}/{j.replace('/','__')}{'~far' if far else ''}",'wb')); print(round(time.time()-T0),j,'far' if far else '',len(d['f']),d['im'].shape[:2],flush=True)
 def run(a):
     try: work(a)
     except Exception: import traceback; print('FAILED',a,traceback.format_exc()[-600:],flush=True)

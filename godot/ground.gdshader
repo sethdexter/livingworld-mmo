@@ -141,6 +141,6 @@ void fragment() {
 	col *= mix(0.88, 1.0, wet);
 	ALBEDO = OUTPUT_IS_SRGB ? col : pow(col, vec3(2.2));
 	ROUGHNESS = mix(mix(0.95, 0.6, max(road, square)), 0.1, max(wet, puddle));
-	SPECULAR = mix(0.12, 0.5, max(max(wet, puddle), road * 0.4));
+	SPECULAR = 0.5 * max(wet, puddle);
 	EMISSION = vec3(0.16, 0.05, 0.3) * pool * 0.1;
 }

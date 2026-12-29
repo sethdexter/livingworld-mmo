@@ -61,7 +61,7 @@ def ragged(th,s,a=.03):                # torn hem: long bites and small tatters
 def front(sdf,x,y,z0=.7,back=False):   # where the surface is met coming from the front (or the back)
     z=np.linspace(z0,-z0,1400,dtype=np.float32); z=-z if back else z
     P=np.stack([np.full_like(z,x),np.full_like(z,y),z],1); return float(z[np.argmax(sdf(P)<0)])
-
+import os; PAINTING=os.environ.get('PAINTING','/mnt/project-files/livingworld-mmo/assets/v1/sprites/townsperson.png')      # the townsperson painting
 SRC=dict(wool=(370,340,500,450),linen=(395,470,530,548),skin=(278,625,348,700),trouser=(338,742,430,812),boot=(515,832,615,892),leather=(385,605,458,680))
 _t={}
 def swatch(name):                       # -> tile of brush marks (light left out), and the painting's own dark / middle / light
@@ -86,7 +86,8 @@ class Mat:                              # which piece of the painting lends its 
     def __init__(s,src,tint=(1,1,1),k=1.,edge=.5,mottle=.12,dab=.026,lift=1.,cols=None,deep=.55,dye=0):
         s.dye=dye
         s.deep=deep
-        s.grain,s.k,s.edge,s.mottle,s.dab=src,k,edge,mottle,dab; q=[A(*c)/255 for c in cols] if cols else swatch(src)[1]; s.lo,s.mid,s.hi=[np.clip(c*A(*tint)*lift,0,1) for c in q]
+        s.grain,s.k,s.edge,s.mottle,s.dab=src,k*.45,edge,mottle*.7,dab*1.7;      # simple, broad paint: little grain, big strokes
+        q=[A(*c)/255 for c in cols] if cols else swatch(src)[1]; s.lo,s.mid,s.hi=[np.clip(c*A(*tint)*lift,0,1) for c in q]
 def tri(name,P,N,scale=1.):
     g=swatch(name)[0]; w=np.abs(N)**6; w/=w.sum(1,keepdims=True); q=P/scale*512; o=0
     for a,b,i in ((2,1,0),(0,2,1),(0,1,2)):
@@ -163,10 +164,10 @@ class Part:
             j=top==i
             if not j.any(): continue
             p,n,t=P[j],N[j],np.clip(v[j]*1.22,0,1)[:,None]
-            c=np.where(t<.5,m.lo*m.deep+(m.mid-m.lo*m.deep)*ss(0,.5,t),m.mid+(m.hi-m.mid)*ss(.5,1,t))
+            c=np.where(t<.5,m.lo*m.deep+(m.mid-m.lo*m.deep)*ss(0,.5,t),m.mid+.6*(m.hi-m.mid)*ss(.5,1,t))      # the light side stays matt: no glossy patches
             c=c*(1+m.k*(tri(m.grain,p,n)-1))
             c=c*(1+m.mottle*fbm(p,5,i+9))[:,None]; c=c*(1+m.mottle*.5*np.stack([fbm(p,7,20),fbm(p,7,21)*.4,fbm(p,7,22)],1))
-            e=np.clip(inn[j]*1.4-.35,0,1)*m.edge*(.6+.7*noise(p,40,2)); c=c+(m.hi*1.15-c)*np.clip(e,0,.85)[:,None]
+            e=np.clip(inn[j]*1.4-.35,0,1)*m.edge*(.6+.7*noise(p,40,2)); c=c+(m.hi-c)*np.clip(e*.7,0,.6)[:,None]
             C[j]=c
         C=C*(1-.72*seam)[:,None]
         global PLAIN
@@ -212,7 +213,7 @@ def bake(p,v,f,uv,W,H):
 
 def make(p,tris,dens):                                          # one part: mesh, its own little unwrap, its own paint
     v,f=p.mesh(tris); at=xatlas.Atlas(); at.add_mesh(v,f); co=xatlas.ChartOptions(); co.max_iterations=3; co.normal_deviation_weight=1.2
-    po=xatlas.PackOptions(); po.texels_per_unit=dens; po.padding=4 if dens>150 else 2; po.bilinear=True; at.generate(co,po); vm,fi,uv=at[0]; W,H=at.width,at.height; v=v[vm]
+    po=xatlas.PackOptions(); po.texels_per_unit=dens; po.padding=4 if dens>90 else 2; po.bilinear=True; at.generate(co,po); vm,fi,uv=at[0]; W,H=at.width,at.height; v=v[vm]
     ij,c=bake(p,v,fi,uv,W,H); im=np.zeros((H,W,5),np.float32); hit=np.zeros((H,W),bool); im[ij[:,0],ij[:,1]]=c; hit[ij[:,0],ij[:,1]]=True
     idx=distance_transform_edt(~hit,return_distances=False,return_indices=True); im=im[idx[0],idx[1]]
     return dict(v=v.astype(np.float32),n=smooth(v,fi),f=fi.astype(np.uint32),uv=(uv*A(W,H)).astype(np.float32),im=(np.clip(im,0,1)*255).astype(np.uint8))

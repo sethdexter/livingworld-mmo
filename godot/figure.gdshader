@@ -142,7 +142,7 @@ void fragment() {
 	vec3 dye = mix(mix(vec3(1.0), tint * gain, cloth.x), livery * gain, cloth.y);
 	ALBEDO = wooden > 0.5 ? vec3(0.2, 0.13, 0.08) : c * dye;
 	ROUGHNESS = 0.9;
-	SPECULAR = 0.2;
+	SPECULAR = 0.0;       // no shine: everything is painted, metal too
 	if (torch > 2.5) {
 		ALBEDO = torch < 3.5 ? vec3(0.23, 0.15, 0.09) : torch < 4.5 ? vec3(0.06, 0.045, 0.035) : torch < 5.5 ? vec3(0.14, 0.14, 0.15) : vec3(0.0);
 		if (torch > 5.5) EMISSION = torch > 6.5 ? vec3(1.0, 0.78, 0.32) * 2.2 : mix(vec3(1.0, 0.42, 0.08), vec3(0.8, 0.12, 0.02), clamp(UV.y * 2.6, 0.0, 1.0)) * 1.8;

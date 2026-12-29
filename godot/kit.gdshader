@@ -104,7 +104,7 @@ void fragment() {
 	float on = glass * lit;
 	ALBEDO = mix(c * tint * wash, c * vec3(0.16, 0.19, 0.25), glass) * (1.0 - 0.7 * on);
 	ROUGHNESS = mix(rough, 0.35, glass);
-	SPECULAR = mix(0.3, 0.6, glass);
+	SPECULAR = 0.6 * glass;     // only window glass shines
 	EMISSION = c * glow * on;
 	if (inside) {
 		ALBEDO = vec3(0.05, 0.043, 0.036);
