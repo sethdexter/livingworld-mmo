@@ -52,7 +52,7 @@ public partial class OnlineMain
         foreach (var t in _visit.Things) if (t.Own == Own.Fire || t.Own == Own.Hearth && t.Logs > 0) { double far = Map.Distance(new(t.X, t.Y), me); fire = Math.Max(fire, (float)(1 / (1 + far * far / 12))); }
         bool wet = sky.Rain > 0.2, cold = _frame.Season == 3 || sky.Frost > 0.2;
         _sounds.Hum(Drone.Wind, 0.1f + 0.1f * _woods + 0.12f * (float)sky.Cloud + 0.5f * (float)sky.Storm); _sounds.Hum(Drone.Water, 0.5f * _byWater); _sounds.Hum(Drone.Fire, 0.45f * fire);
-        _sounds.Hum(Drone.Murmur, talk < 0.5f ? 0 : Math.Min(0.55f, 0.13f * talk)); _sounds.Hum(Drone.Crickets, day || wet || cold ? 0 : 0.1f);
+        _sounds.Din = talk < 1.2f ? 0 : Math.Min(0.8f, 0.2f * talk); _sounds.Hum(Drone.Crickets, day || wet || cold ? 0 : 0.1f);
 
         if ((_calls -= delta) < 0)
         {

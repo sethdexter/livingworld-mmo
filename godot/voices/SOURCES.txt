@@ -1,0 +1,9 @@
+The din of an inn. Real people, recorded by others and given away under CC0 1.0 (no rights reserved): https://freesound.org
+Cut, evened out and made to loop. Taken from the copy at https://huggingface.co/datasets/benjamin-paine/freesound-laion-640k
+
+bar.ogg       "bar crowd" by cognito perceptu, freesound 21184
+room.ogg      "restaurant - joey's 1" by canucklovingbrit, freesound 478136
+tables.ogg    "restaurant - trattoria 1" by canucklovingbrit, freesound 478138
+loud.ogg      "Very Busy Bar" by richwise, freesound 497421
+near.ogg      "Walla indoors restaurant kitchenware Dutch Zuilen 2017" by hz37, freesound 463760
+laughing.ogg  "R08-45-Polite Party" by craigsmith, freesound 480761

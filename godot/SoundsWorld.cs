@@ -6,10 +6,11 @@ using System.Threading.Tasks;
 namespace LivingWorld.View;
 
 /// <summary>What goes on sounding: each is a loop that is only made louder or fainter.</summary>
-public enum Drone { Wind, Water, Fire, Murmur, Crickets }
+public enum Drone { Wind, Water, Fire, Crickets }
 public enum Mood { None, Day, Night, Inn, Fight }
 
-// The land's own sounds and the music. As with the rest nothing comes from a file: the tunes too are made up as they are wanted, and are never the same twice.
+// The land's own sounds and the music. Nearly all of it is made here and comes from no file: the tunes too are made up as they are wanted, and are never
+// the same twice. Only the din of many people talking is real people, recorded: see voices/SOURCES.txt.
 public partial class Sounds
 {
     readonly AudioStreamPlayer[] _drones = new AudioStreamPlayer[Enum.GetValues<Drone>().Length]; readonly float[] _loud = new float[Enum.GetValues<Drone>().Length], _want = new float[Enum.GetValues<Drone>().Length];
@@ -18,16 +19,39 @@ public partial class Sounds
     public Mood Mood; public Mood Playing => _music.Playing ? _playing : Mood.None;
     public bool Music { get => !AudioServer.IsBusMute(_bus); set => AudioServer.SetBusMute(_bus, !value); }
     public void Hum(Drone what, float loud) => _want[(int)what] = loud;
-    public string Humming => string.Join(" ", Enum.GetValues<Drone>().Select(d => $"{d} {_loud[(int)d]:0.00}"));
+    public string Humming => string.Join(" ", Enum.GetValues<Drone>().Select(d => $"{d} {_loud[(int)d]:0.00}")) + $" Din {_din:0.00} ({string.Join(" ", _talkers.Where(t => t.Loud > 0.01f).Select(t => $"{t.Name} {t.Loud:0.0}"))})";
+
+    /// <summary>One recording of people talking. Each comes and goes at its own pace, so that what is heard together is never the same for long.</summary>
+    sealed class Talkers { public string Name = ""; public AudioStreamPlayer Player = null!; public float Loud, Goal, Pace; public double Next; }
+    readonly List<Talkers> _talkers = new(); float _din;
+    /// <summary>How loud the talk of many people is, from 0 to 1. The louder, the more of the recordings are heard at once.</summary>
+    public float Din;
+    void Talk(float delta)
+    {
+        _din = Mathf.MoveToward(_din, Din, delta * 0.25f); int wanted = 2 + (int)(Din * 4);
+        foreach (var t in _talkers)
+        {
+            if (_din <= 0) { if (t.Player.Playing) t.Player.Stop(); t.Loud = t.Goal = 0; t.Next = 0; continue; }
+            if ((t.Next -= delta) <= 0)
+            {
+                int others = _talkers.Count(o => o != t && o.Goal > 0); bool heard = others < 2 || others < wanted && GD.Randf() < 0.6f; bool sooner = t.Loud <= 0 && t.Goal <= 0;
+                t.Goal = heard ? (float)GD.RandRange(0.35, 1.0) : 0; t.Pace = 1 / (float)GD.RandRange(2.5, 7.0); t.Next = GD.RandRange(5.0, 16.0);
+                if (heard && sooner) { t.Player.PitchScale = (float)GD.RandRange(0.95, 1.03); t.Player.Play((float)(GD.Randf() * t.Player.Stream.GetLength())); }
+            }
+            t.Loud = Mathf.MoveToward(t.Loud, t.Goal, delta * t.Pace); if (t.Loud <= 0 && t.Goal <= 0 && t.Player.Playing) t.Player.Stop(); t.Player.VolumeDb = Mathf.LinearToDb(Math.Max(0.0001f, t.Loud * _din));
+        }
+    }
 
     void BeginWorld()
     {
         _bus = AudioServer.GetBusIndex("Music"); if (_bus < 0) { AudioServer.AddBus(); _bus = AudioServer.BusCount - 1; AudioServer.SetBusName(_bus, "Music"); AudioServer.AddBusEffect(_bus, new AudioEffectReverb { RoomSize = 0.7f, Damping = 0.6f, Wet = 0.22f }); }
         AddChild(_music = new AudioStreamPlayer { Bus = "Music" }); for (int i = 0; i < _drones.Length; i++) AddChild(_drones[i] = new AudioStreamPlayer { VolumeDb = -80 });
+        foreach (string name in new[] { "bar", "room", "tables", "loud", "near", "laughing" }) { var said = GD.Load<AudioStreamOggVorbis>($"res://voices/{name}.ogg"); said.Loop = true; var player = new AudioStreamPlayer { Stream = said, VolumeDb = -80 }; AddChild(player); _talkers.Add(new() { Name = name, Player = player }); }
         _droning = Task.Run(() => Enum.GetValues<Drone>().Select(Droned).ToArray());
     }
     void World(float delta)
     {
+        Talk(delta);
         if (_droning is { IsCompletedSuccessfully: true }) { for (int i = 0; i < _drones.Length; i++) { _drones[i].Stream = Stream(_droning.Result[i], true); _drones[i].Play(); } _droning = null; }
         for (int i = 0; i < _drones.Length; i++) { _loud[i] = Mathf.MoveToward(_loud[i], _want[i], delta * 0.5f); _drones[i].VolumeDb = _loud[i] < 0.005f ? -80 : Mathf.LinearToDb(_loud[i]) - 6; }
 
@@ -81,8 +105,6 @@ public partial class Sounds
             case Drone.Wind: for (int i = 0; i < s.Length; i++) { double gust = 0.6 * Wave(i, 5.3, 0) + 0.4 * Wave(i, 2.9, 2); if (i % 64 == 0) a.Tune(260 + 420 * gust); s[i] = a.Next(White(r)) * (float)(0.35 + 0.65 * gust); } break;
             case Drone.Water: for (int i = 0; i < s.Length; i++) s[i] = a.Next(White(r)) * 0.5f + b.Next(White(r)) * 0.35f * (float)(0.6 + 0.4 * Wave(i, 1.7, 1)); Add(Drops(r, seconds + 1, 260), 0, 0.7f); break;
             case Drone.Fire: a.Tune(130); for (int i = 0; i < s.Length; i++) s[i] = a.Next(White(r)) * (float)(1.2 + 1.2 * Wave(i, 0.9, 0) * Wave(i, 2.3, 1)); for (int k = 0; k < 26; k++) Add(Snaps(r, 0.12), r.Next(s.Length), 0.5f + (float)r.NextDouble()); break;
-            // Several people talking at once: no word of it can be made out.
-            case Drone.Murmur: for (int who = 0; who < 11; who++) { double own = who % 2 == 0 ? 95 + 40 * r.NextDouble() : 170 + 60 * r.NextDouble(), at = r.NextDouble(); while (at < seconds + 1) { int words = 3 + r.Next(9); for (int k = 0; k < words; k++) { double len = 0.09 + 0.13 * r.NextDouble(), h = own * (0.9 + 0.3 * r.NextDouble()); var says = Voice(r, len, h, h * 0.92, 0.25); float most = says.Max(Math.Abs) + 1e-6f; Add(says, (int)(at * Rate), (0.4f + 0.6f * (float)r.NextDouble()) / most); at += len * 1.05; } at += 0.4 + 1.8 * r.NextDouble(); } } a.Tune(650); for (int i = 0; i < s.Length; i++) s[i] = a.Next(s[i]); break;
             default: for (int who = 0; who < 5; who++) { double h = 3500 + 600 * r.NextDouble(), every = 0.55 + 0.4 * r.NextDouble(), from = r.NextDouble(), loud = 0.3 + 0.7 * r.NextDouble(); for (int i = 0; i < s.Length; i++) { double t = (i / (double)Rate + from) % every; if (t < 0.15) s[i] += (float)(loud * Math.Sin(h * i / Rate * Math.Tau) * Math.Pow(Math.Sin(t / 0.05 * Math.PI), 2)); } } break;
         }
         var all = new float[n]; for (int i = 0; i < n; i++) all[i] = i < over ? s[i] * i / over + s[n + i] * (1 - i / (float)over) : s[i]; float peak = all.Max(Math.Abs) + 1e-6f; for (int i = 0; i < n; i++) all[i] *= 0.8f / peak; return all;
