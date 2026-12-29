@@ -38,7 +38,7 @@ public partial class Sounds
                 t.Goal = heard ? (float)GD.RandRange(0.35, 1.0) : 0; t.Pace = 1 / (float)GD.RandRange(2.5, 7.0); t.Next = GD.RandRange(5.0, 16.0);
                 if (heard && sooner) { t.Player.PitchScale = (float)GD.RandRange(0.95, 1.03); t.Player.Play((float)(GD.Randf() * t.Player.Stream.GetLength())); }
             }
-            t.Loud = Mathf.MoveToward(t.Loud, t.Goal, delta * t.Pace); if (t.Loud <= 0 && t.Goal <= 0 && t.Player.Playing) t.Player.Stop(); t.Player.VolumeDb = Mathf.LinearToDb(Math.Max(0.0001f, t.Loud * _din));
+            t.Loud = Mathf.MoveToward(t.Loud, t.Goal, delta * t.Pace); if (t.Loud <= 0 && t.Goal <= 0 && t.Player.Playing) t.Player.Stop(); t.Player.VolumeDb = Mathf.LinearToDb(Math.Max(0.0001f, t.Loud * _din)) - 7;
         }
     }
 
