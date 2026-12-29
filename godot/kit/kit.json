@@ -7422,7 +7422,7 @@
      "storey": 1
     }
    ],
-   "furnish": [
+   "furnish": [{"prop": "bar_counter", "x": 2.4, "y": 0.0, "z": -2.2, "rot_y": 0, "storey": 0},{"prop": "barrel", "x": 1.6, "y": 0.0, "z": -3.5, "rot_y": 0, "storey": 0},{"prop": "barrel", "x": 2.4, "y": 0.0, "z": -3.5, "rot_y": 0, "storey": 0},{"prop": "barrel", "x": 3.2, "y": 0.0, "z": -3.5, "rot_y": 0, "storey": 0},
     {
      "prop": "table",
      "x": 3,
@@ -37836,7 +37836,7 @@
      "storey": 1
     }
    ],
-   "furnish": [
+   "furnish": [{"prop": "bar_counter", "x": 1.5, "y": 0.0, "z": -2.4, "rot_y": 0, "storey": 0},{"prop": "barrel", "x": 0.8, "y": 0.0, "z": -3.5, "rot_y": 0, "storey": 0},{"prop": "barrel", "x": 1.6, "y": 0.0, "z": -3.5, "rot_y": 0, "storey": 0},{"prop": "barrel", "x": 2.4, "y": 0.0, "z": -3.5, "rot_y": 0, "storey": 0},
     {
      "prop": "table",
      "x": 3,

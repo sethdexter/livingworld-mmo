@@ -20,6 +20,24 @@ public sealed class Rooms
     public Stand[] Beds = Array.Empty<Stand>(), Seats = Array.Empty<Stand>(), Floor = Array.Empty<Stand>();
     /// <summary>At the hearth with the pot, and at the bench of whatever trade is carried on here.</summary>
     public Stand? Cook, Work;
+    /// <summary>Where a guest stands at the bar, facing whoever serves; and the free floor as places for small groups of two or three who stand turned to one another, group after group.</summary>
+    public Stand[] Bar = Array.Empty<Stand>(); Stand[]? _company;
+    Stand[] Company
+    {
+        get
+        {
+            if (_company != null) return _company; static double Far(in Stand a, in Stand b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Z - b.Z) * (a.Z - b.Z));
+            var middles = new List<Stand>(); var all = new List<Stand>();
+            foreach (var s in Floor) if (!middles.Exists(c => Far(c, s) < 2.1)) middles.Add(s);
+            foreach (var c in middles)
+            {
+                var ring = new List<Stand>();
+                foreach (var s in Floor) if (Far(c, s) is > 0.6 and < 1.1 && ring.Count < 3 && !ring.Exists(o => Far(o, s) < 0.9) && !all.Exists(o => Far(o, s) < 0.9)) ring.Add(s with { Face = (float)(Math.Atan2(c.X - s.X, c.Z - s.Z) * 180 / Math.PI) });
+                if (ring.Count >= 2) all.AddRange(ring);
+            }
+            return _company = all.ToArray();
+        }
+    }
     /// <summary>The middles of the two-metre squares of ground floor, and whether a spot is on one of them: under this roof.</summary>
     public (float X, float Z)[] Cells = Array.Empty<(float, float)>();
     public bool Covers(float x, float z) { foreach (var c in Cells) if (Math.Abs(x - c.X) <= 1.05 && Math.Abs(z - c.Z) <= 1.05) return true; return false; }
@@ -58,7 +76,7 @@ public sealed class Rooms
     {
         if (!Plans.TryGetValue(name, out var p)) return null; var rooms = Of(p.Pieces, p.Shell); if (!Shift.TryGetValue(name, out var by)) return rooms;
         Stand Move(Stand s) => s with { X = s.X + by.X, Z = s.Z + by.Z };
-        rooms.Beds = rooms.Beds.Select(Move).ToArray(); rooms.Seats = rooms.Seats.Select(Move).ToArray(); rooms.Floor = rooms.Floor.Select(Move).ToArray(); rooms.Cells = rooms.Cells.Select(c => (c.X + by.X, c.Z + by.Z)).ToArray();
+        rooms.Beds = rooms.Beds.Select(Move).ToArray(); rooms.Seats = rooms.Seats.Select(Move).ToArray(); rooms.Floor = rooms.Floor.Select(Move).ToArray(); rooms.Bar = rooms.Bar.Select(Move).ToArray(); rooms.Cells = rooms.Cells.Select(c => (c.X + by.X, c.Z + by.Z)).ToArray();
         if (rooms.Cook is { } c) rooms.Cook = Move(c); if (rooms.Work is { } w) rooms.Work = Move(w); return rooms;
     });
 
@@ -75,7 +93,7 @@ public sealed class Rooms
     /// <summary>The rooms of a building from its pieces. From <paramref name="shell"/> on they are its furniture.</summary>
     public static Rooms Of(IReadOnlyList<Laid> pieces, int shell)
     {
-        var rooms = new Rooms(); var beds = new List<Stand>(); var seats = new List<Stand>(); var keep = new List<(float X, float Z)>(); Stand? warm = null;
+        var rooms = new Rooms(); var beds = new List<Stand>(); var seats = new List<Stand>(); var bar = new List<Stand>(); var keep = new List<(float X, float Z)>(); Stand? warm = null;
         static bool Ground(in Laid p) => p.Y < 1;
         var tables = pieces.Where(p => p.Piece == "table").ToList(); var doors = pieces.Where(p => p.Piece.Contains("_door") && (p.Piece.StartsWith("wall_") || p.Piece.StartsWith("partition_"))).ToList();
         // As a door sees a spot on its own storey: its +z is out of doors. An inner door has a room on either side.
@@ -107,6 +125,7 @@ public sealed class Rooms
                     case "cook": if (Ground(p)) rooms.Cook ??= At(p, at); break;
                     case "warm": if (Ground(p)) warm ??= At(p, at); break;
                     case "work": if (Ground(p) && thing) rooms.Work ??= At(p, at); break;
+                    case "customer": if (Ground(p) && thing) bar.Add(At(p, at)); break;
                 }
         }
         // Every free patch of the ground floor, half a metre apart: clear of the furniture, of the places above, and of the way in at each door.
@@ -123,7 +142,7 @@ public sealed class Rooms
                     if (rooms.Cook is { } cook && Far(x, z, cook.X, cook.Z) < 0.5 || rooms.Work is { } work && Far(x, z, work.X, work.Z) < 0.5) continue;
                     floor.Add(new Stand(x, 0, z, (float)(Math.Atan2(focus.X - x, focus.Z - z) * 180 / Math.PI)));
                 }
-        rooms.Beds = beds.ToArray(); rooms.Seats = seats.ToArray(); rooms.Floor = floor.OrderBy(s => Far(s.X, s.Z, focus.X, focus.Z)).ToArray();
+        rooms.Beds = beds.ToArray(); rooms.Bar = bar.ToArray(); rooms.Seats = seats.ToArray(); rooms.Floor = floor.OrderBy(s => Far(s.X, s.Z, focus.X, focus.Z)).ToArray();
         return rooms;
     }
 
@@ -156,6 +175,12 @@ public sealed class Rooms
         if (pose == Pose.Sleeps) return slot < Beds.Length ? (Beds[slot], pose) : (patch with { Y = 0.05f }, pose);
         if (pose == Pose.Cooks && Cook is { } hearth) return (hearth, pose);
         if (works) return (bench && Work is { } at ? at : patch, Pose.None);
+        // Whoever comes into a house with a bar stands at it first, then takes a seat, and the rest stand about in twos and threes.
+        if (!dwells && Bar.Length > 0 && pose is not (Pose.Warms or Pose.Plays))
+        {
+            if (slot < Bar.Length) return (Bar[slot], Pose.Talks); slot -= Bar.Length;
+            if (slot >= Seats.Length && Company.Length > 0) return (Company[(slot - Seats.Length) % Company.Length], Pose.Talks);
+        }
         if (pose is not (Pose.Warms or Pose.Plays) && slot < Seats.Length) return (Seats[slot], pose switch { Pose.Eats => Pose.Dines, Pose.Talks => Pose.Chats, Pose.Drinks => Pose.Drinks, _ => Pose.Seated });
         return (patch, pose switch { Pose.Drinks => Pose.Talks, Pose.None when dwells => Pose.Sits, _ => pose });
     }

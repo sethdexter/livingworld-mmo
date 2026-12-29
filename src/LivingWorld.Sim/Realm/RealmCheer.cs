@@ -135,7 +135,7 @@ public sealed partial class Realm
             return new(b, h, -1, h.CheerAsks, why);
         }
         if (PlaceAt(at, 400) is not { } v) return null; Family? inn = null; double near = HomeWithin;
-        foreach (int i in v.Families) { var f = Families[i]; if (f.Gone || !f.Members.Exists(k => Souls[k].Calling == Job.Innkeeper) || Map.Distance(HomeOf(f), at) is var far && far >= near) continue; near = far; inn = f; }
+        foreach (int i in v.Families) { var f = Families[i]; if (f.Gone || !f.Members.Exists(k => Souls[k].Calling == Job.Innkeeper) || Math.Min(Map.Distance(HomeOf(f), at), Works.Where(w => w.Done && w.Owner == f.Id && w.Plan is "inn" or "waystation").Select(w => Map.Distance(w.Place.At, at)).DefaultIfEmpty(1e9).Min()) is var far && far >= near) continue; near = far; inn = f; }       // at their door, or in the inn they keep
         if (inn == null) return null; var m = Places[v.Market.Seat].Market; int price = Math.Max(1, (int)Math.Ceiling(Math.Max(inn.Ask[(int)Ware.Cheer], m.Price[(int)Ware.Cheer])));
         string? no = had ?? (Shuns(inn, guest) ? "They will not serve you." : inn.Stock[(int)Ware.Ale] < AleInCheer ? "Their ale has run out." : guest.Coins < price ? $"An evening's cheer is {price} coins." : null);
         return new(null, null, inn.Id, price, no);
