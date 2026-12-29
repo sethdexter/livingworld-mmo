@@ -248,7 +248,24 @@ public class Inns
         r.TearUp(rich, rich.Papers[0].Id); Assert.Same(rich, inn.Landlord);
         for (int d = 0; d < 60; d++) r.StepDay(); Assert.True(inn.Rent > 0, "sixty days and no share laid aside"); long share = inn.Rent, purse = rich.Coins; Assert.Equal(share, r.TakeRent(rich, inn)); Assert.Equal(purse + share, rich.Coins); Assert.Equal(0, inn.Rent);
         var back = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = rich })); Assert.Same(back.You, back.Land.Realm.Works.First(w => w.Id == inn.Id).Landlord);
+        // Running it themselves: the keepers go, the bar behind the counter is the landlord's, a barrel can stand in the house; and they come back when asked.
+        Assert.True(r.RunInn(rich, inn)); Assert.Equal(-1, inn.Owner); var bar = Assert.Single(r.Bars, b => b.Keeper == rich); Assert.True(bar.Ready); Assert.NotNull(r.BarOf(rich, bar.At)); Assert.Null(r.WhyNoChest(rich, inn.Place.At, Vessel.Barrel) is { } no && no.Contains("floor of your own") ? no : null);
+        for (int d = 0; d < 5; d++) r.StepDay(); Assert.Equal(-1, inn.Owner); Assert.True(r.KeepersBack(rich, inn)); Assert.Equal(f.Id, inn.Owner); Assert.DoesNotContain(r.Bars, b => b.Keeper == rich);
         int gives = r.InnBack(inn); if (gives > 0) { purse = rich.Coins; Assert.True(r.SellInn(rich, inn, gives)); Assert.Null(inn.Landlord); Assert.True(rich.Coins >= purse + gives); }
+    }
+
+    [Fact]
+    public void ABusyInnTakesOnAHandWhoServesAtItsBar()
+    {
+        var frames = new RealmFrames(new Realm(new RealmOptions { Seed = 3 })); frames.Skip((8 * World.DaysPerYear + 20) * 24); var r = frames.Realm; int served = 0;
+        for (int h = 0; h < 60 * 24 && served == 0; h++)
+        {
+            var f = frames.Next(); if (f.Hour != 19) continue;
+            // Custom nobody can meet and ale enough: what makes any workshop look for a helper.
+            foreach (var w in r.Works) if (w.Done && w.Plan is "inn" or "waystation" && w.Owner >= 0 && !r.Families[w.Owner].Gone) { r.Families[w.Owner].Stock[(int)Ware.Ale] = 80; r.Families[w.Owner].Coins += 500; r.Places[w.Settlement].Market.Unmet[(int)Ware.Cheer] = 12; }
+            for (int i = 0; i < r.Souls.Count; i++) if (r.Souls[i].Alive && frames.Busy(i).StartsWith("Serves at the bar for")) served++;
+        }
+        Assert.True(served > 0, "sixty days of unmet custom and no inn took anybody on");
     }
 
     [Fact]

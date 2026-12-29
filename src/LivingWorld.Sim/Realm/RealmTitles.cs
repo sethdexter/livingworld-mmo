@@ -8,6 +8,8 @@ public sealed partial class Structure
     public Settler? Landlord { get; internal set; }
     /// <summary>The day it was bought, and the landlord's share lying there for them to take.</summary>
     public int Bought; public long Rent;
+    /// <summary>The household that kept it before its landlord took to running it, plus one, so that they can be asked back. 0 if none.</summary>
+    public int KeptBy;
 }
 public sealed partial class Paper
 {
@@ -51,6 +53,21 @@ public sealed partial class Realm
     {
         if (w.Landlord != who || w.Owner < 0 || price != InnBack(w) || price <= 0) return false; var f = Families[w.Owner];
         f.Coins -= price; who.Pay(price + w.Rent); w.Rent = 0; w.Landlord = null; if (who.Papers.FirstOrDefault(p => p.Title == w.Id + 1) is { } deed) who.DropPaper(deed); who.Touch(); return true;
+    }
+    /// <summary>The landlord sends the keepers home and runs it: the bar behind the counter is theirs to serve over, with their own ale laid by in the house and whoever they hire.</summary>
+    public bool RunInn(Settler who, Structure w)
+    {
+        if (w.Landlord != who || w.Owner < 0) return false; w.KeptBy = w.Owner + 1; w.Owner = -1;
+        if (Rooms.OfPlan(w.Plan)?.Work is { } at) _bars.Add(new Bar { Id = _homeIds++, Keeper = who, At = Rooms.On(w.Place, at).At, Done = BarDays });
+        who.Touch(); return true;
+    }
+    /// <summary>The household that kept it, if they can be asked back.</summary>
+    public Family? KeptIt(Structure w) => w.KeptBy > 0 && w.KeptBy <= Families.Count && Families[w.KeptBy - 1] is { Gone: false } f ? f : null;
+    /// <summary>Asks the old keepers back. The landlord's own bar there is given up.</summary>
+    public bool KeepersBack(Settler who, Structure w)
+    {
+        if (w.Landlord != who || w.Owner >= 0 || KeptIt(w) is not { } f) return false; w.Owner = f.Id; w.KeptBy = 0;
+        _bars.RemoveAll(b => { bool there = b.Keeper == who && Map.Distance(b.At, w.Place.At) < 9; if (there) b.Serves = false; return there; }); who.Touch(); return true;
     }
     /// <summary>Each evening the keepers lay the landlord's share of the day's takings aside, before the takings are counted afresh.</summary>
     void TitlesDay()

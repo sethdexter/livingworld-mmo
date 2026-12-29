@@ -159,7 +159,7 @@ public sealed partial class Host
             .Concat(_frames.Stores().Select(s => new Thing(Job.None, (float)s.At.X, (float)s.At.Y, 1, 0, 0, Own.Chest)))      // every household's chest, drawn as anybody's is
             .Concat(_frames.Casks().Select(c => new Thing(Job.None, (float)c.X, (float)c.Y, 1, 0, 0, Own.Barrel)))      // an inn's ale, cask by cask
             .Concat(Realm.OwnBeds.Select(b => new Thing(Job.None, (float)b.At.X, (float)b.At.Y, 1, 0, 0, Own.Bed))).Concat(Realm.Hearths.Select(h => new Thing(Job.None, (float)h.At.X, (float)h.At.Y, 1, 0, Realm.LogsIn(h, Protocol.HourOf(_now) % 24 + _part), Own.Hearth)))
-            .Concat(Realm.Bars.Select(b => new Thing(Job.None, (float)b.At.X, (float)b.At.Y, b.Ready ? 1 : (float)Math.Clamp(b.Done / Realm.BarDays, 0.12, 0.99), 0, 0, Own.Bar)))
+            .Concat(Realm.Bars.Where(b => Realm.InnAt(b.At)?.Landlord != b.Keeper).Select(b => new Thing(Job.None, (float)b.At.X, (float)b.At.Y, b.Ready ? 1 : (float)Math.Clamp(b.Done / Realm.BarDays, 0.12, 0.99), 0, 0, Own.Bar)))
             .Concat(Realm.OwnTents.Select(t => new Thing(Job.None, (float)t.At.X, (float)t.At.Y, 1, (int)Math.Round(t.Facing * 180 / Math.PI), 0, Own.Tent)))      // which way it opens goes in the place of the grain, in degrees
             .Concat(Realm.Campfires.Select(f => new Thing(Job.None, (float)f.At.X, (float)f.At.Y, 1, 0, 0, Realm.Burns(f, Protocol.HourOf(_now) % 24 + _part) ? Own.Fire : Own.Ashes))).ToList();
         foreach (var g in _guests.Values)

@@ -76,7 +76,13 @@ public sealed partial class Realm
     public Chest? ChestAt(Point at, double within = Chest.Near) => _chests.Where(c => Map.Distance(c.At, at) < within).OrderBy(c => Map.Distance(c.At, at)).FirstOrDefault();
     /// <summary>Their own chest, if they stand at it.</summary>
     public Chest? ChestOf(Settler who, Point at, Vessel? kind = null) => _chests.Where(c => c.Keeper == who && (kind == null || c.Kind == kind) && Map.Distance(c.At, at) < Chest.Near).OrderBy(c => Map.Distance(c.At, at)).FirstOrDefault();
-    Point? OwnSquare(Settler who, Point at) { if (SteadOf(who) is not { } st) return null; foreach (var c in st.Cells) if (Math.Abs(c.X - at.X) <= 1 && Math.Abs(c.Y - at.Y) <= 1) return c; return null; }
+    Point? OwnSquare(Settler who, Point at)
+    {
+        if (SteadOf(who) is { } st) foreach (var c in st.Cells) if (Math.Abs(c.X - at.X) <= 1 && Math.Abs(c.Y - at.Y) <= 1) return c;
+        // An inn they have bought and run themselves is a floor of their own too.
+        if (InnAt(at) is { Owner: < 0 } inn && inn.Landlord == who && Map.Distance(inn.Place.At, at) < 5) return new Point(Math.Round(at.X), Math.Round(at.Y));
+        return null;
+    }
 
     /// <summary>Why they cannot make a chest where they stand, in words for them, or null if they can.</summary>
     public string? WhyNoChest(Settler who, Point at, Vessel kind = Vessel.Chest)

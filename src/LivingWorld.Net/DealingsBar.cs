@@ -32,7 +32,8 @@ sealed partial class Dealings
         if (_realm.InnAt(At) is { } inn)
         {
             string name = Realm.HouseName(inn);
-            if (inn.Landlord == Me) rows.Add(new($"{name} is yours by the village's book since day {inn.Bought}. Its keepers lay a third of each day's takings aside for you: {Coin(inn.Rent)} coins lie there now. They would give {Coin(_realm.InnBack(inn))} to have it back.", new Knob("innrent", "Take your share", inn.Rent > 0), new Knob($"innsell:{_realm.InnBack(inn)}", "Sell it back", _realm.InnBack(inn) > 0)));
+            if (inn.Landlord == Me) rows.Add(new($"{name} is yours by the village's book since day {inn.Bought}. Its keepers lay a third of each day's takings aside for you: {Coin(inn.Rent)} coins lie there now. They would give {Coin(_realm.InnBack(inn))} to have it back.", new Knob("innrent", "Take your share", inn.Rent > 0 && inn.Owner >= 0), new Knob("innrun", "Send them home and run it yourself", inn.Owner >= 0), new Knob("innkeep", "Ask the keepers back", inn.Owner < 0 && _realm.KeptIt(inn) != null), new Knob($"innsell:{_realm.InnBack(inn)}", "Sell it back", _realm.InnBack(inn) > 0)));
+            if (inn.Landlord == Me && inn.Owner < 0) rows.Add(new(Faint("You run it yourself. Stand behind the bar and open this page to serve over it. It pours the ale in barrels and chests of yours within a few steps of the bar, so make some here and fill them. Somebody of the village will serve for a wage while you are away.")));
             else if (_realm.WhyNotBuy(Me, inn) is var why && inn.Owner >= 0 && inn.Landlord == null) rows.Add(new($"{name} could be yours: its keepers would take {Coin(_realm.InnAsks(inn))} coins for it, write you the deed, and go on keeping it for two thirds of the takings.", new Knob($"innbuy:{_realm.InnAsks(inn)}", "Buy the inn", why == null)));
         }
         else if (Me.CheerDue > 1) rows.Add(new(Faint($"{Longing()} An inn, or a bar that somebody keeps, would mend that.")));
@@ -42,6 +43,8 @@ sealed partial class Dealings
     string? BarDo(string what, Func<int, int> N, Point at) => what switch
     {
         "innbuy" => _realm.InnAt(at) is { } w && _realm.BuyInn(Me, w, N(1)) ? $"{Realm.HouseName(w)} is yours. The deed is among your papers." : "They will not sell it so.",
+        "innrun" => _realm.InnAt(at) is { } w && _realm.RunInn(Me, w) ? $"The keepers go home. {Realm.HouseName(w)} is yours to run: the bar behind the counter is your own now." : "It is not yours to run.",
+        "innkeep" => _realm.InnAt(at) is { } w && _realm.KeepersBack(Me, w) ? "They come back and keep it as before." : "They are not to be had.",
         "innrent" => _realm.InnAt(at) is { } w && _realm.TakeRent(Me, w) is > 0 and var got ? $"You take your share: {got:N0} coins." : "Nothing lies there for you.",
         "innsell" => _realm.InnAt(at) is { } w && _realm.SellInn(Me, w, N(1)) ? $"{Realm.HouseName(w)} is its keepers' own again." : "They cannot pay that now.",
         "barmake" => Furnish(Own.Bar, at), "barbreak" => Unfurnish(Own.Bar, at, at) ?? "It is gone.",

@@ -126,7 +126,7 @@ public sealed partial class Realm
             }
             if (f == null) continue;
             var from = Places[f.Place]; var s = Deserted(at, 2000) ?? Found(site, Places.Where(o => o.Living && o.Market.Seat == o.Id).OrderBy(o => Map.Distance(o.Centre, site)).First());
-            Move(f, from, s); var stands = s.Works.Find(w => w.Plan == "waystation"); if (stands != null) stands.Owner = f.Id; if (stands != null || Build(s, "waystation", f.Id, null)) { var host = Head(f)!; host.Calling = host.Spare = Job.Innkeeper; host.SinceDay = Day; host.ThinkDay = Day + 400; }
+            Move(f, from, s); var stands = s.Works.Find(w => w.Plan == "waystation" && w.Landlord == null); if (stands != null) stands.Owner = f.Id; if (stands != null || Build(s, "waystation", f.Id, null)) { var host = Head(f)!; host.Calling = host.Spare = Job.Innkeeper; host.SinceDay = Day; host.ThinkDay = Day + 400; }
             Tell("inn", $"{Head(f)!.Name} means to keep an inn on the road at {s.Name}, where travellers have been sleeping under their carts."); _camps.RemoveAt(i);
         }
     }
@@ -269,7 +269,7 @@ public sealed partial class Realm
             {
                 // The careful want it back in two years, the bold wait five.
                 double cost = CostOf(plan, m), ahead = World.DaysPerYear * (2 + 3 * (1 - Head(f)!.Nature.Careful));
-                if (s.Works.FirstOrDefault(w => w.Plan == plan && w.Owner < 0) is { } old)
+                if (s.Works.FirstOrDefault(w => w.Plan == plan && w.Owner < 0 && w.Landlord == null) is { } old)
                 {
                     // One that stands idle, or half built, is cheaper than a new one.
                     long pay = (long)Math.Min(f.Coins * 0.3, cost * old.Share * 0.3); if (brings * ahead < pay) return; f.Coins -= pay; s.Treasury += pay; old.Owner = f.Id; return;
