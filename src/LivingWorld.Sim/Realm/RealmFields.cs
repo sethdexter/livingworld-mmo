@@ -241,7 +241,9 @@ public sealed partial class Realm
             // Where somebody played holds a strip, it stays theirs where it is.
             var near = fields.OrderBy(c => c.Strips.Exists(q => q.Holder != null) ? 0 : 1).ThenBy(c => fields.Key < 0 ? 0 : Map.Distance(c.At, Places[fields.Key].Centre)).ToList();
             var left = near.SelectMany(c => c.Strips).Where(q => q.Family >= 0).ToList(); var laid = new HashSet<Croft>(); var held = left.ToList(); double lacks = held.Sum(q => q.Size); int more = 0;
-            Croft? Furthest() { while (left.Count > 0) { var q = left[^1]; left.RemoveAt(left.Count - 1); if (laid.Add(q)) return q; } return null; }
+            // Near strips may be longer than the far ones were. Once the village has as much as it had, nobody who has a strip already gets another.
+            bool Takes(Croft q) { if (!laid.Add(q)) return false; if (lacks > 0 || !held.Exists(o => o != q && o.Family == q.Family && laid.Contains(o))) return true; Families[q.Family].Fields.Remove(q); return false; }
+            Croft? Furthest() { while (left.Count > 0) { var q = left[^1]; left.RemoveAt(left.Count - 1); if (Takes(q)) return q; } return null; }
             foreach (var c in near)
             {
                 var (was, lines) = (c.Strips.ToList(), c.Lines.ToList()); c.Strips.Clear(); c.Lines.Clear(); c.Lines.Add(lines[0]); c.Low *= 2; c.Broad /= 2; c.Most *= 2;
@@ -250,7 +252,7 @@ public sealed partial class Realm
                     var (l, m) = (lines[i], lines[i + 1]); c.Lines.Add(((l.A + m.A) / 2, (l.B + m.B) / 2)); c.Lines.Add(m); var (own, soil) = (was[i], was[i].Soil);
                     for (int half = 0; half < 2; half++)
                     {
-                        var q = half == 0 && !own.Free && (own.Holder != null || laid.Add(own)) ? own : Furthest();
+                        var q = half == 0 && !own.Free && (own.Holder != null || Takes(own)) ? own : Furthest();
                         // Near strips may be shorter than the far ones were. Then some households get one more, so that together they have as much.
                         if (q == null && lacks > 0 && held.Count > 0) { var o = held[more++ % held.Count]; q = new Croft { Family = o.Family, Soil = o.Soil, Sown = o.Sown, Tended = o.Tended, Reaped = o.Reaped, Heart = o.Heart, Rough = o.Rough }; Families[o.Family].Fields.Add(q); }
                         q ??= new Croft { Soil = soil, Idle = 3 }; q.In = c; q.K = c.Low + c.Strips.Count; c.Strips.Add(q); var (x, y) = (c.Lines[^(3 - half)], c.Lines[^(2 - half)]); if (q.Family >= 0) lacks -= c.Broad * (x.B - x.A + y.B - y.A) / 2 / Croft.Acre;
