@@ -63,6 +63,12 @@ public sealed partial class Realm
         foreach (var f in Families) if (!f.Gone && f.Ask[cheer] > 0 && Places[f.Place].Market == s.Market && f.Members.Any(i => Souls[i] is { Alive: true, Calling: Job.Innkeeper })) asks.Add(f.Ask[cheer]);
         asks.Sort(); return asks;
     }
+    static readonly string[] HouseFirst = { "Red", "White", "Black", "Golden", "Green", "Old", "Blue", "Grey", "Crooked", "Merry", "Silver", "Laughing", "Sleeping", "Brown", "Royal", "Lame" },
+        HouseSecond = { "Hart", "Lion", "Bear", "Plough", "Swan", "Oak", "Bell", "Crown", "Boar", "Fox", "Wheatsheaf", "Anchor", "Horseshoe", "Goose", "Lamb", "Stag", "Barrel" };
+    /// <summary>What an inn is called: its own name for as long as it stands, out of its number, so no two in a land are alike until there are hundreds.</summary>
+    public static string HouseName(Structure w) => $"The {HouseFirst[w.Id * 7 % HouseFirst.Length]} {HouseSecond[w.Id * 13 % HouseSecond.Length]}";
+    /// <summary>The inn a household keeps as a house of its own, if it has built or taken on one.</summary>
+    public Structure? InnOf(Family f) => Works.Find(w => w.Done && w.Owner == f.Id && w.Plan is "inn" or "waystation");
     /// <summary>The ale laid by for a bar: in its keeper's chests a few steps from it.</summary>
     public int AleBy(Bar b) => _chests.Where(c => c.Keeper == b.Keeper && Map.Distance(c.At, b.At) < LogsWithin).Sum(c => c.Has(Ware.Ale));
 

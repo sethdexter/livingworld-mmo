@@ -232,6 +232,7 @@ public class Inns
         foreach (var w in inns) r.Families[w.Owner].Stock[(int)Ware.Ale] = 0; int none = frames.Casks().Count(c => inns.Any(w => Map.Distance(c, w.Place.At) < 8));
         r.Families[inns[0].Owner].Stock[(int)Ware.Ale] = 13; int two = frames.Casks().Count(c => Map.Distance(c, inns[0].Place.At) < 8);
         Assert.True(none == 0 && two == 2, $"{none} casks with no ale, {two} with 13 mugs");
+        Assert.Equal(inns.Count, inns.Select(Realm.HouseName).Distinct().Count()); Assert.Same(inns[0], r.InnOf(r.Families[inns[0].Owner]));
     }
 
     [Fact]
