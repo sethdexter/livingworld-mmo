@@ -213,12 +213,12 @@ public sealed partial class Host
         }
     }
 
-    /// <summary>How far off a door of the land's is told of, and the hour the barring of doors was last seen to.</summary>
-    const double SeesDoors = 150; long _barredAt = -1;
-    /// <summary>Tells each player which doors of homes, inns and the like stand open about them. At dusk a household shuts its own.</summary>
+    /// <summary>How far off a door of the land's is told of, and whether it was a barring hour when last looked at.</summary>
+    const double SeesDoors = 150; bool _night;
+    /// <summary>Tells each player which doors of homes, inns and the like stand open about them. At ten a household shuts its own, unless a player stands in it.</summary>
     void ShowDoors()
     {
-        long hour = Protocol.HourOf(_now); if (_barredAt != hour) { _barredAt = hour; if (_now.Hour == 22) _houses.Open.RemoveWhere(k => k >= 0 && k < Realm.Houses.Count && Realm.Houses[k].Household >= 0); }
+        bool night = Dealings.BarredHours(_now.Hour); if (night != _night) { _night = night; if (night) _houses.Open.RemoveWhere(k => k >= 0 && k < Realm.Houses.Count && Realm.Houses[k].Household >= 0 && !_guests.Values.Any(g => _houses.DoorBy(g.At, _now, Dealings.InTheWay)?.Key == k)); }
         foreach (var g in _guests.Values)
         {
             var now = _houses.Open.Where(k => _houses.PlaceOf(k, _now) is { } at && Map.Distance(at, g.At) < SeesDoors).OrderBy(k => k).Take(1000).ToArray(); if (now.AsSpan().SequenceEqual(g.DoorsTold)) continue;

@@ -10,7 +10,7 @@ sealed partial class Dealings
     public Func<Door, bool>? DoorOpens; public Action Swung = () => { };
     /// <summary>The hours in which a household that is at home keeps its door barred from within.</summary>
     public static bool BarredHours(int hour) => hour is >= 22 or < 5;
-    const double InTheWay = 0.6;
+    internal const double InTheWay = 0.6;
 
     bool Opens(Door d) => DoorOpens?.Invoke(d) ?? _realm.OpensTo(d, Me);
     string DoorPrompt(Door d, bool mine) => (d.Broken ? mine ? "F  see to your broken door" : "F  look at the broken door" : d.Open ? "F  shut the door" : Opens(d) ? d.Locked ? "F  unlock and open the door" : "F  open the door" : "F  look at the door, which is locked") + (mine && !d.Broken ? "  ·  J  its lock and keys" : "");

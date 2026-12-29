@@ -517,7 +517,7 @@ public class SharedFights
         // What the village owes for it is had of whoever is asked there, once: at a door somebody always is.
         var (killer, hers) = ann.WolvesKilled > 0 ? (a, ann) : (b, bob); hers.Restore(100); village.Treasury += 2000; long had = hers.Coins; Assert.True(r.WolfReward(hers, village.Id) > 0);
         bool Asks() => killer.Page?.Lines.SelectMany(l => l.Knobs).Any(k => k.Id == "wolfpay") == true; bool Offers(string id) => killer.Page?.Lines.SelectMany(l => l.Knobs).Any(k => k.Id == id && k.Can) == true;
-        killer.Do("close"); var home = r.Houses.First(h => h.Pitch.Door == DoorIn(r, village.Id)); Place(host, killer, home.Pitch.Door, home.Pitch.Middle); Until(host, both, () => false, 0.4); killer.Do("use"); Assert.True(Until(host, both, () => Offers("jobs"), 3), killer.Page?.Title); killer.Do("jobs"); Assert.True(Until(host, both, Asks, 3), killer.Page?.Title);
+        killer.Do("close"); var home = r.Houses.First(h => h.Pitch.Door == DoorIn(r, village.Id)); Place(host, killer, home.Pitch.Door, home.Pitch.Middle); Until(host, both, () => false, 0.4); killer.Do("knock"); Assert.True(Until(host, both, () => Offers("jobs"), 3), killer.Page?.Title); killer.Do("jobs"); Assert.True(Until(host, both, Asks, 3), killer.Page?.Title);
         killer.Do("wolfpay"); Assert.True(Until(host, both, () => hers.Coins > had, 3)); Assert.Equal(0, r.WolfReward(hers, village.Id));
     }
 
