@@ -4,7 +4,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 namespace LivingWorld.View;
 
-public enum Noise { Step, Chop, CleanChop, Creak, Crash, Swish, Hit, HeavyHit, Guard, Hurt, Spring, Growl, Coin, Better, Down, Winded, Howl, Snarl, Yelp, Grunt, Bell, Thunder }
+public enum Noise { Step, Chop, CleanChop, Creak, Crash, Swish, Hit, HeavyHit, Guard, Hurt, Spring, Growl, Coin, Better, Down, Winded, Howl, Snarl, Yelp, Grunt, Bell, Thunder, Anvil, Pick, Saw, Knead, Hay, Mug, Splash, Hoof, Axle, Baa, Moo, Neigh, Bird, Owl }
 
 /// <summary>
 /// Everything that is heard on foot. No sound comes from a file: each is worked out from noise and plucked strings when the game starts, so there
@@ -12,33 +12,36 @@ public enum Noise { Step, Chop, CleanChop, Creak, Crash, Swish, Hit, HeavyHit, G
 /// </summary>
 public partial class Sounds : Node
 {
-    const int Rate = 22050, Voices = 14;
+    const int Rate = 22050, Voices = 32;
     readonly Dictionary<Noise, AudioStreamWav[]> _made = new();
+    /// <summary>How often each has been played, for checks.</summary>
+    public readonly Dictionary<Noise, int> Told = new();
     readonly AudioStreamPlayer[] _voices = new AudioStreamPlayer[Voices];
-    AudioStreamPlayer _rain = null!; int _next; bool _on = true; Task<Dictionary<Noise, float[][]>>? _making; Task<float[]>? _rainMade;
+    AudioStreamPlayer _rain = null!; int _next; Task<Dictionary<Noise, float[][]>>? _making; Task<float[]>? _rainMade;
     /// <summary>Whether anything is heard at all.</summary>
-    public bool On { get => _on; set { _on = value; _rain.VolumeDb = value ? _rainDb : -80; } }
+    public bool On { get => !AudioServer.IsBusMute(0); set => AudioServer.SetBusMute(0, !value); }
     const float RainDb = -25; float _rainDb = RainDb;
     /// <summary>How hard it is heard to rain: 0 not at all, 1 a steady rain, 2 a storm.</summary>
-    public float Raining { set { _rainDb = value < 0.02f ? -80 : RainDb + 14 * (Mathf.Min(value, 2) - 1); if (_on) _rain.VolumeDb = _rainDb; } }
+    public float Raining { set { _rainDb = value < 0.02f ? -80 : RainDb + 14 * (Mathf.Min(value, 2) - 1); _rain.VolumeDb = _rainDb; } }
 
     public override void _Ready()
     {
         for (int i = 0; i < Voices; i++) AddChild(_voices[i] = new AudioStreamPlayer());
         AddChild(_rain = new AudioStreamPlayer { VolumeDb = _rainDb });
-        _making = Task.Run(All); _rainMade = Task.Run(Rain);
+        _making = Task.Run(All); _rainMade = Task.Run(Rain); BeginWorld();
     }
     public override void _Process(double delta)
     {
         if (_making is { IsCompletedSuccessfully: true }) { foreach (var (k, list) in _making.Result) _made[k] = Array.ConvertAll(list, s => Stream(s, false)); _making = null; }
         if (_rainMade is { IsCompletedSuccessfully: true }) { _rain.Stream = Stream(_rainMade.Result, true); _rainMade = null; _rain.Play(); }
+        World((float)delta);
     }
 
     /// <summary>Plays one, never twice quite alike. Loudness is a part of full, and what is far off is fainter.</summary>
     public void Play(Noise what, float loud = 1, float metres = 0, float pitch = 1)
     {
-        if (!_on || !_made.TryGetValue(what, out var kinds)) return;
-        loud *= 1 / (1 + metres * metres / 150f); if (loud < 0.02f) return;
+        if (!_made.TryGetValue(what, out var kinds)) return;
+        loud *= 1 / (1 + metres * metres / 150f); if (loud < 0.02f) return; Told[what] = Told.GetValueOrDefault(what) + 1;
         var v = _voices[_next]; _next = (_next + 1) % Voices; v.Stream = kinds[(int)(GD.Randi() % (uint)kinds.Length)]; v.PitchScale = pitch * (float)GD.RandRange(0.93, 1.07); v.VolumeDb = Mathf.LinearToDb(loud) - 3; v.Play();
     }
 
@@ -77,7 +80,7 @@ public partial class Sounds : Node
         Three(Noise.Bell, r => { double h = 392 * (0.98 + 0.04 * r.NextDouble()); float[] Struck() => Mixed(3.2, (Ring(r, 3.2, h, 1.3), 1, 0), (Ring(r, 3.2, h / 2, 0.9), 0.6f, 0), (Ring(r, 1.6, h * 1.19, 2.4), 0.5f, 0), (Ring(r, 0.8, h * 2.6, 6), 0.35f, 0), (Knock(r, 0.1, 900, 50), 0.3f, 0)); return Mixed(6.4, (Struck(), 1, 0), (Struck(), 0.9f, 1.15), (Struck(), 1, 2.3), (Struck(), 0.85f, 3.2)); }, 0.7f);      // a cracked village bell, struck four times
         Three(Noise.Coin, r => Mixed(0.5, (Ring(r, 0.3, 2900 + r.Next(300), 16), 0.7f, 0), (Ring(r, 0.35, 3700 + r.Next(300), 14), 0.6f, 0.07), (Ring(r, 0.3, 3300, 16), 0.4f, 0.13)), 0.35f);
         Three(Noise.Better, r => Mixed(2.2, (Pluck(r, 1.9, 196), 0.8f, 0), (Pluck(r, 1.8, 293.7), 0.7f, 0.13), (Pluck(r, 1.8, 392), 0.7f, 0.27)), 0.5f);      // three strings of a lute: g, d, g
-        return all;
+        Living(Three); return all;
     }
 
     /// <summary>All of them one after the other in a file, to be listened to.</summary>

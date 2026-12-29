@@ -18,7 +18,7 @@ public partial class RealmHud
         new($"{K("C")} goes low and slow, and {K("C")} again stands up: you are heard from less far, and in the dark seen from less far. {K("Z")} lies you down to sleep, in a bed of yours if you stand by it and else on the bare ground, where sleep is poor. {K("Z")} again, or a step, gets you up."),
         new("You deal with everybody alike: put down what you give, pick what you want for it, and agree."),
         new($"{K("G")} takes up a weapon, a click strikes, the right button holds up a shield, {K("Space")} springs aside. Blows and springs take breath, and a blow is heaviest just after you have slipped one. Guards come for whoever does wrong. Whoever is killed drops all they carry."),
-        new($"{K("Enter")} speaks to those near. {K("F2")} sends a note about the game, if something breaks or makes no sense, to whoever opened this land."),
+        new($"{K("Enter")} speaks to those near. {K("F2")} sends a note about the game, if something breaks or makes no sense, to whoever opened this land. {K("F9")} turns sound off and on, {K("F10")} the music."),
         new($"An hour here is ten minutes of yours, and the land goes on without you. {K("F1")} shows this again.")
     }));
     static string K(string key) => $"[color=#e3a857]{key}[/color]";
