@@ -272,7 +272,7 @@ public sealed partial class Realm
         if (h.Stage < House.Finished && GivesUpBuilding(f, s, h)) return false;
         double rate = Math.Max(0.45, p.SkillAt(Job.Builder)) * Math.Clamp(p.Health, 0.3, 1);
         TakePlanks(f, 60); p.AtHome = false; p.At = h.Pitch.On(3 * (Own(p.Id, Day, 4) - 0.5), Pitch.Front + 1); p.Doing = Doing.Build; p.Acting = Job.Builder;
-        if ((h.Planks > 0 || h.TakesDownNext) && h.Build(rate, Roofed(f)) > 0.15) { Learn(p, Job.Builder); WearTool(f); return true; }
+        if ((h.Planks > 0 || h.TakesDownNext) && h.Build(rate, Roofed(f), Day) > 0.15) { Learn(p, Job.Builder); WearTool(f); return true; }
         if (Salvage(p, f, s, rate, h.PlanksWanted(6)) is > 0 and var old) { h.Planks += old; WearTool(f); return true; }      // old timber out of a ruin
         int logs = (int)Math.Min(5, f.Stock[(int)Ware.Log] - 1);
         if (logs >= 2) { f.Stock[(int)Ware.Log] -= logs; h.Planks += logs * Labour.PlanksPerLog; WearTool(f); return true; }     // hewn on the plot

@@ -62,6 +62,7 @@ public partial class OnlineMain
         switch (b.Is.Does)
         {
             case Does.Walk or Does.Run or Does.Climb when b.Is.Along.Riding: clip = Clip.Idle; phase = Loop(clip); break;
+            case Does.Walk or Does.Run when b.Is.Along.ByHand: clip = Clip.Push; phase = Step(Crowd.WalkStride * 0.7f); break;      // a cart by the shafts: short steps, leaning into it
             case Does.Walk when Crowd.Carries(worn, b.Is.Seed): clip = Clip.Carry; phase = Step(1.2f); break;
             case Does.Walk when b.Is.Limps && !troll: clip = Clip.Limp; phase = Step(Crowd.WalkStride * 0.8f); break;
             case Does.Walk: clip = Clip.Walk; phase = Step(troll ? Crowd.StrideOf(b.Is.Seed) * b.Is.Size : Crowd.WalkStride); break;

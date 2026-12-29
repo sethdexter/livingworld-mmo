@@ -22,6 +22,7 @@ public partial class OnlineMain
 
     void StrikeAt(Vector2 mouse)
     {
+        if (_rig.Shoulder) { Strike(Keys.Along(_rig.Cam, mouse, _me.Feet) ?? _me.Facing); return; }      // from behind the shoulder a blow goes where they look
         Vector3 from = _rig.Cam.ProjectRayOrigin(mouse), way = _rig.Cam.ProjectRayNormal(mouse), feet = _me.Feet; if (way.Y > -0.001f) { Strike(_me.Facing); return; }
         var hit = from + way * ((feet.Y + 1 - from.Y) / way.Y); float dx = hit.X - feet.X, dz = hit.Z - feet.Z; Strike(dx * dx + dz * dz < 0.04f ? _me.Facing : Mathf.Atan2(-dz, dx));
     }
@@ -52,7 +53,7 @@ public partial class OnlineMain
     /// <summary>The player's own body: down, striking, reeling or behind a shield.</summary>
     void Fighting(float delta)
     {
-        _folk ??= Moves.Of("human"); var arm = _visit.Stands.Arm; _me.Wounded = _visit.Stands.Limps;
+        _folk ??= Moves.Of("human"); var arm = _visit.Stands.Arm; _me.Wounded = _visit.Stands.Limps; _me.Pulls = _visit.Stands.Along.ByHand; _me.Carts = _visit.Stands.Along.Cart;
         bool up = arm != Arm.None && _downAt < 0 && !_held && !_speak.Visible && !_building && (_shield || _shots == null && (Input.IsMouseButtonPressed(MouseButton.Right) || Input.IsKeyPressed(Key.Ctrl))); if (up != _guarding) { _guarding = up; _visit.Guard(up); } _me.Slow = up;
         if (_poseBow >= -1) { if (_poseBow >= 0) _me.Work(Clip.Draw, _poseBow); else _me.Rest(); ShowBow(MyBow, true, _me.Feet, _me.Facing, _poseBow >= 0, Math.Max(0, _poseBow), 30); return; }   // only the picture run sets it
         bool posed = true;

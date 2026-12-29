@@ -115,7 +115,7 @@ public partial class OnlineMain : Node3D
         if (Typing || Rooted) _runOn = false;
         var before = _me.Feet; var wish = Typing || Rooted && !Crawling ? Vector3.Zero : Wish(); bool run = !Typing && (Keys.Down(Keys.Run) || _runOn) || _blunders;
         if (_walkHeld) { if (!Input.IsMouseButtonPressed(MouseButton.Left) || _visit.Stands.Arm != Arm.None || Rooted || _building) _walkHeld = false; else if (Keys.Ground(_rig.Cam, GetViewport().GetMousePosition(), _me.Feet.Y) is { } on && on.DistanceTo(_me.Feet) is > 0.6f and < 400) _me.Sent = on; }
-        Busying(wish); Fighting((float)delta); _me.Swifter = _visit.Stands.Swifter; if (_crouch) { _me.Swifter = Math.Max(-0.9f, (1 + _me.Swifter) * (float)Protocol.CrouchPace * 0.9f - 1); run = false; } if (Crawling) { _me.Swifter = -0.9f; run = false; } _me.Seat = _visit.Stands.Along.Riding ? Saddle : 0;
+        Busying(wish); Fighting((float)delta); _me.Swifter = _visit.Stands.Swifter; if (_visit.Stands.Along.Cart) run = false; if (_crouch) { _me.Swifter = Math.Max(-0.9f, (1 + _me.Swifter) * (float)Protocol.CrouchPace * 0.9f - 1); run = false; } if (Crawling) { _me.Swifter = -0.9f; run = false; } _me.Seat = _visit.Stands.Along.Riding ? Saddle : 0;
         StandInTheWay(); Felling((float)delta, ref wish, ref run); Feeling((float)delta, ref wish, ref run); if (_visit.Gone == null) _me.Step((float)delta, wish, run, Springing ? null : Aim(), Springing);
         if (Protocol.Deep(_visit.Land, _frame, MyPoint) && !Protocol.Deep(_visit.Land, _frame, new Point(before.X, -before.Z))) { _me.GlobalPosition = before; _me.Goal = null; }
         if (_time >= _stoodAt + 1 / 15.0)
@@ -125,6 +125,7 @@ public partial class OnlineMain : Node3D
         }
         Everybody((float)delta); _train = Follow(_train, (float)delta, _me.Feet, before, _poseAlong ?? _visit.Stands.Along, _me.Facing); PoseWagons((float)delta); LayOut();
 
+        if (PointerLeads && !Typing && !_building && (_points || _shots == null && _pointerIn && GetWindow().HasFocus()) && GetViewport().GuiGetHoveredControl() == null) _rig.Steer(GetViewport().GetMousePosition().X / GetViewport().GetVisibleRect().Size.X * 2 - 1, (float)delta);
         Building((float)delta); _rig.Goal = _me.Shown + new Vector3(0, 1.1f, 0) + Regards(); _houses.SetPlayer(_me.Feet);
         double part = Math.Min(_visit.Part, 1); float hour = _frame.Hour + (float)part;
         _crowd.Draw(_frame, part, _time, Mathf.Clamp(_rig.Dist / 90f, 1, 4), -1, _rig.Cam.GlobalPosition, _visit.SecondsPerHour, _me.Feet, null, _extras);
@@ -163,7 +164,14 @@ public partial class OnlineMain : Node3D
     /// <summary>Running on down a long road with no key held, and walking after the pointer while the button is held.</summary>
     bool _runOn, _walkHeld;
     /// <summary>With a weapon out the body is turned to the pointer, whatever way the feet go.</summary>
-    float? Aim() => _visit.Stands.Arm != Arm.None && _shots == null && !Typing && !_building ? Keys.Toward(_rig.Cam, GetViewport().GetMousePosition(), _me.Feet) : null;
+    float? Aim() => (_visit.Stands.Arm != Arm.None || PointerLeads) && (_shots == null || _points) && !Typing && !_building ? _rig.Shoulder ? Keys.Along(_rig.Cam, GetViewport().GetMousePosition(), _me.Feet) : Keys.Toward(_rig.Cam, GetViewport().GetMousePosition(), _me.Feet) : null;
+    /// <summary>
+    /// From behind the shoulder the pointer leads, weapon or none: the figure looks along it and the view comes round after it. Not while a
+    /// page is open or something holds them where they are.
+    /// </summary>
+    bool PointerLeads => _rig.Shoulder && _visit.Page == null && !_longOpen && _visit.Stands.Doing == Busy.None && !Rooted && !_atTree && !_visit.Stands.Along.Riding;
+    /// <summary>Whether the pointer is over the game's own window, and, for a run without hands, whether it is to lead there as it does for a player.</summary>
+    bool _pointerIn = true, _points;
 
     const float Saddle = 0.82f; Train? _train; Thing[]? _laid; readonly Dictionary<int, KitBatch> _gear = new(); readonly List<Train> _heaps = new();
     /// <summary>The beasts, the horse and the cart that go along with somebody. Nothing is made for those who have none.</summary>
@@ -237,6 +245,7 @@ public partial class OnlineMain : Node3D
         if (OS.GetCmdlineUserArgs().Contains("--wagons")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Hauling(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--weather")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Weathers(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--fields")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await ByTheFields(Wait, Snap); GetTree().Quit(0); return; }
+        if (OS.GetCmdlineUserArgs().Contains("--builds")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Building(Wait, Snap); await Pointing(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--poses")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Posing(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--blunder")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Blunder(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--old-timber")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await OldTimber(Wait, Snap); GetTree().Quit(0); return; }

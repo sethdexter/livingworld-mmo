@@ -31,6 +31,50 @@ public class Home
     static void Night(Realm r, Settler who, Point at) { r.Drink(who, at); r.StepDay(); }
 
     [Fact]
+    public void ADaysBuildingOnAHouseIsSoManyPiecesPutUpOneByOne()
+    {
+        // A house going up somewhere that wants hands and has its timber by it: the work is on the board of its village.
+        for (int seed = 1; seed <= 6; seed++)
+        {
+            var r = Grown(seed, 2 * World.DaysPerYear + 40);
+            for (int more = 0; more < 60; more++, r.StepDay())
+                foreach (var s in r.Places.Where(p => p.Living))
+                {
+                    if (r.Board(s.Id).FirstOrDefault(j => j.Kind == TaskKind.Build && j.Target < 0 && j.Client >= 0 && r.Families[j.Client].Home is { Complete: false } h && h.Quota().Count >= 2) is not { } job) continue;
+                    var who = r.Settle(100); var house = r.Families[job.Client].Home!; var t = r.TakeJob(who, job); Assert.NotNull(t);
+                    int marked = r.PiecesToday(t!), stood = house.Standing().Count; Assert.Equal(house.Quota().Count, marked);
+                    // Each time one piece, the one the drawing has next; the day counts with the last of them and not before.
+                    for (int i = 1; i <= marked; i++)
+                    {
+                        var next = house.Quota()[0]; var step = r.Work(t!, job.At); Assert.True(step.Moved, step.Say); Assert.Equal(stood + i, house.Standing().Count); Assert.Contains(next, house.Standing());
+                        Assert.Equal(marked - i, r.PiecesToday(t!)); Assert.Equal(i == marked ? 1 : 0, t!.Did);
+                    }
+                    Assert.False(r.Work(t!, job.At).Moved); return;
+                }
+        }
+        throw new Xunit.Sdk.XunitException("no house going up that wanted a day's building, in six lands");
+    }
+
+    [Fact]
+    public void WhatTheVillagePutsUpInADayGoesUpThroughTheDay()
+    {
+        var r = Grown(1, 2 * World.DaysPerYear + 40);
+        for (int more = 0; more < 200; more++)
+        {
+            r.StepDay(); int day = r.Day - 1;
+            foreach (var h in r.Houses)
+            {
+                if (h.Complete) continue; var all = h.Standing(day, out int today); if (today < 2) continue;
+                // The same pieces as stand, the day's own last; none of them before the builders are about, all of them by evening, and none the day after.
+                Assert.Equal(h.Standing().OrderBy(p => p.ToString()), all.OrderBy(p => p.ToString())); var home = new LivingWorld.Sim.Home(h.Pitch.Place, h.Design, all.ToArray(), h.Version, false, today); const float from = LivingWorld.Sim.Home.BuildsFrom, until = LivingWorld.Sim.Home.BuildsUntil;
+                Assert.Equal(today, home.StillToGoUp(from - 1)); Assert.Equal(0, home.StillToGoUp(until)); Assert.InRange(home.StillToGoUp(12), 1, today - 1);
+                h.Standing(day + 1, out int after); Assert.Equal(0, after); return;
+            }
+        }
+        throw new Xunit.Sdk.XunitException("nobody put up two pieces of a house in a day, in two hundred days");
+    }
+
+    [Fact]
     public void SleepLainDownToMendsBestInABedAndPoorlyOnTheBareGround()
     {
         var (r, who, patch) = AtHome(1, 1); var bed = r.MakeBed(who, patch[4]); Assert.NotNull(bed); r.Hurt(who, 60); int hurt = who.Health; Assert.InRange(hurt, 1, 60);

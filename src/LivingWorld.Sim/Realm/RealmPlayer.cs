@@ -29,6 +29,8 @@ public sealed class Undertaking
 {
     public required RealmJob Job { get; init; } public required Settler Who { get; init; } public required int Due { get; init; }
     public long Held { get; internal set; } public int Did { get; internal set; } public JobState State { get; internal set; } internal int WorkedDay = -1;
+    /// <summary>The pieces of a house still to put up for today's building to count, once it is begun.</summary>
+    public int Quota { get; internal set; } internal int QuotaDay = -1;
 }
 
 /// <summary>A stall kept by a player. While somebody minds it, it sells with everybody else's.</summary>
@@ -214,7 +216,16 @@ public sealed partial class Realm
                 int n = Math.Min(who.Has(j.What), j.Count - t.Did); if (n <= 0) return No($"You have no {Named(j.What)} with you."); who.Spend(j.What, n); t.Did += n;
                 if (w != null) { if (j.What == Ware.Stone) w.Stone = Math.Min(w.NeedStone, w.Stone + n); else w.Planks = Math.Min(w.NeedPlanks, w.Planks + n); w.Version++; } else if (client != null) client.Stock[(int)j.What] += n; break;
             case TaskKind.Build:
-                if (t.WorkedDay == Day) return No("You have done a day's work here. Come back tomorrow."); t.WorkedDay = Day; t.Did++; if (w != null) { w.Days = Math.Min(w.NeedDays, w.Days + 1); w.Version++; } else if (client?.Home is { Complete: false } home) home.Build(1, Roofed(client)); break;
+                if (t.WorkedDay == Day) return No("You have done a day's work here. Come back tomorrow.");
+                // On a house a day's building is so many pieces of it, each put up by hand where it is wanted: the day counts when the last of them stands.
+                // shortcut: a mill, a wall or a house whose old work must come down first is still a day at a stroke; give those pieces when they are drawn piece by piece.
+                if (w == null && client?.Home is { Complete: false } site)
+                {
+                    if (t.QuotaDay != Day) { t.QuotaDay = Day; t.Quota = site.Quota().Count; if (t.Quota == 0) site.Build(1, Roofed(client)); }
+                    if (t.Quota > 0 && site.PutUpNext(Roofed(client)) && --t.Quota > 0) { who.Touch(); return new(true, false, 0, 0, false, $"That one stands. {t.Quota} more {(t.Quota == 1 ? "piece" : "pieces")} today."); }
+                    t.Quota = 0;
+                }
+                t.WorkedDay = Day; t.Did++; if (w != null) { w.Days = Math.Min(w.NeedDays, w.Days + 1); w.Version++; } break;
             case TaskKind.Letter: t.Did = 1; Know(who, j.Target); break;
             case TaskKind.Tend:
                 if (!who.Spend(Ware.Herb, 1)) return No("You need a bundle of herbs."); t.Did = 1; var p = Souls[j.Target]; if (p.Alive && _rng.Chance(HireBoard.Cures(who.Career.WorksAt(Profession.Medical, Day), who.Career.Practises(Profession.Medical, Day)))) p.Sick = false; p.Health = Math.Min(1, p.Health + 0.15); break;
@@ -225,6 +236,8 @@ public sealed partial class Realm
         bool own = who.Career.Practises(j.Profession, Day); int xp = own ? 12 + (int)Math.Min(60, paid / 25) : 0; bool up = own && who.Career.Gain(j.Profession, xp); who.Touch(); return new(true, true, paid, xp, up, $"Done. {paid} coins.");
         static JobStep No(string say) => new(false, false, 0, 0, false, say);
     }
+    /// <summary>The pieces a day's building on this job still asks today, each put up by hand. None where the work is not on a house with its timber by it: there a day is a day.</summary>
+    public int PiecesToday(Undertaking t) => t is { State: JobState.Open, Job: { Kind: TaskKind.Build, Target: < 0, Client: >= 0 } } && t.WorkedDay != Day && Families[t.Job.Client].Home is { Complete: false } h ? t.QuotaDay == Day ? t.Quota : h.Quota().Count : 0;
     public void GiveUp(Undertaking t) { if (t.State != JobState.Open) return; t.State = JobState.Failed; Back(t); t.Who.Career.Failed++; if (t.Job.Client >= 0) t.Who.Career.LetDown(t.Job.Client, Day); t.Who.Touch(); }
     void Back(Undertaking t) { if (t.Job.Client >= 0 && !Families[t.Job.Client].Gone) Families[t.Job.Client].Coins += t.Held; else Places[t.Job.Place].Treasury += t.Held; t.Held = 0; }
 

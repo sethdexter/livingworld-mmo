@@ -48,7 +48,9 @@ public partial class OnlineDoor : CanvasLayer
         _open = Press(kept ? "Open the other shared land, as it was left" : "Open a new land (sixteen years are grown first, which takes a few minutes)", () => { if (Guarded()) { Wait(); Sharing.Start(Sharing.LandFile, null, _far.ButtonPressed); } }, all);
         all.AddChild(new HSeparator()); _says = Say("", 17, all); _says.Visible = false;
         if (new[] { Sharing.CopyOf(Behind.Seed), Sharing.LandFile }.Select(Host.NotesOf).Where(File.Exists).OrderByDescending(File.GetLastWriteTime).FirstOrDefault() is { } notes) Press("Read what players have noted down", () => { if (OS.ShellOpen(notes) != Error.Ok) Tell("The notes are in " + notes); }, all);
-        if (!Plain) Press("Back", Back, all); Say(OnlineMain.BuildStamp, 13, all);
+        // Started plainly, the one way out of the shared land says what it leads to: a land alone, with its clock in one's own hand.
+        if (Plain) Press("A land on your own, to watch and test: pause it, speed it up, follow anybody", () => { var land = Behind; bool kept = Kept; Back(); land.Alone(kept); }, all); else Press("Back", Back, all);
+        Say(OnlineMain.BuildStamp, 13, all);
     }
 
     void Tell(string text) { if (_says.Text == text) return; _says.Text = text; _says.Visible = text != ""; }
@@ -74,6 +76,7 @@ public partial class OnlineDoor : CanvasLayer
     void Go(string host, int port, string password)
     {
         if (!Behind.LeaveFor(new OnlineMain { Name = "Online", To = (host, port, password) })) { Tell(NotSaved); Still(false); return; }
+        Alone = false;
         QueueFree();
     }
 
@@ -109,6 +112,8 @@ public partial class OnlineDoor : CanvasLayer
     public override void _UnhandledInput(InputEvent e) { if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape }) { if (!Plain) Back(); GetViewport().SetInputAsHandled(); } }
     /// <summary>The game was started plainly, as anybody starts it: then there is only the shared land, and no way from here into a land played alone.</summary>
     public static bool Plain => OS.GetCmdlineUserArgs().Length == 0;
+    /// <summary>They chose, at this door, a land of their own to watch: until they go into a shared land again, leaving a land does not lead back here.</summary>
+    public static bool Alone;
 }
 
 public partial class RealmMain
@@ -185,7 +190,7 @@ public partial class OnlineMain
         GetTree().Root.CallDeferred(Node.MethodName.AddChild, RealmMain.Home(word)); QueueFree();
     }
     /// <summary>The window is being shut: the land that was opened to others is saved first.</summary>
-    public override void _Notification(int what) { if (what == NotificationWMCloseRequest && Sharing.Runs) Sharing.Stop(); }
+    public override void _Notification(int what) { if (what == NotificationWMCloseRequest && Sharing.Runs) Sharing.Stop(); else if (what == NotificationWMMouseExit) _pointerIn = false; else if (what == NotificationWMMouseEnter) _pointerIn = true; }
 }
 
 /// <summary>For trying the page without hands ("--together folder"): opens a land to others from the page, goes in, comes home, and says what it saw. With "--join address" it joins there instead (or, with "found", the first one listed), and with "--closes" it shuts the window while the land is open. "--own" opens the land played alone, with a house in it.</summary>

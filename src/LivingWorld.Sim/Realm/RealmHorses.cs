@@ -26,9 +26,12 @@ public sealed partial class Settler
     public int HorseDry { get; internal set; } internal bool HorseDrank; internal Point? HorseAt;
     public const int InTheBags = 60;
     /// <summary>How much faster than on foot they go in the saddle, as a part of it: nought on foot.</summary>
-    public double Swifter => Riding ? (0.35 + 0.65 * HorseFed) * Math.Max(0.3, 1 - 0.35 * HorseDry) : Hitched && ByHand ? -ShaftsSlow : 0;
-    /// <summary>How much slower than free on foot they go with a cart by the shafts, as a part of it.</summary>
-    public const double ShaftsSlow = 0.55;
+    public double Swifter => Riding ? (0.35 + 0.65 * HorseFed) * Math.Max(0.3, 1 - 0.35 * HorseDry) : !Hitched ? 0 : ByHand ? -(ShaftsSlow + ShaftsLaden * Math.Clamp((Weight - Labour.CarryLimit) / (double)ByHandOnTheCart, 0, 1)) : ByHorse ? -HorseCartSlow : -OxCartSlow;
+    /// <summary>
+    /// How much slower than free on foot they go with a cart, as a part of it: by the shafts so much with the cart empty and the second more
+    /// with it full; behind an ox at an ox's pace; behind a horse a little under a walk. Nobody runs with a cart.
+    /// </summary>
+    public const double ShaftsSlow = 0.62, ShaftsLaden = 0.13, OxCartSlow = 0.4, HorseCartSlow = 0.15;
 }
 
 /// <summary>

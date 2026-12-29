@@ -33,10 +33,12 @@ public static class Protocol
     /// <summary>The share of their pace somebody keeps who goes low and slow.</summary>
     public const double CrouchPace = 0.5;
     public const double Fastest = 7.5;
+    /// <summary>A walk as a part of a run: whoever has a cart with them goes no faster than they walk.</summary>
+    public const double WalksOfARun = 0.56;
     /// <summary>Raise this when a message changes its meaning and not only its shape.</summary>
     /// <summary>The longest password a land can have, in letters.</summary>
     public const int PasswordAtMost = 64;
-    const int Version = 40;
+    const int Version = 41;
     /// <summary>How many of the last steps a player's game tells of each time.</summary>
     internal const int Steps = 6;
 

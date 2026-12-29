@@ -64,7 +64,7 @@ public sealed partial class RealmFrames
     readonly List<string> _diary = new();
     List<(int Who, Counter At)> _counters = new(); List<Fight> _fights = new(); List<int> _mustered = new(); readonly List<Body> _bodies = new(); readonly List<WorldEvent> _heard = new(); int _wallAt = -1; WallRun[] _wall = Array.Empty<WallRun>(); Gate[] _gates = Array.Empty<Gate>();
     int _news, _hour, _treesAt = -1, _treesDay = -99;
-    Home[] _homes = Array.Empty<Home>(); byte[] _trees = Array.Empty<byte>();
+    Home[] _homes = Array.Empty<Home>(); (int Planks, int Day)[] _rising = Array.Empty<(int, int)>(); byte[] _trees = Array.Empty<byte>();
     Frame _still = new();        // what does not change within a day
 
     public RealmFrames(Realm realm) => Realm = realm;
@@ -712,11 +712,16 @@ public sealed partial class RealmFrames
     bool KnowHomes()
     {
         var r = Realm; List<int>? changed = null;
-        for (int i = 0; i < r.Houses.Count; i++) if (i >= _homes.Length || _homes[i].Version != r.Houses[i].Version) (changed ??= new()).Add(i);
+        // One that is going up is looked at again when its timber changes and on a new day as well: what is wanted there, and what went up today, change with those.
+        for (int i = 0; i < r.Houses.Count; i++) { var h = r.Houses[i]; if (i >= _homes.Length || _homes[i].Version != h.Version || !h.Complete && (i >= _rising.Length || _rising[i] != (h.Planks, r.Day))) (changed ??= new()).Add(i); }
         if (changed != null)
         {
-            var homes = new Home[r.Houses.Count]; Array.Copy(_homes, homes, Math.Min(_homes.Length, homes.Length));
-            foreach (int i in changed) { var h = r.Houses[i]; homes[i] = new Home(h.Pitch.Place, h.Design, h.Complete ? null : h.Standing().ToArray(), h.Version, h.Stage == House.Finished); }
+            var homes = new Home[r.Houses.Count]; Array.Copy(_homes, homes, Math.Min(_homes.Length, homes.Length)); if (_rising.Length < homes.Length) Array.Resize(ref _rising, homes.Length);
+            foreach (int i in changed)
+            {
+                var h = r.Houses[i]; int today = 0; var up = h.Complete ? null : h.Standing(r.Day - 1, out today).ToArray();       // the day that is shown is the one the land has just lived through _rising[i] = (h.Planks, r.Day);
+                homes[i] = new Home(h.Pitch.Place, h.Design, up, h.Version, h.Stage == House.Finished, today, h.Complete || h.Household < 0 || h.FellOn >= 0 || h.Quota() is not { Count: > 0 } wanted ? null : wanted.ToArray());
+            }
             _homes = homes;
         }
         _still.Homes = _homes; return changed != null;
