@@ -275,7 +275,11 @@ public sealed partial class Realm
         int farmers = f.Members.Count(i => Souls[i].Calling == Job.Farmer); if (farmers > 0) { var m = Places[f.Place].Market; m.FieldsPer += 0.1 * (f.Reached / farmers - m.FieldsPer); }
     }
     /// <summary>Somewhere along a strip.</summary>
-    static Point On(Croft x, int number) { var e = x.Edge; double t = 0.1 + 0.8 * Own(number, 1, 21), u = 0.2 + 0.6 * Own(number, 2, 21); return Map.Between(Map.Between(e[0], e[1], t), Map.Between(e[3], e[2], t), u); }
+    Point On(Croft x, int number)
+    {
+        // Nobody stands working on the path that runs through it, if there is anywhere else.
+        for (int again = 0; ; again++) { var e = x.Edge; double t = 0.1 + 0.8 * Own(number + again * 7919, 1, 21), u = 0.2 + 0.6 * Own(number + again * 7919, 2, 21); var p = Map.Between(Map.Between(e[0], e[1], t), Map.Between(e[3], e[2], t), u); if (again == 8 || Tread.At(p) <= Path) return p; }
+    }
     double YieldOf(Croft x) => Croft.Yields * x.Size * x.Soil * (0.5 + 0.55 * x.Heart) * x.Care * Sky.Kind(Options.Seed, x.At, Year);
 
     // ---- a roof ----

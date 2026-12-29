@@ -20,9 +20,14 @@ public sealed partial class Croft
     public int Idle { get; internal set; }
     /// <summary>Days of work left to fell, grub up and burn what grew here before the plough can go in.</summary>
     public double Rough { get; internal set; }
+    /// <summary>How much of it people have walked bare. Nobody ploughs, sows or weeds that part.</summary>
+    public double Worn { get; internal set; }
+    /// <summary>More of it is path than field, and nobody would keep it.</summary>
+    public bool Trodden => Worn > 0.6;
     public double Care => Sown * (0.75 + 0.25 * Math.Min(1, Tended / 3));
     public bool Tired => Heart < 0.7;
     public Point At { get; private set; }
+    /// <summary>What there is of it to plough: the part that is worn bare does not count.</summary>
     public double Size { get; private set; }
     public double Facing => In.Facing;
     /// <summary>Its four corners, in order.</summary>
@@ -31,7 +36,7 @@ public sealed partial class Croft
     public (double Along, double Across) Spread { get { var (a, b) = (In.Line(K), In.Line(K + 1)); return (Math.Max(a.B, b.B) - Math.Min(a.A, b.A), In.Broad); } }
     internal void Measure()
     {
-        var (a, b) = (In.Line(K), In.Line(K + 1)); double y = K * In.Broad, z = y + In.Broad; Size = In.Broad * (a.B - a.A + b.B - b.A) / 2 / Acre;
+        var (a, b) = (In.Line(K), In.Line(K + 1)); double y = K * In.Broad, z = y + In.Broad; Size = In.Broad * (a.B - a.A + b.B - b.A) / 2 / Acre * (1 - Worn);
         At = In.On((a.A + a.B + b.A + b.B) / 4, (y + z) / 2); Edge = new[] { In.On(a.A, y), In.On(a.B, y), In.On(b.B, z), In.On(b.A, z) };
     }
 }
@@ -80,7 +85,7 @@ public sealed partial class Realm
     bool OnField(Point p, double within = 0) { foreach (var c in Commons) if (c.Covers(p, within)) return true; return false; }
 
     /// <summary>How trodden a way must be before nobody would plough it up, and the shortest furrow worth turning a team for.</summary>
-    const double Path = 0.45, Shortest = 10, Bank = 6;
+    public const double Path = 0.45; const double Shortest = 10, Bank = 6;
     /// <summary>Whether a spot could go under the plough: dry, not stony or poor, and nobody's house, wall, way or field.</summary>
     bool Ploughable(Point p, Common? own, List<Common> about, List<House> homes, List<Settlement> walled)
     {
@@ -181,7 +186,7 @@ public sealed partial class Realm
         {
             // What it is worth not to plough alone, and to have one's strips where one is anyway.
             double team = 260 * Math.Min(1, Pulls(x, f) / FullTeam) + (x.Strips.Exists(q => q.Family == f.Id) ? 60 : 0) + 90 * _rng.Unit();
-            foreach (var q in x.Strips) if (q.Free) { Think(Worth(q.At) + team + 200 * (q.Heart - 0.6) + 150, () => q); }
+            foreach (var q in x.Strips) if (q.Free && !q.Trodden) { Think(Worth(q.At) + team + 200 * (q.Heart - 0.6) + 150, () => q); }
             if (x.Strips.Count >= x.Most) continue;
             foreach (bool high in new[] { false, true }) if (!(high ? x.ShutHigh : x.ShutLow)) { var (a, b) = high ? x.Lines[^1] : x.Lines[0]; Think(Worth(x.On((a + b) / 2, (high ? x.Low + x.Lines.Count - 0.5 : x.Low - 0.5) * x.Broad)) + team, () => Append(x, high)); }
         }
@@ -233,7 +238,7 @@ public sealed partial class Realm
     /// </summary>
     internal bool HalveStrips()
     {
-        var old = Commons.Where(c => c.Strips.Sum(q => { var (a, b) = (c.Line(q.K), c.Line(q.K + 1)); return c.Broad * (a.B - a.A + b.B - b.A) / 2 / Croft.Acre; }) > c.Strips.Sum(q => q.Size) * 1.5).ToList(); if (old.Count == 0) return false;
+        var old = Commons.Where(c => c.Strips.Sum(q => { var (a, b) = (c.Line(q.K), c.Line(q.K + 1)); return c.Broad * (a.B - a.A + b.B - b.A) / 2 / Croft.Acre; }) > c.Strips.Sum(q => q.Size / (1 - q.Worn)) * 1.5).ToList(); if (old.Count == 0) return false;
         int PlaceOf(Common c) => c.Strips.Find(q => q.Family >= 0) is { } q ? Families[q.Family].Place : -1;
         Fields.RemoveAll(q => old.Contains(q.In)); Commons.RemoveAll(old.Contains);
         foreach (var fields in old.GroupBy(PlaceOf))
@@ -277,12 +282,24 @@ public sealed partial class Realm
     void Neglect()
     {
         foreach (var x in Fields) if (x.Sown <= 0) { x.Idle++; if (!x.Free && x.Idle >= 2) GiveUp(x); } else x.Idle = 0;
+        foreach (var x in Fields) if (x.Family >= 0 && x.Trodden) GiveUp(x);
         foreach (var x in Commons.ToList())
         {
             bool any = false;
             while (x.Strips.Count > 0 && x.Strips[^1] is { Free: true, Idle: >= 3 } last) { Fields.Remove(last); x.Strips.RemoveAt(x.Strips.Count - 1); x.Lines.RemoveAt(x.Lines.Count - 1); any = true; }
             while (x.Strips.Count > 0 && x.Strips[0] is { Free: true, Idle: >= 3 } first) { Fields.Remove(first); x.Strips.RemoveAt(0); x.Lines.RemoveAt(0); x.Low++; any = true; }
             x.ShutLow = x.ShutHigh = false; if (x.Strips.Count == 0) Commons.Remove(x); else if (any) x.Measure();
+        }
+    }
+    /// <summary>Looks how much of every strip has been walked bare. Where people stop going it can be ploughed again.</summary>
+    void Trample()
+    {
+        foreach (var x in Fields)
+        {
+            var e = x.Edge; int along = Math.Max(2, (int)(x.Spread.Along / Treading.Fine)), across = Math.Max(2, (int)Math.Ceiling(x.Spread.Across / Treading.Fine)), bare = 0;
+            for (int i = 0; i < along; i++) for (int k = 0; k < across; k++) if (Tread.At(Map.Between(Map.Between(e[0], e[1], (i + 0.5) / along), Map.Between(e[3], e[2], (i + 0.5) / along), (k + 0.5) / across)) > Path) bare++;
+            // A little is always left, so that nothing divides by a strip of no size.
+            double worn = Math.Min(0.9, (double)bare / (along * across)); if (worn != x.Worn) { x.Worn = worn; x.Measure(); }
         }
     }
     /// <summary>What a year has done to the ground.</summary>

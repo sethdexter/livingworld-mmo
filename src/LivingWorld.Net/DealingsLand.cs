@@ -28,7 +28,7 @@ sealed partial class Dealings
                 var row = new List<Knob> { ($"toland:{Spot(x)}", "Point the way", _toLand != x) };
                 if (_realm.Season == 0 && x.Rough <= 0 && x.Sown < 1 && h.Strips.Count > 0 && _realm.Lends(me, x) is { Oxen: > 0 } loan && !_borrowed) row.Add(("oxen", $"Ask for the neighbours' oxen ({loan.Oxen:0.#})", true));
                 row.Add(($"leaveland:{Spot(x)}", "Let it go", true));
-                rows.Add(new($"Your strip of {x.Size * Croft.Acre:0} square metres by {s.Name}: {state}.{(x.Tired ? " The ground is tired and wants a year of grass." : "")} In a fair year it brings about {brings} grain.", row.ToArray()));
+                rows.Add(new($"Your strip of {x.Size * Croft.Acre:0} square metres by {s.Name}: {state}.{(x.Tired ? " The ground is tired and wants a year of grass." : "")}{(x.Worn >= 0.05 ? $" Feet have worn {x.Worn * 100:0} of a hundred parts of it bare." : "")} In a fair year it brings about {brings} grain.", row.ToArray()));
             }
             bool near = _realm.AtHolding(me, at); var lies = Enum.GetValues<Ware>().Where(w => h.Has(w) > 0).ToList();
             if (lies.Count > 0 || near) rows.Add(new($"On your heap: {(lies.Count == 0 ? "nothing" : string.Join(", ", lies.Select(w => $"{Realm.Counted(h.Has(w), w)}")))}.{(near ? "" : " [color=#998c75]You have to be there to take anything off it.[/color]")}",

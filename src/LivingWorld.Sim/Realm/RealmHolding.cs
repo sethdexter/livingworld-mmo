@@ -96,6 +96,7 @@ public sealed partial class Realm
         {
             if (on.Holder != null) return new(on.Holder.Keeper == who ? Footing.Yours : Footing.Taken, on, on.In, false, 0, -1, on.Holder.Keeper == who ? null : "Somebody else has this strip.");
             if (on.Family >= 0) return new(Footing.Taken, on, on.In, false, 0, -1, $"The {NameOf(Families[on.Family])} family ploughs this.");
+            if (on.Trodden) return new(Footing.Taken, on, on.In, false, 0, -1, "People walk here every day. Nothing would grow.");
             return Offer(Footing.Free, on, on.In, false, on.Size, on.Rough, YieldOfFull(on)) with { Edge = on.Edge };
         }
         foreach (var c in CommonsNear(at, 12))
