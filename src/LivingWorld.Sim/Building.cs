@@ -201,6 +201,7 @@ public sealed class Lots
         new("wagon_covered", "Covered wagon", "Street", Fit.Loose, Role.Thing, Planks: 14),
         new("boat_rowing", "Rowing boat", "Street", Fit.Loose, Role.Thing, Planks: 10),
         new("notice_board", "Notice board", "Street", Fit.Loose, Role.Thing, Planks: 3),
+        new("camp_tent", "Tent", "Street", Fit.Loose, Role.Thing),      // of cloth or hides and poles, by the realm's own rule
         new("hanging_sign", "Hanging sign", "Street", Fit.Edge, Role.Ledge, Planks: 1, Lift: 2.5f),
         new("sign_loaf", "Sign with a loaf", "Street", Fit.Edge, Role.Ledge, Planks: 1, Lift: 2.5f),
         new("sign_hammer", "Sign with a hammer", "Street", Fit.Edge, Role.Ledge, Planks: 1, Lift: 2.5f),

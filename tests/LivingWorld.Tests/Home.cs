@@ -236,4 +236,28 @@ public class Home
         // The same hands do not come twice in a day.
         Assert.NotEqual(id, r.PatchOffer(who, patch[4])?.Who ?? -1);
     }
+    [Fact]
+    public void ATentOfOnesOwnIsPitchedSleptInAndStruck()
+    {
+        var (r, who, patch) = AtHome(1, 1); r.Hurt(who, 60); int hurt = who.Health; double hour = r.Day * 24 + 9;
+        // Free ground some way off, and at first nothing to pitch a tent with.
+        Point? free = null; for (int i = 0; i < 900 && free == null; i++) { var p = new Point(patch[4].X + 30 + i % 30 * 3, patch[4].Y + 30 + i / 30 * 3); if (r.WhyNotBuild(who, p) == null) free = p; }
+        var at = free!.Value; Assert.Contains("A tent takes", r.WhyNoTent(who, at)); Assert.Null(r.PitchTent(who, at, 1));
+        who.Take(Ware.Cloth, 3); who.Take(Ware.Log, 2); int cloth = who.Has(Ware.Cloth), logs = who.Has(Ware.Log);
+        var tent = r.PitchTent(who, at, 1); Assert.NotNull(tent); Assert.Equal(cloth - Realm.ClothForATent, who.Has(Ware.Cloth)); Assert.Equal(logs - Realm.PolesForATent, who.Has(Ware.Log)); Assert.Single(r.OwnTents);
+        // One tent each, and nobody builds where it stands.
+        Assert.Contains("Strike that one first", r.WhyNoTent(who, new Point(at.X + 20, at.Y))); Assert.Contains("tent", r.WhyNotBuild(who, at));
+        // Beside it they lie in it: fair sleep, four an hour and sixteen a day, between the bare ground and a bed.
+        Assert.Contains("your tent", r.Rest(who, new Point(at.X + 1, at.Y), 0, hour)); Assert.True(who.LiesInATent); Assert.False(who.LiesAtHome); Assert.InRange(Map.Distance(at, who.LiesAt!.Value), 0.5, 1.2); Assert.Equal(1, who.LiesFacing);
+        r.Resting(who, hour + 2); Assert.Equal(hurt + 8, who.Health); r.Resting(who, hour + 9); Assert.Equal(hurt + Realm.TentMendsADay, who.Health);
+        string up = r.Rise(who, hour + 9); Assert.Contains("in a tent", up); Assert.Contains("Fair sleep", up); Assert.False(who.LiesInATent); Assert.Null(who.LiesAt);
+        // Night finds them by it: the night gives a tent's rest, and not again what lying down gave that day.
+        int was = who.Health; Night(r, who, new Point(at.X + 1, at.Y)); Assert.Equal(LivingWorld.Sim.Night.Tent, who.Slept); Assert.Contains("tent", who.NightWord); Assert.Equal(was, who.Health);
+        who.Restore(50); Night(r, who, new Point(at.X + 1, at.Y)); Assert.Equal(50 + Realm.TentMendsADay, who.Health);
+        // A kept land has the tent again.
+        var back = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = who })); var kept = Assert.Single(back.Land.Realm.OwnTents); Assert.Equal(at, kept.At); Assert.Same(back.You, kept.Keeper);
+        // Struck from beside it, the cloth and the poles are in the pack again; from afar it stays up.
+        Assert.False(r.StrikeTent(who, new Point(at.X + 30, at.Y))); Assert.True(r.StrikeTent(who, at)); Assert.Empty(r.OwnTents); Assert.Equal(cloth, who.Has(Ware.Cloth)); Assert.Equal(logs, who.Has(Ware.Log));
+        var goal = r.Ambitions(who, at).First(a => a.Id == "tent"); Assert.True(goal.Whole, string.Join(", ", goal.Rungs.Where(x => !x.Done).Select(x => x.What)));
+    }
 }

@@ -149,7 +149,13 @@ public partial class OnlineMain : Node3D
         if (_busySince >= 0 && Hammering(doing, _time - _busySince)) return;
         if (_busySince >= 0 && WorkAt(doing == Busy.Craft && _visit.Stands.Hands is not Does.Stand and var hands ? hands : Folk.At(doing), _time - _busySince) is var (clip, phase) && clip != Clip.Idle) _me.Work(clip, phase); else if (_busySince >= 0) _me.Rest();
         // Asleep, the body is drawn where it lies: on the bed, if that is what they lay down in.
-        if (doing == Busy.Lie && _busySince >= 0) { var to = Main.V(_visit.Stands.Lies) - _me.Feet; to.Y = 0; if (to.Length() is > 0.05f and < 4) _me.Aside = to + Vector3.Up * 0.55f; }
+        if (doing == Busy.Lie && _busySince >= 0)
+        {
+            // Under canvas they lie on the ground along the tent, head inside, as everybody else sees them lie.
+            var lies = _visit.Stands.Lies; double? tent = _visit.Things.Where(t => t.Own == Own.Tent && Map.Distance(new(t.X, t.Y), lies) < 1.5).Select(t => (double?)(t.Grain * Math.PI / 180)).FirstOrDefault() ?? _frame?.Tents.Where(t => Map.Distance(t.At, lies) < 1.5).Select(t => (double?)t.Facing).FirstOrDefault();
+            var to = Main.V(lies) - _me.Feet; to.Y = 0; if (to.Length() is > 0.05f and < 4) _me.Aside = to + (tent == null ? Vector3.Up * 0.55f : Vector3.Zero);
+            if (tent is { } opens) _me.Face(_me.Feet + new Vector3((float)Math.Cos(opens), 0, -(float)Math.Sin(opens)));
+        }
     }
     void PointTheWay()
     {
@@ -192,8 +198,11 @@ public partial class OnlineMain : Node3D
             var at = new Vector3(t.X, 0, -t.Y);
             if (t.Craft == Job.None && t.Own == Own.None) { if (heaps == _heaps.Count) { var heap = new Train(); AddChild(heap); _heaps.Add(heap); } _heaps[heaps++].Heap((at, t.Grain, t.Logs)); continue; }
             int piece = t.Own != Own.None ? _houses.Kit.Pieces.FindIndex(p => p.Name == Thing.Kit[(int)t.Own]) : Callings.Of(t.Craft) is { } c ? _houses.Kit.Pieces.FindIndex(p => p.Name == c.Bench) : -1; if (piece < 0) continue;
-            if (t.Own is not (Own.None or Own.Fire or Own.Ashes)) at.Y = Houses.Footing;       // the things of a home stand on its floor, a footing above the ground
-            if (!_gear.TryGetValue(piece, out var batch)) _gear[piece] = batch = new KitBatch(this, _houses.Kit.Pieces[piece].Mesh); batch.Put(new Transform3D(Basis.Identity, at), 0.5f, 1, t.Built >= 1 ? Kit.AllBuilt : t.Built, 1);
+            if (t.Own is not (Own.None or Own.Fire or Own.Ashes or Own.Tent)) at.Y = Houses.Footing;       // the things of a home stand on its floor, a footing above the ground
+            if (!_gear.TryGetValue(piece, out var batch)) _gear[piece] = batch = new KitBatch(this, _houses.Kit.Pieces[piece].Mesh);
+            // A tent somebody pitched stands as a family's does (Land.Props): on the ground, opening the way it was turned.
+            if (t.Own == Own.Tent) { batch.Put(new Transform3D(new Basis(Vector3.Up, Mathf.DegToRad(t.Grain) + Mathf.Pi / 2), at), 1, 2 + 32, Kit.AllBuilt, 2); continue; }
+            batch.Put(new Transform3D(Basis.Identity, at), 0.5f, 1, t.Built >= 1 ? Kit.AllBuilt : t.Built, 1);
             if (t.Craft != Job.None && HearthOf(t.Craft) is { } hearth && _houses.Kit.Pieces.FindIndex(p => p.Name == hearth) is >= 0 and var h) { if (!_gear.TryGetValue(h, out var fires)) _gear[h] = fires = new KitBatch(this, _houses.Kit.Pieces[h].Mesh); fires.Put(new Transform3D(Basis.Identity, at + Behind), 0.5f, 1, t.Built >= 1 ? Kit.AllBuilt : t.Built, 1); }
         }
         while (heaps < _heaps.Count) _heaps[heaps++].Heap(null); foreach (var batch in _gear.Values) batch.Upload(); LayPieces();
@@ -248,6 +257,7 @@ public partial class OnlineMain : Node3D
         if (OS.GetCmdlineUserArgs().Contains("--island")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Touring(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--weather")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Weathers(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--fields")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await ByTheFields(Wait, Snap); GetTree().Quit(0); return; }
+        if (OS.GetCmdlineUserArgs().Contains("--camps")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Camping(Wait, Snap, OS.GetCmdlineUserArgs().Contains("--shows")); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--builds")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Building(Wait, Snap); await Pointing(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--poses")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Posing(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--blunder")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Blunder(Wait, Snap); GetTree().Quit(0); return; }

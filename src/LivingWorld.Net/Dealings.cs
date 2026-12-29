@@ -15,7 +15,7 @@ public readonly record struct Along(byte Led, bool Horse, bool Riding, bool Cart
     internal static Along Of(byte led, byte flags) => new(led, (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0, (flags & 8) != 0, (flags & 16) != 0);
 }
 /// <summary>What a player has made for a home of their own: things of the land, and no pieces of the building they stand in.</summary>
-public enum Own : byte { None, Chest, Bed, Hearth, Bar, Door, Fire, Ashes, Barrel, Crate, Sack, Cupboard, Trunk, Basket, Shelf }
+public enum Own : byte { None, Chest, Bed, Hearth, Bar, Door, Fire, Ashes, Barrel, Crate, Sack, Cupboard, Trunk, Basket, Shelf, Tent }      // a new kind of vessel goes in before Tent, with a new Protocol.Version
 /// <summary>Something of a player's that stands on the ground: the gear of a workshop as far as it is built, or, with no craft, a heap of grain and logs, or something of their home.</summary>
 public readonly record struct Thing(Job Craft, float X, float Y, float Built, int Grain, int Logs, Own Own = Own.None)
 {
@@ -24,9 +24,9 @@ public readonly record struct Thing(Job Craft, float X, float Y, float Built, in
     /// <summary>The same, read again. Null where no piece lies.</summary>
     public (Handwork Of, float Done, bool InFire, float Heat)? Lies => Craft == Job.None || (Grain & 255) is 0 || (Grain & 255) > Realm.Handworks.Length ? null : (Realm.Handworks[(Grain & 255) - 1], (Grain >> 8 & 127) / 100f, (Grain & 1 << 15) != 0, (Grain >> 16 & 15) / 15f);
     /// <summary>The kit's pieces for the things of a home, by <see cref="Own"/>.</summary>
-    public static readonly string[] Kit = new[] { "", "chest_ironbound", "bed", "fireplace_stone", "bar_counter", "", "fire_open", "campfire" }.Concat(Holder.All.Skip(1).Select(h => h.Piece)).ToArray();
+    public static readonly string[] Kit = new[] { "", "chest_ironbound", "bed", "fireplace_stone", "bar_counter", "", "fire_open", "campfire" }.Concat(Holder.All.Skip(1).Select(h => h.Piece)).Append("camp_tent").ToArray();
     /// <summary>How a thing that holds goods is told of: a chest as ever, the others after everything else, in the order of <see cref="Vessel"/>.</summary>
-    public static Vessel? Holds(Own own) => own == LivingWorld.Net.Own.Chest ? Vessel.Chest : own >= LivingWorld.Net.Own.Barrel ? (Vessel)(own - LivingWorld.Net.Own.Barrel + 1) : null;
+    public static Vessel? Holds(Own own) => own == LivingWorld.Net.Own.Chest ? Vessel.Chest : own is >= LivingWorld.Net.Own.Barrel and < LivingWorld.Net.Own.Tent ? (Vessel)(own - LivingWorld.Net.Own.Barrel + 1) : null;
     public static Own Of(Vessel kind) => kind == Vessel.Chest ? LivingWorld.Net.Own.Chest : (Own)((int)LivingWorld.Net.Own.Barrel + (int)kind - 1);
 }
 /// <summary>How things stand with a player: what F would do here, their purse and pack, the way to a job, and what they are busy with.</summary>
@@ -143,6 +143,7 @@ sealed partial class Dealings
         if (_realm.HoldingOf(Me) is { Beasts: > 0 } h2 && _realm.Pasture(h2.Place) is { } grass && Map.Distance(grass, At) < 25) return (Hand.Herd, 0, null, $"F  mind your {(h2.Beasts == 1 ? "beast" : $"{h2.Beasts} beasts")}  ·  L  your land and beasts");
         if (OnGround() is { } on) return (on.Works ? Hand.Ground : Hand.Nothing, 0, null, on.Prompt);
         if (_realm.HearthOf(Me, At) is { } own && Faces(own.At)) return (Hand.Home, 0, null, "F  see to your hearth");
+        if (_realm.TentFor(Me, At) != null) return (Hand.Nothing, 0, null, _realm.TentOfTheirOwn(Me) != null ? "Z  lie down in your tent  ·  J  strike it" : "Z  lie down in your family's tent");
         if (AtWater()) return (Hand.Water, 0, null, "F  fish  ·  P  pick what grows");
         if (Sim.Land.At(At) is >= 0 and var c2 && _realm.Land.Trees[c2] >= WoodToFell) return (Hand.Tree, 0, null, "F  fell a tree  ·  H  hunt  ·  P  pick what grows" + (Me.Has(Ware.Log) > 0 ? "  ·  U  split logs into planks" : ""));
         return (Hand.Nothing, 0, null, "");
@@ -380,9 +381,10 @@ sealed partial class Dealings
         if (_realm.BodyInWords(Me) is { } body) lines.Add(new(body, new Knob("bind", "Bind it with herbs", (_realm.WoundLeft(Me) > 0 || Me.Poisoned && Me.PoisonedNights > 0) && Me.Has(Ware.Herb) > 0)));
         if (Me.Keys.Count > 0) lines.Add(new($"You carry {(Me.Keys.Count == 1 ? "a key" : $"{Me.Keys.Count} keys")}: to {string.Join(", to ", Me.Keys.Select(k => _realm.KeyTo(Me, k)))}. A lock opens to whoever holds its key. Whoever robs you asleep or dead has them."));
         if (ShutIn()) lines.Add(new("[color=#d08770]You are shut in: there is no way out of here on foot.[/color] With some scraping you could get over the wall.", new Knob("climbout", "Climb out", true)));
+        bool byTent = _realm.TentOfTheirOwn(Me) is { } pitched && Map.Distance(pitched.At, At) < Realm.StrikesWithin; if (byTent) TentRows(lines);
         WearRows(lines, true); RuinRows(lines); lines.Add(Guise()); PaperRows(lines); if (Me.Has(Ware.Herb) >= Realm.PoisonHerbs) lines.Add(new(Faint("Herbs steeped strong make a dose of poison."), new Knob("brewpoison", "Steep a dose", true))); lines.Add(new(Me.PassesFor > 0 && Me.PassesFor <= _realm.Souls.Count ? $"You are dressed as {_realm.Souls[Me.PassesFor - 1].Name}, and are taken for them while your hands are empty. Their own household is not fooled." : Me.DressedAs != Job.None ? $"You are dressed as a {Me.DressedAs.ToString().ToLowerInvariant()}, and are taken for one while your hands are empty." : "A set of clothes can be made over to pass as a kind of person.", Realm.Guises.Select(k => new Knob($"dressas:{(int)k}", $"As a {k.ToString().ToLowerInvariant()}", Me.Has(Ware.Clothes) > 0 && Me.DressedAs != k)).ToArray())); WrongRows(lines);
         StoneRows(lines);
-        DoorRows(lines, true); CheerRows(lines); FireRows(lines);
+        DoorRows(lines, true); CheerRows(lines); FireRows(lines); if (!byTent) TentRows(lines);
         if (Nearest() is Own.Bed or Own.Bar) { HomeRows(lines); ChestRows(lines); } else { ChestRows(lines); HomeRows(lines); }
         WearRows(lines, false);
         for (int n = 0; n < _realm.Tasks.Count; n++)

@@ -49,6 +49,19 @@ sealed partial class Dealings
         rows.Add(new($"A bed on this floor: {Realm.PlanksForABed} planks, a length of cloth, a tool and a quarter of the day. A hearth: {Realm.BlocksForAHearth} dressed blocks and a plank.{(noBed != null ? "\n" + Faint(noBed) : "")}{(noHearth != null ? "\n" + Faint(noHearth) : "")}", new Knob("bedmake", "Make a bed", noBed == null), new Knob("hearthmake", "Lay a hearth", noHearth == null)));
         string? noBar = _realm.WhyNoBar(Me, At); if (noBar == null || !noBar.StartsWith("People go")) rows.Add(new($"A bar on this floor, to serve cheer over out of your ale: {Realm.PlanksForABar} planks, {Realm.PotsForABar} pots, a tool and {Realm.BarDays:0} days of work.{(noBar != null ? "\n" + Faint(noBar) : "")}", new Knob("barmake", "Build a bar", noBar == null)));
     }
+    /// <summary>Their tent: where it stands and striking it, or what one takes.</summary>
+    void TentRows(List<Line> rows)
+    {
+        if (_realm.TentOfTheirOwn(Me) is not { } tent) { rows.Add(new(Faint($"A tent of your own takes {Realm.ClothForATent} lengths of cloth or {Realm.ClothForATent} hides, and {Realm.PolesForATent} logs for its poles. B, then Tent under Street, pitches it where you point."))); return; }
+        double far = Map.Distance(tent.At, At); bool by = far < Realm.StrikesWithin;
+        rows.Add(new($"Your tent stands {(by ? "here" : $"{far:0} m from here")}. Z by it lies you down in it: fair sleep, {Realm.TentMendsAnHour:0} an hour where the bare ground mends {Realm.RoughMendsAnHour:0} and a bed {Realm.BedMendsAnHour:0}.", new Knob("tentstrike", "Strike it", by)));
+    }
+    string Strike()
+    {
+        var tent = _realm.TentOfTheirOwn(Me); if (tent == null) return "You have no tent standing."; int cloth = Me.Has(tent.Hides ? Ware.Hide : Ware.Cloth), logs = Me.Has(Ware.Log); if (_busy == Busy.Lie) GetUp();
+        if (!_realm.StrikeTent(Me, At)) return "Too far away. Walk closer."; bool all = Me.Has(tent.Hides ? Ware.Hide : Ware.Cloth) - cloth == Realm.ClothForATent && Me.Has(Ware.Log) - logs == Realm.PolesForATent;
+        return all ? $"You strike your tent. Its {(tent.Hides ? "hides" : "cloth")} and poles are in your pack again." : $"You strike your tent. What of its {(tent.Hides ? "hides" : "cloth")} and poles you cannot carry lies where it stood.";
+    }
     /// <summary>What weather has done to all they have built: first on the page once the roof suffers, otherwise after the rest.</summary>
     void WearRows(List<Line> rows, bool first)
     {
@@ -87,6 +100,7 @@ sealed partial class Dealings
     {
         "taketimber" => TakeTimber(at, N(1)),
         "bedmake" => Furnish(Own.Bed, at), "hearthmake" => Furnish(Own.Hearth, at),
+        "tentstrike" => Strike(),
         "bedbreak" => Unfurnish(Own.Bed, at, at) ?? "It is gone.", "hearthbreak" => Unfurnish(Own.Hearth, at, at) ?? "It is gone.",
         "bedlet" => N(1) > 0 ? _realm.LetBed(Me, at, true) ? "It is let. Travellers who ask in the village will hear of it." : _realm.WhyNotLet(Me, at) ?? "It cannot be let." : _realm.LetBed(Me, at, false) ? "You keep it for yourself again." : _realm.BedOf(Me, at) != null ? Owing : "It is gone.",
         "bedshare" => !_realm.Lend(Me, at, N(1) > 0) ? "It is gone." : N(1) > 0 ? "Those you let build with you may sleep in it now." : "You lend it no more.",
@@ -100,8 +114,10 @@ sealed partial class Dealings
 
     const string Owing = "Somebody has paid for this bed tonight, and you have not the coins to give them back.";
     /// <summary>Makes one of the things of a home on a square of their own, from the page or with the build menu, and says what came of it.</summary>
-    public string Furnish(Own own, Point at) => own switch
+    public string Furnish(Own own, Point at, int turn = 0) => own switch
     {
+        // The piece's own turn is the view's; the land reckons which way the tent opens, a quarter turn off it.
+        Own.Tent => _realm.WhyNoTent(Me, at) ?? (_realm.PitchTent(Me, at, (turn - 90) * Math.PI / 180) != null ? "Your tent stands. Z by it lies you down in it. J by it, or a right click with the tent chosen here, strikes it." : "No tent could be pitched there."),
         Own.Chest => _realm.WhyNoChest(Me, at) ?? (_realm.MakeChest(Me, at) != null ? "You knock a chest together. J shows what is in it." : "No chest could be made there."),
         Own.Bed => _realm.WhyNoBed(Me, at) ?? (_realm.MakeBed(Me, at) != null ? "It is made. Night will find you in it if you are near." : "No bed could be made there."),
         Own.Hearth => _realm.WhyNoHearth(Me, at) ?? (_realm.MakeHearth(Me, at) != null ? "The hearth is laid." : "No hearth could be laid there."),
@@ -112,6 +128,7 @@ sealed partial class Dealings
     /// <summary>Takes such a thing apart again, if one of theirs is there. Null if there is none.</summary>
     public string? Unfurnish(Own own, Point at, Point from)
     {
+        if (own == Own.Tent) return _realm.TentOfTheirOwn(Me) is not { } tent || Map.Distance(tent.At, at) > Realm.StrikesWithin ? null : Map.Distance(tent.At, from) > Realm.StrikesWithin ? "Too far away. Walk closer." : Strike();
         if (own != Own.Chest && Thing.Holds(own) is { } kind) return _realm.ChestOf(Me, at, kind) is not { } c ? null : Map.Distance(c.At, from) > Yards.Reach + Yards.Slack ? "Too far away. Walk closer." : _realm.BreakUp(Me, c.At, kind) ? $"You take the {c.Name} apart." : $"The {c.Name} must be empty before it comes apart.";
         Point? there = own switch { Own.Chest => _realm.ChestOf(Me, at, Vessel.Chest)?.At, Own.Bed => _realm.BedOf(Me, at)?.At, Own.Hearth => _realm.HearthOf(Me, at)?.At, Own.Bar => _realm.BarOf(Me, at)?.At, _ => null }; if (there is not { } spot) return null;
         if (Map.Distance(spot, from) > Yards.Reach + Yards.Slack) return "Too far away. Walk closer.";

@@ -168,6 +168,12 @@ public sealed partial class Realm
                 new("A bed to sleep in", "Ask anybody in a village who has a bed (F, then ask for a bed), or make one in a room of your own.", Once("bed", bed)),
                 new("A quarter of an hour asleep in a bed", $"Stand by your bed, or under the roof where you have one, and press Z. A bed mends {BedMendsAnHour:0} an hour, {BedMends} a day at most.", who.Done.Contains("abed")),
             }));
+            all.Add(new("tent", "A tent of your own", "Canvas over your head wherever you stop: better sleep than the bare ground, and yours to take down and carry on.", new Rung[]
+            {
+                new("A tent pitched", $"J, then pitch a tent: it takes {ClothForATent} lengths of cloth or {ClothForATent} hides, and {PolesForATent} logs for its poles, and goes up two steps in front of you on free ground. Everybody sees it stand there.", who.Done.Contains("tent")),
+                new("A quarter of an hour asleep in it", $"Stand by your tent and press Z. A tent mends {TentMendsAnHour:0} an hour, {TentMendsADay} a day at most, and never past {RestedWithoutABed * 100:0} of 100.", who.Done.Contains("tented")),
+                new("Struck, and carried on", "J by your tent, then strike it: the cloth and the poles are in your pack again.", who.Done.Contains("struck")),
+            }));
         }
         void Unseen()
         {

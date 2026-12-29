@@ -34,6 +34,8 @@ public sealed class HostOptions
     public bool Benches;
     /// <summary>For trying things out and for pictures: somebody new has a day's building agreed on a house that is going up, and comes to stand at its door.</summary>
     public bool Builds;
+    /// <summary>For trying things out and for pictures: whoever is new carries what a tent takes, is hurt enough for sleep to mend, and stands on free ground at a village's edge, the next of them beside the first.</summary>
+    public bool Camps;
     /// <summary>Whether death is for good. Off: what would have been a death is counted and they come round.</summary>
     public bool DeathIsFinal;
 }
@@ -205,6 +207,15 @@ public sealed partial class Host : IDisposable
 
     /// <summary>Somewhere dry and clear by the largest place.</summary>
     Point Arrival() => Clear(_now.Places.OrderByDescending(p => p.People).First().Centre);
+    Point? _camp;
+    /// <summary>Free ground at the edge of the biggest village, with room for a tent three steps north-west of it. For --camps.</summary>
+    Point Camping(Settler who)
+    {
+        var v = Realm.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var c = v.Centre;
+        // Beyond the last houses, with no roof near enough to hide it from above.
+        for (int i = 0; i < 6000; i++) { double r = v.Streets.Reach + 6 + i * 0.05, a = i * 2.4; var p = new Point(c.X + r * Math.Cos(a), c.Y + r * Math.Sin(a)); if (!v.Streets.OnPlot(p, 16) && Realm.WhyNotBuild(who, p) == null && Realm.WhyNotBuild(who, new Point(p.X + 3, p.Y - 3)) == null && Realm.WhyNoTent(who, new Point(p.X - 2.2, p.Y + 2.2)) == null) return p; }
+        return Arrival();
+    }
     Point Clear(Point centre)
     {
         for (int i = 0; i < 400; i++)
