@@ -1,4 +1,4 @@
-import sys; from sculpt import *
+from sculpt import *
 K=lambda src,**d: (lambda **k: Mat(src,**{**d,**k}))
 WOOL=K('wool',k=.85,tint=(.84,.85,.84),edge=.55,mottle=.16); LINEN=K('linen',k=.6,edge=.4,mottle=.14,dab=.024); SKIN=K('skin',tint=(.94,.98,.92),deep=.95,edge=.12,mottle=.07,dab=.013); GREEN=K('trouser',edge=.4,mottle=.16)
 BOOT=K('boot',lift=.88,edge=.8,mottle=.18,dab=.020); BELT=K('leather',edge=.85,dab=.018); BRASS=K('leather',k=.5,edge=.9,dab=.010,cols=((44,26,16),(102,72,44),(150,114,70)))
@@ -131,58 +131,3 @@ def neckline(tf,ys=(1.20,1.155,1.11),w=.022):                           # the la
     z=[front(tf,0,y) for y in ys]; e=[(x,y,front(tf,x,y)+.004) for y in ys for x in (-w,w)]
     slit=lambda P: smax(.004,chain(P,[(0,ys[0]+.03,z[0]-.004,.014),(0,ys[1],z[1]-.002,.011),(0,ys[2]-.015,z[2]-.004,.005)],.006),z[0]*0-1)
     lace=lambda P: smin(.002,*[cap(P,a,b,.0062) for a,b in ((e[0],e[3]),(e[1],e[2]),(e[2],e[5]),(e[3],e[4]))],cap(P,e[4],(e[4][0]-.012,ys[2]-.07,z[2]+.010),.005),cap(P,e[5],(e[5][0]+.006,ys[2]-.055,z[2]+.012),.005)); return [(DARK,slit),(BELT(),lace)]
-def man(name,hooded):
-    tf=tunic(4); bz=front(tf,0,.89)+.016; c0=cape(2); cowl=lambda P: smin(.05,ring(P[:,[0,2,1]],(0,.13,1.385),.170,.150,.052,(8,0,0)),ell(P,(.015,1.31,-.10),(.195,.13,.09),(-22,0,0)))-.012*np.sin(np.arctan2(P[:,0],P[:,2]-.1)*7+3*noise(P,7))-.004*fbm(P,16)
-    cf=c0 if hooded else (lambda P: smin(.025,c0(P),cowl(P))); cz=front(cf,.05,1.25)
-    bk4=[(.03+x,.893+y,front(tf,.03+x,.89)+.040) for x,y in ((-.054,-.050),(.054,-.050),(.054,.050),(-.054,.050))]; br=[(.052*np.cos(a),1.256+.033*np.sin(a),max(cz+.030,front(cf,.05,1.23+.03*np.sin(a))+.012)) for a in np.linspace(0,2*np.pi,11)[:-1]]
-    nk=neckline(tf); body=[(LINEN(),tf),(BELT(),band(.89,.036,.026,.05)),nk[0]]
-    trim=[(BRASS(),lambda P: np.minimum(loop(P,bk4,.0115),cap(P,(-.022,.893,bz+.030),(.082,.897,bz+.030),.008))),nk[1]]+pouch((-.250,.795,.235),-48)
-    body+=[(WOOL(),cf)]; trim+=[(BRASS(),lambda P: np.minimum(loop(P,br,.0115),cap(P,(-.058,1.250,cz+.040),(.062,1.262,cz+.040),.008)))]
-    def bp(P,N,C,ms,top,v):
-        w=top==[i for i,(m,f) in enumerate(body) if f is cf][0]; li=top==0
-        C=mud(.46,.64,(110,80,48))(P,C)
-        bk=lambda x,y: (x,y,front(cf,x,y,back=True))
-        C=patch(P,C,w,bk(.20,1.12),(.92,0,-.38),(0,1,0),.085,.072,(92,88,46),3); C=patch(P,C,w,bk(-.20,.84),(.95,0,.3),(.1,1,0),.066,.075,(132,72,54),5)
-        fz=lambda x,y:(x,y,front(cf,x,y)); C=patch(P,C,w,fz(-.38,1.10),(.8,0,.6),(0,1,-.2),.070,.060,(126,78,58),7); C=seamline(P,C,w,[fz(.25,1.27),fz(.31,1.20),fz(.32,1.10)])
-        C=patch(P,C,li,(.17,.72,front(tf,.17,.72)),(.85,0,-.5),(0,1,0),.05,.055,(126,112,84),9); return C
-    hd=[(SKIN(),face(.94)),(EYE,eyes),(SKIN(),lids(.004)),(HAIR(),brows),(HAIR(),mop(5,back=not hooded))]
-    if hooded: hf=hood(); hd=hd[:4]+[(HAIR(),mop(5,back=False)),(WOOL(),hf)]
-    fp=facepaint()
-    def hp(P,N,C,ms,top,v):
-        C=fp(P,N,C,ms,top,v)
-        if hooded:
-            w=(top==5)&(N[:,2]*0+1>0); side=lambda x,y: (x,y,front(hf,x,y,back=True)); tp=(.10,.56,.03)
-            C=patch(P,C,w,(-.150,.49,.07),(.35,-.35,.86),(.5,.86,.1),.066,.054,(128,114,104),11); C=seamline(P,C,w,[(.14,.56,.0),(.20,.48,.02),(.235,.38,.03),(.235,.29,.05)])
-            deep=w&(np.linalg.norm((P-A(0,.31,.02))/A(.222,.245,.262),axis=1)<1); C[deep]*=.55
-        return C
-    parts=[Part('body',(-.68,.36,-.56),(.68,1.54,.56),.0095,2200,body,bp),Part('trim',(-.4,.70,.05),(.4,1.42,.55),.0050,860,trim),Part('head',(-.40,-.14,-.46),(.40,.86,.40),.0070,2000,big(1.22,hd),lambda P,*a: hp(P/1.22,*a))]+limbs(LINEN(),GREEN(),6)
-    figure(name,parts,{**tree(),'body':(None,(0,0,0),'body+trim',0)},OUT,SIZE)
-def woman(name):
-    SK=rows((1.35,.08,.08,.02),(1.30,.13,.11,.0),(1.25,.19,.145,-.01),(1.17,.255,.195,-.01),(1.07,.275,.23,.0),(.97,.25,.215,.01),(.91,.245,.21,.01),(.83,.31,.26,.0),(.66,.365,.315,-.01),(.38,.41,.36,-.02),(.05,.45,.40,-.03))
-    fo=folds(11,3,lambda y: .005+.034*ss(.88,.42,y))
-    bod=lambda P: smin(.03,lathe(P,[r for r in SK if r[0]>.82],None),ell(mx(P),(.095,1.105,.265),(.098,.085,.085)))-.007*np.sin(P[:,1]*36+5*noise(P,7,2))*ss(1.08,.95,P[:,1])-.003*fbm(P,20)
-    def skirt(P):
-        d=lathe(P,[r for r in SK if r[0]<.95],fo)-.004*fbm(P,14); th=np.arctan2(P[:,0],P[:,2]); d=smax(.012,d,-np.maximum(lathe(P,[(y,a-.04,b-.04,c) for y,a,b,c in SK if y<.95],fo),P[:,1]-.6)); return np.maximum(d,.13+ragged(th,8,.05)-P[:,1])
-    def apron(P):
-        d=np.abs(lathe(P,[r for r in SK if r[0]<.95],fo)-.012)-.011; th=np.arctan2(P[:,0],P[:,2]); w=.62-.10*ss(.9,.4,P[:,1])+.03*noise(P,9); return smax(.008,smax(.008,d,(np.abs(th)-w)*.3),.30+ragged(th,12,.045)-P[:,1])
-    SH=[(1.49,.12,.12,.18),(1.43,.18,.17,.17),(1.36,.265,.23,.155),(1.27,.365,.285,.14),(1.16,.435,.32,.115),(1.0,.475,.335,.08),(.75,.48,.34,.02)]
-    sf=folds(8,9,lambda y:.005+.032*ss(1.42,1.05,y),.9)
-    def shawl(P):
-        d=np.abs(lathe(P,SH,sf)+.013)-.0135; th=np.arctan2(P[:,0],P[:,2]-.08); c=np.cos(th); h=np.where(c>0,1.03+.02*c,1.03-.26*ss(0,1,-c))+.6*ragged(th,14,.04)+.018*np.abs(np.sin(th*26))   # fringed
-        d=smax(.008,d,h-P[:,1]); d=smax(.012,d,-ell(P,(0,1.42,.35),(.18,.155,.23))); return np.where(P[:,2]>.05,smax(.008,d,(1.27-P[:,1])*.75-np.abs(P[:,0])),d)
-    bz=front(shawl,.06,1.23); knot=lambda P: smin(.012,ell(P,(0,1.21,bz+.028),(.040,.032,.030)),ell(P,(-.045,1.125,bz+.034),(.046,.085,.016),(0,0,-22)),ell(P,(.038,1.115,bz+.040),(.044,.090,.016),(0,0,16)))-.005*fbm(P,24)
-    body=[(BLUE(),bod),(RED(),skirt),(LINEN(),apron),(BELT(),band(.915,.024,.024,.04,SK)),(WOOL(),shawl)]; trim=[(WOOL(),knot)]+pouch((-.275,.80,.195),-55)
-    def bp(P,N,C,ms,top,v):
-        C=mud(.05,.34)(P,C); C=patch(P,C,top==2,(.10,.62,front(apron,.10,.62)),(1,0,-.2),(0,1,.1),.06,.055,(112,84,62),3); C=patch(P,C,top==1,(-.27,.45,front(skirt,-.27,.45)),(.75,0,.65),(0,1,0),.07,.06,(84,80,52),5)
-        C=patch(P,C,top==4,(.16,1.12,front(shawl,.16,1.12,back=True)),(.95,0,-.3),(0,1,0),.07,.055,(112,58,46),6); st=(top==2)&(P[:,1]<.60)&(fbm(P,7,30)>.18); C[st]*=A(.78,.68,.56); return C
-    def scarf(P):                                                      # a headcloth tied behind, hair straggling out in front
-        o=smin(.06,ell(P,(0,.365,-.028),(.205,.190,.215)),ell(P,(0,.33,-.19),(.10,.09,.09)),ell(P,(0,.16,-.12),(.13,.12,.10)))-.007*np.sin(P[:,1]*30-P[:,2]*34+3*noise(P,7,4))*ss(.08,-.05,P[:,2])-.004*fbm(P,16)
-        return smax(.010,smax(.010,o,-ell(P,(0,.27,.13),(.172,.165,.17))),.205-.55*np.maximum(0,-P[:,2])-P[:,1]+.02*noise(P,14))
-    r=np.random.default_rng(4); strands=[[(x*.75,.44,.075,.018),(x*.97,.41,.150-abs(x)*.50,.016),(x*1.1,.385-.10*(abs(x)>.12),.166-abs(x)*.55,.013),(x*1.12+.010*r.uniform(-1,1),.362-.17*(abs(x)>.12)+.012*r.uniform(-1,1),.166-abs(x)*.60,.004)] for x in (-.152,-.13,.135,.15)]
-    bun=lambda P: smin(.012,locks(strands)(P),chain(P,[(.10,.19,-.10,.03),(.15,.09,-.02,.028),(.145,.0,.05,.024),(.13,-.08,.085,.012)],.012)-.008*np.sin(P[:,1]*85+P[:,0]*50))
-    hd=[(SKIN(),face(.70,.94,.8)),(EYE,eyes),(SKIN(),lids(-.001)),(HAIR(.8),lambda P: brows(P)+.003),(HAIR(1.25),bun),(LINEN(),scarf)]
-    fp=facepaint(0,.7,(62,78,70)); hp=lambda P,N,C,ms,top,v: patch(P,fp(P,N,C,ms,top,v),top==5,(.12,.51,.05),(.6,-.5,-.6),(.1,.6,-.7),.045,.04,(118,58,48),4)
-    parts=[Part('body',(-.56,.04,-.52),(.56,1.5,.48),.0100,2200,body,bp),Part('trim',(-.4,.70,.05),(.4,1.42,.55),.0050,700,trim),Part('head',(-.33,-.12,-.41),(.33,.74,.38),.0064,1900,big(1.18,hd),lambda P,*a: hp(P/1.18,*a))]+limbs(BLUE(),GREEN(),11,False)
-    figure(name,parts,{**tree(.138,.29),'body':(None,(0,0,0),'body+trim',0)},OUT,SIZE)
-OUT=sys.argv[1]; SIZE=int(sys.argv[3]) if len(sys.argv)>3 else 1024
-for w in sys.argv[2].split(','): {'man_hood':lambda: man('man_hood',True),'man':lambda: man('man',False),'woman':lambda: woman('woman')}[w]()

@@ -199,6 +199,10 @@ public static class Figures
     public static int PartOf(string name) => Array.IndexOf(Parts, FourLegs.TryGetValue(name, out var same) ? same : name);
 
     public const string Jointed = "figures_v3", Straight = "figures_v2", Far = "figures";
+    /// <summary>The people of the land in the manner of the townsperson painting: in full for those close by, and thinned out for those a street away.</summary>
+    public const string Folk = "folk", FolkFar = "folk_far";
+    static readonly string[] Skirted = { "townswoman", "townswoman_2", "townswoman_3", "innkeeper", "farmwife", "child_girl", "healer" };
+    static bool Painted(string set) => set.StartsWith("folk", StringComparison.Ordinal);
 
     /// <summary>The set drawn near the camera. Starting the game with "-- --straight-limbs" switches back to the figures without elbows and knees.</summary>
     public static string Near { get; set; } = Array.IndexOf(OS.GetCmdlineUserArgs(), "--straight-limbs") >= 0 ? Straight : Jointed;
@@ -218,7 +222,7 @@ public static class Figures
     {
         _shader ??= GD.Load<Shader>("res://figure.gdshader");
         if (!Atlases.TryGetValue(set, out var atlas))
-            Atlases[set] = atlas = GD.Load<Texture2D>($"res://{set}/figures_atlas.png") ?? throw new InvalidOperationException($"The texture of the figures in {set} is missing.");
+            Atlases[set] = atlas = GD.Load<Texture2D>($"res://{set}/figures_atlas.{(Painted(set) ? "webp" : "png")}") ?? throw new InvalidOperationException($"The texture of the figures in {set} is missing.");
         var moves = Moves.Of(name.StartsWith("troll", StringComparison.Ordinal) ? "troll" : Array.IndexOf(Beasts, name) >= 0 ? "quadruped" : "human");
         var face = new Transform3D(new Basis(Vector3.Up, Mathf.Pi / 2), Vector3.Zero);      // the art faces +Z, everyone in the view faces +X
         var pivots = new Vector3[Parts.Length];
@@ -229,7 +233,8 @@ public static class Figures
 
         var own = Take(name, null, 0, null);
         bool person = moves == Moves.Of("human") && name != "raven";
-        if (person) { Hood(); Torch(); }
+        if (Painted(set)) SculptedHood(); else if (person) Hood();
+        if (person) Torch();
         foreach (var (from, node, tool) in borrowed) Take(from, node, (int)tool, own);
 
         var built = new Godot.Collections.Array();
@@ -251,6 +256,8 @@ public static class Figures
         material.SetShaderParameter("pivot", pivots);
         material.SetShaderParameter("cloth_gain", clothGain);
         material.SetShaderParameter("hood_at", hoodAt); material.SetShaderParameter("hood_wide", person ? hoodWide : Vector3.Zero);
+        // Painted people have their dyed cloth marked spot by spot, in a picture beside the atlas: red their own colour, green the town's.
+        if (Painted(set)) { material.SetShaderParameter("masked", 1f); if (Array.IndexOf(Skirted, name) >= 0) material.SetShaderParameter("skirted", pivots[1].Y > 1 ? 1f : 0.6f); material.SetShaderParameter("mask", GD.Load<Texture2D>($"res://{set}/figures_mask.png")); }
         material.SetShaderParameter("dye_all", dyeAll ? 1f : 0f);
         return new Figure(mesh, material, index.Count / 3, moves);
 
@@ -259,7 +266,7 @@ public static class Figures
         void Torch()
         {
             bool bends = pivots[6].Y > 0; int part = bends ? 6 : 2; float grown = pivots[1].Y > 1 ? 1 : 0.65f, raised = bends ? 1.95f : 0.6f;
-            var hand = pivots[part] + Vector3.Down * (bends ? 0.27f : 0.6f) * grown; var up = new Vector3(Mathf.Sin(raised), Mathf.Cos(raised), 0); var side = up.Cross(Vector3.Back).Normalized();
+            var hand = pivots[part] + Vector3.Down * (Painted(set) ? 0.32f : bends ? 0.27f : 0.6f) * grown; var up = new Vector3(Mathf.Sin(raised), Mathf.Cos(raised), 0); var side = up.Cross(Vector3.Back).Normalized();
             // How far up the stick, how wide, and what it is made of: 3 wood, 4 pitched cloth, 5 iron, 6 the flame, 7 its heart.
             Turned(new[] { (-0.34f, 0.024f), (-0.1f, 0.03f), (0.36f, 0.038f) }, 3); Turned(new[] { (0.32f, 0.04f), (0.35f, 0.075f), (0.47f, 0.085f), (0.53f, 0.05f), (0.54f, 0f) }, 4); Turned(new[] { (0.385f, 0.083f), (0.42f, 0.09f), (0.44f, 0.083f) }, 5);
             Turned(new[] { (0.42f, 0.06f), (0.50f, 0.105f), (0.62f, 0.095f), (0.80f, 0.05f), (1.02f, 0f) }, 6); Turned(new[] { (0.47f, 0.0f), (0.52f, 0.108f), (0.58f, 0.1f), (0.68f, 0.05f), (0.76f, 0f) }, 7);
@@ -275,6 +282,13 @@ public static class Figures
                 for (int r = 0; r + 1 < rings.Length; r++)
                     for (int i = 0; i < Round; i++) { int a = first + r * Round + i, b = first + r * Round + (i + 1) % Round, c = a + Round, d = b + Round; index.AddRange(new[] { a, c, b, b, c, d }); }
             }
+        }
+
+        // The hood of the painted people is a model of its own, set on the head and there only while it is up.
+        void SculptedHood()
+        {
+            float grown = pivots[1].Y > 1 ? 1 : 0.81f; hoodAt = pivots[1] + new Vector3(0.061f, 0.384f, 0) * grown; hoodWide = new Vector3(0.42f, 0.27f, 0.245f) * grown;
+            int from = corners.Count; Take("hood", "hood", HoodUp, own); for (int i = from; i < corners.Count; i++) corners[i] = pivots[1] + (corners[i] - pivots[1]) * grown;
         }
 
         // Sews a hood to the clothes, which is there whenever the shader is told that it is up: a cowl that turns with the head, and a

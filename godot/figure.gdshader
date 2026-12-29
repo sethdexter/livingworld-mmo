@@ -8,6 +8,9 @@ render_mode cull_disabled;
 #include "res://rise.gdshaderinc"
 
 uniform sampler2D atlas : source_color, filter_linear_mipmap, repeat_disable;
+uniform sampler2D mask : filter_linear_mipmap, repeat_disable;      // where the cloth is dyed: red the wearer's own colour, green the town's
+uniform float skirted = 0.0;        // 1 for whoever wears a skirt or a robe to the ground: a knee does not come through it in walking
+uniform float masked = 0.0;         // 1 for those who have such a picture
 uniform sampler2D clips : filter_linear, repeat_disable;       // a column for each joint, a block of rows for each movement
 uniform vec3 pivot[10];             // where the body, head, arms, legs, forearms and shins turn, in the figure's own space
 uniform vec3 hood_at;               // the middle of the hood, and how far from it the head may reach while it is up; nothing for whoever has none
@@ -109,6 +112,12 @@ void vertex() {
 		p = pivot[upper] + turned(limb, p - pivot[upper]);
 		n = turned(limb, n);
 	}
+	if (skirted > 0.0 && (upper == 4 || upper == 5)) {
+		// The legs keep inside the cloth down to the hem, unless they are bent far, as in sitting.
+		float low = clamp(0.83 * skirted - p.y, 0.0, skirted) , keep = smoothstep(0.84, 0.92, abs(limb.w)) * smoothstep(0.12 * skirted, 0.24 * skirted, p.y);
+		float out_by = length(p.xz / vec2(0.23 * skirted + 0.2 * low, 0.27 * skirted + 0.22 * low));
+		p.xz /= mix(1.0, max(1.0, out_by), keep);
+	}
 	body = normalize(body);
 	whole = normalize(whole);
 	p = turned(whole, pivot[0] + turned(body, p - pivot[0])) + shift;
@@ -129,7 +138,8 @@ void fragment() {
 	vec3 c = texture(atlas, UV).rgb;
 	// The brightening is a number for linear colour too, so it is turned the other way for the older renderer.
 	float gain = OUTPUT_IS_SRGB ? pow(cloth_gain, 1.0 / 2.2) : cloth_gain;
-	vec3 dye = mix(mix(vec3(1.0), tint * gain, dyed.x), livery * gain, dyed.y);
+	vec2 cloth = masked > 0.5 ? texture(mask, UV).rg : dyed;
+	vec3 dye = mix(mix(vec3(1.0), tint * gain, cloth.x), livery * gain, cloth.y);
 	ALBEDO = wooden > 0.5 ? vec3(0.2, 0.13, 0.08) : c * dye;
 	ROUGHNESS = 0.9;
 	SPECULAR = 0.2;

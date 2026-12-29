@@ -16,9 +16,14 @@ public partial class Player : CharacterBody3D
     /// in the doorway, and a body any taller knocks on the lintel coming down them.
     /// </summary>
     const float StepHeight = 0.6f, Reach = 0.55f, Radius = 0.3f, Height = 1.3f;
-    static readonly Color Clothes = new(0.55f, 0.4f, 0.13f);        // nobody else in town wears ochre
-
-    MultiMesh _body = null!;
+    MultiMesh _body = null!; MultiMeshInstance3D _drawn = null!; Color _clothes; float _size = 1; (int, int, bool) _looks = (-1, 0, false);
+    /// <summary>What they wear, as a number of the crowd's, and the seed of their looks: the same that everybody else is told of them.</summary>
+    public int Worn, Seed;
+    void Dress()
+    {
+        var now = (Worn, Seed, Held != Tool.None); if (now == _looks) return; _looks = now;
+        var (figure, tint, size) = Crowd.Self(Worn, Seed, Held != Tool.None); (_clothes, _size, _moves) = (tint, size, figure.Moves); _body.Mesh = figure.Mesh; _drawn.MaterialOverride = figure.Material;
+    }
     readonly float[] _buffer = new float[20];
     float _facing, _fall;
     Vector3 _start;
@@ -196,13 +201,8 @@ public partial class Player : CharacterBody3D
             Shape = new CylinderShape3D { Radius = Radius, Height = Height - StepHeight },
             Position = new Vector3(0, StepHeight + (Height - StepHeight) / 2, 0),
         });
-        // A traveller's dress that nobody in town wears, with the tools of the trades and the town's arms to take in hand.
-        var figure = Figures.Load(Figures.Near, "courier", Crowd.ClothGain, false,
-            ("woodcutter", "tool_r", Tool.Axe), ("miner", "tool_r", Tool.Pick), ("builder", "tool_r", Tool.Hammer), ("carpenter", "tool_r", Tool.Saw),
-            ("guard", "tool_r", Tool.Spear), ("militia_sword", "tool_r", Tool.Sword), ("militia_sword", "tool_l", Tool.Sword), ("militia_maul", "tool_r", Tool.Maul));
-        _moves = figure.Moves;
-        _body = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, Mesh = figure.Mesh, InstanceCount = 1 };
-        AddChild(new MultiMeshInstance3D { Multimesh = _body, MaterialOverride = figure.Material, ExtraCullMargin = 3 + Rise.Most });
+        _body = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, InstanceCount = 1 };
+        AddChild(_drawn = new MultiMeshInstance3D { Multimesh = _body, ExtraCullMargin = 3 + Rise.Most }); Dress();
         _start = GlobalPosition;
         Pose();
     }
@@ -465,12 +465,12 @@ public partial class Player : CharacterBody3D
 
     void Pose()
     {
-        var m = new Basis(Vector3.Up, _facing);
+        Dress(); var m = new Basis(Vector3.Up, _facing).Scaled(Vector3.One * _size);
         var b = _buffer;
         b[0] = m.X.X; b[1] = m.Y.X; b[2] = m.Z.X; b[3] = Aside.X;
         b[4] = m.X.Y; b[5] = m.Y.Y; b[6] = m.Z.Y; b[7] = _lift + Seat + Aside.Y;
         b[8] = m.X.Z; b[9] = m.Y.Z; b[10] = m.Z.Z; b[11] = Aside.Z;
-        var worn = Armour > 0 ? Crowd.Clad[Armour & 3] : Clothes; b[12] = worn.R; b[13] = worn.G; b[14] = worn.B; b[15] = Hooded ? 0 : 1;
+        var worn = Armour > 0 ? Crowd.Clad[Armour & 3] : _clothes; b[12] = worn.R; b[13] = worn.G; b[14] = worn.B; b[15] = Hooded ? 0 : 1;
         var move = Crowd.Moving(_clip, _phase, (int)Held, _was, _wasPhase, _fade, Limbs, Lit);
         b[16] = move.X; b[17] = move.Y; b[18] = move.Z; b[19] = move.W;
         _body.Buffer = b;

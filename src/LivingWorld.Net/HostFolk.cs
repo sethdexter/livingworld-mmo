@@ -25,6 +25,15 @@ public sealed partial class Host
 
     /// <summary>Whose hood is up in the hour on show, whatever they are about.</summary>
     readonly HashSet<int> _hoods = new(); Frame? _hoodsOf;
+    /// <summary>What a player looks like with a thing in hand, to others and to themselves: dressed as one person, it is that person's figure and looks.
+    /// shortcut: a boy or girl is drawn without what they hold, like the land's own children; give the child figures tools when they have them.</summary>
+    (Figure Figure, ushort Seed) LooksOf(Guest g, Arm arm)
+    {
+        var me = g.Deals.Me; if (arm == Arm.None && Realm.TakenFor(me) is { } other) { ushort theirs = SeedOf(other.Id); return (Folk.Of(other.Calling == Job.Guard ? Look.Guard : Look.Commoner, other.Calling, theirs), theirs); }
+        ushort seed = SeedOf(-2L - g.Who - (1L << 41), me.Look);
+        return (Realm.Child(me) ? Realm.PersonOf(me)!.Woman ? Figure.Girl : Figure.Boy : arm == Arm.None && me.DressedAs != Job.None ? Folk.Of(me.DressedAs == Job.Guard ? Look.Guard : Look.Commoner, me.DressedAs, seed) : Folk.With(arm, seed), seed);
+    }
+
     /// <summary>Everybody who is about, at this moment.</summary>
     void LookAbout()
     {
@@ -69,17 +78,14 @@ public sealed partial class Host
         foreach (var d in _now.Bodies) { long who = d.Id >= 0 ? d.Id : -1L - (Glimpse.Whole(d.At.X) * 1_000_003L ^ Glimpse.Whole(d.At.Y) & 0xFFFFFF); ushort seed = SeedOf(who); Put(who, Folk.Of(d.Look, d.Job, seed, true), seed, d.At, d.Facing, Does.Fall, 5, 1); }
         foreach (var g in _guests.Values)
         {
-            var hands = g.Deals.Handling; var arm = hands != Does.Stand ? hands == Does.Hammer ? Arm.Hammer : Arm.None : g.Deals.Doing is Busy.Fell or Busy.Clear or Busy.Split ? Arm.Axe : g.Deals.Doing == Busy.Raise ? Arm.Hammer : g.Deals.Doing is Busy.Fish or Busy.Hunt ? Arm.Spear : g.Brawl.Arm; ushort seed = SeedOf(-2L - g.Who - (1L << 41), g.Deals.Me.Look); var act = ActOf(g, out float through); var along = g.Stood?.Along ?? default;
+            var hands = g.Deals.Handling; var arm = hands != Does.Stand ? hands == Does.Hammer ? Arm.Hammer : Arm.None : g.Deals.Doing is Busy.Fell or Busy.Clear or Busy.Split ? Arm.Axe : g.Deals.Doing == Busy.Raise ? Arm.Hammer : g.Deals.Doing is Busy.Fish or Busy.Hunt ? Arm.Spear : g.Brawl.Arm; var (worn, seed) = LooksOf(g, arm); var act = ActOf(g, out float through); var along = g.Stood?.Along ?? default;
             var does = act != Does.Stand ? act : hands != Does.Stand ? hands : g.Deals.Doing != Busy.None ? Folk.At(g.Deals.Doing) : g.Gait switch { Gait.Walk => Does.Walk, Gait.Run => Does.Run, Gait.Climb => Does.Climb, Gait.Crouch => Does.Creep, _ => Does.Stand };
-            var worn = Worn(g.Deals.Me, arm, seed); if (arm == Arm.None && Realm.TakenFor(g.Deals.Me) is { } other) { seed = SeedOf(other.Id); worn = Folk.Of(other.Calling == Job.Guard ? Look.Guard : Look.Commoner, other.Calling, seed); }      // dressed as one person: their figure and their looks
             // Whoever passes for a guard is seen in a guard's mail, whatever is under it.
             // Whoever lies down to sleep is seen where they lie: on the bed, if it is one, and on the ground along their tent, head inside.
             if (g.Deals.Doing == Busy.Lie && g.Deals.Me.LiesAt is { } lies) { bool canvas = g.Deals.Me.LiesInATent; Lay(g.Face, Glimpse.Of(worn, seed, lies, g.Up + (!canvas && Map.Distance(lies, g.At) > 0.05 ? BedHigh : 0), canvas ? g.Deals.Me.LiesFacing : g.Facing, Does.Sleep, 5, along, hooded: g.Deals.Me.Hooded, armour: g.Deals.Me.ArmourLeft > 0 ? (int)g.Deals.Me.Armour : 0, limbs: Lost.Bits(g.Deals.Me.LostLimbs)), lies); continue; }
             Lay(g.Face, Glimpse.Of(worn, seed, g.At, g.Up, g.Facing, does, through, along, hooded: g.Deals.Me.Hooded, armour: worn == Figure.Guard ? MailOf(worn) : g.Deals.Me.ArmourLeft > 0 ? (int)g.Deals.Me.Armour : 0, shows: g.Deals.Shows, limbs: Lost.Bits(g.Deals.Me.LostLimbs), limps: g.Deals.Me.Limps || Realm.WoundLeft(g.Deals.Me) > 0, lit: g.Deals.Me.TorchLit && HeldUp(does)), g.At);
         }
         SeeAsleep((key, g, at) => Lay(key, g, at));
-        // shortcut: a boy or girl is drawn without what they hold, like the land's own children; give the child figures tools when they have them.
-        Figure Worn(Settler me, Arm arm, ushort seed) => Realm.Child(me) ? Realm.PersonOf(me)!.Woman ? Figure.Girl : Figure.Boy : arm == Arm.None && me.DressedAs != Job.None ? Folk.Of(me.DressedAs == Job.Guard ? Look.Guard : Look.Commoner, me.DressedAs, seed) : Folk.With(arm, seed);
         void Put(long key, Figure figure, ushort seed, Point at, double facing, Does does, double through, double size) => Lay(key, Glimpse.Of(figure, seed, at, 0, facing, does, through, size: size, hooded: key is >= 0 and <= int.MaxValue && _hoods.Contains((int)key), armour: MailOf(figure), limps: Hurt(key), lit: key is >= 0 and <= int.MaxValue && _torches.Contains((int)key) && HeldUp(does)), at);
         // One of the land who is badly hurt limps like a wounded player, so that a limp does not tell who is played.
         bool Hurt(long key) => key >= 0 && key < Realm.Souls.Count && Realm.Souls[(int)key] is { Alive: true, Clan: < 0, Health: < 0.55f };
