@@ -9,11 +9,13 @@ namespace LivingWorld.View;
 // For looking at it without hands: the people of the land close up, oneself among them.
 public partial class OnlineMain
 {
+    bool _poseHood;
     async Task AmongFolk(Func<double, Task> wait, Func<string, Task> snap)
     {
         async Task Shoot(string name) { RenderingServer.RenderLoopEnabled = true; for (int i = 0; i < 4; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); await snap(name); RenderingServer.RenderLoopEnabled = false; }
         RenderingServer.RenderLoopEnabled = false; _rig.Zoom(0.22f); await wait(1);
         _me.Face(_me.Feet + new Vector3(Mathf.Sin(_rig.Yaw), 0, Mathf.Cos(_rig.Yaw)) * 4); await wait(1); await Shoot("0-oneself"); GD.Print($"folk: looks {_visit.Stands.Looks} seed {_visit.Stands.Seed}");
+        _poseHood = true; await wait(1); await Shoot("0-hood-up"); _rig.Yaw += 1.4f; await wait(1); await Shoot("0-hood-from-the-side"); _poseHood = false; if (OS.GetCmdlineUserArgs().Contains("--only")) return;
         if (OS.GetCmdlineUserArgs().Contains("--armed")) { _visit.Do("arm"); await wait(1.2); await Shoot($"1-armed-{_visit.Stands.Arm}"); _visit.Do("arm"); await wait(1); }
         _rig.Zoom(1.9f); var gone = new System.Collections.Generic.List<Vector3>();
         for (int stop = 0; stop < 3; stop++)
@@ -30,7 +32,6 @@ public partial class OnlineMain
             }
             _me.Goal = null; gone.Add(_me.Feet); await wait(0.6); await Shoot($"{2 + stop}-among-them"); _rig.Yaw += 1.6f; _hud.Visible = false; await wait(0.8); await Shoot($"{2 + stop}-from-the-side"); GD.Print($"folk: stop {stop}, {_folkSeen.Values.Count(b => b.Shown.DistanceTo(_me.Feet) < 12)} within 12 m");
         }
-        _visit.Do("mine"); await wait(0.5); _visit.Do("hood"); await wait(0.5); _visit.Do("close"); await wait(0.5); _visit.Do("torch"); _rig.Zoom(0.4f); await wait(1.5); await Shoot("5-hood-and-torch");
         GD.Print($"folk: {_folkSeen.Count} seen, {_crowd.RoundCount} near");
     }
 }
