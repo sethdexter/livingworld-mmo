@@ -34,7 +34,7 @@ public class StormyDays
             if (storm is not { From: > 9 and < 15 } on || on.Until - on.From < 1) { r.StepDay(); continue; }
             Assert.Contains("storm", r.ReadsTheSky(s.Centre, r.Day * 24 + on.From - 3)); Assert.Single(r.Souls, p => p.Clan < 0 && p.Family >= 0 && r.Families[p.Family].Place == s.Id && r.ReadsSkies(p));
             int Out(Frame f) => f.Walkers.Take(f.Count).Count(w => !w.HiddenAfter && r.Souls[w.Id] is { Clan: < 0, Family: >= 0 } p && r.Families[p.Family].Place == s.Id);
-            int before = 0; for (int h = 0; h < 24; h++) { var f = frames.Next(); if (h == (int)on.From - 1) before = Out(f); if (h == (int)(on.Until - 0.01)) { Assert.True(before > 4 && Out(f) < before * 0.5, $"{before} out of doors before the storm and {Out(f)} in it"); return; } }
+            int before = 0; for (int h = 0; h < 24; h++) { var f = frames.Next(); if (h == (int)on.From - 1) before = Out(f); if (h == (int)on.Until - 1) { Assert.True(before > 4 && Out(f) < before * 0.5, $"{before} out of doors before the storm and {Out(f)} in it"); return; } }
         }
         Assert.Fail("no storm by day in a year");
     }

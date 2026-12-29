@@ -49,17 +49,16 @@ public partial class OnlineMain
     async Task Living(Func<double, Task> wait, Func<string, Task> shoot)
     {
         RenderingServer.RenderLoopEnabled = false; _rig.Zoom(1.9f); int n = 0; _visit.Spoke += (who, loud, text) => { GD.Print($"weather: said '{text}'"); if (text.Contains("storm") || text.Contains("Feel that")) n++; };
-        double Now() => _frame!.Day * 24.0 + _frame.Hour + Math.Min(_visit.Part, 1); double In() => Sky.StormIn(_visit.Seed, MyPoint, Now(), 40);
-        int Outside() => _visit.About.Values.Count(s => !s.Troll && !s.Beast && Map.Distance(new(s.X, s.Y), MyPoint) < 60);
+        double Now() => _frame!.Day * 24.0 + _frame.Hour + Math.Min(_visit.Part, 1); Point here = MyPoint; double In() => Sky.StormIn(_visit.Seed, here, Now(), 40);
         async Task Go(Point to, double near) { for (int i = 0; i < 500 && Map.Distance(MyPoint, to) > near; i++) { if (i % 8 == 0) { var way = Round(MyPoint, to); _me.Goal = way.Count < 2 ? Main.V(to) : Main.V(way[Math.Min(way.Count - 1, 6)]); } await wait(0.1); } _me.Goal = null; }
         async Task Till(Func<bool> so) { ulong end = Time.GetTicksMsec() + 400_000; while (!so() && Time.GetTicksMsec() < end) await wait(0.1); }
-        var town = _frame!.Places.OrderBy(p => Map.Distance(p.Centre, MyPoint)).First(); await Go(town.Centre, 6); GD.Print($"weather: at {town.Name}, {Map.Distance(MyPoint, town.Centre):0} m from its well, storm in {In():0.0} hours");
+        var town = _frame!.Places.OrderBy(p => Map.Distance(p.Centre, MyPoint)).First(); here = town.Centre; await Go(here, 6); GD.Print($"weather: at {town.Name}, {Map.Distance(MyPoint, town.Centre):0} m from its well, storm in {In():0.0} hours");
         var herd = _frame.Herds.Where(h => h.Beasts > 3 && !h.Ploughs).OrderBy(h => Map.Distance(h.At, MyPoint)).FirstOrDefault(); GD.Print($"weather: nearest herd {herd.Beasts} at {Map.Distance(herd.At, MyPoint):0} m");
-        await Till(() => In() is > 0 and < 5.5); await shoot("live-1-before"); GD.Print($"weather: {Outside()} out of doors, storm in {In():0.0}");
+        await Till(() => In() is > 0 and < 5.5); await shoot("live-1-before");
         // They go from one who works the land to the next until one of them says what is coming.
-        for (int i = 0; n == 0 && In() is > 0.7; i++) { var land = _visit.About.Values.Where(s => s.Figure is LivingWorld.Net.Figure.Farmer or LivingWorld.Net.Figure.Farmwife && s.Does != Does.Sleep && Map.Distance(new(s.X, s.Y), MyPoint) < 150).OrderBy(s => s.Id).ToList(); if (land.Count == 0) { await wait(0.5); continue; } var to = land[i % land.Count]; await Go(new(to.X, to.Y), 4); for (int k = 0; k < 10 && n == 0; k++) await wait(0.5); }
-        await shoot("live-2-warned"); GD.Print($"weather: {Outside()} out of doors, storm in {In():0.0}, warned {n}");
-        await Go(town.Centre, 6); await Till(() => In() == 0); await shoot("live-3-breaks"); await Till(() => Sky.StormIn(_visit.Seed, MyPoint, Now() + 0.4, 0) < 0); await shoot("live-4-storm"); GD.Print($"weather: {Outside()} out of doors in the storm");
-        await Till(() => Sky.At(_visit.Seed, MyPoint, Now()).Rain < 0.1); await wait(1); await shoot("live-5-after"); GD.Print($"weather: {Outside()} out of doors after it");
+        for (int i = 0; n == 0 && In() is > 0.7; i++) { var land = _visit.About.Values.Where(s => s.Figure is LivingWorld.Net.Figure.Farmer or LivingWorld.Net.Figure.Farmwife && s.Does != Does.Sleep && Map.Distance(new(s.X, s.Y), MyPoint) < 60).OrderBy(s => s.Id).ToList(); if (land.Count == 0) { await wait(0.5); continue; } var to = land[i % land.Count]; await Go(new(to.X, to.Y), 4); for (int k = 0; k < 10 && n == 0; k++) await wait(0.5); }
+        await shoot("live-2-warned"); GD.Print($"weather: warned {n} times, storm in {In():0.0}");
+        await Go(town.Centre, 6); await Till(() => In() == 0); await shoot("live-3-breaks"); await Till(() => Sky.StormIn(_visit.Seed, MyPoint, Now() + 0.4, 0) < 0); await shoot("live-4-storm");
+        await Till(() => Sky.At(_visit.Seed, MyPoint, Now()).Rain < 0.1); await wait(1); await shoot("live-5-after");
     }
 }
