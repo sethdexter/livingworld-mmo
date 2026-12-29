@@ -100,7 +100,8 @@ public static class Folk
     internal static Does Of(Pose pose) => pose switch
     {
         Pose.Sits => Does.Sit, Pose.Cooks => Does.Cook, Pose.Eats => Does.Eat, Pose.Sleeps => Does.Sleep, Pose.Talks => Does.Talk, Pose.Warms => Does.Warm, Pose.Plays => Does.Play, Pose.Tends => Does.Fork,
-        Pose.Drinks => Does.Drink, Pose.Seated => Does.Seated, Pose.Dines => Does.Dine, Pose.Chats => Does.Chat, _ => Does.Stand,
+        Pose.Drinks => Does.Drink, Pose.Seated => Does.Seated, Pose.Dines => Does.Dine, Pose.Chats => Does.Chat,
+        Pose.Reaches or Pose.Kneads => Does.Knead, Pose.Hammers => Does.Hammer, Pose.Saws => Does.Saw, Pose.Chops => Does.Chop, Pose.Serves => Does.Serve, _ => Does.Stand,
     };
     /// <summary>What somebody at a bench of this trade is seen to do, whoever they are.</summary>
     internal static Does AtBench(Job job) => WorkOf(Of(Look.Commoner, job, 0), job) is not Does.Stand and var work ? work : Does.Knead;

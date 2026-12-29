@@ -93,11 +93,11 @@ public sealed partial class Host : IDisposable
     {
         _o = options; _log = log ?? (_ => { }); _yards.Bars = Bars;
         Kept? kept = _o.File != null ? Keeping.Load(_o.File, out _) : null;
-        if (kept != null) { _frames = kept.Land; _now = kept.Shown; _part = kept.Part; if (kept.Ahead != null) _next = Task.FromResult(kept.Ahead); _o.Seed = kept.Seed; _log($"The land of seed {_o.Seed} goes on, in year {Realm.Year + 1}."); }
+        if (kept != null) { _frames = kept.Land; _now = kept.Shown; _part = kept.Part; if (kept.Ahead != null) _next = Task.FromResult(kept.Ahead); _o.Seed = kept.Seed; _frames.HourSeconds = _o.SecondsPerHour; _log($"The land of seed {_o.Seed} goes on, in year {Realm.Year + 1}."); }
         else
         {
             var realm = new Realm(new RealmOptions { Seed = _o.Seed, Island = _o.Island, Wolves = _o.Wolves, Coaches = _o.Travel }); _frames = new RealmFrames(realm); _log($"A new land, seed {_o.Seed}. Letting {_o.Years} years go by.");
-            _frames.Skip(_o.Years * World.DaysPerYear * 24 + _o.Opens);
+            _frames.HourSeconds = _o.SecondsPerHour; _frames.Skip(_o.Years * World.DaysPerYear * 24 + _o.Opens);
             // A first day lived hour by hour, so that everybody is where their days have taken them, and then on until the dark finds somebody on the road.
             if (_o.Roughs) for (int d = 0; d < 60 && (d == 0 || RoughTonight() == null); d++) for (int h = 0; h < 24; h++) _frames.Next();
             _now = _frames.Next();
