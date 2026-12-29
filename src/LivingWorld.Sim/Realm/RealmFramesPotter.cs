@@ -172,12 +172,14 @@ public sealed partial class RealmFrames
                 var w = f.Walkers[i]; var p = Realm.Souls[w.Id]; int number = 0; double Dice() => World.Own(p.Seed + Realm.Day * 31 + _hour, 7919 * number++, 212); var all = new List<Nook>();
                 for (int k = 0; k < own[i].Length; k++)
                 {
+                    // An errand over in the moment it begins is no place to be: they walk straight on to the next.
+                    if (k > 0 && k + 1 < own[i].Length && (own[i][k + 1].From - own[i][k].From) * HourSeconds < 1) continue;
                     var n = own[i][k]; all.Add(n); bool cooks = n.Pose == Pose.Cooks, plays = n.Pose == Pose.Plays; if (n.Up > 0.5 || !(n.Works || cooks || plays) || !roof.Rooms.Covers(place, n.At)) continue;
                     var home = Here(n.At, n.Facing); var here = home; double now = n.From * HourSeconds, end = (k + 1 < own[i].Length ? own[i][k + 1].From : 1) * HourSeconds;
                     if (w.Path != null && w.HiddenBefore && w.Start > n.From) end = Math.Min(end, w.Start * HourSeconds - 1 - Map.Distance(n.At, w.From) / 1.3);
                     // They come in from the door first. Whoever has only looked in goes straight to the chest.
-                    if (n.From > 0) now += Map.Distance(k > 0 ? own[i][k - 1].At : w.To, n.At) / 1.3; bool brief = end - now < 45; if (!brief) now += (plays ? 3 : 8) * (0.3 + Dice());
-                    while (now + 8 < end)
+                    if (n.From > 0) now += Map.Distance(all.Count > 1 ? all[^2].At : w.To, n.At) / 1.3; bool brief = end - now < 45; if (!brief) now += (plays ? 3 : 8) * (0.3 + Dice());
+                    double homeward = 0; while (now + 8 + homeward < end)
                     {
                         Stand to; var pose = Pose.Reaches; double stays = (plays ? 1 : 3) + 4 * Dice(), x = Dice(); var stops = cooks || plays ? holds : roof.Rooms.Stops; int things = goods.Count + stops.Length;
                         if (plays && (x < 0.6 || things == 0)) { if (roof.Rooms.Floor.Length == 0) break; to = roof.Rooms.Floor[(int)(Dice() * roof.Rooms.Floor.Length)]; pose = Pose.Plays; }
@@ -202,9 +204,9 @@ public sealed partial class RealmFrames
                     bool Go(Stand to, Pose pose, double stays)
                     {
                         if (here == to) return true; if (Way(here, to) is not { } way) return false; double Long(List<Stand> over) { double all = 0; for (int a = 1; a < over.Count; a++) all += Far(over[a - 1], over[a]); return all / 1.3; }
-                        if (stays >= 0 && (Way(to, home) is not { } back || now + Long(way) + stays + Long(back) + 1 > end)) return false;
+                        double back = 0; if (stays >= 0) { if (Way(to, home) is not { } over || now + Long(way) + stays + (back = Long(over)) + 1 > end) return false; }
                         for (int a = 1; a < way.Count; a++) { bool last = a == way.Count - 1; var (on, facing) = Rooms.On(place, way[a]); all.Add(new Nook((float)(now / HourSeconds), on, n.Up, facing, last ? pose : Pose.None, last && to == home && n.Works)); now += Far(way[a - 1], way[a]) / 1.3; }
-                        here = to; return true;
+                        here = to; homeward = back; return true;
                     }
                     List<Stand>? Way(Stand a, Stand b) => roof.Rooms.Across(a, b) is { } over ? over.Select(c => new Stand(c.X, 0, c.Z, 0)).Prepend(a).Append(b).ToList() : null;
                 }
