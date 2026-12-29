@@ -36,7 +36,7 @@ public partial class Built
         void Another()
         {
             var mesh = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, InstanceCount = 1 };
-            var at = new MultiMeshInstance3D { Multimesh = mesh, MaterialOverride = _kit.Ghost, ExtraCullMargin = DrawnWithin, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off }; AddChild(at); _outline.Add((mesh, at));
+            var at = new MultiMeshInstance3D { Multimesh = mesh, MaterialOverride = _kit.Ghost, ExtraCullMargin = DrawnWithin + Rise.Most, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off }; AddChild(at); _outline.Add((mesh, at));
         }
     }
 }

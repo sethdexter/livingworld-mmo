@@ -102,6 +102,7 @@ public sealed partial class Realm
         foreach (var g in _gardens) if (Map.Distance(g.At, at) < Math.Max(4, Math.Sqrt(g.Size) * 0.75)) return Families.Find(f => f.Garden == g) is { } f ? $"That is the {NameOf(f)} family's garden." : "That is somebody's garden.";
         foreach (var w in Works) if (w.Plan == "bridge" && Map.Distance(w.Place.At, at) < 9) return "That would block the bridge.";
         foreach (var x in _benches) if (x.Keeper != who && Map.Distance(x.At, at) < 3) return "Somebody's workshop stands there.";
+        foreach (var x in OwnTents) if (Map.Distance(x.At, at) < 3) return x.Keeper == who ? "Your tent stands there. Strike it first." : "Somebody's tent stands there.";
         if (PlaceAt(at, 40) is { } s)
         {
             if (s.Wall is { } wall) { foreach (var gate in wall.Gates) if (Map.Distance(gate.At, at) < 7) return "That would block a gate."; foreach (var run in wall.Runs) if (Off(at, run.A, run.B) < 3) return $"The palisade of {s.Name} runs there."; }

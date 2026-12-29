@@ -54,6 +54,8 @@ public sealed partial class RealmFrames
                 roof.Dwell.AddRange(f.Members);
             }
         foreach (var w in r.Works) if (w.Done && Rooms.OfPlan(w.Plan) is { } rooms) _roofs[w.Place.At] = new Roof { Place = w.Place, Rooms = rooms };
+        // shortcut: a tent somebody pitched today is canvas overhead from tomorrow's dawn; push roofs mid-day if rain under a fresh tent matters.
+        foreach (var t in r.OwnTents) _roofs.TryAdd(t.At, new Roof { Place = new(t.At, t.Facing, 0) });
         // A household that has moved on still lies where it lay down last night, until it rises and goes.
         foreach (var b in _beings.Values) if (b.Hidden && !_roofs.ContainsKey(b.At) && were.TryGetValue(b.At, out var left)) _roofs[b.At] = left;
         this._roofs = _roofs; _roofsKnown = true;

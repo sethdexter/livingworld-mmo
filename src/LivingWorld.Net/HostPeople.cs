@@ -26,6 +26,7 @@ public sealed partial class Host
             else if (_o.Outfit) { who = Realm.Settle(NewcomersCoins); Realm.Outfit(who); at = Realm.Souls.Where(p => p is { Alive: true, Calling: Job.Guard, Family: >= 0 }).OrderBy(p => Realm.NightWatch(p, Realm.Day) ? 1 : 0).Select(p => Realm.PostOf(Realm.Places[Realm.Families[p.Family].Place], p.Id)).FirstOrDefault(p => p != null) is { } post ? Clear(post.Looks) : Realm.Works.FirstOrDefault(w => w is { Plan: Realm.NoticeBoard, Done: true }) is { } board ? Clear(new Point(board.Place.At.X + 3 * Math.Cos(board.Place.Facing), board.Place.At.Y + 3 * Math.Sin(board.Place.Facing))) : Arrival(); }
             else if (_o.Benches) { who = Realm.Settle(NewcomersCoins); at = Clear(Realm.Benches.Count > 0 ? Realm.Benches[0].At : Realm.OutfitBenches(who)); }
             else if (_o.Builds && Realm.Places.Where(p => p.Living).SelectMany(p => Realm.Board(p.Id)).Where(j => j.Kind == TaskKind.Build && j.Target < 0 && j.Client >= 0 && Realm.Families[j.Client].Home is { Complete: false } h && h.Quota().Count >= 2).Cast<RealmJob?>().FirstOrDefault() is { } site) { who = Realm.Settle(NewcomersCoins); Realm.TakeJob(who, site); at = site.At; }
+            else if (_o.Camps) { who = Realm.Settle(NewcomersCoins); who.Take(Ware.Cloth, Realm.ClothForATent); who.Take(Ware.Log, Realm.PolesForATent); Realm.Hurt(who, 30); at = _camp is { } first ? new Point(first.X + 3, first.Y - 3) : (_camp = Camping(who)).Value; }
             else if (_o.Kin && Realm.SettleAsChild() is { } born) { who = born; at = Clear(Realm.HomeOf(Realm.KinOf(born)!)); }
             else { who = Realm.Settle(_o.Kin ? 0 : NewcomersCoins); at = Arrival(); }
             // They wake where their body lies, which may not be where they lay down, and hear what befell it.
@@ -146,6 +147,7 @@ public sealed partial class Host
             .Concat(_frames.Stores().Select(s => new Thing(Job.None, (float)s.At.X, (float)s.At.Y, 1, 0, 0, Own.Chest)))      // every household's chest, drawn as anybody's is
             .Concat(Realm.OwnBeds.Select(b => new Thing(Job.None, (float)b.At.X, (float)b.At.Y, 1, 0, 0, Own.Bed))).Concat(Realm.Hearths.Select(h => new Thing(Job.None, (float)h.At.X, (float)h.At.Y, 1, 0, Realm.LogsIn(h, Protocol.HourOf(_now) % 24 + _part), Own.Hearth)))
             .Concat(Realm.Bars.Select(b => new Thing(Job.None, (float)b.At.X, (float)b.At.Y, b.Ready ? 1 : (float)Math.Clamp(b.Done / Realm.BarDays, 0.12, 0.99), 0, 0, Own.Bar)))
+            .Concat(Realm.OwnTents.Select(t => new Thing(Job.None, (float)t.At.X, (float)t.At.Y, 1, (int)Math.Round(t.Facing * 180 / Math.PI), 0, Own.Tent)))      // which way it opens goes in the place of the grain, in degrees
             .Concat(Realm.Campfires.Select(f => new Thing(Job.None, (float)f.At.X, (float)f.At.Y, 1, 0, 0, Realm.Burns(f, Protocol.HourOf(_now) % 24 + _part) ? Own.Fire : Own.Ashes))).ToList();
         foreach (var g in _guests.Values)
         {

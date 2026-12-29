@@ -15,10 +15,11 @@ public partial class Land
     const string SmokeShader = @"
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never, blend_mix, shadows_disabled, skip_vertex_transform;
+#include ""res://rise.gdshaderinc""
 void vertex() {
     float t = fract(TIME * 0.09 + INSTANCE_CUSTOM.x);
     float big = INSTANCE_CUSTOM.z;
-    vec3 base = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+    vec3 base = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz; base.y += rise_at(base.xz);
     vec3 wp = base + vec3(sin(t * 5.0 + INSTANCE_CUSTOM.y * 6.28) * 0.35 + t * 1.6, t * 6.0, t * 0.8) * big;
     float s = (0.45 + t * 1.9) * big;
     // Always turned to whoever looks: the middle is carried into the view, and the quad spread out flat there.
@@ -46,7 +47,7 @@ void fragment() {
         var me = Walker is { } feet ? new Point(feet.X, -feet.Z) : fires.Length > 0 ? fires[0].At : default; var near = fires.OrderBy(f => Map.Distance(f.At, me)).Take(FireLights).ToList();
         while (_fireLights.Count < near.Count) { var l = new OmniLight3D { OmniRange = 9, LightColor = new Color(1f, 0.58f, 0.26f), OmniAttenuation = 1.3f, ShadowEnabled = false }; AddChild(l); _fireLights.Add(l); }
         bool dark = _frame.Hour >= 18 || _frame.Hour < 7;
-        for (int i = 0; i < _fireLights.Count; i++) { _fireLights[i].Visible = i < near.Count; if (i < near.Count) { _fireLights[i].Position = Main.V(near[i].At, 0.9f); _fireLights[i].LightEnergy = dark ? 2.6f : 0.8f; } }
+        for (int i = 0; i < _fireLights.Count; i++) { _fireLights[i].Visible = i < near.Count; if (i < near.Count) { _fireLights[i].Position = Rise.Up(Main.V(near[i].At, 0.9f)); _fireLights[i].LightEnergy = dark ? 2.6f : 0.8f; } }
 
         // Smoke: over each chimney the frame names, and a thinner thread over each fire out of doors.
         var at = new List<(Vector3 At, float Big)>();

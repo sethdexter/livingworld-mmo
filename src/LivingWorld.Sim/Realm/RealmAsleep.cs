@@ -32,7 +32,7 @@ public sealed partial class Realm
     public const double BedMendsAnHour = 6, RoughMendsAnHour = 2, BedWithin = 2.5;
     public const int RoughMendsADay = 8;
     /// <summary>What an hour asleep gives back of a day's work already done, as a share of the day, and the most it gives back in one: by the same rule for whoever plays and for the land's own people.</summary>
-    public const double BedEasesAnHour = 0.1, RoughEasesAnHour = BedEasesAnHour / 3, BedEasesADay = 0.6, RoughEasesADay = 0.2;
+    public const double BedEasesAnHour = 0.1, TentEasesAnHour = BedEasesAnHour * 2 / 3, RoughEasesAnHour = BedEasesAnHour / 3, BedEasesADay = 0.6, TentEasesADay = 0.4, RoughEasesADay = 0.2;
 
     /// <summary>Where somebody would lie who lay down here, and whether that is a bed: one that is theirs for the night within reach, or the floor under the roof they sleep under. Else the ground where they stand.</summary>
     public (Point At, bool Abed) WouldLie(Settler who, Point at)
@@ -46,20 +46,21 @@ public sealed partial class Realm
     /// <summary>Somebody lies down to sleep of their own will, while whoever plays them stays: seen by all, and as open to a thief as anybody asleep. Says how they lie.</summary>
     public string Rest(Settler who, Point at, double facing, double hour)
     {
-        if (!_settlers.Contains(who) || who.Health <= 0 || who.RestsFrom > 0) return ""; var (lies, abed) = WouldLie(who, at);
-        who._whileAsleep.Clear(); who.LiesAt = lies; who.LiesFacing = facing; who.LiesAtHome = abed; who.RestsFrom = Math.Max(hour, 1e-6); who.RestGave = 0; who.RestEased = 0; who.Done.Add("lain"); who.Touch();
-        return abed ? "You lie down in a bed, and sleep. Z, or a step, gets you up." : $"You lie down on the bare ground, and sleep. It is poor sleep: it mends a third of what a bed does, gives back a third of the work, and never past {RestedWithoutABed * 100:0} of 100. Z, or a step, gets you up.";
+        if (!_settlers.Contains(who) || who.Health <= 0 || who.RestsFrom > 0) return ""; var (lies, abed) = WouldLie(who, at); var tent = abed ? null : TentFor(who, at);
+        who._whileAsleep.Clear(); who.LiesAt = tent is { } canvas ? BedrollIn(canvas) : lies; who.LiesFacing = tent?.Facing ?? facing; who.LiesAtHome = abed; who.LiesInATent = tent != null; who.RestsFrom = Math.Max(hour, 1e-6); who.RestGave = 0; who.RestEased = 0; who.Done.Add("lain"); who.Touch();
+        if (tent != null) return $"You lie down in {(TentOfTheirOwn(who) != null ? "your tent" : "your family's tent")}, and sleep. Fair sleep: it mends and gives back two thirds of what a bed does, and never past {RestedWithoutABed * 100:0} of 100. Z, or a step, gets you up.";
+        return abed ? "You lie down in a bed, and sleep. Z, or a step, gets you up." : $"You lie down on the bare ground, and sleep. It is poor sleep: it mends and gives back a third of what a bed does, and never past {RestedWithoutABed * 100:0} of 100. Z, or a step, gets you up.";
     }
 
     /// <summary>The hours go by over somebody who lies asleep of their own will. Sleep mends whoever is fed: in a bed three times as fast as on the ground, and on the ground never quite.</summary>
     public void Resting(Settler who, double hour)
     {
-        if (who.RestsFrom <= 0 || who.LiesAt == null) return; bool abed = who.LiesAtHome; double slept = hour - who.RestsFrom;
-        if (slept >= QuarterHour && who.Done.Add(abed ? "abed" : "rough")) who.Touch();
+        if (who.RestsFrom <= 0 || who.LiesAt == null) return; bool abed = who.LiesAtHome, tent = who.LiesInATent; double slept = hour - who.RestsFrom;
+        if (slept >= QuarterHour && who.Done.Add(abed ? "abed" : tent ? "tented" : "rough")) who.Touch();
         if (who.DaysHungry > 0 || who.Health <= 0) return;
-        double eases = Math.Min(slept * (abed ? BedEasesAnHour : RoughEasesAnHour) - who.RestEased, Math.Min((abed ? BedEasesADay : RoughEasesADay) - who.EasedToday, who.WorkedOn == Day ? who.Worked : 0));
+        double eases = Math.Min(slept * (abed ? BedEasesAnHour : tent ? TentEasesAnHour : RoughEasesAnHour) - who.RestEased, Math.Min((abed ? BedEasesADay : tent ? TentEasesADay : RoughEasesADay) - who.EasedToday, who.WorkedOn == Day ? who.Worked : 0));
         if (eases > 0) { who.Worked -= eases; who.RestEased += eases; who.EasedToday += eases; }
-        int due = (int)(slept * (abed ? BedMendsAnHour : RoughMendsAnHour)) - who.RestGave, gives = Math.Min(due, Math.Min((abed ? BedMends : RoughMendsADay) - who.RestMended, (abed ? 100 : (int)(RestedWithoutABed * 100)) - who.Health));
+        int due = (int)(slept * (abed ? BedMendsAnHour : tent ? TentMendsAnHour : RoughMendsAnHour)) - who.RestGave, gives = Math.Min(due, Math.Min((abed ? BedMends : tent ? TentMendsADay : RoughMendsADay) - who.RestMended, (abed ? 100 : (int)(RestedWithoutABed * 100)) - who.Health));
         if (gives <= 0) return; who.Restore(who.Health + gives); who.RestGave += gives; who.RestMended += gives;
     }
     const double QuarterHour = 0.25;
@@ -67,27 +68,28 @@ public sealed partial class Realm
     /// <summary>They get up. Says how long and how well they slept, and what befell them meanwhile.</summary>
     public string Rise(Settler who, double hour)
     {
-        if (who.RestsFrom <= 0) return ""; Resting(who, hour); double slept = Math.Max(0, hour - who.RestsFrom); bool abed = who.LiesAtHome; int gave = who.RestGave, eased = (int)Math.Round(who.RestEased * 100); who.RestsFrom = 0; who.RestGave = 0; string told = Wake(who); who.Touch();
+        if (who.RestsFrom <= 0) return ""; Resting(who, hour); double slept = Math.Max(0, hour - who.RestsFrom); bool abed = who.LiesAtHome, tent = who.LiesInATent; int gave = who.RestGave, eased = (int)Math.Round(who.RestEased * 100); who.RestsFrom = 0; who.RestGave = 0; string told = Wake(who), back = eased > 0 ? $" It gave you back {eased}% of a day's work." : ""; who.Touch();
+        if (tent) return $"You get up after {(slept < 1 ? $"{Math.Max(1, (int)(slept * 60))} minutes" : slept < 1.5 ? "an hour" : $"{slept:0} hours")} in a tent. {(gave > 0 ? $"Fair sleep: you are the better by {gave}." : eased > 0 ? "Fair sleep." : who.DaysHungry > 0 ? "Sleep mends nobody who is hungry." : who.Health >= (int)(RestedWithoutABed * 100) ? "Fair sleep, but only a bed mends anybody further than you are." : $"Too short to mend anything: a tent mends {TentMendsAnHour:0} an hour, {TentMendsADay} a day.")}{back} {told}".Trim();
         string time = slept < 1 ? $"{Math.Max(1, (int)(slept * 60))} minutes" : slept < 1.5 ? "an hour" : $"{slept:0} hours";
         string how = gave > 0 ? abed ? $"Good sleep: you are the better by {gave}." : $"Poor sleep: you are the better by {gave}, and stiff with it."
             : eased > 0 ? abed ? "Good sleep." : "Poor sleep." : who.DaysHungry > 0 ? "Sleep mends nobody who is hungry." : who.Health >= (abed ? 100 : (int)(RestedWithoutABed * 100)) ? abed ? "You were whole already." : "Poor sleep, and the ground mends nobody further than you are." : abed ? $"Too short to mend anything: a bed mends {BedMendsAnHour:0} an hour, {BedMends} a day." : $"Poor sleep, and too short to mend anything: the ground mends {RoughMendsAnHour:0} an hour where a bed mends {BedMendsAnHour:0}.";
-        if (eased > 0) how += $" It gave you back {eased}% of a day's work.";
-        return $"You get up after {time} {(abed ? "in a bed" : "on the bare ground")}. {how} {told}".Trim();
+        return $"You get up after {time} {(abed ? "in a bed" : "on the bare ground")}. {how}{back} {told}".Trim();
     }
 
     /// <summary>Somebody who plays goes away: they go to their own bed if it is near, or lie down where they are, and stay in the land.</summary>
     public Point LieDown(Settler who, Point at, double facing)
     {
-        who.RestsFrom = 0; who._whileAsleep.Clear(); who.LiesAtHome = false; if (who.LiesAt == null) who.LeftOn = Day;
+        who.RestsFrom = 0; who._whileAsleep.Clear(); who.LiesAtHome = false; who.LiesInATent = false; if (who.LiesAt == null) who.LeftOn = Day;
         if (_berths.Where(b => b.Keeper == who || b.Guest == who && Spoken(b)).OrderBy(b => Map.Distance(b.At, at)).FirstOrDefault() is { } bed && Map.Distance(bed.At, at) < GoesHomeToSleep) { at = bed.At; who.LiesAtHome = true; }
         else if (KinOf(who) is { } kin && Roofed(kin) && Map.Distance(HomeOf(kin), at) < GoesHomeToSleep) { at = HomeOf(kin); who.LiesAtHome = true; }      // a son or daughter goes home to sleep
+        else if (TentOf(who) is { } tent && Map.Distance(tent.At, at) < GoesHomeToSleep) { at = BedrollIn(tent); facing = tent.Facing; who.LiesInATent = true; }
         who.LiesAt = at; who.LiesFacing = facing; Stands(who, at); return at;
     }
 
     /// <summary>They wake: whoever plays them is back. Says what befell them meanwhile.</summary>
     public string Wake(Settler who)
     {
-        string told = who._whileAsleep.Count == 0 ? "" : "While you slept: " + string.Join(" ", who._whileAsleep); who._whileAsleep.Clear(); who.LiesAt = null; who.LiesAtHome = false; return told;
+        string told = who._whileAsleep.Count == 0 ? "" : "While you slept: " + string.Join(" ", who._whileAsleep); who._whileAsleep.Clear(); who.LiesAt = null; who.LiesAtHome = false; who.LiesInATent = false; return told;
     }
 
     /// <summary>

@@ -88,6 +88,7 @@ public sealed partial class Realm
         foreach (var x in _steads) if (x.Keeper == from) { x.Keeper = to; n++; }
         foreach (var x in _bars) if (x.Keeper == from) { x.Keeper = to; n++; }
         foreach (var x in _hostels) if (x.Keeper == from) { x.Keeper = to; n++; }
+        foreach (var x in OwnTents) if (x.Keeper == from && TentOfTheirOwn(to) == null) { x.Keeper = to; n++; }
         foreach (var x in Works) if (x.Keeper == from) { x.Keeper = to; n++; }
         foreach (int k in from.Keys.ToArray()) if (from.DropKey(k)) to.TakeKey(k); foreach (var p in from.Papers.ToArray()) if (from.DropPaper(p)) to.TakePaper(p);
         from.Heir = null; from.Touch(); to.Touch(); return n;

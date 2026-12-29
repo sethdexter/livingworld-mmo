@@ -39,7 +39,7 @@ public partial class RealmMain
             // Another land: what was built in the last one stays in its own file, and this one's is read.
             _builtFor = _seed; _built.SavedIn = BuiltFile; _built.Clear();
             if (_keeps) _built.Load();
-            _buildPanel.Fill(_built.Parts); _toldBuilt = -1;
+            _buildPanel.Fill(_built.Parts.Where(p => p.Piece != "camp_tent").ToList()); _toldBuilt = -1;      // a tent is pitched in the shared land only: here it would be a prop that costs nothing
         }
         // The land is told what ground is taken once there is somebody to have taken it, and again whenever it changes.
         if (_self != null && _skip == null) { PulledDown(); LyingFound(); }

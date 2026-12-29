@@ -686,6 +686,8 @@ public sealed partial class RealmFrames
     public bool SeesFields(Frame now) { if (Held() == _held) return false; Sown(now.Day); now.Fields = _still.Fields; now.Commons = _still.Commons; return true; }
     /// <summary>Puts the fields as they lie at this moment into an hour, for whoever shows the same hour to several people.</summary>
     public void FieldsNow(Frame f) { if (Held() != _held) Sown(f.Day); f.Fields = _still.Fields; f.Commons = _still.Commons; }
+    /// <summary>The same for a land just read back whose fields have moved.</summary>
+    internal void LayAfresh(Frame shown, Frame? ahead) { Sown(shown.Day); foreach (var f in new[] { shown, ahead }) if (f != null) { f.Fields = _still.Fields; f.Commons = _still.Commons; } }
     int _held;
     /// <summary>The fields as they lie. It is looked at each morning, and again within the day when a played person has ploughed or reaped.</summary>
     void Sown(int day)

@@ -34,6 +34,6 @@ public partial class NightEyes : OmniLight3D
     public NightEyes() { TopLevel = true; OmniRange = 26; OmniAttenuation = 0.7f; LightColor = new Color(0.55f, 0.66f, 0.9f); ShadowEnabled = false; LightSpecular = 0; }
     public void Look(Vector3 at, float hour, Land land)
     {
-        float h = hour, dark = Mathf.Clamp(h > 12 ? (h - 18.5f) / 2 : (6.5f - h) / 2, 0, 1); Visible = dark > 0; land.Eyes(at, dark * 0.6f); LightEnergy = 1.6f * dark; GlobalPosition = at + new Vector3(0, 9, 0);
+        float h = hour, dark = Mathf.Clamp(h > 12 ? (h - 18.5f) / 2 : (6.5f - h) / 2, 0, 1); Visible = dark > 0; land.Eyes(at, dark * 0.6f); LightEnergy = 1.6f * dark; GlobalPosition = Rise.Up(at + new Vector3(0, 9, 0));
     }
 }

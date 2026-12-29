@@ -36,6 +36,18 @@ public sealed class MeshBuilder
         Quad(a, b, f, e, col); Quad(b, c, g, f, col); Quad(c, d, i, g, col); Quad(d, a, e, i, col); Quad(e, f, g, i, col);
     }
 
+    /// <summary>A long low ridge along X, open below, in lengths short enough to follow a hill.</summary>
+    public void Ridge(float from, float to, float z, float y, float high, float wide, Color col, float reach = 9)
+    {
+        int parts = Mathf.Max(1, Mathf.CeilToInt((to - from) / reach)); float a = z - wide / 2, b = z + wide / 2, top = y + high;
+        for (int i = 0; i < parts; i++)
+        {
+            float p = Mathf.Lerp(from, to, (float)i / parts), q = Mathf.Lerp(from, to, (i + 1f) / parts);
+            Quad(new(p, top, a), new(q, top, a), new(q, top, b), new(p, top, b), col);
+            if (high > 0.05f) { Quad(new(p, y, a), new(q, y, a), new(q, top, a), new(p, top, a), col); Quad(new(q, y, b), new(p, y, b), new(p, top, b), new(q, top, b), col); }
+        }
+    }
+
     /// <summary>A pitched roof with its ridge along Z, sitting on <paramref name="foot"/>.</summary>
     public void Roof(Vector3 foot, float depth, float width, float height, Color col, Color gable)
     {

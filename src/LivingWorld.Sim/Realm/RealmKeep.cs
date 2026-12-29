@@ -9,7 +9,7 @@ public sealed partial class Settler
     public Night Slept { get; internal set; }
 }
 /// <summary>How a settler spent the night: not at all yet, in a bed they pay for, by a fire, under the sky, out in the winter cold, in a bed of their own, or in one the cold got into.</summary>
-public enum Night { None, Bed, Fire, Sky, Frozen, Home, Cold }
+public enum Night { None, Bed, Fire, Sky, Frozen, Home, Cold, Tent }
 
 public sealed partial class Booth
 {
@@ -146,6 +146,7 @@ public sealed partial class Realm
                 who.Slept = Night.Bed; if (who.DaysHungry == 0) who.Restore(Math.Min(100, who.Health + BedMends)); return;
             }
         }
+        if (NightInATent(who)) return;
         if (Season != 3) { who.Slept = Night.Sky; return; }
         if (NightFire(who)) { who.Slept = Night.Fire; return; }
         // A night in the frost takes whoever was weak already.

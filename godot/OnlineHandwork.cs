@@ -34,7 +34,7 @@ public partial class OnlineMain
         foreach (var t in _laid!)
         {
             if (t.Lies is not { } p || kit.Find(k => k.Name == Callings.Of(t.Craft)!.Bench) is not { } bench) continue;
-            var box = bench.Mesh.GetAabb(); var on = new Node3D { Position = new Vector3(t.X, 0, -t.Y) }; AddChild(on); _pieces.Add(on); float top = t.Craft == Job.Tailor ? 0.82f : box.End.Y; Vector3 at = new(0, top, 0); if (p.InFire) at = Behind + (t.Craft == Job.Baker ? new Vector3(0, 0.62f, 0.85f) : new Vector3(0, 0.95f, 0.45f));
+            var box = bench.Mesh.GetAabb(); var on = new Node3D { Position = Rise.Up(new Vector3(t.X, 0, -t.Y)) }; AddChild(on); _pieces.Add(on); float top = t.Craft == Job.Tailor ? 0.82f : box.End.Y; Vector3 at = new(0, top, 0); if (p.InFire) at = Behind + (t.Craft == Job.Baker ? new Vector3(0, 0.62f, 0.85f) : new Vector3(0, 0.95f, 0.45f));
             var box1 = new BoxMesh(); var ball = new SphereMesh { Radius = 0.5f, Height = 1 };
             switch (t.Craft)
             {

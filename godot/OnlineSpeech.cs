@@ -30,7 +30,7 @@ public partial class OnlineMain
             var s = _spoken[i]; if (_time > s.Until) { s.Panel.QueueFree(); _spoken.RemoveAt(i); continue; }
             var size = s.Panel.Size; var screen = GetViewport().GetVisibleRect().Size;
             if (s.Who < 0 || s.Who > 0 && !_folkSeen.ContainsKey(s.Who)) { s.Panel.Position = new Vector2((screen.X - size.X) / 2, screen.Y - size.Y - 110); s.Panel.Visible = true; continue; }
-            var head = (s.Who == 0 ? _me.Feet : _folkSeen[s.Who].Shown) + Vector3.Up * 2.5f;
+            var head = (s.Who == 0 ? _me.Feet : _folkSeen[s.Who].Shown) + Vector3.Up * 2.5f; head = Rise.Up(head);
             if (_rig.Cam.IsPositionBehind(head)) { s.Panel.Visible = false; continue; }
             var at = _rig.Cam.UnprojectPosition(head); s.Panel.Position = new Vector2(Math.Clamp(at.X - size.X / 2, 4, screen.X - size.X - 4), Math.Clamp(at.Y - size.Y, 4, screen.Y - size.Y - 4)); s.Panel.Visible = true;
         }

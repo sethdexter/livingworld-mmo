@@ -6,6 +6,8 @@ public sealed class RealmOptions
     /// <summary>How many places are settled at the start, how far apart at the least, and with how many families.</summary>
     public int Starts = 4, FewestFamilies = 5, MostFamilies = 8;
     public double Apart = 5000;
+    /// <summary>Whether the land is one island. See <see cref="Land.Island"/>. Off here so that a seed means the same land it always did; a host turns it on.</summary>
+    public bool Island;
     /// <summary>How many of the first families at each place have a house up already.</summary>
     public int FirstHouses = 2;
     /// <summary>Whether there are trolls, and how many come first.</summary>
@@ -43,7 +45,7 @@ public sealed partial class Realm
     public Realm(RealmOptions options)
     {
         Options = options; _rng = new Rng((ulong)(uint)options.Seed * 2654435761 + 11);
-        Land = new Land(options.Seed); Over = new Overland(Land, Tread); WildStock = new WildStock(Land);
+        Land = new Land(options.Seed, options.Island); Over = new Overland(Land, Tread); WildStock = new WildStock(Land);
         foreach (var at in Beginnings())
         {
             var s = Found(at, null);
