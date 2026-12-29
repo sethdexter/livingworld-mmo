@@ -10,7 +10,7 @@ WHOEVER OPENS THE LAND
 1. Press "Play with others", at the top left.
 2. Type a password.
 3. If friends come from another house, tick "Let friends in from the internet too". The game asks your router to let UDP port 24610 through, and to shut it again when you leave.
-4. Press "Open this land to others". If Windows asks whether the game may use the network, allow it.
+4. Press "Open this land to others", or "Start a new land" for one that has everything new in the game. If Windows asks whether the game may use the network, allow it.
 5. The address for friends stands at the top left. "Copy the address for friends" copies it. Send it to them with the password.
 The land is open for as long as you are in it. "Back to your own land" saves and shuts it.
 

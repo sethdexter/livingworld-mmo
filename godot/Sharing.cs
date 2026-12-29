@@ -1,7 +1,10 @@
 using Godot;
 using LivingWorld.Net;
+using LivingWorld.Sim;
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 namespace LivingWorld.View;
@@ -24,8 +27,19 @@ public static class Sharing
     /// <summary>The router that has been asked to let others in from the internet. Null if nobody wanted that, or nothing is open.</summary>
     public static Router? Router => _router; static volatile Router? _router;
 
-    /// <summary>The same land that "--host" opens, apart from those somebody plays by themselves.</summary>
-    public static string LandFile => ProjectSettings.GlobalizePath("user://shared/land-1.land");
+    /// <summary>The shared lands kept here, named as "--host" names them and the one last open first. Those somebody plays by themselves are apart from these.</summary>
+    public static List<string> Lands
+    {
+        get { string dir = ProjectSettings.GlobalizePath("user://shared"); return !Directory.Exists(dir) ? new() : Directory.GetFiles(dir, "land-*").Select(f => f.EndsWith(".older") ? f[..^6] : f).Where(f => f.EndsWith(".land")).Distinct().OrderByDescending(Left).ToList(); }
+    }
+    /// <summary>When a kept land was last saved.</summary>
+    public static DateTime Left(string file) => File.GetLastWriteTime(File.Exists(file) ? file : Keeping.Older(file));
+    /// <summary>Opens a land that has never been: another island each time. Those that are kept stay as they are.</summary>
+    public static void StartNew(bool outside = false)
+    {
+        int seed; string file; do file = ProjectSettings.GlobalizePath($"user://shared/land-{seed = Random.Shared.Next(1, 100000)}.land"); while (Carrying.Is(file));
+        Start(file, null, outside, seed);
+    }
     /// <summary>The shared copy of a land the player has played alone.</summary>
     public static string CopyOf(int seed) => ProjectSettings.GlobalizePath($"user://shared/own-{seed}.land");
 
@@ -42,11 +56,11 @@ public static class Sharing
     /// <param name="file">The land to open. A new one is grown if there is none there.</param>
     /// <param name="first">What has to be done before, away from the screen.</param>
     /// <param name="outside">Whether the router is to be asked to let friends in from the internet, for as long as the land is open.</param>
-    public static void Start(string file, Action? first = null, bool outside = false)
+    public static void Start(string file, Action? first = null, bool outside = false, int seed = 1)
     {
         // One that was called off while it grew goes on to the end of that, and saves it. The next waits for it, and finds the land there.
         if (Runs && !_stop!.IsCancellationRequested) return; var before = _runs; var stop = _stop = new(); _open = false; _says = "";
-        var o = new HostOptions { Island = true, Years = 16, Wolves = true, File = file, Password = Password };
+        var o = new HostOptions { Island = true, Years = 16, Wolves = true, Travel = true, Kin = true, File = file, Seed = seed, Password = Password };
         _runs = Task.Run(() =>
         {
             try { before?.Wait(); } catch (AggregateException) { }       // said already
