@@ -218,7 +218,7 @@ public class Inns
         for (int h = 0; h < 10 * 24; h++)
         {
             var f = frames.Next(); if (f.Hour != 20) continue; evenings++; int here = 0;
-            for (int i = 0; i < r.Souls.Count; i++) { if (!r.Souls[i].Alive) continue; string at = frames.Busy(i); if (!at.Contains("in the inn")) continue; here++; if (at.StartsWith("Tells")) tales++; else if (at.StartsWith("Plays")) dice++; else ale++; }
+            for (int i = 0; i < r.Souls.Count; i++) { if (!r.Souls[i].Alive) continue; string at = frames.Busy(i); if (!at.Contains("in the inn")) continue; here++; Assert.True(r.Families[r.Souls[i].Family].CheeredOn > 0, "sits in the inn without having paid for an evening"); if (at.StartsWith("Tells")) tales++; else if (at.StartsWith("Plays")) dice++; else ale++; }
             most = Math.Max(most, here);
         }
         Assert.True(ale > 0 && dice > 0 && tales > 0 && most >= 4, $"over {evenings} evenings: {ale} over ale, {dice} at dice, {tales} telling a tale, {most} in the inns at most");

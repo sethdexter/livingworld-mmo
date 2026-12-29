@@ -52,6 +52,8 @@ public sealed partial class Family
     public readonly List<int> Members = new();
     public long Coins;
     public readonly float[] Stock = new float[Callings.Wares];
+    /// <summary>The day the household last paid for an evening's cheer: 0 if never. Not kept; a land read back starts from never.</summary>
+    public int CheeredOn;
     internal readonly float[] Due = new float[Callings.Wares], Uses = new float[Callings.Wares];
     /// <summary>What they ask for what they sell.</summary>
     public readonly int[] Ask = new int[Callings.Wares];

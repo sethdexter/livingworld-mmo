@@ -300,10 +300,10 @@ public sealed partial class RealmFrames
         if (age >= 6 && (at < bed - 0.5 || mine != null))
         {
             var green = mine ?? _greens.Find(g => g.Place == s.Id && g.Seats.Count < ByAGreen && g.Lit < bed - 0.6);
-            var inn = age >= 16 && f.Coins > 100 ? s.Works.FirstOrDefault(w => w.Plan is "inn" or "waystation" && w.Done && w.Owner != f.Id) : null; bool kin = false; var host = age >= 14 ? Calls(f, p, s, out kin) : null; var hers = host != null ? Hearth(host, day) : null; var step = Doorstep(f, id);
+            var inn = age >= 16 && f.CheeredOn > 0 && f.CheeredOn >= day - 1 ? s.Works.FirstOrDefault(w => w.Plan is "inn" or "waystation" && w.Done && w.Owner != f.Id) : null; bool kin = false; var host = age >= 14 ? Calls(f, p, s, out kin) : null; var hers = host != null ? Hearth(host, day) : null; var step = Doorstep(f, id);
             // Each pull is as strong as their nature and the evening make it, and they go one way or another as the mood takes them.
             double toGreen = green == null ? 0 : (0.15 + who.Sociable) * (winter ? 0.6 : 1) * (feast ? 1.3 : 1) + (cold ? 0.3 : 0);
-            double toInn = inn == null ? 0 : 1.4 * who.Sociable * (feast ? 1.3 : 1) + (cold ? 0.2 : 0);
+            double toInn = inn == null ? 0 : 2 + 3 * who.Sociable;     // paid for: they go, unless the mood is quite against it
             double toCall = hers == null || winter && !hers.Wood ? 0 : 0.5 * who.Sociable + (kin ? 0.25 : 0) + (cold && hers.Wood ? 0.5 : 0);
             double toDoor = wet || winter || h.Out || step == null ? 0 : 0.45 * (1 - who.Restless) + (age > 50 ? 0.3 : 0);
             double toWell = wet || winter || age < 14 ? 0 : 0.35 * who.Sociable;

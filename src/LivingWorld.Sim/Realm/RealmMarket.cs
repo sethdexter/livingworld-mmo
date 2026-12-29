@@ -192,7 +192,7 @@ public sealed partial class Realm
             if (!able) { lacks += Math.Min(1, due / 3); return; }
             double before = m.UnmetToday[(int)w], got = Buy(f, null, m, w, n, m.Worth[(int)w] * keen * (0.75 + 0.5 * Own(f.Id, (int)w, 72)) * (0.9 + 0.7 * Math.Min(rich, 3)) * (0.8 + 0.2 * Math.Min(3, due)));      // the longer they have gone without, the more they would give
             m.UnmetToday[(int)w] = Math.Min(m.UnmetToday[(int)w], before + rate * 1.3);          // the same want is not counted again each day
-            if (got > 0) { due -= (float)got; if (!Callings.Service(w)) f.Stock[(int)w] = (float)Math.Max(0, f.Stock[(int)w] - got); }
+            if (got > 0) { if (w == Ware.Cheer) f.CheeredOn = Day; due -= (float)got; if (!Callings.Service(w)) f.Stock[(int)w] = (float)Math.Max(0, f.Stock[(int)w] - got); }
             lacks += Math.Min(1, due / 3);
         }
     }
