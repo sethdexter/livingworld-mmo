@@ -7,6 +7,8 @@ namespace LivingWorld.Net;
 public sealed class HostOptions
 {
     public int Port = Protocol.Port, Seed = 1, MostPlayers = 64;
+    /// <summary>Whether a new land is one island. A land that is kept stays as it was made.</summary>
+    public bool Island;
     /// <summary>How long an hour of the land takes. There is one clock for everybody, so nobody can stop it or skip.</summary>
     public double SecondsPerHour = 600;
     /// <summary>How many years a new land has behind it before anybody comes.</summary>
@@ -82,7 +84,7 @@ public sealed partial class Host : IDisposable
         if (kept != null) { _frames = kept.Land; _now = kept.Shown; _part = kept.Part; if (kept.Ahead != null) _next = Task.FromResult(kept.Ahead); _o.Seed = kept.Seed; _log($"The land of seed {_o.Seed} goes on, in year {Realm.Year + 1}."); }
         else
         {
-            var realm = new Realm(new RealmOptions { Seed = _o.Seed, Wolves = _o.Wolves, Coaches = _o.Travel }); _frames = new RealmFrames(realm); _log($"A new land, seed {_o.Seed}. Letting {_o.Years} years go by.");
+            var realm = new Realm(new RealmOptions { Seed = _o.Seed, Island = _o.Island, Wolves = _o.Wolves, Coaches = _o.Travel }); _frames = new RealmFrames(realm); _log($"A new land, seed {_o.Seed}. Letting {_o.Years} years go by.");
             _frames.Skip(_o.Years * World.DaysPerYear * 24 + 7); _now = _frames.Next();
         }
         if (_o.Wolves) Realm.Wolves = true; if (_o.Travel) Realm.Coaches = true; Realm.DeathIsFinal = _o.DeathIsFinal; _self = Self(); _salt = SHA256.HashData(_self.ExportECPrivateKey()); _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000, BroadcastReceiveEnabled = true, UnconnectedMessagesEnabled = true };
@@ -189,7 +191,7 @@ public sealed partial class Host : IDisposable
     void Come(NetPeer peer)
     {
         var g = Enter(peer, ++_ids); NewFace(g); _guests[peer] = g;
-        var w = new NetDataWriter(); w.Put((byte)Tells.Welcome); w.Put(g.Id); w.Put(g.Who); w.Put(_o.Seed); w.Put((float)_o.SecondsPerHour); w.Put((float)g.At.X); w.Put((float)g.At.Y); w.Put(Protocol.HourOf(_now)); w.Put((float)_part);
+        var w = new NetDataWriter(); w.Put((byte)Tells.Welcome); w.Put(g.Id); w.Put(g.Who); w.Put(_o.Seed); w.Put((float)_o.SecondsPerHour); w.Put((float)g.At.X); w.Put((float)g.At.Y); w.Put(Protocol.HourOf(_now)); w.Put((float)_part); w.Put(Realm.Land.Island);
         Send(g, w); Send(g, Protocol.PackGround(Realm.Land));
         SendHour(g, _now); if (_hasReady) SendHour(g, _ready); Stocks(g);
         _log($"Player {g.Id} has come, near {_now.Places.OrderBy(p => Map.Distance(p.Centre, g.At)).First().Name}. {_guests.Count} here.");

@@ -3,6 +3,7 @@
 // The same sums are in Wonk.cs, for anything that has to know where a bent wall really is.
 shader_type spatial;
 render_mode cull_back;
+#include "res://rise.gdshaderinc"
 
 uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float rough = 0.9;
@@ -78,7 +79,7 @@ void vertex() {
 		bent = wonk(place.xyz, seed, half_x, roof_y) + (p - place.xyz);
 		NORMAL = n;
 	}
-	VERTEX = house.b < 0.0 ? vec3(0.0) : bent;        // a building drawn some other way just now folds away to nothing
+	VERTEX = house.b < 0.0 ? vec3(0.0) : bent + rise_in(MODEL_MATRIX, rise_at(MODEL_MATRIX[3].xz));        // a building drawn some other way just now folds away to nothing
 
 	height = p.y;
 	built = house.b;

@@ -194,7 +194,7 @@ public partial class RealmMain : Node3D
         Afoot(delta);
         Building(delta);
         float grow = Mathf.Clamp(_rig.Dist / 90f, 1, 4);
-        _crowd.Draw(_frame, Math.Min(_hourPart, 1), _time, grow, _follow, _rig.Cam.GlobalPosition, SecondsPerHour[_speed], _afoot ? _me.Feet : null, _unseen, _others);
+        _crowd.Draw(_frame, Math.Min(_hourPart, 1), _time, grow, _follow, _rig.Eye, SecondsPerHour[_speed], _afoot ? _me.Feet : null, _unseen, _others);
         if (_follow >= 0 && _crowd.FollowAt is { } at) _rig.Goal = new Vector3(at.X, 0, at.Z);
         float hour = _frame.Hour + (float)Math.Min(_hourPart, 1);
         _rig.SetTime(hour);
@@ -464,10 +464,10 @@ public partial class Land : Node3D
     {
         _map = map; _kit = kit;
         _ground = new ShaderMaterial { Shader = GD.Load<Shader>("res://land.gdshader") };
-        AddChild(new MeshInstance3D { Mesh = new PlaneMesh { Size = new Vector2(60000, 60000) }, MaterialOverride = _ground, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-        Paint();
+        AddChild(_hills = new MeshInstance3D { Mesh = Net(), MaterialOverride = _ground, ExtraCullMargin = 16000, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        Rise.Begin(map); if (map.Island) _ground.SetShaderParameter("lie", Rise.Lie()); Paint();
         _solid = new ShaderMaterial { Shader = GD.Load<Shader>("res://solid.gdshader") };
-        _solid.SetShaderParameter("rough", 0.9f); _wooden = (ShaderMaterial)_solid.Duplicate();
+        _solid.SetShaderParameter("rough", 0.9f); _wooden = (ShaderMaterial)_solid.Duplicate(); _wooden.SetShaderParameter("rises", 0f);
 
         var oak = new MeshBuilder();
         oak.Lathe(Vector3.Zero, 5, Pal.Bark, (0.34f, 0), (0.22f, 3.2f), (0, 5.8f));
@@ -492,11 +492,12 @@ public partial class Land : Node3D
         farOak.Lathe(new Vector3(0, 1.6f, 0), 4, Pal.Leaf, (1.6f, 0), (3.1f, 2.4f), (0, 6.6f));
         var farPine = new MeshBuilder { Leaf = true };
         farPine.Lathe(new Vector3(0, 1.2f, 0), 4, Pal.Pine, (2.4f, 0), (0, 8.8f));
+        Undergrowth();
         _farOaks = Wood(farOak, false); _farPines = Wood(farPine, false);
-        AddChild(_fields = new MeshInstance3D { MaterialOverride = _solid, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-        AddChild(_bridges = new MeshInstance3D { MaterialOverride = _solid });
-        AddChild(_beds = new MeshInstance3D { MaterialOverride = _solid });
-        AddChild(_wall = new MeshInstance3D { MaterialOverride = _solid });
+        AddChild(_fields = new MeshInstance3D { MaterialOverride = _solid, ExtraCullMargin = Rise.Most, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        AddChild(_bridges = new MeshInstance3D { MaterialOverride = _solid, ExtraCullMargin = Rise.Most });
+        AddChild(_beds = new MeshInstance3D { MaterialOverride = _solid, ExtraCullMargin = Rise.Most });
+        AddChild(_wall = new MeshInstance3D { MaterialOverride = _solid, ExtraCullMargin = Rise.Most });
         // Beasts, as the art thread modelled them, moved by the same means as people.
         var everywhere = new Aabb(new Vector3(-40000, -50, -40000), new Vector3(80000, 300, 80000));
         _beasts = new MultiMesh[BeastNames.Length];
@@ -507,10 +508,23 @@ public partial class Land : Node3D
             AddChild(new MultiMeshInstance3D { Multimesh = _beasts[i], MaterialOverride = figure.Material, CustomAabb = everywhere });
             _beastMoves = figure.Moves;
         }
-        AddChild(_camps = new MeshInstance3D { MaterialOverride = _solid });
+        AddChild(_camps = new MeshInstance3D { MaterialOverride = _solid, ExtraCullMargin = Rise.Most });
     }
 
     public string Dbg() => $"{_camps.Mesh?.GetAabb()} wall {_wall.Mesh?.GetAabb()} huts {(_campsShown.Length > 0 ? _campsShown[0].Huts.Length : -1)} centre {(_campsShown.Length > 0 ? _campsShown[0].Centre : default)} bridges {_bridges.Mesh?.GetAabb()} vis {_camps.IsVisibleInTree()}";
+    MeshInstance3D _hills = null!; float _step = 1; int _risen = -1; Vector3 _tilledAt = new(1e9f, 0, 0);
+    /// <summary>The ground as a net that goes along with the view: a dot every metre close by, wider and wider apart toward the edge of the world.</summary>
+    static ArrayMesh Net()
+    {
+        var line = new List<float>(); for (int i = 0; i <= 80; i++) line.Add(i); for (float gap = 1.05f; line[^1] < 9000; gap *= 1.05f) line.Add(line[^1] + gap);
+        int half = line.Count - 1, side = 2 * half + 1; float Spot(int i) => i < half ? -line[half - i] : line[i - half];
+        var at = new Vector3[side * side]; for (int z = 0; z < side; z++) for (int x = 0; x < side; x++) at[z * side + x] = new Vector3(Spot(x), 0, Spot(z));
+        var of = new int[(side - 1) * (side - 1) * 6]; int k = 0;
+        for (int z = 0; z + 1 < side; z++) for (int x = 0; x + 1 < side; x++) { int a = z * side + x; of[k++] = a; of[k++] = a + 1; of[k++] = a + side + 1; of[k++] = a; of[k++] = a + side + 1; of[k++] = a + side; }
+        var arrays = new Godot.Collections.Array(); arrays.Resize((int)Mesh.ArrayType.Max); arrays[(int)Mesh.ArrayType.Vertex] = at; arrays[(int)Mesh.ArrayType.Index] = of;
+        var mesh = new ArrayMesh(); mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays); return mesh;
+    }
+
     static uint Mix(int a, int b) => Pal.Hash((uint)(a * 73856093 ^ b * 19349663));
 
     /// <summary>The colour of every cell of the map: what grows there, how good the soil is and how high it lies.</summary>
@@ -520,21 +534,35 @@ public partial class Land : Node3D
         var bytes = new byte[side * side * 4];
         for (int c = 0; c < side * side; c++)
         {
-            float soil = _map.Soil[c] / 255f, high = Mathf.Clamp(_map.Height[c], 0, 1);
+            float soil = _map.Soil[c] / 255f, cold = Mathf.Clamp((_map.Cold[c] - 127) / 70f, 0, 1), dry = Mathf.Clamp((118 - _map.Moist[c]) / 45f, 0, 1), moist = Mathf.Clamp((_map.Moist[c] - 145) / 45f, 0, 1);
             var col = _map.Kind[c] switch
             {
-                Terrain.Sea => new Color(0.05f, 0.1f, 0.16f),
-                Terrain.River => new Color(0.08f, 0.15f, 0.2f),
-                Terrain.Brook => new Color(0.1f, 0.17f, 0.2f),
+                Terrain.Sea => new Color(0.09f, 0.2f, 0.23f).Lerp(new Color(0.045f, 0.09f, 0.15f), Mathf.Clamp(-_map.Height[c] / 22f, 0, 1)),
                 Terrain.Forest => new Color(0.13f, 0.19f, 0.1f),
                 Terrain.Heath => new Color(0.29f, 0.25f, 0.17f),
                 Terrain.Marsh => new Color(0.15f, 0.19f, 0.14f),
-                Terrain.Rock => new Color(0.33f, 0.33f, 0.32f),
+                Terrain.Rock when !_map.Island => new Color(0.33f, 0.33f, 0.32f),
                 _ => new Color(0.24f, 0.29f, 0.14f).Lerp(new Color(0.17f, 0.27f, 0.11f), soil),
             };
             bool wet = _map.Kind[c] is Terrain.Sea or Terrain.River or Terrain.Brook;
-            if (!wet) col = col.Lerp(new Color(0.36f, 0.35f, 0.33f), Mathf.Clamp((high - 0.55f) * 0.9f, 0, 0.5f));
-            bytes[c * 4] = (byte)(col.R * 255); bytes[c * 4 + 1] = (byte)(col.G * 255); bytes[c * 4 + 2] = (byte)(col.B * 255); bytes[c * 4 + 3] = (byte)(wet ? 255 : 0);
+            // Each part of the island has its own cast: grey-green in the cold, straw where it is dry, dark and rank where it is wet.
+            if (_map.Island && _map.Kind[c] != Terrain.Sea) col = col.Lerp(new Color(0.3f, 0.295f, 0.27f), Mathf.Clamp((_map.Rock[c] / 255f - 0.35f) * 1.6f, 0, 0.8f));
+            if (_map.Kind[c] is not (Terrain.Sea or Terrain.Rock)) col = col.Lerp(new Color(0.2f, 0.235f, 0.18f), cold * 0.6f).Lerp(new Color(0.42f, 0.36f, 0.17f), dry * 0.6f).Lerp(new Color(0.12f, 0.18f, 0.1f), moist * 0.45f);
+            bytes[c * 4] = (byte)(col.R * 255); bytes[c * 4 + 1] = (byte)(col.G * 255); bytes[c * 4 + 2] = (byte)(col.B * 255); bytes[c * 4 + 3] = (byte)(_map.Kind[c] == Terrain.Brook ? 150 : wet ? 255 : 0);
+        }
+        // One kind of country runs into the next over a hundred metres or so: every cell takes in the colours of those about it. Water stays sharp.
+        for (int turn = 0; _map.Island && turn < 3; turn++)
+        {
+            var had = (byte[])bytes.Clone();
+            Parallel.For(1, side - 1, y =>
+            {
+                for (int x = 1; x < side - 1; x++)
+                {
+                    int c = y * side + x; if (_map.Kind[c] == Terrain.Sea) continue; int r = 0, g = 0, b = 0, n = 0;
+                    for (int j = -side; j <= side; j += side) for (int i = -1; i <= 1; i++) { int k = c + i + j; if (_map.Kind[k] == Terrain.Sea) continue; r += had[k * 4]; g += had[k * 4 + 1]; b += had[k * 4 + 2]; n++; }
+                    bytes[c * 4] = (byte)(r / n); bytes[c * 4 + 1] = (byte)(g / n); bytes[c * 4 + 2] = (byte)(b / n);
+                }
+            });
         }
         _landTex = ImageTexture.CreateFromImage(Image.CreateFromData(side, side, false, Image.Format.Rgba8, bytes));
         _ground.SetShaderParameter("land", _landTex);
@@ -578,7 +606,7 @@ public partial class Land : Node3D
     }
 
     /// <summary>Where whoever is on foot stands, so that no trunk hides them. Null while nobody is.</summary>
-    public void Sees(Vector3? feet, float dist = 20) => _wooden.SetShaderParameter("sight", feet is { } f ? new Vector4(f.X, f.Y + 1.1f, f.Z, Mathf.Clamp(dist * 0.2f, 3.4f, 9f)) : default);
+    public void Sees(Vector3? feet, float dist = 20) => _wooden.SetShaderParameter("sight", feet is { } f ? new Vector4(f.X, f.Y + 1.1f + Rise.At(f), f.Z, Mathf.Clamp(dist * 0.2f, 3.4f, 9f)) : default);
     /// <summary>Call every frame with where the camera looks and from how far.</summary>
     Vector4 _clearing;
     public void Look(Vector3 goal, float dist, int season, bool afoot = false)
@@ -602,16 +630,24 @@ public partial class Land : Node3D
             if (_nearTex == null) _ground.SetShaderParameter("worn_near", _nearTex = ImageTexture.CreateFromImage(image)); else _nearTex.Update(image);
             _ground.SetShaderParameter("near_box", new Vector4(Corner + tx * Tile, Corner + ty * Tile, NearSide * NearCell, NearSide * NearCell));
         }
+        // The net keeps to its own dots as it goes along, so that the hills do not swim.
+        _step = 2 * Mathf.Pow(2, Mathf.Max(0, Mathf.Ceil(Mathf.Log(Mathf.Max(1, dist) / 170f) / Mathf.Log(2)))); _hills.Scale = new Vector3(_step, 1, _step);
+        _hills.Position = new Vector3(Mathf.Floor(goal.X / _step) * _step + 1, 0, Mathf.Floor(goal.Z / _step) * _step + 1); _ground.SetShaderParameter("dots", _step);
+        if (_risen != Rise.Version) { _risen = Rise.Version; _treesStale = _propsStale = true; }
+        if (_frame.Commons.Length > 0 && goal.DistanceTo(_tilledAt) > 250) { _tilledAt = goal; _commonsShown.Clear(); Commons(); }
         if (_treesStale || goal.DistanceTo(_plantedAt) > Mathf.Clamp(dist * 0.3f, 60, 180) || dist > _plantedFrom * 1.3f || dist < _plantedFrom * 0.7f) Plant(goal, dist);
         if (_propsStale) { _propsStale = false; Props(); }
     }
 
     /// <summary>Stands trees round the camera wherever the simulation has wood standing. Fell a wood and it is gone from here too.</summary>
+    /// <summary>Whether the camera is tilted so low that it sees far over the land.</summary>
+    public bool Low { get => _low; set { if (_low != value) { _low = value; _treesStale = true; } } }
+    bool _low;
     void Plant(Vector3 goal, float dist)
     {
         _plantedAt = goal; _plantedFrom = dist; _treesStale = false;
         // Whole trees stand only as far as they can be told from simple ones; simple ones as far as the view reaches.
-        float whole = Mathf.Clamp(dist * 1.1f, 120, 380), within = Mathf.Clamp(dist * 3.5f, 500, TreesWithin);
+        float whole = Mathf.Clamp(dist * 1.1f, 120, 380), within = Low ? Math.Max(1500, Mathf.Min(dist * 3.5f, TreesWithin)) : Mathf.Clamp(dist * 3.5f, 500, TreesWithin);
         if (_trees.Length == 0) return;
         int side = LivingWorld.Sim.Land.Side, cell = LivingWorld.Sim.Land.Cell;
         float corner = LivingWorld.Sim.Land.Corner;
@@ -632,10 +668,10 @@ public partial class Land : Node3D
                 for (int k = 0; k < count; k++)
                 {
                     var (px, py, size, turn, pine, small) = OneTree(x, y, c, k, thick, larger, ref h);
-                    if (_felled.Contains((c, k))) continue;
+                    if (_felled.Contains((c, k)) || thick && Rise.Taken(px, -py) || _map.Island && Rise.Steepness(px, -py) > 0.8f) continue;
                     var into = near && !small ? pine ? pines : oaks : pine ? farPines : farOaks;
                     float cs = Mathf.Cos(turn) * size, sn = Mathf.Sin(turn) * size;
-                    into.AddRange(new[] { cs, 0, sn, px, 0, size, 0, 0, -sn, 0, cs, -py });
+                    into.AddRange(new[] { cs, 0, sn, px, 0, size, 0, Rise.At(px, -py), -sn, 0, cs, -py });
                 }
             }
         void Fill(MultiMesh mm, List<float> items)
@@ -643,6 +679,7 @@ public partial class Land : Node3D
             mm.InstanceCount = items.Count / 12;
             if (items.Count > 0) mm.Buffer = items.ToArray();
         }
+        Scatter(goal);
         Fill(_oaks, oaks); Fill(_pines, pines); Fill(_farOaks, farOaks); Fill(_farPines, farPines);
     }
 
@@ -668,7 +705,8 @@ public partial class Land : Node3D
         var soil = new Color(0.25f, 0.2f, 0.14f);
         foreach (var field in commons)
         {
-            if (field.Edge.Length < 3) continue;
+            // Only those near by are laid out: each furrow is cut short enough to go over the hills.
+            if (field.Edge.Length < 3 || field.Edge.Min(p => Map.Distance(p, new Point(_tilledAt.X, -_tilledAt.Z))) > 700) continue;
             float cf = (float)Math.Cos(field.Facing), sf = (float)Math.Sin(field.Facing);
             // Along the furrows and across them, measured from the field's own point.
             var local = new Vector2[field.Edge.Length];
@@ -711,8 +749,8 @@ public partial class Land : Node3D
                         float from = cuts[pair], to = cuts[pair + 1], length = to - from;
                         if (length < 0.3f) continue;
                         float shade = 0.95f + 0.1f * (k % 2);
-                        b.Box(new Vector3((from + to) / 2, 0.03f, -across), new Vector3(length, 0.06f, each + 0.02f), under.Mul(shade));
-                        b.Box(new Vector3((from + to) / 2, 0.06f, -across), new Vector3(length, high, each * 0.66f), col.Mul(shade));
+                        b.Ridge(from, to, -across, 0.12f, 0, each + 0.02f, under.Mul(shade));
+                        b.Ridge(from, to, -across, 0.12f, high, each * 0.66f, col.Mul(shade));
                     }
                 }
             }

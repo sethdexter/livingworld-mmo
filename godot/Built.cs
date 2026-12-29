@@ -115,7 +115,7 @@ public partial class Built : Node3D
         if (_kit.Has("door_barn")) _barnLeaf = _kit.PieceId("door_barn");
 
         _ghost = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, InstanceCount = 1, VisibleInstanceCount = 0 };
-        _ghostAt = new MultiMeshInstance3D { Multimesh = _ghost, MaterialOverride = _kit.Ghost, ExtraCullMargin = DrawnWithin, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        _ghostAt = new MultiMeshInstance3D { Multimesh = _ghost, MaterialOverride = _kit.Ghost, ExtraCullMargin = DrawnWithin + Rise.Most, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
         AddChild(_ghostAt);
     }
 
@@ -132,9 +132,7 @@ public partial class Built : Node3D
     public void Point(Vector3 from, Vector3 way, Vector3 feet)
     {
         // The line must come down onto the floor in hand, in front of the eye: not level, and not from below it.
-        float along = way.Y > -0.001f ? -1 : (HeightOf(Floor) - from.Y) / way.Y;
-        if (Part is not { } part || along < 0) { Aimed = null; Problem = null; _pointed = null; return; }
-        var spot = from + way * along;
+        if (Part is not { } part || Rise.Hit(from, way, HeightOf(Floor)) is not { } spot) { Aimed = null; Problem = null; _pointed = null; return; }
         _pointed = spot;
         var aim = Lots.AimAt(part, spot.X, spot.Z, Floor, Turns);
         Aimed = aim;
@@ -337,8 +335,22 @@ public partial class Built : Node3D
         return true;
     }
 
+    /// <summary>Goes up when anything has been built or taken down here.</summary>
+    public int Raised { get; private set; }
+    /// <summary>The ground under everything built by hand, for it to be levelled.</summary>
+    public IEnumerable<(Vector2 At, float Turn, float Long, float Wide)> Grounds()
+    {
+        foreach (var lot in Lots.All.Concat(Common.All))
+        {
+            if (lot.Pieces.Count == 0) continue;
+            float west = lot.Pieces.Min(p => p.X), east = lot.Pieces.Max(p => p.X), back = lot.Pieces.Min(p => p.Z), front = lot.Pieces.Max(p => p.Z);
+            yield return (new(lot.X + (west + east) / 2, lot.Z + (back + front) / 2), 0, (east - west) / 2 + 2, (front - back) / 2 + 2);
+        }
+    }
+
     void Draw()
     {
+        if (_drawn != Lots.Version || _drawnCommon != Common.Version) Raised++;
         _drawn = Lots.Version; _drawnCommon = Common.Version;
         foreach (var batch in _batches) batch?.Clear();
         foreach (var lot in Lots.All.Concat(Common.All))

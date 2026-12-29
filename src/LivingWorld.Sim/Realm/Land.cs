@@ -96,11 +96,15 @@ public sealed partial class Land
             double cold = Cold[c] / 255.0, moist = Moist[c] / 255.0; if (island) rain = Math.Clamp(rain + 0.5 * (moist - 0.5), 0, 1);
             double soil = Math.Clamp(1.15 * rain + 0.5 * rich.At(x, y) - 0.55 * slope - 0.75 * Math.Max(0, high[c] - 0.45), 0, 1);
             double rock = Math.Clamp((high[c] - 0.5) * 1.3 + slope * 0.55 + (stony.At(x, y) - 0.62) * 1.6, 0, 1);
-            double trees = Math.Clamp((0.62 * woods.At(x, y) + 0.38 * copse.At(x, y) - 0.455 + 0.22 * (rain - 0.45) + (island ? 0.16 * Math.Max(0, cold - 0.5) - 0.3 * Math.Max(0, 0.42 - moist) - 0.2 * Math.Max(0, moist - 0.62) : 0)) * 11, 0, 1) * (1 - rock);
+            // On an island woods climb the lower slopes, and rock begins where a side is steep or the ground is very high.
+            if (island) rock = Math.Clamp(Math.Min(0, high[c] - 0.5) * 1.3 + Math.Max(0, high[c] - 1.1) * 0.5 + 0.2 * Math.Min(1, slope) + 0.5 * Math.Max(0, slope - 1.8) + (stony.At(x, y) - 0.62) * 1.6, 0, 1);
+            double trees = Math.Clamp((0.62 * woods.At(x, y) + 0.38 * copse.At(x, y) - 0.455 + 0.22 * (rain - 0.45) + (island ? 0.16 * Math.Max(0, cold - 0.5) - 0.3 * Math.Max(0, 0.42 - moist) - 0.2 * Math.Max(0, moist - 0.62) : 0)) * 11, 0, 1) * (1 - rock) * (island ? Math.Clamp((1.75 - high[c]) / 0.6, 0, 1) : 1);
             Soil[c] = (byte)(255 * soil); Rock[c] = (byte)(255 * rock); Trees[c] = (byte)(255 * trees);
             if (Kind[c] == Terrain.Brook) { Trees[c] = 0; continue; }
-            Kind[c] = rock > 0.55 ? Terrain.Rock : trees > 0.35 ? Terrain.Forest : (BiomeOf(c) == Biome.Fen ? damp[c] < 9 : damp[c] < 5) && high[c] < 0.12 && rain > 0.6 ? Terrain.Marsh : soil < 0.4 || high[c] > 0.62 ? Terrain.Heath : Terrain.Meadow;
+            Kind[c] = rock > 0.55 ? Terrain.Rock : trees > 0.35 ? Terrain.Forest : (BiomeOf(c) == Biome.Fen ? damp[c] < 9 : damp[c] < 5) && high[c] < 0.12 && rain > 0.6 ? Terrain.Marsh : soil < 0.4 || high[c] > (island ? 1.2 : 0.62) ? Terrain.Heath : Terrain.Meadow;
         }
+
+        if (island) Knolls(seed, damp);
 
         // Rock can be quarried wherever it lies open. Ore shows in fewer places, some rich and most poor.
         var rng = new Rng((ulong)(uint)seed * 7919 + 5);

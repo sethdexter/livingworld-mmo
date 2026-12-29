@@ -209,12 +209,22 @@ public partial class Houses : Node3D
     public void SetPlayer(Vector3? feet)
     {
         _player = feet;
-        _kit.SetSight(feet is { } at ? new Vector4(at.X, at.Y + 1, at.Z, SightHole) : new Vector4(0, 0, 0, 0));
+        _kit.SetSight(feet is { } at ? new Vector4(at.X, at.Y + 1 + Rise.At(at), at.Z, SightHole) : new Vector4(0, 0, 0, 0));
     }
 
     /// <summary>The house the player is standing in, or -1.</summary>
     public int Inside { get; private set; } = -1;
     public int SolidCount => _solid.Count;
+
+    /// <summary>How far the camera has been raised to stand over the hill it looks at.</summary>
+    public float Lift;
+    /// <summary>The ground under every house that stands, for it to be levelled.</summary>
+    public IEnumerable<(Vector2 At, float Turn, float Long, float Wide)> Grounds()
+    {
+        if (_changed) { Lay(); _changed = false; _laidAfresh = true; }
+        // The kit's front looks along its z, a quarter turn from the way it faces.
+        for (int i = 0; i < _count; i++) { var h = _homes[i]; var x = h.Xf.Basis.X; yield return (new(h.Xf.Origin.X, h.Xf.Origin.Z), Mathf.Atan2(-x.Z, x.X), h.Plan.HalfX + 1.5f, h.Plan.HalfZ + 1.5f); }
+    }
 
     /// <summary>Call every frame. Chooses which houses are close enough to draw in full, and redraws when that changes.</summary>
     public void Look(Camera3D camera, float delta)
@@ -222,7 +232,7 @@ public partial class Houses : Node3D
         var size = GetViewport().GetVisibleRect().Size;
         float up = Mathf.Tan(Mathf.DegToRad(camera.Fov) / 2);
         var lens = new Vector2(up * size.X / Mathf.Max(1, size.Y), up);
-        var where = camera.GlobalTransform;
+        var where = camera.GlobalTransform; where.Origin.Y -= Lift;      // houses are reckoned with on the flat
         if (_changed) { Lay(); _changed = false; _laidAfresh = true; }
         bool redraw = _laidAfresh, laid = _laidAfresh;
         if (_laidAfresh)

@@ -5,6 +5,7 @@
 // art thread's poses.
 shader_type spatial;
 render_mode cull_disabled;
+#include "res://rise.gdshaderinc"
 
 uniform sampler2D atlas : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D clips : filter_linear, repeat_disable;       // a column for each joint, a block of rows for each movement
@@ -98,7 +99,7 @@ void vertex() {
 	n = turned(whole, turned(body, n));
 	// Whatever is not in hand just now shrinks to nothing.
 	if (hood ? !hooded : carried > 0.5 && abs(carried - held) > 0.5) p = shift;
-	VERTEX = p;
+	VERTEX = p + rise_in(MODEL_MATRIX, rise_at(MODEL_MATRIX[3].xz));
 	NORMAL = n;
 
 	float marks = floor(UV2.y + 0.5), town = floor(marks / 2.0);

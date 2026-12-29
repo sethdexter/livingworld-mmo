@@ -40,7 +40,7 @@ public static class Keys
     public static Vector3? Ground(Camera3D cam, Vector2 mouse, float height)
     {
         Vector3 from = cam.ProjectRayOrigin(mouse), way = cam.ProjectRayNormal(mouse);
-        return way.Y < -0.001f ? from + way * ((height - from.Y) / way.Y) : null;
+        return Rise.Hit(from, way, height);
     }
 
     /// <summary>Which way the pointer lies from somebody, as an angle on the map, if it is far enough from them to say.</summary>

@@ -22,6 +22,10 @@ public partial class Rig : Node3D
     public float Day { get; private set; } = 1;
     Vector3 _target;
     float _pitch = 50;
+    /// <summary>How far the camera has been raised for the hill under what it looks at.</summary>
+    public float Lift { get; private set; }
+    /// <summary>Where the eye is as the rules reckon, with the hills left out.</summary>
+    public Vector3 Eye => Cam.GlobalPosition - new Vector3(0, Lift, 0);
 
     public override void _Ready()
     {
@@ -73,9 +77,13 @@ public partial class Rig : Node3D
     /// <summary>Cut straight to a view.</summary>
     public void Jump(Vector3 to, float dist, float yaw, bool tactical)
     {
-        Goal = _target = to; GoalDist = Dist = dist; Yaw = yaw; Tactical = tactical; _pitch = tactical ? 78 : 50;
+        Goal = _target = to; GoalDist = Dist = dist; Yaw = yaw; Tactical = tactical; _pitch = tactical ? 78 : Pitch;
         Place();
     }
+
+    /// <summary>How steeply the camera looks down, in degrees. Low down, the hills stand up against the sky.</summary>
+    public float Pitch = 50;
+    public void Tilt(float by) => Pitch = Mathf.Clamp(Pitch + by, 10, 75);
 
     /// <summary>How far back the camera may go, and how far its goal may wander: least x, most x, least z, most z.</summary>
     public float MaxDist = 9000;
@@ -105,7 +113,7 @@ public partial class Rig : Node3D
         float ease = 1 - Mathf.Exp(-8 * dt);
         _target = _target.Lerp(Goal, ease);
         Dist = Mathf.Lerp(Dist, GoalDist, ease);
-        _pitch = Mathf.Lerp(_pitch, Tactical ? 78 : 50, ease);
+        _pitch = Mathf.Lerp(_pitch, Tactical ? 78 : Pitch, ease);
         Place();
     }
 
@@ -114,18 +122,21 @@ public partial class Rig : Node3D
 
     void Place()
     {
-        float pitch = Mathf.DegToRad(_pitch);
-        var back = new Vector3(Mathf.Sin(Yaw) * Mathf.Cos(pitch), Mathf.Sin(pitch), Mathf.Cos(Yaw) * Mathf.Cos(pitch));
-        Cam.Position = _target + back * Dist;
-        Cam.Basis = Basis.LookingAt(-back, Vector3.Up);
+        // It stands over the hill it looks at. The goal itself stays on the flat, as everything does.
+        Lift = Rise.At(_target); var over = _target + new Vector3(0, Lift, 0);
+        // Where a hillside would come between, it looks over that from higher up.
+        float least = 0; for (int i = 1; i <= 12; i++) { float off = Dist * i / 12f; least = Mathf.Max(least, Mathf.Atan2(Rise.At(_target.X + Mathf.Sin(Yaw) * off, _target.Z + Mathf.Cos(Yaw) * off) + 1.5f - over.Y, off)); }
+        float pitch = Mathf.Clamp(Mathf.Max(Mathf.DegToRad(_pitch), least + 0.06f), 0, 1.45f); var back = new Vector3(Mathf.Sin(Yaw) * Mathf.Cos(pitch), Mathf.Sin(pitch), Mathf.Cos(Yaw) * Mathf.Cos(pitch)); Cam.Position = over + back * Dist;
+        // Tilted low, it also looks up from what it follows, so that far mountains come into sight over it.
+        float up = Mathf.Max(0, 0.5f - pitch) * 0.55f, look = pitch - up; Cam.Basis = Basis.LookingAt(-new Vector3(Mathf.Sin(Yaw) * Mathf.Cos(look), Mathf.Sin(look), Mathf.Cos(Yaw) * Mathf.Cos(look)), Vector3.Up);
         Cam.Near = Mathf.Max(0.5f, Dist * 0.08f);
         Cam.Far = Dist * 7 + 4000;
-        _env.FogDensity = 0.08f / Dist;
+        _env.FogDensity = 0.08f / Dist * Mathf.Lerp(0.3f, 1, Mathf.Clamp((pitch - 0.2f) / 0.35f, 0, 1));
         _sun.DirectionalShadowMaxDistance = Mathf.Clamp(Dist * 2.6f, 120, 6000);
         _sun.ShadowEnabled = Dist < 3200;
         float box = Mathf.Clamp(Dist / 110f, 0.3f, 6);
         _rain.Visible = Dist < 700;
-        _rain.Position = _target + new Vector3(0, 26 * box, 0);
+        _rain.Position = over + new Vector3(0, 26 * box, 0);
         _rain.Scale = Vector3.One * box;
         // Seen from close by, the same streaks would be as long as a person is tall: draw them finer and fewer.
         float close = Mathf.Clamp(Dist / 150f, 0, 1);

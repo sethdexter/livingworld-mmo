@@ -1,8 +1,10 @@
 // One shader for every building, person and prop: flat vertex colours, tinted per instance.
 shader_type spatial;
 render_mode cull_disabled;
+#include "res://rise.gdshaderinc"
 
 uniform float rough = 0.85;
+uniform float rises = 1.0;      // 0 for whatever has already been set down at the height of the land
 uniform vec3 second_color : source_color = vec3(0.55, 0.4, 0.33);
 uniform vec3 ember_color : source_color = vec3(1.0, 0.5, 0.1);
 uniform float glow = 0.0;
@@ -19,6 +21,7 @@ varying float gone;
 
 void vertex() {
 	flag = UV.x; ember = UV.y; spot = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	if (rises > 0.5) { float up = rise_at(spot.xz); VERTEX += rise_in(MODEL_MATRIX, up); spot.y += up; }
 	// Leaves are the faces whose colour has no alpha. A tree's leaves thin out all together, by how far its foot is
 	// from the walker, so that treetops never stand between the walker and the camera.
 	float away = distance(MODEL_MATRIX[3].xz, clearing.xy);
