@@ -322,7 +322,8 @@ public sealed partial class RealmFrames
                 // An inn is for company: most sit over their ale, some fall to dice and talk, and now and then somebody stands up and tells a tale.
                 // A public house: anybody comes in. Only who has paid for it has a mug before them: the household bought its cheer today or yesterday.
                 bool paid = f.CheeredOn > 0 && f.CheeredOn >= day - 1; Company(AtInn + inn.Id, p); bool tells = age >= 20 && R(71) < 0.12 + 0.12 * who.Sociable, dice = !tells && R(72) < 0.3;
-                Put(b, ref at, at + 0.1, tells ? inn.Place.At : Map.About(inn.Place.At, 2.8, p.Seed + 3), true, tells ? "Tells a tale in the inn" : dice ? "Plays at dice in the inn" : paid ? "Sits over ale in the inn" : "Sits in the inn for the company", pose: tells ? Pose.Talks : dice ? Pose.Chats : paid ? Pose.Drinks : Pose.Sits); at += 1 + 2.5 * R(37);
+                Put(b, ref at, at + 0.1, inn.Place.At, true,     // to the house itself: under its roof each is given a place at the bar, on a seat or in a group (Rooms.For)
+                     tells ? "Tells a tale in the inn" : dice ? "Plays at dice in the inn" : paid ? "Sits over ale in the inn" : "Sits in the inn for the company", pose: tells ? Pose.Talks : dice ? Pose.Chats : paid ? Pose.Drinks : Pose.Sits); at += 1 + 2.5 * R(37);
             }
             else if ((x -= toCall) < 0 && host != null && hers != null) { CallsOn(host, p, cold && hers.Wood); Put(b, ref at, at + 0.1, Seat(hers, id), !hers.Out, cold && hers.Wood ? $"Goes to sit by the {r.NameOf(host)} family's fire" : $"Calls on the {r.NameOf(host)} family", faces: hers.Fire, pose: Pose.Talks); at += 0.8 + 1.6 * R(40); hers.Last = Math.Max(hers.Last, Math.Min(at, 23)); }
             else if ((x -= toDoor) < 0 && step is { } d) { Put(b, ref at, at + 0.1, d.At, false, "Sits by the door", faces: d.Faces, pose: Pose.Sits); at += 0.5 + 1.6 * R(68); }
