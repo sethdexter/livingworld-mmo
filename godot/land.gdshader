@@ -9,6 +9,11 @@ uniform sampler2D worn_far : filter_linear, repeat_disable;    // the whole land
 uniform sampler2D worn_near : filter_linear, repeat_disable;   // round the camera, 2 m cells
 uniform vec4 near_box = vec4(0.0);                             // west, south, and how far it reaches east and north
 uniform sampler2D lie : filter_linear_mipmap, repeat_disable; // which way the ground leans every 10 m, east and north, and how open it lies: 1 on a ridge, 0 in a gully
+// The art thread's paintings of the ground, laid over the colours close by: only their light and dark and their shifts of hue are taken.
+uniform sampler2D grass_paint : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D earth_paint : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D stone_paint : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float painted = 0.0;                                   // 1 once there are such paintings
 uniform float span = 16000.0;
 uniform float season = 0.0;
 uniform vec4 eyes = vec4(0.0);                                 // where somebody on foot stands, and how much they need eyes used to the dark
@@ -35,6 +40,12 @@ float grain(vec2 p) {
 // The same through the depth of the rock, for steep sides, where a pattern laid on from above would be drawn out into streaks.
 float noise3(vec3 p) { float i = floor(p.z), f = p.z - i; f = f * f * (3.0 - 2.0 * f); return mix(noise(p.xy + i * 17.7), noise(p.xy + (i + 1.0) * 17.7), f); }
 float stone(vec3 p) { return 0.5 * noise3(p) + 0.3 * noise3(p.yzx * 2.3 + 5.0) + 0.2 * noise3(p.zxy * 5.1 + 9.0); }
+
+// How a painting differs from its own middle colour. It is laid twice, turned and at two sizes, in patches, so that its squares do not show.
+vec3 paint(sampler2D from, vec2 p, float wide, float patches) {
+	vec2 a = vec2(p.x, -p.y) / wide, b = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * p / (wide * 1.31) + 0.37;
+	return mix(texture(from, a).rgb / max(textureLod(from, a, 10.0).rgb, vec3(0.01)), texture(from, b).rgb / max(textureLod(from, b, 10.0).rgb, vec3(0.01)), patches);
+}
 
 void vertex() {
 	world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -113,6 +124,14 @@ void fragment() {
 	float road = smoothstep(0.07, 0.42, trodden + (noise(p * 1.7) - 0.5) * 0.16);
 	vec3 earth = vec3(0.3, 0.25, 0.185) * (0.85 + 0.3 * tuft);
 	col = mix(col, earth, road * (1.0 - water) * 0.92);
+	float seen = painted * smoothstep(150.0, 40.0, distance(world, CAMERA_POSITION_WORLD)) * (1.0 - water) * (1.0 - 0.8 * snow);
+	if (seen > 0.0) {
+		float patches = smoothstep(0.42, 0.58, noise(p * 0.23 + 21.0)), stony = max(rock, max(smoothstep(0.36, 0.6, steep), smoothstep(230.0, 330.0, high) * 0.8)) * (1.0 - road);
+		vec3 strokes = paint(grass_paint, p, 5.0, patches);
+		if (road > 0.0) strokes = mix(strokes, paint(earth_paint, p, 5.5, patches), road);
+		if (stony > 0.0) strokes = mix(strokes, paint(stone_paint, p, 6.0, patches), stony);
+		col *= mix(vec3(1.0), clamp(strokes, 0.3, 1.7), seen * 0.85);
+	}
 	// The weather on it: a dry summer turns the grass to straw, rain darkens the ground and stands in the ruts, and frost lies white.
 	col = mix(col, vec3(0.42, 0.36, 0.2) * (0.75 + 0.5 * tuft), sky_on.z * 0.6 * (1.0 - water) * (1.0 - road));
 	float puddle = sky_on.x * road * (1.0 - water) * smoothstep(0.6, 0.7, noise(p * 0.55 + 3.0));

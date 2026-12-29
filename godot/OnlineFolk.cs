@@ -13,7 +13,7 @@ public partial class OnlineMain
     /// <summary>Somebody between two hearings: drawn a little late, so that they glide from where they were to where they are.</summary>
     sealed class Body
     {
-        public readonly List<(double At, Seen Is)> Heard = new(); public Seen Is; public Vector3 Shown; public float Facing, Phase; public double Behind; public Train? Train; public bool Placed, Fresh = true;
+        public readonly List<(double At, Seen Is)> Heard = new(); public Seen Is; public Vector3 Shown; public float Facing, Phase; public double Behind; public Train? Train; public bool Placed, Fresh = true; public Treads.Trail Trail;
         /// <summary>What they do now and since when, and what they did before, which gives way to it.</summary>
         public Clip Clip, Before; public float BeforePhase, LastPhase; public double Since = -9;
     }
@@ -39,8 +39,10 @@ public partial class OnlineMain
 
     static Vector3 Spot(Seen s) => new(s.X, s.Up, -s.Y);
 
+    Treads.Trail _trail;
     void Everybody(float delta)
     {
+        if (_visit.Stands.Along.Riding) _trail.Begun = false; else _land.Treads.Goes(ref _trail, _me.Feet, _me.Feet, _crouch || Crawling ? 0.45f : Crowd.WalkStride / 2);
         foreach (var (id, at) in _going) if (_time >= at) { if (_folkSeen.Remove(id, out var b)) b.Train?.QueueFree(); _going.Remove(id); }
         _extras.Clear(); foreach (var b in _folkSeen.Values) if (b.Heard.Count > 0) Show(b, delta); if (_poseArmour > 0) InArmour(); Wilds(); BowsAndArrows(delta); Torches();
     }
@@ -88,6 +90,7 @@ public partial class OnlineMain
             case Does.Down: clip = Clip.Knockdown; phase = (float)Math.Clamp(b.Is.Through + since / Combat.TrollDown, 0, 1); break;
             default: (clip, phase) = WorkAt(b.Is.Does, _time + own * 7); break;
         }
+        if (b.Is.Does is Does.Walk or Does.Run or Does.Creep && !b.Is.Along.Riding && worn < Crowd.Wagon) _land.Treads.Goes(ref b.Trail, b.Shown, _me.Feet, b.Is.Does == Does.Run ? Crowd.RunStride / 2 : b.Is.Does == Does.Creep ? 0.45f : Crowd.WalkStride / 2, troll ? b.Is.Size * 1.5f : 1); else b.Trail.Begun = false;
         if (b.Is.Shows != Palm.Nothing && b.Is.Does < Does.Strike && b.Is.Does != Does.Sleep) { clip = Clip.Serve; phase = 0.5f; ShowInHand(b.Is.Id, b.Is.Shows, b.Shown, b.Facing); }
         if (b.Is.Figure is Looks.Archer or Looks.Longbowman) { var bow = Folk.Holds(b.Is.Figure); ShowBow(b.Is.Id, bow == Arm.Longbow, b.Shown, b.Facing, b.Is.Does == Does.Strike, b.Is.Does == Does.Strike ? phase : 0, (float)Combat.Of(bow).Reach); }
         if (clip != b.Clip) { b.Before = b.Clip; b.BeforePhase = b.LastPhase; b.Since = b.Fresh ? -9 : _time; b.Clip = clip; } b.LastPhase = phase; b.Fresh = false;

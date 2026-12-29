@@ -15,10 +15,24 @@ public partial class OnlineMain
     {
         for (int i = 0; i < 6; i++) _extras.Add(new Crowd.Extra(900 + i, Look.Commoner, Job.None, _me.Feet + new Vector3(0, 0.02f, 0) + new Basis(Vector3.Up, _rig.Yaw) * new Vector3((i < 3 ? i - 3 : i - 2) * 1.25f, 0, 0), _me.Facing, Clip.Idle, i * 0.15f, Worn: Crowd.WornOf(i == 4 ? "Woodcutter" : i == 0 ? "MilitiaSword" : i % 2 == 0 ? "Townsman" : "Townswoman"), Armour: i % 3 + 1));
     }
+    /// <summary>For the pictures only: the ground close by and further off, on a clear day, where one stands and then by the nearest well (client --folk --ground).</summary>
+    async Task OnGround(Func<double, Task> wait, Func<string, Task> shoot)
+    {
+        double from = _frame!.Day * 24.0; for (double h = from; h < from + 24 * World.DaysPerYear && _poseSky == null; h += 0.5) { var s = LivingWorld.Sim.Sky.At(_visit.Seed, MyPoint, h); if (h % 24 is > 9 and < 15 && s.Cloud < 0.1 && s.Frost == 0 && s.Drought == 0 && s.Rain == 0) { _poseSky = h; _wet = 0; } }
+        for (int stop = 0; stop < 2; stop++)
+        {
+            if (stop > 0) foreach (var (near, name) in new[] { (0.45f, "close"), (1f, "usual"), (2.6f, "far") }) { _rig.Zoom(near); await wait(1); await shoot($"{stop}-ground-{name}"); _rig.Zoom(1 / near); }
+            if (stop == 0 && _frame!.Works.Where(w => w.Plan == "well").Select(w => w.Place.At).OrderBy(p => Map.Distance(p, MyPoint)).FirstOrDefault() is { X: not 0 } well)
+                for (int i = 0; i < 500 && Map.Distance(well, MyPoint) > 5; i++) { if (i % 8 == 0) { var way = Round(MyPoint, well); _me.Goal = Main.V(way.Count == 0 ? well : way[Math.Min(way.Count - 1, 2)]); } await wait(0.1); }
+            if (stop == 0) foreach (var by in new[] { new Vector3(3, 0, 0), new Vector3(0, 0, 3), new Vector3(-3, 0, 1) }) { _me.Goal = _me.Feet + by; await wait(2); }
+            _me.Goal = null; GD.Print($"ground: {_folkSeen.Values.Count(b => b.Trail.Left)} others have left prints");
+        }
+        _poseSky = null;
+    }
     async Task AmongFolk(Func<double, Task> wait, Func<string, Task> snap)
     {
         async Task Shoot(string name) { RenderingServer.RenderLoopEnabled = true; for (int i = 0; i < 4; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); await snap(name); RenderingServer.RenderLoopEnabled = false; }
-        RenderingServer.RenderLoopEnabled = false; _rig.Zoom(0.22f); await wait(1);
+        RenderingServer.RenderLoopEnabled = false; if (OS.GetCmdlineUserArgs().Contains("--ground")) { await OnGround(wait, Shoot); return; } _rig.Zoom(0.22f); await wait(1);
         _me.Face(_me.Feet + new Vector3(Mathf.Sin(_rig.Yaw), 0, Mathf.Cos(_rig.Yaw)) * 4); await wait(1); await Shoot("0-oneself"); GD.Print($"folk: looks {_visit.Stands.Looks} seed {_visit.Stands.Seed}");
         _poseHood = true; await wait(1); await Shoot("0-hood-up"); _rig.Yaw += 1.4f; await wait(1); await Shoot("0-hood-from-the-side"); _poseHood = false; if (OS.GetCmdlineUserArgs().Contains("--only")) return;
         if (OS.GetCmdlineUserArgs().Contains("--armed")) { _visit.Do("arm"); await wait(1.2); await Shoot($"1-armed-{_visit.Stands.Arm}"); _visit.Do("arm"); await wait(1); }

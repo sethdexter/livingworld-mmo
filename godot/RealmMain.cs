@@ -460,10 +460,14 @@ public partial class Land : Node3D
     Frame _frame = new();
     bool _propsStale = true;
 
+    /// <summary>The footprints on it.</summary>
+    public Treads Treads { get; private set; } = null!;
     public void Begin(LivingWorld.Sim.Land map, Kit kit)
     {
         _map = map; _kit = kit;
-        _ground = new ShaderMaterial { Shader = GD.Load<Shader>("res://land.gdshader") };
+        _ground = new ShaderMaterial { Shader = GD.Load<Shader>("res://land.gdshader") }; AddChild(Treads = new Treads());
+        foreach (var (name, file) in new[] { ("grass_paint", "ground_grass"), ("earth_paint", "ground_mud_road"), ("stone_paint", "ground_scree") }) _ground.SetShaderParameter(name, GD.Load<Texture2D>($"res://kit/textures/{file}.png"));
+        _ground.SetShaderParameter("painted", 1f);
         AddChild(_hills = new MeshInstance3D { Mesh = Net(), MaterialOverride = _ground, ExtraCullMargin = 16000, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         Rise.Begin(map.Island ? map : null); if (map.Island) _ground.SetShaderParameter("lie", Rise.Lie()); Paint();
         _solid = new ShaderMaterial { Shader = GD.Load<Shader>("res://solid.gdshader") };
@@ -534,7 +538,7 @@ public partial class Land : Node3D
     /// <summary>Whether the beasts feel a storm coming: they leave off grazing, crowd together and lie down.</summary>
     public bool Huddles; bool _huddled;
     /// <summary>How the ground looks in this weather: wet, white with frost, or burnt by a dry summer, each from 0 to 1.</summary>
-    public void Weathered(float wet, float frost, float drought) { var on = new Vector3(wet, frost, drought); _ground.SetShaderParameter("sky_on", on); _furrows.SetShaderParameter("sky_on", on); _wooden.SetShaderParameter("sky_on", on); }
+    public void Weathered(float wet, float frost, float drought) { var on = new Vector3(wet, frost, drought); _ground.SetShaderParameter("sky_on", on); Treads.Paint.SetShaderParameter("wet", wet); _furrows.SetShaderParameter("sky_on", on); _wooden.SetShaderParameter("sky_on", on); }
     void Paint()
     {
         int side = LivingWorld.Sim.Land.Side;
@@ -573,7 +577,7 @@ public partial class Land : Node3D
             });
         }
         _landTex = ImageTexture.CreateFromImage(Image.CreateFromData(side, side, false, Image.Format.Rgba8, bytes));
-        _ground.SetShaderParameter("land", _landTex);
+        _ground.SetShaderParameter("land", _landTex); Treads.Paint.SetShaderParameter("land", _landTex);
     }
 
     public void Take(Frame f)
@@ -636,7 +640,7 @@ public partial class Land : Node3D
                         for (int row = 0; row < 64; row++) Array.Copy(tile.Cells, row * 64, _near, (y * 64 + row) * NearSide + x * 64, 64);
             var image = Image.CreateFromData(NearSide, NearSide, false, Image.Format.R8, _near);
             if (_nearTex == null) _ground.SetShaderParameter("worn_near", _nearTex = ImageTexture.CreateFromImage(image)); else _nearTex.Update(image);
-            _ground.SetShaderParameter("near_box", new Vector4(Corner + tx * Tile, Corner + ty * Tile, NearSide * NearCell, NearSide * NearCell));
+            var box = new Vector4(Corner + tx * Tile, Corner + ty * Tile, NearSide * NearCell, NearSide * NearCell); _ground.SetShaderParameter("near_box", box); Treads.Paint.SetShaderParameter("near_box", box); Treads.Paint.SetShaderParameter("worn_near", _nearTex);
         }
         // The net keeps to its own dots as it goes along, so that the hills do not swim.
         _step = 2 * Mathf.Pow(2, Mathf.Max(0, Mathf.Ceil(Mathf.Log(Mathf.Max(1, dist) / 170f) / Mathf.Log(2)))); _hills.Scale = new Vector3(_step, 1, _step);
