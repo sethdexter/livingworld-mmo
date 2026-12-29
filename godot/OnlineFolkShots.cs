@@ -19,15 +19,18 @@ public partial class OnlineMain
         for (int stop = 0; stop < 3; stop++)
         {
             // To wherever the most people are together, by the lanes.
-            for (int i = 0; i < 700; i++)
+            if (stop == 0 && _frame!.Works.Where(w => w.Plan == "well").Select(w => w.Place.At).OrderBy(p => Map.Distance(p, MyPoint)).FirstOrDefault() is { X: not 0 } well)
+                for (int i = 0; i < 900 && Map.Distance(well, MyPoint) > 5; i++) { if (i % 8 == 0) { var way = Round(MyPoint, well); _me.Goal = Main.V(way.Count == 0 ? well : way[Math.Min(way.Count - 1, 2)]); } await wait(0.1); }
+            if (stop > 0) for (int i = 0; i < 700; i++)
             {
                 var all = _folkSeen.Values.Where(b => b.Placed && !b.Is.Beast && !b.Is.Troll && b.Is.Up < 0.3 && b.Is.Does is (Does.Walk or Does.Fork or Does.Hammer or Does.Chop or Does.Talk or Does.Serve or Does.Stand) && b.Shown.DistanceTo(_me.Feet) > 0.5f && !gone.Any(g => g.DistanceTo(b.Shown) < 25)).Select(b => b.Shown).ToList(); if (all.Count == 0) { await wait(0.1); continue; }
                 var to = all.OrderByDescending(a => all.Count(o => o.DistanceTo(a) < 14) * 6 - a.DistanceTo(_me.Feet) * 0.04f).First(); if (to.DistanceTo(_me.Feet) < 4) break;
                 if (i % 8 == 0) { var way = Round(MyPoint, new Point(to.X, -to.Z)); _me.Goal = to.DistanceTo(_me.Feet) < 6 || way.Count == 0 ? to : Main.V(way[Math.Min(way.Count - 1, 2)]); }
                 await wait(0.1);
             }
-            _me.Goal = null; gone.Add(_me.Feet); await wait(0.6); await Shoot($"{2 + stop}-among-them"); _rig.Yaw += 1.6f; await wait(0.8); await Shoot($"{2 + stop}-from-the-side"); GD.Print($"folk: stop {stop}, {_folkSeen.Values.Count(b => b.Shown.DistanceTo(_me.Feet) < 12)} within 12 m");
+            _me.Goal = null; gone.Add(_me.Feet); await wait(0.6); await Shoot($"{2 + stop}-among-them"); _rig.Yaw += 1.6f; _hud.Visible = false; await wait(0.8); await Shoot($"{2 + stop}-from-the-side"); GD.Print($"folk: stop {stop}, {_folkSeen.Values.Count(b => b.Shown.DistanceTo(_me.Feet) < 12)} within 12 m");
         }
+        _visit.Do("mine"); await wait(0.5); _visit.Do("hood"); await wait(0.5); _visit.Do("close"); await wait(0.5); _visit.Do("torch"); _rig.Zoom(0.4f); await wait(1.5); await Shoot("5-hood-and-torch");
         GD.Print($"folk: {_folkSeen.Count} seen, {_crowd.RoundCount} near");
     }
 }
