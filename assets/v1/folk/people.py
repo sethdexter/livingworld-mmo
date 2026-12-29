@@ -12,7 +12,7 @@ MEN=dict(
  townsman_2=dict(over='jerkin',sleeve='dye',hat='cap',nose=.86,jaw=1.12,beard='tache',hair=1.3,seed=21,legs='brown'),
  townsman_3=dict(over='cloak',nose=1.12,jaw=.92,hair=.7,style='fringe',beard='stubble',seed=33,legs='grey',cowl=True),
  guard     =dict(over='jerkin',sleeve='dye',mantle=True,hat='kettle',tool='spear',nose=.9,jaw=1.15,beard='full',hair=.8,seed=41),
- guard_livery=dict(over='tabard',sleeve='grey',hat='kettle',tool='spear',nose=.95,jaw=1.1,beard='tache',hair=1.1,seed=43,legs='grey'),
+ guard_livery=dict(over='tabard',mail=True,sleeve='grey',hat='kettle',tool='spear',nose=.95,jaw=1.1,beard='tache',hair=1.1,seed=43,legs='grey'),
  builder   =dict(tunic='dye',apron='leather',rolled=True,hat='cap',tool='hammer',nose=.95,jaw=1.1,hair=1.1,seed=51,legs='brown'),
  smith     =dict(tunic='dye',apron='leather',rolled=True,style='bald',beard='full',hair=.6,tool='hammer',belly=1.10,nose=1.05,jaw=1.18,seed=53,legs='brown'),
  baker     =dict(tunic='dye',apron='linen',rolled=True,hat='coif',belly=1.14,nose=.9,jaw=1.18,soft=.4,beard='none',seed=55),
@@ -166,6 +166,69 @@ def woman_body(sp):
         if shm is not None: C=patch(P,C,sel(ms,top,shm),(.16,1.10,front(shawl,.16,1.10,back=True)),(.95,0,-.3),(0,1,0),.07,.055,cols[(s+2)%4],6)
         return C
     return Part('body',(-.56,.04,-.52),(.56,1.5,.50),.0105,2000,L,paint),Part('trim',(-.55,.55,-.30),(.55,1.42,.60),.0050,460,trim)
+# ---- armour: a quilted jack (1), a mail shirt (2) and a coat of plates (3), worn in place of the clothes, with the wearer's own face, legs and colours
+STEEL=lambda **k: METAL(**{**dict(cols=((22,22,26),(60,61,65),(118,118,115)),edge=1.0),**k}); RINGS=lambda: METAL(cols=((14,14,17),(56,57,61),(116,116,114)),edge=.35,k=.3,dab=.010)
+WEARERS=('townsman','townsman_2','townsman_3','courier','townswoman','townswoman_2','townswoman_3','child_boy','child_girl')
+quilt=lambda n,row=0.: (lambda P,th: .013*(1-np.abs(np.sin(th*n)))**3+(.010*(1-np.abs(np.sin(P[:,1]*row)))**3 if row else 0))     # stitched channels
+def rings(P,C,on,th):                                                 # rows of rings, each row half a ring aside of the one above
+    y=P[:,1]/.0165; k=np.floor(y); u=th/.0190+.5*(k%2); a=((u%1)-.5)/.5; b=((y%1)-.5)/.5; q=np.sqrt(a*a+b*b); v=np.clip(.42+1.05*np.exp(-((q-.72)/.24)**2)*(.75+.35*b),0,1.6); C=C.copy(); C[on]*=v[on,None]; return C
+def plates(ys,src,out,cut,s=0):                                         # overlapping lames about the body
+    def f(P):
+        d=[smax(.007,np.abs(lathe(P,src)-out-.016*(i%2)-.22*(y+h-P[:,1])*.5)-.013,np.abs(P[:,1]-y)-h) for i,(y,h) in enumerate(ys)]; return np.maximum(np.min(d,0),cut(P)) if cut else np.min(d,0)
+    return f
+def shoulders(P,o=0.): return ell(mx(P),(.285,1.232,.140),(.128+o,.098+o,.140+o))
+def armour_body(n,livery=False):
+    src=torso(1.); fo=folds(9,4,lambda y: .004+.020*ss(.86,.55,y)); th_=lambda P: np.arctan2(P[:,0],P[:,2]-.03); trim=[]
+    if n==1:
+        m=DYE(edge=.7); q=quilt(9); f0=wrap(src,.036,.60,3,None,ragg=.018,shell=.05); f=lambda P: smin(.05,f0(P),shoulders(P,.012))+q(P,th_(P)); out=.072
+        col=lambda P: smin(.02,ring(P[:,[0,2,1]],(0,.09,1.335),.150,.140,.040,(10,0,0)),ring(P[:,[0,2,1]],(0,.085,1.375),.140,.130,.034,(10,0,0)))
+        z=[(y,front(f,.0,y)+.006) for y in (1.20,1.11,1.02,.80,.71)]; L=[(m,f),(LINEN(),col)]; trim=[(BELT(),lambda P: np.min([cap(P,(-.060,y,a-.004),(.060,y+.006,a-.004),.012) for y,a in z],0)),(BRASS(),lambda P: np.min([ell(P,(.050,y+.005,a+.010),(.020,.020,.013)) for y,a in z],0))]
+        paint=lambda P,N,C,ms,top,v: patch(P,mud(.5,.68)(P,C),top==0,(-.15,.72,front(f,-.15,.72)),(.9,0,.4),(0,1,0),.055,.05,(132,72,54),9)
+    elif n==2:
+        m=RINGS(); f0=wrap(src,.030,.50,5,fo,ragg=.03,shell=.04); man=lambda P: smax(.01,smin(.06,lathe(P,[(1.42,.15,.14,.10),(1.36,.21,.18,.10),(1.29,.31,.235,.10),(1.20,.40,.28,.09),(1.10,.42,.30,.07)])-.004*np.sin(th_(P)*9),shoulders(P,.02)),1.145+.03*np.cos(th_(P)*2)-P[:,1])
+        f=lambda P: smin(.05,f0(P),shoulders(P,.008)); L=[(m,f)]; out=.058
+        if livery: tb=LIV(); t0=wrap(src,.050,.46,6,folds(8,4,lambda y: .004+.022*ss(.86,.55,y)),ragg=.035); L.append((tb,lambda P: smax(.01,t0(P),(np.abs(np.arctan2(P[:,0],np.abs(P[:,2]-.05)))-1.0)*.3))); out=.076
+        else: L.append((m,man))
+        if livery: trim=[(RINGS(),lambda P: ring(P[:,[0,2,1]],(0,.09,1.335),.150,.140,.034,(10,0,0)))]
+        paint=lambda P,N,C,ms,top,v: rings(P,mud(.42,.58)(P,C),np.isin(top,[i for i,x in enumerate(ms) if x is m]),np.where(P[:,1]>1.0,np.arctan2(P[:,0],P[:,2]-.06)*.34,np.arctan2(P[:,0],P[:,2]-.03)*.33))
+    else:
+        under=DYE(); f0=wrap(src,.026,.56,3,fo,ragg=.03,shell=.05); st=STEEL(); L=[(under,lambda P: smin(.05,f0(P),shoulders(P)))]; out=.075
+        br=lambda P: smax(.012,smin(.03,lathe(P,src)-.052,ell(P,(0,1.08,.165),(.215,.19,.175)))-.010*np.exp(-(P[:,0]/.014)**2)*(P[:,2]>0),np.maximum(np.maximum(.925-P[:,1],P[:,1]-1.255+.35*np.maximum(0,.10-np.abs(P[:,0]))),(np.abs(P[:,0])-.265)))
+        L+=[(st,br),(STEEL(tint=(.9,.9,.92)),plates([(.835,.045),(.765,.045),(.695,.050)],src,.052,None))]; L.append((BELT(),lambda P: smin(.02,ring(P[:,[0,2,1]],(0,.09,1.335),.150,.140,.036,(10,0,0)))))
+        rv=[(x,y) for x in (-.20,.20) for y in (1.19,1.10,1.0)]+[(x,y) for y in (.835,.765,.695) for x in (-.18,.0,.18)]; Z=[None]
+        def rivets(P):
+            if Z[0] is None: g=lambda Q: np.minimum(br(Q),L[2][1](Q)); Z[0]=[(x,y,front(g,x,y)+.002) for x,y in rv]
+            return np.min([ell(P,c,(.015,.015,.012)) for c in Z[0]],0)
+        trim=[(BRASS(),rivets)]; paint=lambda P,N,C,ms,top,v: C+(A(88,56,38)/255*.8-C)*(np.isin(top,[1,2])*np.clip(fbm(P,13,6)*1.6-.45,0,.55))[:,None]       # rust
+    bel=band(.89,.036,out,.05,src); L.append((BELT(),bel)); bz=front(bel,.03,.89); bk=[(.03+x,.893+y,front(bel,.03+x,.89)+.014) for x,y in ((-.054,-.050),(.054,-.050),(.054,.050),(-.054,.050))]
+    trim=trim+[(BRASS(),lambda P: np.minimum(loop(P,bk,.0115),cap(P,(-.022,.893,bz+.006),(.082,.897,bz+.006),.008)))]+pouch((-.268,.795,.235+(out-.026)*.8),-48)
+    return Part('body',(-.60,.34,-.50),(.60,1.50,.56),.0100,2100,L,paint),Part('trim',(-.60,.52,-.30),(.60,1.42,.60),.0050,520,trim)
+def armour_head(sp,woman,n):                                          # their own face, cropped, under a quilted cap, a mail hood or a helm
+    s=sp['seed']; sp=dict(sp); base=head({**sp,'hat':'none','mask':False},woman); L=[(m,(lambda f: lambda P: f(P*1.22)/1.22)(f)) for m,f in base.layers]; bare=L[:4]+(L[5:] if not woman else []); hm=HAIR(sp.get('hair',1.))
+    bare.append((hm,lambda P: smax(.010,smax(.010,skullcap(P,.004),-ell(P,(0,.24,.14),(.168,.175,.17))),.12-P[:,1])-.004*noise(P*A(1,.4,1),30)))
+    opening=lambda P,w=.150,h=.150,y=.235: ell(P,(0,y,.20),(w,h,.20)); al=lambda P: np.arctan2(P[:,0],P[:,2]+.02)
+    shell=lambda P,r: smin(.05,ell(P,(0,.36,-.024),(.186+r,.176+r,.204+r)),ell(P,(0,.20,-.030),(.180+r,.14+r,.175+r)))
+    if n==1: H=[(OAT(),lambda P: smax(.012,smax(.012,shell(P,.026)+quilt(6)(P,al(P)),-opening(P)),.085-P[:,1])),(BELT(),lambda P: chain(P,[(.165,.17,.055,.013),(.09,.055,.125,.012),(0,.030,.150,.013),(-.09,.055,.125,.012),(-.165,.17,.055,.013)],.008))]
+    elif n==2: rm=RINGS(); H=[(rm,lambda P: smax(.012,smax(.012,smin(.05,shell(P,.026),ell(P,(0,.05,.01),(.20,.11,.185))),-opening(P,.142,.155,.235)),-.02-P[:,1]))]
+    else: H=[(STEEL(),lambda P: smax(.010,smax(.010,smin(.03,ell(P,(0,.365,-.026),(.218,.215,.238)),ell(P,(0,.20,-.05),(.205,.14,.195)))-.012*np.exp(-(P[:,0]/.012)**2)*(P[:,1]>.40),-opening(P,.140,.175,.190)),.115+.10*np.maximum(0,-P[:,2])-P[:,1])),(STEEL(),lambda P: smin(.01,chain(P,[(0,.40,.196,.018),(0,.31,.218,.017),(0,.262,.262,.013)],.01),lambda_brow(P))),(BRASS(),lambda P: np.min([ell(P,(x,y,z),(.013,.013,.013)) for x,y,z in ((.17,.385,.10),(-.17,.385,.10),(.10,.395,.172),(-.10,.395,.172),(.186,.25,.03),(-.186,.25,.03))],0))]
+    k=len(bare); fp=facepaint(dict(none=0.,stubble=1.).get(sp.get('beard','stubble'),.5) if not woman else 0.,sp.get('soft',.8 if woman else 0.),sp.get('iris',((70,62,44),(62,74,84),(58,48,36))[s%3]))
+    def paint(P,N,C,ms,top,v):
+        C=fp(P/1.22,N,C,ms,np.where(top>=k,99,top),v)
+        if n==2: C=rings(P,C,top==k,al(P/1.22)*.235)
+        if n==3: C=C+(A(88,56,38)/255*.8-C)*(np.isin(top,[k,k+1])*np.clip(fbm(P,13,6)*1.6-.5,0,.5))[:,None]
+        return C
+    return Part('head',(-.40,-.14,-.44),(.40,.84,.40),.0075,1800,big(1.22,bare+H),paint)
+def lambda_brow(P): return smax(.006,np.abs(ell(P,(0,.365,-.026),(.226,.222,.246)))-.012,np.maximum(np.abs(P[:,1]-.375)-.020,-P[:,2]))
+def armour_limb(kind):
+    g=lambda P: np.arctan2(P[:,0],P[:,2]); base=upper(DYE(),6)[0]; o=lambda P,k: base[1](P)-k
+    if kind=='padarm': return Part('arm',(-.18,-.44,-.18),(.18,.14,.18),.008,220,[(DYE(edge=.7),lambda P: o(P,.012)+quilt(4)(P,g(P)))])
+    if kind=='padfore': L=fore(DYE(edge=.7),6,False); c=L[1]; return Part('fore',(-.17,-.50,-.17),(.17,.10,.17),.0055,560,[L[0],(c[0],lambda P: c[1](P)-.012+quilt(4)(P,g(P)))],handpaint)
+    if kind=='mailarm': return Part('arm',(-.18,-.44,-.18),(.18,.14,.18),.008,200,[(RINGS(),lambda P: smin(.02,o(P,.010),lathe(P,[(-.2,.115,.11,0),(-.33,.128,.122,0),(-.40,.13,.124,0)],folds(5,6,lambda y:.007))))],lambda P,N,C,ms,top,v: rings(P,C,top==0,g(P)*.11))
+    if kind=='mailfore':
+        L=fore(LINEN(),6,True); return Part('fore',(-.17,-.50,-.17),(.17,.10,.17),.0055,560,[L[0],(LINEN(),lambda P: lathe(P,[(.07,.07,.07,0),(.03,.088,.085,0),(-.10,.080,.077,0)],folds(6,3,lambda y:.006))),(BELT(),lambda P: lathe(P,[(-.07,.098,.092,0),(-.13,.094,.088,0),(-.205,.080,.078,0)])-.004*(np.abs(np.abs(P[:,1]+.138)-.045)<.008))],handpaint)
+    if kind=='platearm': return Part('arm',(-.20,-.44,-.20),(.20,.17,.20),.008,300,[(DYE(),lambda P: o(P,.004)),(STEEL(),lambda P: np.min([smax(.008,np.abs(ell(P,(.0,-.045-.058*i,0),(.142-.010*i,.125,.142-.010*i)))-.013,np.maximum(-.085-.058*i-P[:,1],P[:,1]-.10)) for i in range(3)],0)),(BRASS(),lambda P: np.min([ell(P,(x*.128,-.09,z*.128),(.014,.014,.014)) for x,z in ((1,0),(-1,0),(0,1),(0,-1))],0))])
+    if kind=='platefore': L=fore(LINEN(),6,False); return Part('fore',(-.18,-.50,-.18),(.18,.12,.18),.0055,600,[L[0],(DYE(),L[1][1]),(STEEL(),lambda P: smin(.004,lathe(P,[(-.045,.112,.107,0),(-.12,.104,.099,0),(-.215,.098,.094,0),(-.235,.112,.108,0)]),smax(.01,ell(P,(0,.0,-.02),(.125,.085,.125)),P[:,2]-.02)))],handpaint)
+    if kind=='plateshin': L=shin(GREY(),6); return Part('shin',(-.21,-.45,-.21),(.21,.12,.34),.007,520,L+[(STEEL(),lambda P: smin(.004,smax(.008,lathe(P,[(-.10,.160,.158,.012),(-.20,.142,.140,.004),(-.31,.118,.120,.0)])-.008*np.exp(-(P[:,0]/.012)**2),-.02-P[:,2]),ell(P,(0,-.01,.10),(.105,.095,.085))))],shinpaint)
 # ---- things in the hand: the handle lies along +z through the closed fist, long poles stand upright beside it
 def tool(k):
     wob=lambda P: .004*noise(P,7)+.002*noise(P*A(4,4,1),20); H=lambda a,b,r=.022: (lambda P: cap(P,(0,0,a),(.006,.004,b),r,r*1.1)-wob(P)); GR=(BELT(),lambda P: cap(P,(0,0,-.06),(0,0,.07),.027)-.003*np.sin(P[:,2]*160))
@@ -208,12 +271,17 @@ def jobs():
         for k in (('arm',a,False),('fore',a,r),('leg',l,False),('shin',l,False)): J['limb/%s_%s_%d'%(k[0],k[1],k[2])]=(lambda k=k: limbparts(k))
         for t in [sp.get('tool')]+(['shield'] if sp.get('shield') else []):
             if t: J['tool/'+t]=(lambda t=t: tool(t))
+    for n in (1,2,3):
+        J['armour_%d/body'%n]=lambda n=n: armour_body(n)[0]; J['armour_%d/trim'%n]=lambda n=n: armour_body(n)[1]
+        for w in WEARERS: J['%s_a%d/head'%(w,n)]=lambda w=w,n=n: armour_head({**MEN,**WOMEN}[w],w in WOMEN,n)
+    J['guard_livery/body']=lambda: armour_body(2,True)[0]; J['guard_livery/trim']=lambda: armour_body(2,True)[1]
+    for k,part in (('padarm','arm'),('padfore','fore'),('mailarm','arm'),('mailfore','fore'),('platearm','arm'),('platefore','fore'),('plateshin','shin')): J['limb/%s_%s'%(part,k)]=lambda k=k: armour_limb(k)
     J['hood/hood']=lambda: Part('hood',(-.40,-.14,-.50),(.40,.90,.40),.0075,620,big(1.22,[(DYE(),hood(3))]),lambda P,N,C,ms,top,v: seamline(P/1.22,C,top==0,[(.14,.56,.0),(.20,.48,.02),(.235,.38,.03),(.235,.29,.05)]))
     return J
 T0=time.time(); CACHE=os.environ.get('FOLK_CACHE','/tmp/folk_cache'); _J={}
 def part_kind(j): a,b=j.split('/'); return b.split('_')[0] if a=='limb' else 'tool' if a=='tool' else b
 def work(a):
-    j,far=a; p=_J[j](); k=part_kind(j); p.step*=1.25 if far else 1; d=make(p,FARTRIS[k] if far else p.tris,DENS[k]*(.30 if far else 1)); pickle.dump(d,open(f"{CACHE}/{j.replace('/','__')}{'~far' if far else ''}",'wb')); print(round(time.time()-T0),j,'far' if far else '',len(d['f']),d['im'].shape[:2],flush=True)
+    j,far=a; p=_J[j](); k=part_kind(j); p.step*=1.25 if far else 1; d=make(p,(260 if 'plateshin' in j else FARTRIS[k]) if far else p.tris,DENS[k]*(.30 if far else 1)); pickle.dump(d,open(f"{CACHE}/{j.replace('/','__')}{'~far' if far else ''}",'wb')); print(round(time.time()-T0),j,'far' if far else '',len(d['f']),d['im'].shape[:2],flush=True)
 def run(a):
     try: work(a)
     except Exception: import traceback; print('FAILED',a,traceback.format_exc()[-600:],flush=True)
@@ -250,14 +318,19 @@ def assemble(out,far):
             vs.append(v); ns.append(n); fs.append(f+b); us.append((d['uv']+A(*at[j]))/A(W,H)); b+=len(v)
         return np.concatenate(vs),np.concatenate(ns),np.concatenate(us),np.concatenate(fs)
     total=[]
-    for n,sp in {**MEN,**WOMEN}.items():
-        w=n in WOMEN; a,r,l=limbset(sp,w); c=.6 if sp.get('child') else 1.; hc=c*(1.35 if sp.get('child') else 1.); T=tree(.138,.29) if w else tree(); N=[]
+    ALL={**MEN,**WOMEN}; OWN={1:('padarm','padfore',None),2:('mailarm','mailfore',None),3:('platearm','platefore','plateshin')}
+    for n,sp,arm in [(n,sp,0) for n,sp in ALL.items()]+[(n,ALL[n],k) for n in WEARERS for k in (1,2,3)]:
+        w=n in WOMEN; a,r,l=limbset(sp,w); c=.6 if sp.get('child') else 1.; hc=c*(1.35 if sp.get('child') else 1.); T=tree(.138,.29) if w else tree(); N=[]; me=n+('_a%d'%arm if arm else '')
+        lim=dict(arm='limb/arm_%s_0'%a,fore='limb/fore_%s_%d'%(a,r),leg='limb/leg_%s_0'%l,shin='limb/shin_%s_0'%l); own=OWN.get(arm) or (OWN[2] if sp.get('mail') else (None,)*3)
+        for k,o in zip(('arm','fore','shin'),own):
+            if o: lim[k]='limb/%s_%s'%(k,o)
+        slim=A(.90,1,.92) if arm and w else 1.
         for node,(par,piv,pt,mir) in T.items():
-            js={'body':[n+'/body',n+'/trim'],'head':[n+'/head'],'arm':['limb/arm_%s_0'%a],'fore':['limb/fore_%s_%d'%(a,r)],'leg':['limb/leg_%s_0'%l],'shin':['limb/shin_%s_0'%l]}[pt]
-            N.append((node,par,A(*piv)*c,geo(js,mir,hc if pt=='head' else c)))
+            js=['armour_%d/body'%arm,'armour_%d/trim'%arm] if pt=='body' and arm else [n+'/body',n+'/trim'] if pt=='body' else [me+'/head'] if pt=='head' else [lim[pt]]
+            N.append((node,par,A(*piv)*c,geo(js,mir,hc if pt=='head' else c*slim if pt=='body' else c)))
         if sp.get('tool'): N.append(('tool_r','forearm_r',A(*AT.get(sp['tool'],(-.012,-.355,.0)))*c,geo(['tool/'+sp['tool']])))
         if sp.get('shield'): N.append(('tool_l','forearm_l',A(*AT['shield']),geo(['tool/shield'])))
-        total.append((n,write(f'{out}/figure_{n}.gltf',N)))
+        total.append((me,write(f'{out}/figure_{me}.gltf',N)))
     tiny=(np.zeros((3,3),np.float32),np.tile(A(0,1,0),(3,1)),np.zeros((3,2),np.float32),np.array([[0,1,2]],np.uint32))
     write(f'{out}/figure_hood.gltf',[('head',None,(0,1.215,.253),tiny),('hood','head',(0,0,0),geo(['hood/hood']))]); print(out,(W,H),total)
 if __name__=='__main__':

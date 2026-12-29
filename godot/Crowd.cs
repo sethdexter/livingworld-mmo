@@ -86,23 +86,37 @@ public partial class Crowd : Node3D
     static Dress Plainly(uint h) => (h >> 9 & 1) != 0 ? Dress.Townswoman : Dress.Townsman;
     /// <summary>Somebody with a weapon is themselves with a weapon: the same face and clothes as before they took it up.</summary>
     static (Dress Dress, int Held) Armed(Dress dress, uint h) => dress switch { Dress.Militia => (Plainly(h), (int)Tool.Spear), Dress.MilitiaSword => (Plainly(h), (int)Tool.Sword), Dress.MilitiaMaul => (Plainly(h), (int)Tool.Maul), _ => (dress, HeldBy(dress, h)) };
+    /// <summary>
+    /// Somebody in armour is themselves in armour: the art has a quilted jack, a mail shirt and a coat of plates for everybody in everyday clothes, so whoever
+    /// has a trade's clothes on is drawn in those with their tool in hand. A guard's mail is part of the guard.
+    /// </summary>
+    static (Dress Dress, int Held, int Armour) Clothed(Dress dress, int held, int armour, uint h) => armour <= 0 || dress == Dress.Guard || IsTroll(dress) ? (dress, held, 0)
+        : dress is Dress.Townsman or Dress.Townswoman or Dress.Boy or Dress.Girl ? (dress, held, armour & 3)
+        : (Plainly(h), dress switch { Dress.Woodcutter => (int)Tool.Axe, Dress.Miner => (int)Tool.Pick, Dress.Builder or Dress.Smith => (int)Tool.Hammer, _ => held }, armour & 3);
     static readonly Dictionary<(string Set, string Name), Figure> Made = new();
     static Figure Painted(string set, string name) => Made.TryGetValue((set, name), out var f) ? f : Made[(set, name)] = Figures.Load(set, name, ClothGain, false, name.StartsWith("towns", System.StringComparison.Ordinal) || name == "courier" ? InHand : System.Array.Empty<(string, string, Tool)>());
     /// <summary>The very figure, colour and size that everybody else sees somebody in, for whoever is played to see themselves in it too.</summary>
-    public static (Figure Figure, Color Tint, float Scale) Self(int worn, int seed, bool holds)
+    public static (Figure Figure, Color Tint, float Scale) Self(int worn, int seed, bool holds, int armour)
     {
-        uint h = Pal.Hash((uint)System.Math.Max(seed, 0)); var dress = (Dress)worn; if (holds && dress is not (Dress.Boy or Dress.Girl or Dress.Townsman or Dress.Townswoman)) dress = Plainly(h);
-        var near = Wears[(int)dress].Near; return (Painted(Figures.Folk, near[(h >> 13) % near.Length]), TintOf(dress, h, true), Drawn(dress, SizeOf(dress, h), true));
+        uint h = Pal.Hash((uint)System.Math.Max(seed, 0)); var dress = (Dress)worn; if (holds && dress is not (Dress.Boy or Dress.Girl or Dress.Townsman or Dress.Townswoman)) dress = Plainly(h); (dress, _, armour) = Clothed(dress, 0, armour, h);
+        var near = Wears[(int)dress].Near; return (Painted(Figures.Folk, near[(h >> 13) % near.Length] + (armour > 0 ? $"_a{armour}" : "")), TintOf(dress, h, true), Drawn(dress, SizeOf(dress, h), true));
     }
 
     /// <summary>For each dress and each of its figures: in full, and thinned out.</summary>
     Kind[][] _near = System.Array.Empty<Kind[]>(), _mid = System.Array.Empty<Kind[]>(); Kind[] _far = System.Array.Empty<Kind>(); int _full;
     /// <summary>The painted people in full have some eight thousand triangles each, so only so many of those close by are drawn so.</summary>
     const float FullWithin = 30; const int FullAtMost = 110;
-    Kind Pick(Dress dress, uint h, bool near, float squared)
+    readonly Dictionary<(string, string), Kind> _armoured = new();
+    Kind Pick(Dress dress, uint h, bool near, float squared, int armour = 0)
     {
         if (!near) return _far[(int)dress];
         bool full = squared < FullWithin * FullWithin && _full < FullAtMost; if (full) _full++;
+        if (armour > 0)
+        {
+            var names = Wears[(int)dress].Near; var key = (full ? Figures.Folk : Figures.FolkFar, $"{names[(h >> 13) % names.Length]}_a{armour}");
+            if (!_armoured.TryGetValue(key, out var clad)) { var f = Painted(key.Item1, key.Item2); _kinds.Add(_armoured[key] = clad = new Kind(this, f.Mesh, f.Material, 16)); }
+            return clad;
+        }
         var kinds = (full ? _near : _mid)[(int)dress]; return kinds[(h >> 13) % kinds.Length];
     }
     Kind _oxen = null!, _horses = null!, _carters = null!; Yard _yard = null!; Moves _beastMoves = null!; readonly Dictionary<long, (Hauled Wagon, Drawing Beast)> _hauled = new();
@@ -132,8 +146,7 @@ public partial class Crowd : Node3D
 
     /// <summary>Someone drawn from outside the hour's frame: a troll that has left its ranks to go for the player, or one the player brought down.</summary>
     public readonly record struct Extra(int Id, Look Look, Job Job, Vector3 At, float Facing, Clip Clip, float Phase, Clip Other = Clip.Idle, float OtherPhase = 0, float Mixed = 0, Arm? Arms = null, int Worn = -1, float Size = 1, bool Hooded = false, int Armour = 0, int Limbs = 0, bool Lit = false);
-    /// <summary>What armour makes of somebody's colours: quilted linen, grey rings, bright plates. Index 0 is nobody's.
-    /// shortcut: armour is a colour over the clothes; give it shapes of its own when the art has them.</summary>
+    /// <summary>What armour makes of the colours of the plain figures far off: quilted linen, grey rings, bright plates. Index 0 is nobody's.</summary>
     public static readonly Color[] Clad = { new(1, 1, 1), new(0.42f, 0.35f, 0.22f), new(0.2f, 0.22f, 0.25f), new(0.46f, 0.48f, 0.53f) };
     /// <summary>The number of a dress by its name, for <see cref="Extra.Worn"/>, and those of somebody's whole cart.</summary>
     public static int WornOf(string dress) => (int)System.Enum.Parse<Dress>(dress);
@@ -489,11 +502,11 @@ public partial class Crowd : Node3D
             {
                 uint h = Pal.Hash((uint)System.Math.Max(x.Id, 0));
                 if (x.Worn >= Wagon) { Haul(-1L - x.Id, x.Worn == HorseWagon, x.At, x.Facing, grow, dt); continue; }
-                var (dress, held) = Armed(x.Worn >= 0 ? (Dress)x.Worn : x.Arms is { } arm ? DressWith(arm, h) : DressOf(x.Look, x.Job, h, true), h);
+                var (dress, held) = Armed(x.Worn >= 0 ? (Dress)x.Worn : x.Arms is { } arm ? DressWith(arm, h) : DressOf(x.Look, x.Job, h, true), h); (dress, held, int armour) = Clothed(dress, held, x.Armour, h);
                 bool near = x.At.DistanceSquaredTo(eye) < within;
                 if (near) round++;
                 float scale = Drawn(dress, SizeOf(dress, h), near) * Grown(dress, grow) * x.Size;
-                Pick(dress, h, near, x.At.DistanceSquaredTo(eye)).Put(Stand(x.Facing, scale), x.At, x.Armour > 0 ? Clad[x.Armour & 3] : TintOf(dress, h, near), Moving(x.Clip, x.Phase, held, x.Other, x.OtherPhase, x.Mixed, x.Limbs, x.Lit), x.Hooded);
+                Pick(dress, h, near, x.At.DistanceSquaredTo(eye), armour).Put(Stand(x.Facing, scale), x.At, armour > 0 && !near ? Clad[armour] : TintOf(dress, h, near), Moving(x.Clip, x.Phase, held, x.Other, x.OtherPhase, x.Mixed, x.Limbs, x.Lit), x.Hooded);
             }
         Unhaul(); foreach (var batch in _kinds) batch.Upload();
 

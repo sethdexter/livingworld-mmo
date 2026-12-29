@@ -16,13 +16,13 @@ public partial class Player : CharacterBody3D
     /// in the doorway, and a body any taller knocks on the lintel coming down them.
     /// </summary>
     const float StepHeight = 0.6f, Reach = 0.55f, Radius = 0.3f, Height = 1.3f;
-    MultiMesh _body = null!; MultiMeshInstance3D _drawn = null!; Color _clothes; float _size = 1; (int, int, bool) _looks = (-1, 0, false);
+    MultiMesh _body = null!; MultiMeshInstance3D _drawn = null!; Color _clothes; float _size = 1; (int, int, bool, int) _looks = (-1, 0, false, 0);
     /// <summary>What they wear, as a number of the crowd's, and the seed of their looks: the same that everybody else is told of them.</summary>
     public int Worn, Seed;
     void Dress()
     {
-        var now = (Worn, Seed, Held != Tool.None); if (now == _looks) return; _looks = now;
-        var (figure, tint, size) = Crowd.Self(Worn, Seed, Held != Tool.None); (_clothes, _size, _moves) = (tint, size, figure.Moves); _body.Mesh = figure.Mesh; _drawn.MaterialOverride = figure.Material;
+        var now = (Worn, Seed, Held != Tool.None, Armour); if (now == _looks) return; _looks = now;
+        var (figure, tint, size) = Crowd.Self(Worn, Seed, Held != Tool.None, Armour); (_clothes, _size, _moves) = (tint, size, figure.Moves); _body.Mesh = figure.Mesh; _drawn.MaterialOverride = figure.Material;
     }
     readonly float[] _buffer = new float[20];
     float _facing, _fall;
@@ -44,7 +44,7 @@ public partial class Player : CharacterBody3D
     public bool Pulls, Carts;
     /// <summary>With the hood up.</summary>
     public bool Hooded;
-    /// <summary>What armour is worn, 0 for none: it shows as its colour over the clothes.</summary>
+    /// <summary>What armour is worn, 0 for none: a quilted jack, a mail shirt or a coat of plates.</summary>
     public int Armour;
     /// <summary>Limbs lost for good, as the figure shader takes them: 1 a leg, 2 an arm.</summary>
     public int Limbs;
@@ -470,7 +470,7 @@ public partial class Player : CharacterBody3D
         b[0] = m.X.X; b[1] = m.Y.X; b[2] = m.Z.X; b[3] = Aside.X;
         b[4] = m.X.Y; b[5] = m.Y.Y; b[6] = m.Z.Y; b[7] = _lift + Seat + Aside.Y;
         b[8] = m.X.Z; b[9] = m.Y.Z; b[10] = m.Z.Z; b[11] = Aside.Z;
-        var worn = Armour > 0 ? Crowd.Clad[Armour & 3] : _clothes; b[12] = worn.R; b[13] = worn.G; b[14] = worn.B; b[15] = Hooded ? 0 : 1;
+        var worn = _clothes; b[12] = worn.R; b[13] = worn.G; b[14] = worn.B; b[15] = Hooded ? 0 : 1;
         var move = Crowd.Moving(_clip, _phase, (int)Held, _was, _wasPhase, _fade, Limbs, Lit);
         b[16] = move.X; b[17] = move.Y; b[18] = move.Z; b[19] = move.W;
         _body.Buffer = b;

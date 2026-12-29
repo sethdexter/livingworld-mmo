@@ -10,6 +10,11 @@ namespace LivingWorld.View;
 public partial class OnlineMain
 {
     bool _poseHood;
+    /// <summary>For the pictures only: people in each kind of armour beside whoever is played, drawn as the crowd draws everybody it is told of.</summary>
+    void InArmour()
+    {
+        for (int i = 0; i < 6; i++) _extras.Add(new Crowd.Extra(900 + i, Look.Commoner, Job.None, _me.Feet + new Vector3(0, 0.02f, 0) + new Basis(Vector3.Up, _rig.Yaw) * new Vector3((i < 3 ? i - 3 : i - 2) * 1.25f, 0, 0), _me.Facing, Clip.Idle, i * 0.15f, Worn: Crowd.WornOf(i == 4 ? "Woodcutter" : i == 0 ? "MilitiaSword" : i % 2 == 0 ? "Townsman" : "Townswoman"), Armour: i % 3 + 1));
+    }
     async Task AmongFolk(Func<double, Task> wait, Func<string, Task> snap)
     {
         async Task Shoot(string name) { RenderingServer.RenderLoopEnabled = true; for (int i = 0; i < 4; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); await snap(name); RenderingServer.RenderLoopEnabled = false; }

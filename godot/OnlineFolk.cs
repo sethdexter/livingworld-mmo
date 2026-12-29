@@ -42,7 +42,7 @@ public partial class OnlineMain
     void Everybody(float delta)
     {
         foreach (var (id, at) in _going) if (_time >= at) { if (_folkSeen.Remove(id, out var b)) b.Train?.QueueFree(); _going.Remove(id); }
-        _extras.Clear(); foreach (var b in _folkSeen.Values) if (b.Heard.Count > 0) Show(b, delta); Wilds(); BowsAndArrows(delta); Torches();
+        _extras.Clear(); foreach (var b in _folkSeen.Values) if (b.Heard.Count > 0) Show(b, delta); if (_poseArmour > 0) InArmour(); Wilds(); BowsAndArrows(delta); Torches();
     }
 
     void Show(Body b, float delta)
