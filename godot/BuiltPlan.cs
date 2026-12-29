@@ -10,6 +10,8 @@ public partial class Built
     readonly List<(MultiMesh Mesh, MultiMeshInstance3D At)> _outline = new();
     /// <summary>True while a whole plan is in hand and not one piece: then the single piece is not shown under the mouse.</summary>
     public bool Whole;
+    /// <summary>True while the hand is on a house that has its own pieces marked: the piece in hand is not shown on the grid there.</summary>
+    public bool Aside;
 
     public Aim AimFor(in Planned p) => Lots.AimAt(Lots.PartOf(p.Piece)!, p.X, p.Z, p.Floor, p.Turns);
     /// <summary>Why this piece cannot go up, or null. Whoever builds is asked to stand near only if it is said where they are.</summary>
