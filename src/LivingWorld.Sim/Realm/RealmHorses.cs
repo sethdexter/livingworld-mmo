@@ -124,7 +124,7 @@ public sealed partial class Realm
     bool FreshWater(Point at, double reach)
     {
         foreach (var s in Places) if (s.Living && Map.Distance(s.Centre, at) < reach + 40) foreach (var w in s.Works) if (w is { Plan: "well", Done: true } && Map.Distance(w.Place.At, at) <= reach) return true;
-        bool dry = BrooksDry; bool Runs(Terrain k) => k == Terrain.River || k == Terrain.Brook && !dry;
+        bool dry = BrooksDry(at); bool Runs(Terrain k) => k == Terrain.River || k == Terrain.Brook && !dry;
         if (reach > 60) return Land.Round(at, reach).Any(k => Runs(Land.Kind[k]));
         for (int i = 0; i < 8; i++) if (Runs(Land.KindAt(new(at.X + reach * Math.Cos(i * Math.PI / 4), at.Y + reach * Math.Sin(i * Math.PI / 4))))) return true;
         return Runs(Land.KindAt(at));

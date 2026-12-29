@@ -11,10 +11,10 @@ public sealed partial class Host
         _torchBurnt += delta / _o.SecondsPerHour; if (!Monitor.TryEnter(_gate)) return;
         try
         {
-            foreach (var g in _guests.Values) if (Realm.Burn(g.Deals.Me, _torchBurnt, g.Brawl.Arm) is { } said) g.Deals.Say(said); _torchBurnt = 0;
+            foreach (var g in _guests.Values) if (Realm.Burn(g.Deals.Me, _torchBurnt, g.Brawl.Arm, g.Deals.Me.TorchLit && _frames.RainedOn(g.At, _now.Day, _now.Hour + _part)) is { } said) g.Deals.Say(said); _torchBurnt = 0;
             if (!Realm.Dark(_now.Hour)) { _torches.Clear(); return; }
             long night = (_now.Day * 24L + _now.Hour + 5) / 24; if (night != _torchNight) { _torchNight = night; _torches.Clear(); }
-            for (int i = 0; i < _now.Count; i++) { ref readonly var w = ref _now.Walkers[i]; if (Lights(in w) && !_torches.Contains(w.Id) && w.At(_part, out _, out _, out bool moving) && (moving || w.Look == Look.Guard) && Realm.TorchFor(w.Id)) _torches.Add(w.Id); }
+            for (int i = 0; i < _now.Count; i++) { ref readonly var w = ref _now.Walkers[i]; if (Lights(in w) && !_torches.Contains(w.Id) && w.At(_part, out var at, out _, out bool moving) && (moving || w.Look == Look.Guard) && !_frames.RainedOn(at, _now.Day, _now.Hour + _part) && Realm.TorchFor(w.Id)) _torches.Add(w.Id); else if (_torches.Contains(w.Id) && w.At(_part, out at, out _, out _) && _frames.RainedOn(at, _now.Day, _now.Hour + _part)) _torches.Remove(w.Id); }
         }
         finally { Monitor.Exit(_gate); }
     }

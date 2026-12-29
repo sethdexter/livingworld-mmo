@@ -204,7 +204,7 @@ public sealed partial class RealmFrames
         foreach (var k in _pitches.Where(x => day - x.Value.Day > 25).Select(x => x.Key).ToList()) _pitches.Remove(k);
         var shops = r.Families.Where(f => !f.Gone && f.Members.Exists(i => Sells(r.Souls[i].Calling))).ToLookup(f => f.Place);
         Evenings(day); _company.Clear(); _meets = r.TiesDay < day; if (_meets) r.TiesDay = day;
-        foreach (var f in r.Families) if (!f.Gone) Plan(f, day, counters, minding, shops);
+        foreach (var f in r.Families) if (!f.Gone) { Plan(f, day, counters, minding, shops); Shelter(f, day); }
         _roused.Clear(); _cornered.Clear(); _stays.Clear(); _ran.Clear();
         _trolls = 0; foreach (var c in r.Clans) for (int i = 0; i < c.Members.Count; i++) { _trolls++; TrollDay(c, i, day); }
         foreach (var x in _fights) Muster(x, day); _mustered = _fights.Select(x => x.Defenders.Count).ToList();

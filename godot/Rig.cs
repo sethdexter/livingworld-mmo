@@ -142,20 +142,29 @@ public partial class Rig : Node3D
         _sun.DirectionalShadowMaxDistance = Mathf.Clamp(Dist * 2.6f, 120, 6000);
         _sun.ShadowEnabled = Dist < 3200;
         float box = Mathf.Clamp(Dist / 110f, 0.3f, 6);
-        _rain.Visible = Dist < 700;
+        _rain.Visible = Dist < 700 && _raining > 0.02f;
         _rain.Position = _target + new Vector3(0, 26 * box, 0);
         _rain.Scale = Vector3.One * box;
         // Seen from close by, the same streaks would be as long as a person is tall: draw them finer and fewer.
         float close = Mathf.Clamp(Dist / 150f, 0, 1);
         _drop.Size = new Vector2(Mathf.Lerp(0.012f, 0.05f, close), Mathf.Lerp(0.3f, 1.5f, close));
-        _rain.AmountRatio = Mathf.Lerp(0.3f, 1, close);
+        _rain.AmountRatio = Mathf.Lerp(0.3f, 1, close) * Mathf.Min(1, _raining); _rain.Rotation = new Vector3(0, 0, _storm * 0.35f);
     }
 
     static readonly Color SkyDay = new(0.38f, 0.41f, 0.46f), SkyNight = new(0.02f, 0.026f, 0.045f), SkyDusk = new(0.3f, 0.24f, 0.3f);
     static readonly Color SunDay = new(0.95f, 0.93f, 0.9f), Moon = new(0.45f, 0.55f, 0.9f), SunLow = new(0.95f, 0.66f, 0.52f);
     static readonly Color AmbientDay = new(0.6f, 0.62f, 0.67f), AmbientNight = new(0.24f, 0.3f, 0.52f), AmbientNear = new(0.42f, 0.5f, 0.66f);
 
-    /// <summary>Sets the light for an hour of the day. It is always overcast, so days are grey and nights are blue. Whoever is on foot has eyes used to the dark.</summary>
+    float _raining = 1, _cloud = 1, _storm, _flash;
+    /// <summary>What the sky does, each from 0 to 1, and how bright a flash of lightning is just now. Until somebody says, it is overcast and rains.</summary>
+    public void Weathered(float raining, float cloud, float storm, float flash)
+    {
+        _raining = raining; _cloud = cloud; _storm = storm; _flash = flash;
+        ((StandardMaterial3D)_drop.Material).AlbedoColor = new Color(0.72f, 0.78f, 0.9f, 0.14f + 0.16f * storm);
+    }
+    static readonly Color SkyClear = new(0.42f, 0.56f, 0.74f), SunClear = new(1f, 0.93f, 0.78f), SkyStorm = new(0.13f, 0.15f, 0.19f);
+
+    /// <summary>Sets the light for an hour of the day. Under cloud days are grey and nights are blue; under a clear sky the sun is warm and throws hard shadows, and a storm darkens the day. Whoever is on foot has eyes used to the dark.</summary>
     public void SetTime(float hour)
     {
         hour %= 24;
@@ -171,5 +180,8 @@ public partial class Rig : Node3D
         float across = Mathf.Clamp((hour - 6) / 12f, 0, 1);
         float height = Mathf.Lerp(55, Mathf.Lerp(26, 64, Mathf.Sin(Mathf.Pi * across)), Day), side = Mathf.Lerp(35, Mathf.Lerp(-75, 75, across), Day);
         _sun.RotationDegrees = new Vector3(-height, side, 0);
+        float clear = (1 - _cloud) * Day; sky = sky.Lerp(SkyClear, clear).Lerp(SkyStorm, _storm * Day * 0.85f).Lerp(Colors.White, _flash * 0.6f);
+        _env.BackgroundColor = sky; _env.FogLightColor = sky.Lerp(SkyDay, clear * 0.7f); _sun.LightColor = _sun.LightColor.Lerp(SunClear, clear * 0.8f);
+        _sun.LightEnergy *= (1 + 0.55f * clear) * (1 - 0.6f * _storm * Day); _env.AmbientLightEnergy = _env.AmbientLightEnergy * (1 - 0.35f * _storm * Day) + 2.2f * _flash;
     }
 }

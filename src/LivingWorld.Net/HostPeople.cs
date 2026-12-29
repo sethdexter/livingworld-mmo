@@ -67,19 +67,23 @@ public sealed partial class Host
         if (_guests.Count == 0) return; var realm = _frames.Realm;
         foreach (var g in _guests.Values)
         {
-            for (int i = 0; i < _now.Count; i++)
+            // A warning of the weather comes before any news.
+            foreach (bool sky in new[] { true, false }) { bool said = false; for (int i = 0; i < _now.Count && !said; i++)
             {
-                ref readonly var w = ref _now.Walkers[i]; if (!w.At(_part, out var at, out _, out bool moving) || moving || w.PoseAt(_part) is not (Pose.Talks or Pose.Drinks)) continue;
+                ref readonly var w = ref _now.Walkers[i]; if (!w.At(_part, out var at, out _, out bool moving) || moving && !sky) continue; bool talks = w.PoseAt(_part) is Pose.Talks or Pose.Drinks;
                 double far = Map.Distance(at, g.At); if (far > Protocol.Talks || _lastSpoke.TryGetValue(w.Id, out double last) && _time < last + 60) continue;
-                var p = realm.Souls[w.Id]; if (!p.Alive || p.Clan >= 0 || p.Family < 0 || realm.Families[p.Family].Heard is not { Count: > 0 } heard) continue;
-                var told = heard[(int)((uint)(w.Id * 31 + realm.Day) % (uint)heard.Count)]; if (realm.Day - told.Day > Realm.NewsStale) continue; _lastSpoke[w.Id] = _time;
+                var p = realm.Souls[w.Id]; if (!p.Alive || p.Clan >= 0 || p.Family < 0) continue;
+                // An old farmer who feels the weather turn says so to whoever is by, whatever they are at.
+                string? says = !sky ? null : w.PoseAt(_part) != Pose.Sleeps && realm.ReadsSkies(p) ? realm.ReadsTheSky(at, Protocol.HourOf(_now) + _part) : null;
+                if (says == null) { if (sky || !talks || realm.Families[p.Family].Heard is not { Count: > 0 } heard) continue; var told = heard[(int)((uint)(w.Id * 31 + realm.Day) % (uint)heard.Count)]; if (realm.Day - told.Day > Realm.NewsStale) continue; says = told.Text; }
+                _lastSpoke[w.Id] = _time;
                 foreach (var o in _guests.Values)
                 {
                     bool wall = _frames.WallBetween(o.At, at); int who = NumberOfSoul(o.Id, w.Id); if (who <= 0 || Map.Distance(o.At, at) > Protocol.Talks * (wall ? 0.5 : 1)) continue;
-                    var m = new NetDataWriter(); m.Put((byte)Tells.Heard); m.Put(who); m.Put(false); m.Put((byte)1); m.Put(wall ? Protocol.Broken(told.Text, o.Id) : told.Text); Send(o, m);
+                    var m = new NetDataWriter(); m.Put((byte)Tells.Heard); m.Put(who); m.Put(false); m.Put((byte)1); m.Put(wall ? Protocol.Broken(says, o.Id) : says); Send(o, m);
                 }
-                break;      // one voice at a time near each listener
-            }
+                said = true;      // one voice at a time near each listener
+            } if (said) break; }
         }
         if (_lastSpoke.Count > 400) foreach (int id in _lastSpoke.Where(x => _time > x.Value + 60).Select(x => x.Key).ToList()) _lastSpoke.Remove(id);
     }

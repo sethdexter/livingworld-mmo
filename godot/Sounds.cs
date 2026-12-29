@@ -4,7 +4,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 namespace LivingWorld.View;
 
-public enum Noise { Step, Chop, CleanChop, Creak, Crash, Swish, Hit, HeavyHit, Guard, Hurt, Spring, Growl, Coin, Better, Down, Winded, Howl, Snarl, Yelp, Grunt, Bell }
+public enum Noise { Step, Chop, CleanChop, Creak, Crash, Swish, Hit, HeavyHit, Guard, Hurt, Spring, Growl, Coin, Better, Down, Winded, Howl, Snarl, Yelp, Grunt, Bell, Thunder }
 
 /// <summary>
 /// Everything that is heard on foot. No sound comes from a file: each is worked out from noise and plucked strings when the game starts, so there
@@ -17,13 +17,15 @@ public partial class Sounds : Node
     readonly AudioStreamPlayer[] _voices = new AudioStreamPlayer[Voices];
     AudioStreamPlayer _rain = null!; int _next; bool _on = true; Task<Dictionary<Noise, float[][]>>? _making; Task<float[]>? _rainMade;
     /// <summary>Whether anything is heard at all.</summary>
-    public bool On { get => _on; set { _on = value; _rain.VolumeDb = value ? RainDb : -80; } }
-    const float RainDb = -25;
+    public bool On { get => _on; set { _on = value; _rain.VolumeDb = value ? _rainDb : -80; } }
+    const float RainDb = -25; float _rainDb = RainDb;
+    /// <summary>How hard it is heard to rain: 0 not at all, 1 a steady rain, 2 a storm.</summary>
+    public float Raining { set { _rainDb = value < 0.02f ? -80 : RainDb + 14 * (Mathf.Min(value, 2) - 1); if (_on) _rain.VolumeDb = _rainDb; } }
 
     public override void _Ready()
     {
         for (int i = 0; i < Voices; i++) AddChild(_voices[i] = new AudioStreamPlayer());
-        AddChild(_rain = new AudioStreamPlayer { VolumeDb = RainDb });
+        AddChild(_rain = new AudioStreamPlayer { VolumeDb = _rainDb });
         _making = Task.Run(All); _rainMade = Task.Run(Rain);
     }
     public override void _Process(double delta)
@@ -56,6 +58,7 @@ public partial class Sounds : Node
         Three(Noise.Step, r => Mixed(0.16, (Thud(r, 0.12, 75, 30), 0.5f, 0), (Hiss(r, 0.12, 900, 26), 0.5f, 0.008)), 0.35f);       // a boot in wet ground
         Three(Noise.Chop, r => Mixed(0.4, (Thud(r, 0.3, 150, 20), 0.8f, 0), (Knock(r, 0.3, 430, 24), 0.7f, 0), (Hiss(r, 0.1, 3200, 60), 0.5f, 0)), 0.75f);
         Three(Noise.CleanChop, r => Mixed(0.6, (Thud(r, 0.4, 120, 13), 1, 0), (Knock(r, 0.5, 620, 14), 0.8f, 0), (Hiss(r, 0.2, 4200, 34), 0.6f, 0), (Hiss(r, 0.25, 2000, 16), 0.2f, 0.06)), 0.95f);
+        Three(Noise.Thunder, r => Mixed(4, (Thud(r, 4, 38, 0.9), 1, 0.1), (Hiss(r, 4, 160, 1.1), 1, 0), (Hiss(r, 1.2, 700, 3.5), 0.4f, 0)), 0.95f);
         Three(Noise.Creak, r => Creaking(r, 1.5), 0.6f);
         Three(Noise.Crash, r => Mixed(1.6, (Thud(r, 1.0, 52, 5), 1, 0.05), (Hiss(r, 1.5, 1500, 4), 0.7f, 0), (Snaps(r, 0.9), 0.5f, 0)), 0.95f);
         Three(Noise.Swish, r => Whoosh(r, 0.24, 700, 2300), 0.4f);

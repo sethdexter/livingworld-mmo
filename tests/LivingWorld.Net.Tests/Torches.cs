@@ -11,6 +11,8 @@ public class Torches
         var me = host.Realm.Settlers[0]; string told = ""; a.Told += t => told = t; me.Spend(Ware.Log, me.Has(Ware.Log));
         a.Do("torch"); Assert.True(SharedLand.Until(host, new[] { a, b }, () => told != "")); Assert.Contains("you have none", told); Assert.False(a.Stands.Torch);
         me.Take(Ware.Log, 2); a.Do("torch"); Assert.True(SharedLand.Until(host, new[] { a, b }, () => a.Stands.Torch && b.About.Values.Any(s => s.Lit && Map.Distance(new Point(s.X, s.Y), a.At) < 1)), told); Assert.Equal(1, me.Has(Ware.Log));
+        // Rain puts it out, and what is left can be lit again.
+        Assert.Contains("rain", host.Realm.Burn(me, 0, Arm.None, rained: true)); Assert.False(me.TorchLit); host.Realm.Torch(me, Arm.None); Assert.True(me.TorchLit);
         // It burns down, and then it is out for everybody.
         Assert.Null(host.Realm.Burn(me, Realm.TorchBurns / 2, Arm.None)); Assert.Contains("burnt out", host.Realm.Burn(me, Realm.TorchBurns, Arm.None)); Assert.True(SharedLand.Until(host, new[] { a, b }, () => !a.Stands.Torch));
     }

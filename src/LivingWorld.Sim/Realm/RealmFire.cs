@@ -16,7 +16,7 @@ public sealed partial class Realm
     /// <summary>How long a log burns, how many a fire holds at once, how near one must stand to tend it, and how far off a wolf minds it.</summary>
     public const double HoursALog = 3, FireReach = 3, FireFrightens = 12; public const int FireHolds = 6;
     double Hours(double hour) => Day * 24.0 + hour;
-    public bool Burns(Campfire f, double hour) => f.Until > Hours(hour);
+    public bool Burns(Campfire f, double hour) => f.Until > Hours(hour) && !Pours(f.At, Day, hour);
     public double HoursLeft(Campfire f, double hour) => Math.Max(0, f.Until - Hours(hour));
     public Campfire? FireBy(Point at, double within = FireReach) => _fires.Where(f => Map.Distance(f.At, at) < within).OrderBy(f => Map.Distance(f.At, at)).FirstOrDefault();
 

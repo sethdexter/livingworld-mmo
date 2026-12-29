@@ -25,6 +25,8 @@ public sealed partial class RealmFrames
     /// <summary>Whether a wall stands between two spots: one of them is under a roof and the other is not under the same one.</summary>
     // shortcut: only villagers' houses are known here; what players build by hand lets every word through until yards are reckoned too.
     public bool WallBetween(Point a, Point b) => !SameRoof(a, b) && (SameRoof(a, a) || SameRoof(b, b));
+    /// <summary>Whether whoever stands there is out in heavy rain, with no roof over them.</summary>
+    public bool RainedOn(Point p, int day, double hour) => Realm.Pours(p, day, hour) && !SameRoof(p, p);
     /// <summary>Whether two spots are under one roof: somebody in the street is not in the room with whoever sits behind the wall.</summary>
     public bool SameRoof(Point a, Point b)
     {

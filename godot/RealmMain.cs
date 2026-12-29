@@ -455,7 +455,7 @@ public partial class Land : Node3D
     Field[] _fieldsShown = Array.Empty<Field>();
     readonly List<(Point[] Edge, Strip[] Strips)> _commonsShown = new();
     Crossing[] _crossingsShown = Array.Empty<Crossing>();
-    ShaderMaterial _solid = null!, _wooden = null!;
+    ShaderMaterial _solid = null!, _wooden = null!, _furrows = null!;
     readonly Dictionary<string, KitBatch> _props = new();
     Frame _frame = new();
     bool _propsStale = true;
@@ -493,7 +493,7 @@ public partial class Land : Node3D
         var farPine = new MeshBuilder { Leaf = true };
         farPine.Lathe(new Vector3(0, 1.2f, 0), 4, Pal.Pine, (2.4f, 0), (0, 8.8f));
         _farOaks = Wood(farOak, false); _farPines = Wood(farPine, false);
-        AddChild(_fields = new MeshInstance3D { MaterialOverride = _solid, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        AddChild(_fields = new MeshInstance3D { MaterialOverride = _furrows = (ShaderMaterial)_solid.Duplicate(), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         AddChild(_bridges = new MeshInstance3D { MaterialOverride = _solid });
         AddChild(_beds = new MeshInstance3D { MaterialOverride = _solid });
         AddChild(_wall = new MeshInstance3D { MaterialOverride = _solid });
@@ -514,6 +514,13 @@ public partial class Land : Node3D
     static uint Mix(int a, int b) => Pal.Hash((uint)(a * 73856093 ^ b * 19349663));
 
     /// <summary>The colour of every cell of the map: what grows there, how good the soil is and how high it lies.</summary>
+    /// <summary>Where the brooks have stopped running, if anywhere; say so again when that changes.</summary>
+    Func<Point, bool>? Parched;
+    public void Parch(Func<Point, bool>? where) { Parched = where; Paint(); }
+    /// <summary>Whether the beasts feel a storm coming: they leave off grazing, crowd together and lie down.</summary>
+    public bool Huddles; bool _huddled;
+    /// <summary>How the ground looks in this weather: wet, white with frost, or burnt by a dry summer, each from 0 to 1.</summary>
+    public void Weathered(float wet, float frost, float drought) { var on = new Vector3(wet, frost, drought); _ground.SetShaderParameter("sky_on", on); _furrows.SetShaderParameter("sky_on", on); _wooden.SetShaderParameter("sky_on", on); }
     void Paint()
     {
         int side = LivingWorld.Sim.Land.Side;
@@ -533,6 +540,7 @@ public partial class Land : Node3D
                 _ => new Color(0.24f, 0.29f, 0.14f).Lerp(new Color(0.17f, 0.27f, 0.11f), soil),
             };
             bool wet = _map.Kind[c] is Terrain.Sea or Terrain.River or Terrain.Brook;
+            if (_map.Kind[c] == Terrain.Brook && Parched?.Invoke(LivingWorld.Sim.Land.Middle(c)) == true) { wet = false; col = new Color(0.33f, 0.28f, 0.2f); }       // a dry bed
             if (!wet) col = col.Lerp(new Color(0.36f, 0.35f, 0.33f), Mathf.Clamp((high - 0.55f) * 0.9f, 0, 0.5f));
             bytes[c * 4] = (byte)(col.R * 255); bytes[c * 4 + 1] = (byte)(col.G * 255); bytes[c * 4 + 2] = (byte)(col.B * 255); bytes[c * 4 + 3] = (byte)(wet ? 255 : 0);
         }
@@ -765,7 +773,7 @@ public partial class Land : Node3D
     /// </summary>
     void Herds()
     {
-        _herdsShown = _frame.Herds; _herdsHour = _frame.Hour / 2;
+        _herdsShown = _frame.Herds; _herdsHour = _frame.Hour / 2; _huddled = Huddles;
         foreach (var list in _herd) list.Clear();
         bool night = _frame.Hour < 5 || _frame.Hour >= 21;
         foreach (var herd in _herdsShown)
@@ -773,7 +781,7 @@ public partial class Land : Node3D
             int kind = Math.Min((int)herd.Kind, _beasts.Length - 1);
             // Each keeps a body's width from the next, and a herd too big for its ground spreads as far as it must.
             float gap = kind == 1 || kind >= 4 ? 2.3f : 1.3f;
-            float reach = Math.Max(Math.Max(2, herd.Reach) * (night ? 0.4f : 1), gap * 0.75f * Mathf.Sqrt(herd.Beasts));
+            float reach = Math.Max(Math.Max(2, herd.Reach) * (night || _huddled ? 0.4f : 1), gap * 0.75f * Mathf.Sqrt(herd.Beasts));
             var placed = new List<Point>();
             for (int k = 0; k < herd.Beasts; k++)
             {
@@ -792,7 +800,7 @@ public partial class Land : Node3D
                 uint now = Pal.Hash(h + (uint)_herdsHour * 29u);
                 // By day most have their heads down, some stand and look about, a few lie down. By night nearly all lie.
                 float mood = Pal.Unit(now >> 7);
-                var clip = herd.Ploughs ? Figures.Work : night ? (mood < 0.85f ? Figures.Rest : Clip.Idle) : mood < 0.62f ? Figures.Graze : mood < 0.88f ? Clip.Idle : Figures.Rest;
+                var clip = herd.Ploughs ? Figures.Work : night || _huddled ? (mood < 0.85f ? Figures.Rest : Clip.Idle) : mood < 0.62f ? Figures.Graze : mood < 0.88f ? Clip.Idle : Figures.Rest;
                 // A family's own are each that animal: its coat, and small if it is this year's. At grass they are anybody's.
                 float shade = 0.82f + 0.18f * Pal.Unit(h >> 13); var tint = Vector3.One; bool small = k >= herd.Beasts - herd.Young;
                 if (herd.Coats is { } coats && k < coats.Length) { var (cr, cg, cb, young) = Realm.CoatDrawn(herd.Kind, coats[k]); tint = new Vector3(cr, cg, cb); small = young; }
@@ -868,7 +876,7 @@ public partial class Land : Node3D
         foreach (var batch in _props.Values) batch.Upload();
 
         if (!ReferenceEquals(_frame.Beds, _bedsShown)) Beds();
-        if (!ReferenceEquals(_frame.Herds, _herdsShown) || _frame.Hour / 2 != _herdsHour) Herds();
+        if (!ReferenceEquals(_frame.Herds, _herdsShown) || _frame.Hour / 2 != _herdsHour || Huddles != _huddled) Herds();
         if (_frame.Commons.Length > 0) Commons();
         else if (!_frame.Fields.AsSpan().SequenceEqual(_fieldsShown))
         {
