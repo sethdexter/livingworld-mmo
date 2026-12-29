@@ -44,9 +44,25 @@ public class HandworkAtTheAnvil
         for (int d = 0; d < 40 && !x!.Gear.Ready; d++) { while (r.WorkShop(who, at).Done) { } Fill(who, Ware.Bread, 2); r.StepDay(); }
         Assert.True(x!.Gear.Ready); Fill(who, Ware.Tool, 1); Fill(who, Ware.Plank, 8 - who.Has(Ware.Plank)); var chair = Realm.Handworks.First(h => h.Craft == Job.Joiner); int had = who.Has(Ware.Furniture);
         Assert.Contains("bench", r.BeginHandwork(who, at, chair, 0)); for (int part = 0; part < 3; part++) for (int k = 0; k < chair.Parts[part].Needs; k++) r.StrikePiece(who, at, part, 1, 0);
-        Assert.Contains("made", r.FinishPiece(who, at, 0)); Assert.Equal(had + 1, who.Has(Ware.Furniture));
+        Assert.Contains("made", r.FinishPiece(who, at, 0)); Assert.Equal(had + 1, who.Has(Ware.Furniture)); Assert.Contains("day's work", r.WhyNoHandwork(who, at, chair)); r.StepDay();     // a chair is a day's work
         Assert.Contains("bench", r.BeginHandwork(who, at, chair, 0)); for (int part = 0; part < 3; part++) for (int k = 0; k < 4; k++) r.StrikePiece(who, at, part, 3, 0);
         Assert.Contains("fire", r.FinishPiece(who, at, 0)); Assert.Equal(had + 1, who.Has(Ware.Furniture)); Assert.True(who.Has(Ware.Plank) < 4);
+    }
+
+    /// <summary>Bread is shaped cold and then only watched: taken out golden it is a batch, left in it is coal. Cloth, clothes and shoes come of the same bench work.</summary>
+    [Fact]
+    public void LoavesAreWatchedInTheOvenAndClothClothesAndShoesAreMadeByHand()
+    {
+        var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(200); var who = r.Settle(0); r.OutfitBenches(who); double t = 1000; Assert.Equal(5, r.Benches.Count(b => b.Keeper == who));
+        string Make(string name, double bakes)
+        {
+            var h = Realm.Handworks.First(h => h.Name == name); var b = r.Benches.First(b => b.Keeper == who && b.Job == h.Craft); foreach (var (w, n) in h.Takes) Fill(who, w, n - who.Has(w)); Assert.Null(r.WhyNoHandwork(who, b.At, h)); r.BeginHandwork(who, b.At, h, t);
+            for (int part = 0; part < h.Parts.Length; part++) for (int k = 0; k < h.Parts[part].Needs; k++) r.StrikePiece(who, b.At, part, 1, t);
+            Assert.Equal(1, r.PieceOn(b, t)!.Value.Done, 3); if (h.Oven) { Assert.Contains("not been in the oven", r.FinishPiece(who, b.At, t)); r.ToFire(who, b.At, true, t); t += bakes; Assert.True(r.PieceOn(b, t)!.Value.InFire); Assert.Contains("oven", r.StrikePiece(who, b.At, 0, 1, t)); }
+            string said = r.FinishPiece(who, b.At, t); Assert.Null(r.PieceOn(b, t)); return said;
+        }
+        int bread = who.Has(Ware.Bread); Assert.Contains("10", Make("batch of loaves", 16)); Assert.Equal(bread + 10, who.Has(Ware.Bread)); Assert.Contains("black", Make("batch of loaves", 40)); Assert.Contains("Raw", Make("batch of loaves", 2)); Assert.Equal(bread + 10, who.Has(Ware.Bread));
+        foreach (var (name, gives, n) in new[] { ("length of cloth", Ware.Cloth, 2), ("suit of clothes", Ware.Clothes, 1), ("pair of shoes", Ware.Shoes, 1) }) { r.StepDay(); int had = who.Has(gives); Assert.Contains("made", Make(name, 0)); Assert.True(who.Has(gives) >= had + n, name); }
     }
 
     [Fact]

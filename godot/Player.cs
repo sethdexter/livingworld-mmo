@@ -41,6 +41,8 @@ public partial class Player : CharacterBody3D
     public int Armour;
     /// <summary>Limbs lost for good, as the figure shader takes them: 1 a leg, 2 an arm.</summary>
     public int Limbs;
+    /// <summary>Whether they hold up a lit torch.</summary>
+    public bool Lit;
     /// <summary>In the saddle: how much faster than on foot, as a part of it, and how high the body sits. Both are nought on foot.</summary>
     public float Swifter, Seat;
     /// <summary>Where the body is drawn, off from where they stand: on the bed they have lain down in.</summary>
@@ -466,7 +468,7 @@ public partial class Player : CharacterBody3D
         b[4] = m.X.Y; b[5] = m.Y.Y; b[6] = m.Z.Y; b[7] = _lift + Seat + Aside.Y;
         b[8] = m.X.Z; b[9] = m.Y.Z; b[10] = m.Z.Z; b[11] = Aside.Z;
         var worn = Armour > 0 ? Crowd.Clad[Armour & 3] : Clothes; b[12] = worn.R; b[13] = worn.G; b[14] = worn.B; b[15] = Hooded ? 0 : 1;
-        var move = Crowd.Moving(_clip, _phase, (int)Held, _was, _wasPhase, _fade, Limbs);
+        var move = Crowd.Moving(_clip, _phase, (int)Held, _was, _wasPhase, _fade, Limbs, Lit);
         b[16] = move.X; b[17] = move.Y; b[18] = move.Z; b[19] = move.W;
         _body.Buffer = b;
     }

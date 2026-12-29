@@ -22,10 +22,11 @@ public partial class HostMain : Node3D
         for (int i = 0; i + 1 < args.Length; i++)
         {
             if (args[i] == "--free-building") o.FreeBuilding = args[i + 1] == "yes"; if (args[i] == "--falls") o.Falls = Enum.Parse<Sim.Falls>(args[i + 1], true); if (args[i] == "--seed") o.Seed = int.Parse(args[i + 1]); if (args[i] == "--players") o.MostPlayers = int.Parse(args[i + 1]); if (args[i] == "--years") o.Years = int.Parse(args[i + 1]); if (args[i] == "--port") o.Port = int.Parse(args[i + 1]);
+            if (args[i] == "--opens") o.Opens = int.Parse(args[i + 1]);
             if (args[i] == "--password") o.Password = args[i + 1];
             if (args[i] == "--hour-seconds") o.SecondsPerHour = double.Parse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture);
         }
-        if (args.Contains("--outfit")) o.Outfit = true;
+        if (args.Contains("--outfit")) o.Outfit = true; if (args.Contains("--benches")) o.Benches = true;
         // A folder of its own: the lands somebody plays by themselves are not touched.
         if (!args.Contains("--forget")) o.File = ProjectSettings.GlobalizePath($"user://shared/land-{o.Seed}.land");
         _runs = Task.Run(() => { using var host = new Host(o, s => Console.WriteLine($"{DateTime.Now:HH:mm:ss}  {s}")); host.Run(_stop.Token); });

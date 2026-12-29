@@ -6,7 +6,7 @@ namespace LivingWorld.View;
 // The same panels for somebody playing on a server: a clock nobody can stop, and pages the server has written.
 public partial class RealmHud
 {
-    const string OnlineHelp = "F1 how to play  ·  F2 a note about the game  ·  WASD walks  ·  F does what is nearest  ·  J you and your jobs  ·  I what to work towards  ·  L land and beasts  ·  K workshop  ·  B builds  ·  G takes up a weapon  ·  Space springs aside  ·  C goes low  ·  Z lies down to sleep  ·  Enter speaks to those near";
+    const string OnlineHelp = "F1 how to play  ·  F2 a note about the game  ·  WASD walks  ·  F does what is nearest  ·  J you and your jobs  ·  I what to work towards  ·  L land and beasts  ·  K workshop  ·  B builds  ·  G takes up a weapon  ·  Space springs aside  ·  C goes low  ·  T lights a torch  ·  Z lies down to sleep  ·  Enter speaks to those near";
     /// <summary>Puts away what only the master of a land has a use for: the pace, the skips, the chronicle.</summary>
     public void BeOnline() { SetAfoot(true); _buttons["pause"].GetParent<Control>().Visible = false; _footHelp.Text = OnlineHelp; }
     /// <summary>The page that tells somebody new what there is to do and which key does it. It is the game's own, and the server knows nothing of it.</summary>
