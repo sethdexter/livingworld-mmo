@@ -227,18 +227,41 @@ public sealed partial class Realm
         for (int i = 0; i < x.Lines.Count; i++) { var (a, b) = x.Lines[i]; if (b - a > 2 * x.Long * 1.5) continue; if (Furrow(x, x.Low + i, (a + b) / 2, a, b, 0) is { } l && l.A <= a && l.B >= b && (l.A < a || l.B > b)) { x.Lines[i] = l; x.Measure(); if (Pokes(x) != null) { x.Lines[i] = (a, b); x.Measure(); } } }
     }
 
-    /// <summary>A land kept from when a strip took twice the ground: each field draws in about its own middle, and what it holds and bears stays as it was. True if any did.</summary>
-    internal bool DrawIn()
+    /// <summary>
+    /// A land kept from when a strip took twice the ground. Every strip there is cut in two along its length, which gives two of the size it had, so
+    /// the nearest fields hold what lay in all of them and still join as they did. The furthest go back to grass. True if there was anything to do.
+    /// </summary>
+    internal bool HalveStrips()
     {
-        bool any = false;
-        foreach (var x in Commons)
+        var old = Commons.Where(c => c.Strips.Sum(q => { var (a, b) = (c.Line(q.K), c.Line(q.K + 1)); return c.Broad * (a.B - a.A + b.B - b.A) / 2 / Croft.Acre; }) > c.Strips.Sum(q => q.Size) * 1.5).ToList(); if (old.Count == 0) return false;
+        int PlaceOf(Common c) => c.Strips.Find(q => q.Family >= 0) is { } q ? Families[q.Family].Place : -1;
+        Fields.RemoveAll(q => old.Contains(q.In)); Commons.RemoveAll(old.Contains);
+        foreach (var fields in old.GroupBy(PlaceOf))
         {
-            double was = x.Strips.Sum(q => q.Size); int half = x.Lines.Count / 2; if (x.Lines.Count < 2) continue; var (a, b) = x.Lines[half]; var middle = x.On((a + b) / 2, (x.Low + half) * x.Broad);
-            x.Measure(); double k = Math.Sqrt(was / x.Strips.Sum(q => q.Size)); if (!(k < 0.9)) continue;
-            x.At = new(middle.X + (x.At.X - middle.X) * k, middle.Y + (x.At.Y - middle.Y) * k); x.Broad *= k; x.Long *= k; for (int i = 0; i < x.Lines.Count; i++) x.Lines[i] = (x.Lines[i].A * k, x.Lines[i].B * k);
-            x.Measure(); any = true;
+            // Where somebody played holds a strip, it stays theirs where it is.
+            var near = fields.OrderBy(c => c.Strips.Exists(q => q.Holder != null) ? 0 : 1).ThenBy(c => fields.Key < 0 ? 0 : Map.Distance(c.At, Places[fields.Key].Centre)).ToList();
+            var left = near.SelectMany(c => c.Strips).Where(q => q.Family >= 0).ToList(); var laid = new HashSet<Croft>(); var held = left.ToList(); double lacks = held.Sum(q => q.Size); int more = 0;
+            Croft? Furthest() { while (left.Count > 0) { var q = left[^1]; left.RemoveAt(left.Count - 1); if (laid.Add(q)) return q; } return null; }
+            foreach (var c in near)
+            {
+                var (was, lines) = (c.Strips.ToList(), c.Lines.ToList()); c.Strips.Clear(); c.Lines.Clear(); c.Lines.Add(lines[0]); c.Low *= 2; c.Broad /= 2; c.Most *= 2;
+                for (int i = 0; i < was.Count; i++)
+                {
+                    var (l, m) = (lines[i], lines[i + 1]); c.Lines.Add(((l.A + m.A) / 2, (l.B + m.B) / 2)); c.Lines.Add(m); var (own, soil) = (was[i], was[i].Soil);
+                    for (int half = 0; half < 2; half++)
+                    {
+                        var q = half == 0 && !own.Free && (own.Holder != null || laid.Add(own)) ? own : Furthest();
+                        // Near strips may be shorter than the far ones were. Then some households get one more, so that together they have as much.
+                        if (q == null && lacks > 0 && held.Count > 0) { var o = held[more++ % held.Count]; q = new Croft { Family = o.Family, Soil = o.Soil, Sown = o.Sown, Tended = o.Tended, Reaped = o.Reaped, Heart = o.Heart, Rough = o.Rough }; Families[o.Family].Fields.Add(q); }
+                        q ??= new Croft { Soil = soil, Idle = 3 }; q.In = c; q.K = c.Low + c.Strips.Count; c.Strips.Add(q); var (x, y) = (c.Lines[^(3 - half)], c.Lines[^(2 - half)]); if (q.Family >= 0) lacks -= c.Broad * (x.B - x.A + y.B - y.A) / 2 / Croft.Acre;
+                    }
+                }
+                while (c.Strips.Count > 0 && c.Strips[^1].Free) { c.Strips.RemoveAt(c.Strips.Count - 1); c.Lines.RemoveAt(c.Lines.Count - 1); }
+                while (c.Strips.Count > 0 && c.Strips[0].Free) { c.Strips.RemoveAt(0); c.Lines.RemoveAt(0); c.Low++; }
+                if (c.Strips.Count == 0) continue; c.Measure(); Commons.Add(c); Fields.AddRange(c.Strips);
+            }
         }
-        return any;
+        return true;
     }
 
     double AlongTheSlope(Point p, double orElse)
