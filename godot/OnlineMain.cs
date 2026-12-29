@@ -103,7 +103,7 @@ public partial class OnlineMain : Node3D
         _time += delta; _visit.Step(delta);
         if (_visit.Gone is { } why)
         {
-            _wait.Text = _visit.Dropped ? why + " Trying to get back…" : why; _wait.Visible = true; if (_goneAt < 0) { _goneAt = _time; if (_visit.Another && _shots == null) AddAnyway(); }
+            _wait.Text = _visit.Dropped ? why + " Trying to get back…" : why; _wait.Visible = true; Input.MouseMode = Input.MouseModeEnum.Visible; if (_goneAt < 0) { _goneAt = _time; if (_visit.Another && _shots == null) AddAnyway(); }
             // Everything is asked for afresh: much may have happened meanwhile.
             if (_visit.Dropped && _shots == null && _time > _goneAt + 2) { SetProcess(false); GetParent().AddChild(new OnlineMain { Name = "Online again", To = To, Anyway = Anyway }); QueueFree(); return; }
         }
@@ -126,7 +126,9 @@ public partial class OnlineMain : Node3D
         if (_levelled != (_frame, _built.Raised)) { _levelled = (_frame, _built.Raised); Rise.Level(_houses.Grounds().Concat(_built.Grounds()), _frame.Crossings); } Rise.Look(_rig.Goal);
         Everybody((float)delta); _train = Follow(_train, (float)delta, _me.Feet, before, _poseAlong ?? _visit.Stands.Along, _me.Facing); PoseWagons((float)delta); LayOut();
 
-        if (PointerLeads && !Typing && !_building && (_points || _shots == null && _pointerIn && GetWindow().HasFocus()) && GetViewport().GuiGetHoveredControl() == null) _rig.Steer(GetViewport().GetMousePosition().X / GetViewport().GetVisibleRect().Size.X * 2 - 1, (float)delta);
+        // From behind the shoulder the mouse is the view itself, as in any third person game: it is held, and Alt lets it go to press something.
+        var held = PointerLeads && !Typing && !_building && _shots == null && GetWindow().HasFocus() && !Input.IsKeyPressed(Key.Alt) ? Input.MouseModeEnum.Captured : Input.MouseModeEnum.Visible; if (Input.MouseMode != held) Input.MouseMode = held;
+        if (PointerLeads && !Typing && !_building && _points && GetViewport().GuiGetHoveredControl() == null) _rig.Steer(GetViewport().GetMousePosition().X / GetViewport().GetVisibleRect().Size.X * 2 - 1, (float)delta);
         Building((float)delta); _rig.Goal = _me.Shown + new Vector3(0, 1.1f, 0) + Regards(); if (_tour is { } there) _rig.Goal = there; _houses.SetPlayer(_me.Feet);
         double part = Math.Min(_visit.Part, 1); float hour = _frame.Hour + (float)part;
         _crowd.Draw(_frame, part, _time, Mathf.Clamp(_rig.Dist / 90f, 1, 4), -1, _rig.Eye, _visit.SecondsPerHour, _tour ?? _me.Feet, null, _extras);
@@ -172,7 +174,7 @@ public partial class OnlineMain : Node3D
     bool _runOn, _walkHeld;
     /// <summary>With a weapon out the body is turned to the pointer, whatever way the feet go.</summary>
     (Frame?, int) _levelled;
-    float? Aim() => (_visit.Stands.Arm != Arm.None || PointerLeads) && (_shots == null || _points) && !Typing && !_building ? _rig.Shoulder ? Keys.Along(_rig.Cam, GetViewport().GetMousePosition(), _me.Feet) : Keys.Toward(_rig.Cam, GetViewport().GetMousePosition(), _me.Feet) : null;
+    float? Aim() => (_visit.Stands.Arm != Arm.None || PointerLeads) && (_shots == null || _points) && !Typing && !_building ? _rig.Shoulder ? Keys.Along(_rig.Cam, Pointer(GetViewport().GetMousePosition()), _me.Feet) : Keys.Toward(_rig.Cam, GetViewport().GetMousePosition(), _me.Feet) : null;
     /// <summary>
     /// From behind the shoulder the pointer leads, weapon or none: the figure looks along it and the view comes round after it. Not while a
     /// page is open or something holds them where they are.
@@ -180,6 +182,8 @@ public partial class OnlineMain : Node3D
     bool PointerLeads => _rig.Shoulder && _visit.Page == null && !_longOpen && _visit.Stands.Doing == Busy.None && !Rooted && !_atTree && !_visit.Stands.Along.Riding;
     /// <summary>Whether the pointer is over the game's own window, and, for a run without hands, whether it is to lead there as it does for a player.</summary>
     bool _pointerIn = true, _points;
+    /// <summary>Where the pointer counts as being: the middle of the screen while the mouse is held as the view.</summary>
+    Vector2 Pointer(Vector2 at) => Input.MouseMode == Input.MouseModeEnum.Captured ? GetViewport().GetVisibleRect().Size / 2 : at;
 
     const float Saddle = 0.82f; Train? _train; Thing[]? _laid; int _laidOn; readonly Dictionary<int, KitBatch> _gear = new(); readonly List<Train> _heaps = new();
     /// <summary>The beasts, the horse and the cart that go along with somebody. Nothing is made for those who have none.</summary>
@@ -223,8 +227,9 @@ public partial class OnlineMain : Node3D
     public override void _UnhandledInput(InputEvent e)
     {
         if (!_begun || !Typing && BuildInput(e)) return;
-        if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click && _visit.Stands.Arm != Arm.None) { _runOn = false; StrikeAt(click.Position); }
-        else if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } walk && !Rooted && _visit.Gone == null) { if (Keys.Ground(_rig.Cam, walk.Position, _me.Feet.Y) is { } hit && hit.DistanceTo(_me.Feet) < 400) { _me.Sent = hit; _walkHeld = true; _runOn = false; } }
+        if (e is InputEventMouseMotion look && Input.MouseMode == Input.MouseModeEnum.Captured) { _rig.Yaw -= look.Relative.X * 0.004f; _rig.Look(look.Relative.Y * 0.15f); }
+        else if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click && _visit.Stands.Arm != Arm.None) { _runOn = false; StrikeAt(Pointer(click.Position)); }
+        else if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } walk && !Rooted && _visit.Gone == null && Input.MouseMode != Input.MouseModeEnum.Captured) { if (Keys.Ground(_rig.Cam, Pointer(walk.Position), _me.Feet.Y) is { } hit && hit.DistanceTo(_me.Feet) < 400) { _me.Sent = hit; _walkHeld = true; _runOn = false; } }
         else if (e is InputEventMouseMotion drag && (drag.ButtonMask & MouseButtonMask.Middle) != 0) { _rig.Yaw -= drag.Relative.X * 0.006f; _rig.Tilt(drag.Relative.Y * 0.2f); }
         else if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp }) _rig.Zoom(1 / 1.12f);
         else if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelDown }) _rig.Zoom(1.12f);
@@ -242,7 +247,7 @@ public partial class OnlineMain : Node3D
         }
     }
 
-    public override void _ExitTree() => _visit.Dispose();
+    public override void _ExitTree() { Input.MouseMode = Input.MouseModeEnum.Visible; _visit.Dispose(); }
 
     /// <summary>For trying it without hands: waits for another player, takes pictures while both walk, says a word, and leaves.</summary>
     async void RunShots(string dir)

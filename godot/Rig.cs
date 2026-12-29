@@ -90,6 +90,8 @@ public partial class Rig : Node3D
     public Vector4 Bounds = new(-6000, 9500, -15000, 6000);
     /// <summary>The view from behind the shoulder, which the wheel comes down to on foot once the angled view is at its nearest. A trial.</summary>
     public bool Shoulder; float _near;
+    /// <summary>How far down the view from behind the shoulder looks, in degrees: the mouse sets it.</summary>
+    public float ShoulderPitch = 10; public void Look(float by) => ShoulderPitch = Mathf.Clamp(ShoulderPitch + by, 0, 65);
     const float ShoulderBack = 2.8f;
     public void Zoom(float factor)
     {
@@ -129,7 +131,7 @@ public partial class Rig : Node3D
         _target = _target.Lerp(Goal, ease);
         if (!OnFoot) Shoulder = false;
         Dist = Mathf.Lerp(Dist, Shoulder ? ShoulderBack : GoalDist, ease);
-        _pitch = Mathf.Lerp(_pitch, Shoulder ? 10 : Tactical ? 78 : Pitch, ease);
+        _pitch = Mathf.Lerp(_pitch, Shoulder ? ShoulderPitch : Tactical ? 78 : Pitch, ease);
         _near = Mathf.Lerp(_near, Shoulder ? 1 : 0, ease);
         Place();
     }
