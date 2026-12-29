@@ -232,7 +232,7 @@ def armour_limb(kind):
 # ---- things in the hand: the handle lies along +z through the closed fist, long poles stand upright beside it
 def tool(k):
     wob=lambda P: .004*noise(P,7)+.002*noise(P*A(4,4,1),20); H=lambda a,b,r=.022: (lambda P: cap(P,(0,0,a),(.006,.004,b),r,r*1.1)-wob(P)); GR=(BELT(),lambda P: cap(P,(0,0,-.06),(0,0,.07),.027)-.003*np.sin(P[:,2]*160))
-    pole=lambda P: cap(P,(0,-.75,0),(-.28,1.6,0),.024,.022)-.003*noise(P*A(3,1,3),8)
+    pole=lambda P: cap(P,(-.028,-.52,0),(-.28,1.6,0),.024,.022)-.003*noise(P*A(3,1,3),8)
     dn=lambda P,c,u: P-A(*c)
     if k=='spear': L=[(WOOD(),pole),(METAL(),lambda P: smax(.004,smin(.02,ell(P,(-.302,1.78,0),(.070,.20,.022),(0,0,6.8)),cap(P,(-.27,1.52,0),(-.29,1.68,0),.032,.026)),-9+P[:,1]*0)),(BELT(),lambda P: cap(P,(-.258,1.42,0),(-.27,1.52,0),.030)-.004*np.sin(P[:,1]*190))]
     elif k=='fork': L=[(WOOD(),pole),(METAL(),lambda P: np.min([cap(P,(-.42,1.62,0),(-.16,1.60,0),.018),*[chain(P,[(x,1.62,0,.016),(x-.02,1.80,.03,.013),(x-.03,2.0,.02,.004)]) for x in (-.415,-.29,-.165)]],0))]
@@ -251,7 +251,7 @@ def tool(k):
         return Part('tool_shield',(-.02,-.45,-.45),(.27,.45,.45),.0080,420,L,lambda P,N,C,ms,top,v: C*(1-.5*((top==0)&(np.abs(((P[:,2]/.13+.5)%1)-.5)<.03)))[:,None])
     hi=dict(spear=(-.45,-.82,-.12),fork=(-.50,-.82,-.12),staff=(-.45,-.82,-.12),whip=(-.1,-.2,-.1),keys=(-.14,-.36,-.06)).get(k,(-.20,-.42,-.33)); up=dict(spear=(.10,2.05,.12),fork=(.10,2.05,.12),staff=(.10,1.90,.12),whip=(.80,1.36,.12),keys=(.14,.06,.06)).get(k,(.20,.40,1.10))
     return Part('tool_'+k,hi,up,.0075 if k in('spear','fork','staff') else .0055,260,L)
-AT=dict(spear=(-.028,-.30,.085),fork=(-.028,-.30,.085),staff=(-.028,-.30,.085),whip=(-.02,-.30,.06),keys=(0,-.40,.0),shield=(.045,-.13,.02))
+AT=dict(spear=(-.125,-.30,.100),fork=(-.125,-.30,.100),staff=(-.125,-.30,.100),whip=(-.035,-.30,.06),keys=(0,-.40,.0),shield=(.045,-.13,.02))
 # ---- putting them together
 def limbset(sp,woman):                                                  # shared between people, by cloth and cut
     if woman:
@@ -328,7 +328,7 @@ def assemble(out,far):
         for node,(par,piv,pt,mir) in T.items():
             js=['armour_%d/body'%arm,'armour_%d/trim'%arm] if pt=='body' and arm else [n+'/body',n+'/trim'] if pt=='body' else [me+'/head'] if pt=='head' else [lim[pt]]
             N.append((node,par,A(*piv)*c,geo(js,mir,hc if pt=='head' else c*slim if pt=='body' else c)))
-        if sp.get('tool'): N.append(('tool_r','forearm_r',A(*AT.get(sp['tool'],(-.012,-.355,.0)))*c,geo(['tool/'+sp['tool']])))
+        if sp.get('tool'): N.append(('tool_r','forearm_r',A(*AT.get(sp['tool'],(-.012,-.355,.0)))*A(-1,1,1)*c,geo(['tool/'+sp['tool']])))
         if sp.get('shield'): N.append(('tool_l','forearm_l',A(*AT['shield']),geo(['tool/shield'])))
         total.append((me,write(f'{out}/figure_{me}.gltf',N)))
     tiny=(np.zeros((3,3),np.float32),np.tile(A(0,1,0),(3,1)),np.zeros((3,2),np.float32),np.array([[0,1,2]],np.uint32))
