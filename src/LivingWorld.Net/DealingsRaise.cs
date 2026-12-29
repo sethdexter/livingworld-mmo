@@ -39,7 +39,15 @@ sealed partial class Dealings
 
     void Raise(double now)
     {
-        if (!BySite(SiteReach)) return; var left = Left(); if (left.Count == 0) return; if (Lacks(left) is { } lacks) { _word = lacks; return; } Begin(Busy.Raise, now, PieceSeconds);
+        if (!BySite(SiteReach)) return; var left = Left(); if (left.Count == 0) return; if (Lacks(left) is { } lacks) { _word = lacks; return; } _raises = null; Begin(Busy.Raise, now, PieceSeconds);
+    }
+    /// <summary>The day's building on somebody else's house that they are at, piece by piece.</summary>
+    Undertaking? _raises;
+    /// <summary>One of the pieces marked for today on somebody's house stands, and everybody sees it. The next follows for as long as they stay and the day asks more.</summary>
+    void OneOfTheDay(double now)
+    {
+        var t = _raises!; _raises = null; var step = _realm.Work(t, At); _word = step.Say; if (!step.Moved) return; Rebuilt = true;
+        if (_realm.PiecesToday(t) > 0) { _raises = t; _busy = Busy.Raise; _busyUntil = now + PieceSeconds; }
     }
     /// <summary>The next piece goes up. They go on to the one after it by themselves.</summary>
     void OnePiece(double now)

@@ -105,7 +105,15 @@ public readonly record struct Fire(Point At, int Family, float From, float Until
 /// One house as it stands. <paramref name="Standing"/> lists its pieces while it is being built, changed or mended, measured from
 /// the middle of its plot with the front toward +z. It is null for one that is complete: <see cref="Architect.Draw"/> then gives every piece.
 /// </summary>
-public readonly record struct Home(Plot Place, Design Design, Laid[]? Standing, int Version, bool Livable);
+/// <param name="Today">How many of the standing pieces, the last of them, the village's own builders put up today: those go up through the working day.</param>
+/// <param name="Wanted">The pieces a day's building there would put up next, for whoever comes to lend a hand; null where nothing is wanted.</param>
+public readonly record struct Home(Plot Place, Design Design, Laid[]? Standing, int Version, bool Livable, int Today = 0, Laid[]? Wanted = null)
+{
+    /// <summary>The hours of the day between which a day's building goes up, piece after piece.</summary>
+    public const float BuildsFrom = 7, BuildsUntil = 17;
+    /// <summary>How many of today's pieces are not up yet at this hour of the day.</summary>
+    public int StillToGoUp(float hour) => Today <= 0 ? 0 : Today - (int)Math.Clamp((hour - BuildsFrom) / (BuildsUntil - BuildsFrom) * (Today + 1), 0, Today);
+}
 
 /// <summary>Everything visible in the world for one hour, copied out so the simulation can run ahead on another thread.</summary>
 public sealed class Frame

@@ -43,6 +43,16 @@ public static class Keys
         return Rise.Hit(from, way, height);
     }
 
+    /// <summary>
+    /// Which way the pointer's own line runs, as an angle on the map from somebody to a spot twenty metres out along it. For a view from low
+    /// down, where the ground under the pointer may be sky, or lie between the eye and whoever looks.
+    /// </summary>
+    public static float? Along(Camera3D cam, Vector2 mouse, Vector3 feet)
+    {
+        Vector3 from = cam.ProjectRayOrigin(mouse), way = cam.ProjectRayNormal(mouse); var flat = new Vector2(way.X, way.Z); if (flat.LengthSquared() < 0.0001f) return null;
+        flat = flat.Normalized() * 20; return Mathf.Atan2(-(from.Z + flat.Y - feet.Z), from.X + flat.X - feet.X);
+    }
+
     /// <summary>Which way the pointer lies from somebody, as an angle on the map, if it is far enough from them to say.</summary>
     public static float? Toward(Camera3D cam, Vector2 mouse, Vector3 feet)
     {

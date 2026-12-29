@@ -35,6 +35,8 @@ public partial class Player : CharacterBody3D
     public Tool Held;
     /// <summary>Hurt badly enough to limp: slower, and no running. And moving with care behind a raised shield.</summary>
     public bool Wounded, Slow;
+    /// <summary>They have a cart by the shafts and lean into it; with any cart they do not run.</summary>
+    public bool Pulls, Carts;
     /// <summary>With the hood up.</summary>
     public bool Hooded;
     /// <summary>What armour is worn, 0 for none: it shows as its colour over the clothes.</summary>
@@ -328,7 +330,7 @@ public partial class Player : CharacterBody3D
         if (_hold > 0) { _hold--; _pace = Vector3.Zero; Animate(0, Clip.Idle, 0); return; }
         _clock += delta;
         delta = Mathf.Min(delta, 0.25f);        // after a long hitch, walk on from here rather than leap
-        run &= !Wounded && !Slow;
+        run &= !Wounded && !Slow && !Carts;
         float speed = (run ? RunSpeed : WalkSpeed) * (1 + Swifter);
         if (Wounded) speed *= WoundedPace;
         if (Slow) speed = Mathf.Min(speed, GuardSpeed);
@@ -391,7 +393,7 @@ public partial class Player : CharacterBody3D
         if (went < 0.2f * delta && wish.LengthSquared() > 0.01f) _pace *= 0.5f;       // against a wall there is no way to keep
         if (aim is { } faces) _facing = Mathf.LerpAngle(_facing, faces, 1 - Mathf.Exp(-18 * delta));
         else if (going && wish.LengthSquared() > 0.01f) _facing = Mathf.LerpAngle(_facing, Mathf.Atan2(-wish.Z, wish.X), 1 - Mathf.Exp(-14 * delta));
-        Animate(delta, going && Seat <= 0 ? run ? Clip.Run : Wounded ? Clip.Limp : Clip.Walk : Clip.Idle, went);
+        Animate(delta, going && Seat <= 0 ? run ? Clip.Run : Pulls ? Clip.Push : Wounded ? Clip.Limp : Clip.Walk : Clip.Idle, went);
     }
 
     /// <summary>Carries the body's movement on by one frame: the work in hand if there is any, or else standing, walking or running.</summary>
@@ -408,7 +410,7 @@ public partial class Player : CharacterBody3D
         }
         else if (now != _clip && _fade <= 0)
         {
-            bool inStep = (now is Clip.Walk or Clip.Run or Clip.Limp) && (_clip is Clip.Walk or Clip.Run or Clip.Limp);       // a walk breaks into a run without missing a step
+            bool inStep = (now is Clip.Walk or Clip.Run or Clip.Limp or Clip.Push) && (_clip is Clip.Walk or Clip.Run or Clip.Limp or Clip.Push);       // a walk breaks into a run without missing a step
             _was = _clip; _wasPhase = _phase; _fade = 1;
             _clip = now;
             if (!inStep) _phase = 0;
@@ -420,6 +422,7 @@ public partial class Player : CharacterBody3D
             Clip.Walk => (_phase + went / Crowd.WalkStride) % 1,        // the legs keep step with the ground
             Clip.Run => (_phase + went / Crowd.RunStride) % 1,
             Clip.Limp => (_phase + went / (Crowd.WalkStride * 0.8f)) % 1,
+            Clip.Push => (_phase + went / (Crowd.WalkStride * 0.7f)) % 1,        // short steps, leaning into the shafts
             Clip.Climb => (_phase + went / ClimbStride + 1) % 1,        // hand over hand with the rungs, and back the same way coming down
             Clip.Idle => (_phase + delta / _moves.Length(Clip.Idle)) % 1,
             _ => _workPhase,
