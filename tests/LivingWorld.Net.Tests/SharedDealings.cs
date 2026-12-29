@@ -64,6 +64,30 @@ public class SharedDealings
     }
 
     [Fact]
+    public void ADaysPiecesAreMadeAndSetFromAnySideOfTheHouse()
+    {
+        for (int seed = 1; seed <= 6; seed++)
+        {
+            var t = new Two(2, seed); var r = t.Realm; var d = t.A;
+            foreach (var s in r.Places.Where(p => p.Living))
+            {
+                if (r.Board(s.Id).FirstOrDefault(j => j.Kind == TaskKind.Build && j.Target < 0 && j.Client >= 0 && r.Families[j.Client].Home is { Complete: false } h && h.Quota().Count >= 2) is not { } job) continue;
+                var house = r.Families[job.Client].Home!; int stood = house.Standing().Count;
+                d.At = house.Pitch.Middle; t.Do(d, "setpiece"); Assert.Contains("Take the work", d.Word()); var task = r.TakeJob(d.Me, job)!; int marked = r.PiecesToday(task);
+                // Beside the place that is marked and looking away from the door, where no door can be meant.
+                for (int i = 1; i <= marked; i++)
+                {
+                    d.At = r.PieceSpot(task)!.Value; d.Facing = house.Pitch.Place.Facing + Math.PI; d.Me.Take(Ware.Plank, 20); t.Do(d, "close");
+                    t.Do(d, "setpiece"); t.Wait(d, 3); Assert.True(task.Made); Assert.StartsWith("F  set the piece", d.Stands().Prompt); Assert.Equal(stood + i - 1, house.Standing().Count);
+                    t.Do(d, "setpiece"); Assert.Equal(stood + i, house.Standing().Count);
+                }
+                return;
+            }
+        }
+        Assert.Fail("no house going up that wanted a day's building, in six lands");
+    }
+
+    [Fact]
     public void WhoeverKeepsAStallCanBeSpokenToThereAndNobodyIsOnceTheyHaveGone()
     {
         var t = new Two(); int spoke = 0;

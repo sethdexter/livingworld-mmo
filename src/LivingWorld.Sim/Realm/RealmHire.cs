@@ -1,7 +1,7 @@
 namespace LivingWorld.Sim;
 
 /// <summary>What one family pays somebody from another to do.</summary>
-public enum Chore : byte { Plough, Harvest, Firewood, Nurse, Craft, Weed, Herd }
+public enum Chore : byte { Plough, Harvest, Firewood, Nurse, Craft, Weed, Herd, Build }
 
 /// <summary>
 /// Work for others by the day, agreed in the morning before anybody sets to their own. A family with more to do than hands, and coin to spare, asks whoever wants least for it.
@@ -10,13 +10,15 @@ public enum Chore : byte { Plough, Harvest, Firewood, Nurse, Craft, Weed, Herd }
 public sealed partial class Realm
 {
     readonly record struct Need(Family F, Chore What, double Worth, Croft? Strip, Soul? Sick, Job Trade = Job.None, Holding? By = null);
-    public int Hired => HiredFor.Sum() + HiredToWeed;
+    public int Hired => HiredFor.Sum() + HiredToWeed + HiredToBuild;
     /// <summary>Days of hired work so far, by kind.</summary>
     public readonly int[] HiredFor = new int[5];
     /// <summary>Days somebody of the land was out with a played person's beasts for pay, since the beginning.</summary>
     public int HiredToHerd;
     /// <summary>Those hired to weed and scare the crows. They are counted by themselves, because older saves know only the five kinds above.</summary>
     public int HiredToWeed;
+    /// <summary>Those hired to build on another household's house, counted by themselves for the same reason.</summary>
+    public int HiredToBuild;
 
     void HireOut()
     {
@@ -31,14 +33,14 @@ public sealed partial class Realm
             var own = new Dictionary<int, double>(); foreach (var n in needs) if (n.Strip != null && n.By == null) own[n.F.Id] = n.Worth;
             // Nobody leaves their own corn standing for somebody else's unless it pays better.
             var idle = Able(s).Where(p => p.Calling != Job.Guard && p.Taken != Day && !KeepsFor(p.Id)).Select(p => (P: p, Ask: Math.Max(Asks(p), own.GetValueOrDefault(p.Family)))).OrderBy(x => x.Ask).ToList();
-            foreach (var need in needs.OrderByDescending(n => n.Worth))
+            foreach (var need in needs.OrderBy(n => n.What == Chore.Build).ThenByDescending(n => n.Worth))      // corn, wood and the sick first: a house can wait
             {
                 int i = -1; double best = double.MaxValue;
                 for (int k = 0; k < idle.Count; k++) if (idle[k].P is var who && who.Family != need.F.Id && (need.By == null || !Shuns(Families[who.Family], need.By.Keeper)) && (need.By != null && PersonOf(need.By.Keeper) is { } boss ? FeelingAbout(who, boss.Id) : Feels(Families[who.Family], need.F)) is var feels && feels > -Friend && idle[k].Ask / Trusted(who, need) * (1 - 0.3 * feels) is var dear && dear < best) { best = dear; i = k; }
                 if (i < 0) continue; var (p, ask) = idle[i];
                 // They meet somewhere between what the one wants and what it is worth to the other.
                 long pay = (long)Math.Ceiling(ask + 0.25 * Math.Max(0, need.Worth - ask)); if (need.Worth < ask || need.F.Coins < pay) continue;
-                if (!Serve(p, need, s)) continue; idle.RemoveAt(i); if (need.What == Chore.Weed) HiredToWeed++; else if (need.What == Chore.Herd) HiredToHerd++; else HiredFor[(int)need.What]++; if (need.By != null) { need.By.Came++; Know(need.By.Keeper, p.Family); }
+                if (!Serve(p, need, s)) continue; idle.RemoveAt(i); if (need.What == Chore.Weed) HiredToWeed++; else if (need.What == Chore.Herd) HiredToHerd++; else if (need.What == Chore.Build) HiredToBuild++; else HiredFor[(int)need.What]++; if (need.By != null) { need.By.Came++; Know(need.By.Keeper, p.Family); }
                 var home = Families[p.Family]; need.F.Coins -= pay; home.Coins += pay; home.Took += pay; p.Hire += 0.02 * pay; p.Asked += 0.02f; p.For = p.LastFor = need.F.Id; p.Taken = Day; if (p.Asked < 0.05f || p.Known == need.What && p.Asked < 0.1f) (p.Known, p.KnownTrade) = (need.What, need.Trade);
             }
             if (benches) HandsCome(s, idle);
@@ -49,7 +51,7 @@ public sealed partial class Realm
     /// How much a day of theirs is worth beside anybody else's: by how good they are at it, by how often people have seen them do it
     /// lately, and more to a family they have already worked for. This is what makes a day's favour into somebody's living.
     /// </summary>
-    static double Trusted(Soul p, Need need) => p.SkillAt(need.What switch { Chore.Firewood => Job.Woodcutter, Chore.Nurse => Job.Healer, Chore.Craft => need.Trade, _ => Job.Farmer })
+    static double Trusted(Soul p, Need need) => p.SkillAt(need.What switch { Chore.Firewood => Job.Woodcutter, Chore.Nurse => Job.Healer, Chore.Build => Job.Builder, Chore.Craft => need.Trade, _ => Job.Farmer })
         * (1 + (p.Known == need.What && p.KnownTrade == need.Trade ? Math.Min(0.6, 3 * p.Asked) : 0)) * (p.LastFor == need.F.Id ? 1.25 : 1);
 
     void Wants(Family f, Settlement s, List<Need> into)
@@ -81,6 +83,8 @@ public sealed partial class Realm
             double worth = 0; foreach (var (w, k) in c.Makes) worth += k * m.Price[(int)w]; foreach (var (w, k) in c.Takes) worth -= k * m.Price[(int)w];
             into.Add(new(f, Chore.Craft, worth * 0.6 * Math.Min(1, lack / n), null, null, trade)); break;
         }
+        // A house going up with its timber by it: the same day's building, at the same pay, as a played person is offered, unless one of them has given their word on it.
+        if (f.Home is { Complete: false, Planks: > 0 } && f.Coins > m.Plain * Eats(f) * 20 && !_tasks.Exists(t => t.State == JobState.Open && t.Job is { Kind: TaskKind.Build, Target: < 0 } j && j.Client == f.Id)) into.Add(new(f, Chore.Build, m.Price[(int)Ware.Building] * 0.9, null, null));
         // Somebody lies sick and everybody else is out at work.
         foreach (int i in f.Members) if (Souls[i] is { Sick: true } p) { if (!f.Members.Exists(k => k != i && Souls[k].Grown(Day) && Souls[k].AtHome && !Souls[k].Sick)) into.Add(new(f, Chore.Nurse, m.DaysPay * (0.3 + 0.7 * (1 - p.Health)) * Math.Min(2, f.Coins / (Comfort * m.DaysPay)), null, p)); break; }
     }
@@ -119,6 +123,9 @@ public sealed partial class Realm
             case Chore.Firewood:
                 float had = home.Stock[(int)Ware.Log]; if (!Fell(p, home, s, 6)) { p.Doing = Doing.Rest; p.AtHome = true; return false; }
                 float got = home.Stock[(int)Ware.Log] - had; home.Stock[(int)Ware.Log] = had; f.Stock[(int)Ware.Log] += got; return true;
+            case Chore.Build:
+                if (f.Home is not { Complete: false } house || house.Build(Hand(p, home, Job.Builder, false), Roofed(f), Day) < 0.05) { p.Doing = Doing.Rest; p.AtHome = true; return false; }
+                s.Market.WorkedToday++; p.Doing = Doing.Build; p.Acting = Job.Builder; p.At = house.Pitch.On(3 * (Own(p.Id, Day, 4) - 0.5), Pitch.Front + 1); Learn(p, Job.Builder); return true;
             case Chore.Craft: if (Toil(p, f, s, need.Trade)) return true; p.Doing = Doing.Rest; p.AtHome = true; return false;
             default:
                 need.Sick!.Health = Math.Min(1, need.Sick.Health + 0.06); if (_rng.Chance(0.12)) need.Sick.Sick = false;
@@ -127,7 +134,7 @@ public sealed partial class Realm
     }
 
     /// <summary>What people call somebody who lives by the day, or null if they do not.</summary>
-    public string? Byname(Soul p) => p.Asked < 0.12f || p.Calling is not (Job.None or Job.Forager) && p.Asked < 0.35f ? null : p.Known switch { Chore.Plough => "ploughman", Chore.Harvest => "harvest hand", Chore.Firewood => "wood carrier", Chore.Nurse => "nurse", Chore.Weed => "field hand", Chore.Herd => "herder", _ => (Callings.Of(p.KnownTrade)?.Name ?? "workshop") + "'s hand" };
+    public string? Byname(Soul p) => p.Asked < 0.12f || p.Calling is not (Job.None or Job.Forager) && p.Asked < 0.35f ? null : p.Known switch { Chore.Plough => "ploughman", Chore.Harvest => "harvest hand", Chore.Firewood => "wood carrier", Chore.Nurse => "nurse", Chore.Weed => "field hand", Chore.Herd => "herder", Chore.Build => "builder's hand", _ => (Callings.Of(p.KnownTrade)?.Name ?? "workshop") + "'s hand" };
 
     // ---- market days ----
 
