@@ -38,13 +38,54 @@ public sealed class Rooms
             return _company = all.ToArray();
         }
     }
+    /// <summary>What there is to do things at on the ground floor: each bench, vat, rack, shelf and heap, and every barrel, sack, crate and cupboard, with how somebody at it is seen.</summary>
+    public (Stand At, Pose Pose)[] Stops = Array.Empty<(Stand, Pose)>();
+    /// <summary>Every patch of the ground floor a body can pass over, and the inner walls that stand between them.</summary>
+    (float X, float Z)[] _walk = Array.Empty<(float, float)>(); (float X, float Z, bool Along)[] _inner = Array.Empty<(float, float, bool)>(); int[][]? _next;
+    bool Walled(float ax, float az, float bx, float bz)
+    {
+        foreach (var (x, z, along) in _inner)
+        {
+            // An inner wall two metres long, along x or along z.
+            float a = along ? az - z : ax - x, b = along ? bz - z : bx - x; if (a * b > 0 || a == b) continue;
+            float at = along ? ax + (bx - ax) * a / (a - b) - x : az + (bz - az) * a / (a - b) - z; if (Math.Abs(at) < 1.1f) return true;
+        }
+        return false;
+    }
+    static double Off(float ax, float az, float bx, float bz) => Math.Sqrt((ax - bx) * (ax - bx) + (az - bz) * (az - bz));
+    bool Passes(float ax, float az, float bx, float bz)
+    {
+        if (Walled(ax, az, bx, bz)) return false; int n = (int)Math.Ceiling(Off(ax, az, bx, bz) / 0.2);
+        for (int k = 1; k < n; k++) { float x = ax + (bx - ax) * k / n, z = az + (bz - az) * k / n; if (!Array.Exists(_walk, w => Math.Abs(w.X - x) < 0.3f && Math.Abs(w.Z - z) < 0.3f)) return false; }
+        return true;
+    }
+    int Nearest(float x, float z) { int best = -1; double least = 1.6; for (int i = 0; i < _walk.Length; i++) if (Off(_walk[i].X, _walk[i].Z, x, z) is var d && d < least && !Walled(_walk[i].X, _walk[i].Z, x, z)) { least = d; best = i; } return best; }
+    /// <summary>A free patch beside something on the floor, from which it can be reached, facing it. Null if there is no getting at it.</summary>
+    public Stand? Beside(float x, float z)
+    {
+        Stand? best = null; double least = 1.15; foreach (var w in _walk) if (Off(w.X, w.Z, x, z) is var d && d > 0.45 && d < least && !Walled(w.X, w.Z, x, z)) { least = d; best = new Stand(w.X, 0, w.Z, (float)(Math.Atan2(x - w.X, z - w.Z) * 180 / Math.PI)); } return best;
+    }
+    /// <summary>The way across the floor from one place to another, round the furniture and through the inner doors: the turns on it, without either end. Null if there is none.</summary>
+    public List<(float X, float Z)>? Across(Stand from, Stand to)
+    {
+        int a = Nearest(from.X, from.Z), b = Nearest(to.X, to.Z); if (a < 0 || b < 0) return null;
+        var next = _next ??= Enumerable.Range(0, _walk.Length).Select(i => Enumerable.Range(0, _walk.Length).Where(k => k != i && Math.Abs(_walk[k].X - _walk[i].X) < 0.6f && Math.Abs(_walk[k].Z - _walk[i].Z) < 0.6f && Passes(_walk[i].X, _walk[i].Z, _walk[k].X, _walk[k].Z)).ToArray()).ToArray();
+        var came = new int[_walk.Length]; Array.Fill(came, -1); came[b] = b; var queue = new Queue<int>(); queue.Enqueue(b);
+        while (queue.Count > 0 && came[a] < 0) { int c = queue.Dequeue(); foreach (int k in next[c]) if (came[k] < 0) { came[k] = c; queue.Enqueue(k); } }
+        if (came[a] < 0) return null; var way = new List<(float X, float Z)>(); for (int c = a; ; c = came[c]) { way.Add(_walk[c]); if (c == b) break; }
+        // Straight on past every turn that need not be made.
+        for (int i = 0; i + 2 < way.Count; i++) while (i + 2 < way.Count && Passes(way[i].X, way[i].Z, way[i + 2].X, way[i + 2].Z)) way.RemoveAt(i + 1);
+        return way;
+    }
+    /// <summary>A place on the map as a stand here: the other way round from <see cref="On"/>.</summary>
+    public static Stand Here(in Plot plot, Point p, double facing) { double sin = Math.Sin(plot.Facing), cos = Math.Cos(plot.Facing), dx = p.X - plot.At.X, dy = p.Y - plot.At.Y; return new((float)(-dx * sin + dy * cos), 0, (float)(dx * cos + dy * sin), (float)((facing - plot.Facing) * 180 / Math.PI)); }
     /// <summary>The middles of the two-metre squares of ground floor, and whether a spot is on one of them: under this roof.</summary>
     public (float X, float Z)[] Cells = Array.Empty<(float, float)>();
     public bool Covers(float x, float z) { foreach (var c in Cells) if (Math.Abs(x - c.X) <= 1.05 && Math.Abs(z - c.Z) <= 1.05) return true; return false; }
     /// <summary>A place on the map as this building measures it, standing on <paramref name="plot"/>: the other way round from <see cref="On"/>.</summary>
     public bool Covers(in Plot plot, Point p) { double sin = Math.Sin(plot.Facing), cos = Math.Cos(plot.Facing), dx = p.X - plot.At.X, dy = p.Y - plot.At.Y; return Covers((float)(-dx * sin + dy * cos), (float)(dx * cos + dy * sin)); }
 
-    static readonly Dictionary<string, (string Use, Stand At)[]> Uses = new();
+    static readonly Dictionary<string, (string Use, Stand At, string Clip)[]> Uses = new();
     static readonly Dictionary<string, (Laid[] Pieces, int Shell)> Plans = new();
     static readonly ConcurrentDictionary<string, Rooms?> Known = new();
 
@@ -59,7 +100,7 @@ public sealed class Rooms
         using var file = typeof(Rooms).Assembly.GetManifestResourceStream("kit.json") ?? throw new InvalidOperationException("The art kit's kit.json is not built into the rules library.");
         using var doc = JsonDocument.Parse(file); var top = doc.RootElement;
         foreach (var p in top.GetProperty("use_spots").EnumerateObject())
-            Uses[p.Name] = p.Value.EnumerateArray().Select(u => { var at = u.GetProperty("pos"); return (u.GetProperty("use").GetString() ?? "", new Stand(at[0].GetSingle(), at[1].GetSingle(), at[2].GetSingle(), u.TryGetProperty("face", out var f) ? f.GetSingle() : 0)); }).ToArray();
+            Uses[p.Name] = p.Value.EnumerateArray().Select(u => { var at = u.GetProperty("pos"); return (u.GetProperty("use").GetString() ?? "", new Stand(at[0].GetSingle(), at[1].GetSingle(), at[2].GetSingle(), u.TryGetProperty("face", out var f) ? f.GetSingle() : 0), u.TryGetProperty("clip", out var clip) ? clip.GetString() ?? "" : ""); }).ToArray();
         // Only what people put up together and go into: a house of their own they draw themselves (Architect).
         foreach (var p in top.GetProperty("plans").EnumerateObject())
         {
@@ -77,6 +118,7 @@ public sealed class Rooms
         if (!Plans.TryGetValue(name, out var p)) return null; var rooms = Of(p.Pieces, p.Shell); if (!Shift.TryGetValue(name, out var by)) return rooms;
         Stand Move(Stand s) => s with { X = s.X + by.X, Z = s.Z + by.Z };
         rooms.Beds = rooms.Beds.Select(Move).ToArray(); rooms.Seats = rooms.Seats.Select(Move).ToArray(); rooms.Floor = rooms.Floor.Select(Move).ToArray(); rooms.Bar = rooms.Bar.Select(Move).ToArray(); rooms.Cells = rooms.Cells.Select(c => (c.X + by.X, c.Z + by.Z)).ToArray();
+        rooms.Stops = rooms.Stops.Select(s => (Move(s.At), s.Pose)).ToArray(); rooms._walk = rooms._walk.Select(c => (c.X + by.X, c.Z + by.Z)).ToArray(); rooms._inner = rooms._inner.Select(c => (c.X + by.X, c.Z + by.Z, c.Along)).ToArray();
         if (rooms.Cook is { } c) rooms.Cook = Move(c); if (rooms.Work is { } w) rooms.Work = Move(w); return rooms;
     });
 
@@ -93,7 +135,7 @@ public sealed class Rooms
     /// <summary>The rooms of a building from its pieces. From <paramref name="shell"/> on they are its furniture.</summary>
     public static Rooms Of(IReadOnlyList<Laid> pieces, int shell)
     {
-        var rooms = new Rooms(); var beds = new List<Stand>(); var seats = new List<Stand>(); var bar = new List<Stand>(); var keep = new List<(float X, float Z)>(); Stand? warm = null;
+        var rooms = new Rooms(); var beds = new List<Stand>(); var seats = new List<Stand>(); var bar = new List<Stand>(); var keep = new List<(float X, float Z)>(); Stand? warm = null; var stops = new List<(Stand, Pose)>(); var held = new List<(float X, float Z)>();
         static bool Ground(in Laid p) => p.Y < 1;
         var tables = pieces.Where(p => p.Piece == "table").ToList(); var doors = pieces.Where(p => p.Piece.Contains("_door") && (p.Piece.StartsWith("wall_") || p.Piece.StartsWith("partition_"))).ToList();
         // As a door sees a spot on its own storey: its +z is out of doors. An inner door has a room on either side.
@@ -112,8 +154,10 @@ public sealed class Rooms
             var p = pieces[i]; bool thing = i >= shell; if (!thing && !p.Piece.StartsWith("fireplace") && !p.Piece.StartsWith("stairs") && !p.Piece.StartsWith("ladder")) continue;
             if (thing && InDoorway(p.X, p.Y, p.Z, 0.95f, false)) continue;       // the view leaves out what would stand in a doorway (Kit.InDoorway)
             if (Ground(p)) foreach (var (x, z) in Bulk(p.Piece)) { var q = At(p, new Stand(x, 0, z, 0)); keep.Add((q.X, q.Z)); }
+            if (Ground(p) && thing && p.Piece is ("barrel" or "crate" or "sack" or "back_bar" or "meat_rack")) held.Add((p.X, p.Z));
             if (!Uses.TryGetValue(p.Piece, out var uses)) continue;
-            foreach (var (use, at) in uses)
+            if (Ground(p) && thing) foreach (var (use, at, clip) in uses) if (use is "work" or "open" or "take" or "tend") { stops.Add((At(p, at), use != "work" ? Pose.Reaches : clip switch { "hammer" => Pose.Hammers, "saw" => Pose.Saws, "chop" => Pose.Chops, "fork" => Pose.Tends, "serve" => Pose.Serves, "knead" => Pose.Kneads, _ => Pose.Reaches })); break; }
+            foreach (var (use, at, _) in uses)
                 switch (use)
                 {
                     case "sleep": if (p.Piece == "bed") { beds.Add(At(p, at, -0.22f)); beds.Add(At(p, at, 0.22f)); } else beds.Add(At(p, at)); break;
@@ -132,17 +176,20 @@ public sealed class Rooms
         // shortcut: the outermost patches are a quarter of a metre from the wall, so a shoulder can touch it; small houses have no floor to spare for more.
         var focus = rooms.Cook ?? warm ?? (tables.Where(t => Ground(t)).Cast<Laid?>().FirstOrDefault() is { } altar ? new Stand(altar.X, 0, altar.Z, 0) : default);
         static double Far(float x, float z, float ox, float oz) => Math.Sqrt((x - ox) * (x - ox) + (z - oz) * (z - oz));
+        var walk = new List<(float, float)>(); rooms._inner = pieces.Where(p => p.Piece.StartsWith("partition_") && !p.Piece.Contains("_door") && Math.Abs(p.Y) < 0.5).Select(p => (p.X, p.Z, (p.Turn % 180 + 180) % 180 is < 45 or > 135)).ToArray();
         var floor = new List<Stand>(); rooms.Cells = pieces.Where(p => p.Piece.StartsWith("floor_") && Math.Abs(p.Y) < 0.5).Select(p => (p.X, p.Z)).Distinct().ToArray();
         foreach (var (cx, cz) in rooms.Cells)
             for (int a = 0; a < 4; a++)
                 for (int b = 0; b < 4; b++)
                 {
                     float x = cx - 0.75f + a * 0.5f, z = cz - 0.75f + b * 0.5f;
+                    if (!keep.Exists(k => Far(x, z, k.X, k.Z) < 0.42)) walk.Add((x, z));
                     if (InDoorway(x, 0, z, 1.3f, true) || keep.Exists(k => Far(x, z, k.X, k.Z) < 0.56) || seats.Exists(s => s.Y < 1 && Far(x, z, s.X, s.Z) < 0.5)) continue;
                     if (rooms.Cook is { } cook && Far(x, z, cook.X, cook.Z) < 0.5 || rooms.Work is { } work && Far(x, z, work.X, work.Z) < 0.5) continue;
                     floor.Add(new Stand(x, 0, z, (float)(Math.Atan2(focus.X - x, focus.Z - z) * 180 / Math.PI)));
                 }
         rooms.Beds = beds.ToArray(); rooms.Bar = bar.ToArray(); rooms.Seats = seats.ToArray(); rooms.Floor = floor.OrderBy(s => Far(s.X, s.Z, focus.X, focus.Z)).ToArray();
+        rooms._walk = walk.ToArray(); foreach (var (x, z) in held) if (rooms.Beside(x, z) is { } by) stops.Add((by, Pose.Reaches)); rooms.Stops = stops.ToArray();
         return rooms;
     }
 

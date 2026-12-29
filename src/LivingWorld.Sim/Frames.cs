@@ -4,9 +4,10 @@ public enum Look { Commoner, Child, Guard, Carter, Troll, TrollWarrior }
 
 /// <summary>
 /// What somebody is doing where they are, for how they are to be drawn while they stay there. None: they stand, or work if <see cref="Walker.Works"/> says so.
+/// Reaches: they have their hands in a chest, a barrel or a heap of goods. Hammers to Serves: at one particular bench or counter, whatever their own trade is seen to do.
 /// Sits, Eats and Talks are done on the ground or standing, as out of doors. Whoever has a bench under them is Seated, Dines or Chats instead, and Drinks with a mug in hand.
 /// </summary>
-public enum Pose : byte { None, Sits, Cooks, Eats, Sleeps, Talks, Warms, Plays, Tends, Drinks, Seated, Dines, Chats }
+public enum Pose : byte { None, Sits, Cooks, Eats, Sleeps, Talks, Warms, Plays, Tends, Drinks, Seated, Dines, Chats, Reaches, Hammers, Saws, Chops, Kneads, Serves }
 
 /// <summary>
 /// Somebody's own place under a roof from a part of the hour on: where it is on the map, how high its floor or bed lies, which way they face there,
@@ -16,7 +17,13 @@ public readonly record struct Nook(float From, Point At, float Up, float Facing,
 
 /// <summary>One person's movement through one hour. Holds everything a client needs to draw them and nothing more.</summary>
 /// <summary>What somebody takes up where they stand, from a part of the hour on.</summary>
-public readonly record struct Stance(float From, Pose Pose);
+public readonly record struct Stance(float From, Pose Pose, bool Works = false);
+
+public enum Going : byte { Stays, Strolls, Runs, Creeps }
+/// <summary>One leg of somebody's round about the place their errand put them, or a stop on it, between two parts of the hour.</summary>
+public readonly record struct Round(float From, float Until, Point A, Point B, float Facing, Going Going, Pose Pose = Pose.None);
+/// <summary>A child is off, at a part of the hour, from behind somebody it crept up on.</summary>
+public readonly record struct Prank(float At, int Child, int On);
 
 public struct Walker
 {
@@ -42,7 +49,32 @@ public struct Walker
     public List<Stance>? Stances;           // every change of pose within the hour, in order; null when there is none
 
     /// <summary>Their pose at a given part of the hour: what they were at when it began, until the last change before then. On the way they walk, whatever this says.</summary>
-    public readonly Pose PoseAt(double t) { var pose = PoseBefore; if (Stances != null) foreach (var s in Stances) { if (s.From > t) break; pose = s.Pose; } return pose; }
+    public readonly Pose PoseAt(double t) { if (RoundAt(t) is { } round && round.Pose != Pose.None) return round.Pose; var pose = PoseBefore; if (Stances != null) foreach (var s in Stances) { if (s.From > t) break; pose = s.Pose; } return pose; }
+    /// <summary>Whether they are at their work at a given part of the hour, wherever they stand then.</summary>
+    public readonly bool WorksAt(double t) { if (RoundAt(t) is { } round && round.Pose != Pose.None) return false; bool works = WorksBefore; if (Stances != null) foreach (var s in Stances) { if (s.From > t) break; works = s.Works; } return works; }
+    public List<Round>? Rounds;             // how they go to and fro about where they stand, in order; null when they keep still
+
+    /// <summary>The leg of their round they are on, if they are on one.</summary>
+    public readonly Round? RoundAt(double t) { if (Rounds != null) foreach (var r in Rounds) if (t < r.Until) return t >= r.From - 1e-5 ? r : null; return null; }
+    /// <summary>
+    /// They stop where they are for a part of the hour, because somebody has stepped up to them. After that they finish the step they were on
+    /// and go back to their own place, and stay there until their next errand.
+    /// </summary>
+    public readonly void Waits(double t, double part, double perMetre)
+    {
+        if (Nooks != null && !At(t, out _, out _, out _))
+        {
+            // Under a roof they leave out what they would have gone to in that time, and the steps on the way to it, and go on to the next thing.
+            int k = Nooks.FindIndex(n => n.From > t); if (k < 0) return; while (k < Nooks.Count - 1 && (Nooks[k].From <= t + part || k > 0 && Nooks[k] is { Pose: Pose.None, Works: false } && Nooks[k - 1].From <= t)) Nooks.RemoveAt(k); return;
+        }
+        if (Rounds == null) return; int i = Rounds.FindIndex(r => t < r.Until); if (i < 0 || t < Rounds[i].From) return; var now = Rounds[i]; if (now.Going == Going.Stays && now.Until >= t + part) return;
+        // The stretch of standing they are in: rounds that follow on one another. Its last stop is their own place.
+        int last = i; while (last + 1 < Rounds.Count && Rounds[last + 1].From - Rounds[last].Until < 1e-6f) last++; var home = Rounds[last].B; double end = Rounds[last].Until;
+        var here = Map.Between(now.A, now.B, now.Going == Going.Stays ? 0 : (t - now.From) / Math.Max(1e-9, now.Until - now.From)); var to = now.Going == Going.Stays && i < last ? Rounds[i + 1].B : now.B;
+        double go = t + part, at = go + Map.Distance(here, to) * perMetre, back = at + Map.Distance(to, home) * perMetre; if (back > end) return;      // they are due elsewhere, and do not stop
+        Rounds.RemoveRange(i, last - i + 1); int n = i; var legs = Rounds; float looks = now.Facing; void Leg(double a, double b, Point p, Point q, Going how) { if (b > a) legs.Insert(n++, new((float)a, (float)b, p, q, how == Going.Stays ? looks : (float)Math.Atan2(q.Y - p.Y, q.X - p.X), how)); }
+        Leg(t, go, here, here, Going.Stays); Leg(go, at, here, to, Going.Strolls); Leg(at, back, to, home, Going.Strolls); Leg(back, end, home, home, Going.Stays);
+    }
     public List<Nook>? Nooks;               // every place they take under a roof within the hour, in order; null for whoever is never out of sight, or under no roof anybody knows
 
     /// <summary>
@@ -65,6 +97,7 @@ public struct Walker
     public readonly bool At(double t, out Point at, out double facing, out bool moving)
     {
         facing = Facing; moving = false;
+        if (t < FallsAt && RoundAt(t) is { } round) { at = Map.Between(round.A, round.B, Math.Clamp((t - round.From) / Math.Max(1e-9, round.Until - round.From), 0, 1)); facing = round.Facing; moving = round.Going != Going.Stays; return true; }
         if (Path == null || t >= Stop) { at = To; return !(HiddenAfter && t >= Stop || Path == null && HiddenAfter); }
         if (t <= Start) { at = From; return !HiddenBefore; }
         double d = Gone(t, out var halt) - Behind;
@@ -165,6 +198,8 @@ public sealed class Frame
     public Bed[] Beds = Array.Empty<Bed>();
     /// <summary>Fights in this hour. Whoever is in one has <see cref="Walker.Fights"/> set.</summary>
     public Fight[] Fights = Array.Empty<Fight>();
+    /// <summary>Whom children creep up on in this hour, and when they are off again.</summary>
+    public Prank[] Pranks = Array.Empty<Prank>();
     /// <summary>Fires burning out of doors in this hour. Whoever sits by one is a walker like any other, standing still and turned to it.</summary>
     public Fire[] Fires = Array.Empty<Fire>();
     /// <summary>The houses, by their number in <see cref="Homes"/>, whose hearth is lit in this hour: somebody cooks, or they keep warm.</summary>

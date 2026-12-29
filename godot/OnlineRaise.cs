@@ -66,7 +66,13 @@ public partial class OnlineMain
             if (_frame!.Homes.Where(h => h.Wanted is { Length: > 0 }).OrderBy(h => Map.Distance(h.Place.At, MyPoint)).Cast<LivingWorld.Sim.Home?>().FirstOrDefault() is { } site)
             { var p = site.Wanted![0]; double sin = Math.Sin(site.Place.Facing), cos = Math.Cos(site.Place.Facing); _me.Sent = Main.V(new Point(site.Place.At.X - p.X * sin + p.Z * cos, site.Place.At.Y + p.X * cos + p.Z * sin)); }
             await Till(() => _visit.Stands.Prompt.StartsWith("F  set"), 15); _me.Sent = null; if (n == 0) { await wait(0.5); await snap("3-carried-to-its-place"); }
-            GD.PrintErr($"builds: piece {n}: after making '{at}', told '{_told.LastOrDefault()}', now '{_visit.Stands.Prompt}'"); _visit.Do("use"); await wait(0.6);
+            GD.PrintErr($"builds: piece {n}: after making '{at}', told '{_told.LastOrDefault()}', now '{_visit.Stands.Prompt}'");
+            // The hand clicks on the marked piece, as a player does.
+            if (_frame!.Homes.Where(h => h.Wanted is { Length: > 0 }).OrderBy(h => Map.Distance(h.Place.At, MyPoint)).Cast<LivingWorld.Sim.Home?>().FirstOrDefault() is { } mine)
+            {
+                var w = mine.Wanted![0]; SetBuilding(true); await wait(0.3); var eye = _rig.Cam.GlobalPosition; var on = new Pitch(mine.Place, 0, 0, 0).On(w.X, w.Z); PointAt(eye, (Rise.Up(Main.V(on, Built.HeightOf(0) + w.Y + 1)) - eye).Normalized());
+                await wait(0.4); GD.PrintErr($"builds: pointing at {w.Piece} {Map.Distance(on, MyPoint):0.0} m off and {w.Y} up, on the site {_onSite != null}, the grid says '{_built.Problem}'"); if (n == 0) await snap("3b-the-hand-on-it"); PutPiece(); await wait(0.8); GD.PrintErr($"builds: clicked, told '{_told.LastOrDefault()}'"); if (n == 0) await snap("3c-it-stands"); SetBuilding(false);
+            }
         }
         await wait(1.5); await snap("4-the-days-work-stands");
         GD.PrintErr($"builds: at work '{at}', then '{_visit.Stands.Prompt}', told '{string.Join(" / ", _told)}', purse '{_visit.Stands.Purse}'; {Sites()}");

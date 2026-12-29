@@ -423,7 +423,7 @@ public partial class Built : Node3D
 
     void ShowGhost()
     {
-        if (!Building || Whole || Aimed is not { } aim)
+        if (!Building || Whole || Aside || Aimed is not { } aim)
         {
             if (_ghost.VisibleInstanceCount != 0) _ghost.VisibleInstanceCount = 0;
             return;
