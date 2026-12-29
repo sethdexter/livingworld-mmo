@@ -20,7 +20,7 @@ public sealed partial class Realm
 
     void HireOut()
     {
-        foreach (var f in Families) f.Took = 0;
+        TitlesDay(); foreach (var f in Families) f.Took = 0;
         foreach (var s in Places)
         {
             if (!s.Living) continue; List<Need>? needs = null;

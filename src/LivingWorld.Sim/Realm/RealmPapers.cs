@@ -6,7 +6,7 @@ namespace LivingWorld.Sim;
 /// from; how well, depends on how much they have written.
 /// shortcut: the sheet is a length of cloth, there is no ink or seal, and the hand is a name and not drawn writing; make those things when a scribe's bench is built.
 /// </summary>
-public sealed class Paper
+public sealed partial class Paper
 {
     public int Id, Day; public string Text = "";
     /// <summary>Who wrote it and whose hand it is in, as settlers' numbers. They differ on a forgery.</summary>

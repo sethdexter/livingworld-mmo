@@ -236,6 +236,22 @@ public class Inns
     }
 
     [Fact]
+    public void AnInnIsBoughtOfItsKeepersWithADeedAndPaysItsLandlordAShare()
+    {
+        var r = new Realm(new RealmOptions { Seed = 3 }); for (int d = 0; d < 8 * World.DaysPerYear + 20; d++) r.StepDay();
+        var inn = r.Works.Where(w => w.Done && w.Plan is "inn" or "waystation" && w.Owner >= 0 && !r.Families[w.Owner].Gone).OrderByDescending(w => r.Families[w.Owner].Stock[(int)Ware.Ale]).First(); var f = r.Families[inn.Owner];
+        var who = r.Settle(100); Assert.Contains("coins for it", r.WhyNotBuy(who, inn)); Assert.False(r.BuyInn(who, inn, r.InnAsks(inn)));
+        var rich = r.Settle(1_000_000); int price = r.InnAsks(inn); long had = f.Coins; Assert.False(r.BuyInn(rich, inn, price - 1)); Assert.True(r.BuyInn(rich, inn, price));
+        Assert.Equal(1_000_000 - price, rich.Coins); Assert.Equal(had + price, f.Coins); Assert.Same(rich, inn.Landlord); Assert.Equal(inn.Owner, f.Id); Assert.Single(rich.Papers, p => p.Title == inn.Id + 1 && p.Text.Contains(Realm.HouseName(inn)));
+        Assert.Contains("sold to somebody else", r.WhyNotBuy(who, inn));
+        // Stealing or losing the paper moves nothing: the book decides.
+        r.TearUp(rich, rich.Papers[0].Id); Assert.Same(rich, inn.Landlord);
+        for (int d = 0; d < 60; d++) r.StepDay(); Assert.True(inn.Rent > 0, "sixty days and no share laid aside"); long share = inn.Rent, purse = rich.Coins; Assert.Equal(share, r.TakeRent(rich, inn)); Assert.Equal(purse + share, rich.Coins); Assert.Equal(0, inn.Rent);
+        var back = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = rich })); Assert.Same(back.You, back.Land.Realm.Works.First(w => w.Id == inn.Id).Landlord);
+        int gives = r.InnBack(inn); if (gives > 0) { purse = rich.Coins; Assert.True(r.SellInn(rich, inn, gives)); Assert.Null(inn.Landlord); Assert.True(rich.Coins >= purse + gives); }
+    }
+
+    [Fact]
     public void NoVillageDigsItsWellsOnTopOfOneAnother()
     {
         var r = new Realm(new RealmOptions { Seed = 3 }); for (int d = 0; d < 14 * World.DaysPerYear; d++) r.StepDay(); int wells = 0;

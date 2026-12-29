@@ -29,12 +29,21 @@ sealed partial class Dealings
     void CheerRows(List<Line> rows)
     {
         if (_realm.CheerAt(Me, At) is { } o && (o.Bar == null || AtBar() != null)) rows.Add(o.Bar != null ? new($"Ale is served over a bar here to anybody who comes in, at {Coin(o.Price)} coins a mug. {Longing()}", new Knob("evening", "Speak to them", true)) : new($"{(_realm.InnOf(_realm.Families[o.Family]) is { } house ? $"{Realm.HouseName(house)}, kept by the {_realm.NameOf(_realm.Families[o.Family])} family and theirs by the village's book" : $"The {_realm.NameOf(_realm.Families[o.Family])} family keep an inn here")}. It is open to anybody, and a mug of ale is {Coin(o.Price)} coins. {(int)_realm.Families[o.Family].Stock[(int)Ware.Ale]} mugs stand in their casks. Speak to whoever keeps the bar, or knock at their door. {Longing()}"));
+        if (_realm.InnAt(At) is { } inn)
+        {
+            string name = Realm.HouseName(inn);
+            if (inn.Landlord == Me) rows.Add(new($"{name} is yours by the village's book since day {inn.Bought}. Its keepers lay a third of each day's takings aside for you: {Coin(inn.Rent)} coins lie there now. They would give {Coin(_realm.InnBack(inn))} to have it back.", new Knob("innrent", "Take your share", inn.Rent > 0), new Knob($"innsell:{_realm.InnBack(inn)}", "Sell it back", _realm.InnBack(inn) > 0)));
+            else if (_realm.WhyNotBuy(Me, inn) is var why && inn.Owner >= 0 && inn.Landlord == null) rows.Add(new($"{name} could be yours: its keepers would take {Coin(_realm.InnAsks(inn))} coins for it, write you the deed, and go on keeping it for two thirds of the takings.", new Knob($"innbuy:{_realm.InnAsks(inn)}", "Buy the inn", why == null)));
+        }
         else if (Me.CheerDue > 1) rows.Add(new(Faint($"{Longing()} An inn, or a bar that somebody keeps, would mend that.")));
     }
     string Longing() => Me.CheerDue >= Realm.CheerDueAtMost - 0.01 ? "It is long since you had one, and your work goes a tenth heavier for it." : Me.CheerDue > 1 ? $"You feel the want of one, and your work goes {Math.Max(1, (1 - Realm.Heart(Me)) * 100):0} in a hundred heavier for it." : "You do not feel the want of one yet.";
     /// <summary>What a button for that does. Null if it is none of these.</summary>
     string? BarDo(string what, Func<int, int> N, Point at) => what switch
     {
+        "innbuy" => _realm.InnAt(at) is { } w && _realm.BuyInn(Me, w, N(1)) ? $"{Realm.HouseName(w)} is yours. The deed is among your papers." : "They will not sell it so.",
+        "innrent" => _realm.InnAt(at) is { } w && _realm.TakeRent(Me, w) is > 0 and var got ? $"You take your share: {got:N0} coins." : "Nothing lies there for you.",
+        "innsell" => _realm.InnAt(at) is { } w && _realm.SellInn(Me, w, N(1)) ? $"{Realm.HouseName(w)} is its keepers' own again." : "They cannot pay that now.",
         "barmake" => Furnish(Own.Bar, at), "barbreak" => Unfurnish(Own.Bar, at, at) ?? "It is gone.",
         "barwork" => _realm.BarOf(Me, at) == null ? "It is gone." : _realm.WorkOnBar(Me, at) is > 0.01 and var left ? $"You work on it for the rest of the day. {left:0.#} days are still to do." : "The bar is finished.",
         "barserve" => N(1) > 0 ? _realm.ServeCheer(Me, at, true) ? "Cheer is served here from tomorrow, as long as there is ale and somebody to serve it." : "It is not ready." : _realm.ServeCheer(Me, at, false) ? "You stop serving." : "It is gone.",
