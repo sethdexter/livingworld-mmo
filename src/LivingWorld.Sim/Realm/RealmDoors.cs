@@ -6,6 +6,8 @@ public sealed class Door
     public required Point A { get; init; } public required Point B { get; init; }
     /// <summary>A lock fitted by a smith. Nobody without a tool of their own gets through it.</summary>
     public bool Locked { get; internal set; }
+    /// <summary>Standing open. Until somebody shuts it anybody may walk through, lock or no lock.</summary>
+    public bool Open { get; internal set; }
     /// <summary>The number of the key the lock opens to, or 0 for a lock from before there were keys.</summary>
     public int Key { get; internal set; }
     /// <summary>Broken in, and the day it was. Until it is mended the doorway stands open.</summary>
@@ -80,7 +82,7 @@ public sealed partial class Realm
     public IReadOnlyList<Door> DoorsBefore(Settler keeper, Point at)
     {
         if (SteadOf(keeper) is not { Said: true } st || st.Doors.Count == 0 || Room(st, at) is not { Open: 0 } room || OpenToTheSky(st, room.Squares) > 0) return Array.Empty<Door>();     // over a wall with no roof behind it, nobody needs the door
-        return DoorsRound(keeper, at);
+        var round = DoorsRound(keeper, at); return round.Any(d => d.Open) ? Array.Empty<Door>() : round;       // one that stands open keeps nobody out
     }
     /// <summary>The doors in the walls of the room a spot lies in, if it is walled all round, roof or none: the ways in and out for whoever goes on their feet.</summary>
     public IReadOnlyList<Door> DoorsRound(Settler keeper, Point at)
@@ -124,6 +126,16 @@ public sealed partial class Realm
         if (!_settlers.Contains(who) || DoorAt(at) is not { Door.Broken: false } x || who.Has(Ware.Tool) < 1 || who.DayLeft(Day) < LockTakes - 0.01 || Strength(who, LockTakes) <= 0) return false;
         if (x.Keeper != who) Harms(x.Door, who, MendWorth(at) + (x.Door.Locked ? LockWorth(at) : 0));
         Blunts(who, 0.3); BreakIn(SteadOf(x.Keeper)!, x.Door, x.Keeper == who ? "You broke your door in." : "Somebody broke your door in."); who.Touch(); return true;
+    }
+    /// <summary>Opens a door that is shut, or shuts one that is open. Whoever calls it has seen to it that they may.</summary>
+    public void Swing(Door d) { if (d.Broken) return; d.Open = !d.Open; KeeperOf(d)?.Touch(); }
+    /// <summary>Why they cannot force a barred door now, or null if they can.</summary>
+    public string? WhyNotForce(Settler who) => who.Has(Ware.Tool) < 1 ? "You have no tool." : who.DayLeft(Day) < LockTakes - 0.01 ? "There is not enough of the day left." : null;
+    /// <summary>Forces the door of a household of the land that has barred it: a tool and a quarter of the day, as with a lock, and a wrong done to them. Null if it cannot be done.</summary>
+    public Deed? ForceIn(Settler who, int family, Point at, List<int> saw)
+    {
+        if (!_settlers.Contains(who) || family < 0 || family >= Families.Count || WhyNotForce(who) != null || Families[family].Members.FindIndex(i => Souls[i] is { Alive: true } p && p.Grown(Day)) is not (>= 0 and var k) || Strength(who, LockTakes) <= 0) return null;
+        Blunts(who, 0.3); return Wronged(CrimeKind.BreakingIn, who, Families[family].Members[k], MendWorth(at), 0, 0, saw);
     }
     // ---- who a locked door opens to ----
 
@@ -184,7 +196,7 @@ public sealed partial class Realm
     }
 
     /// <summary>A door is broken in: it stands open until mended, and its lock is gone.</summary>
-    void BreakIn(Stead st, Door d, string word) { d.Broken = true; d.BrokenOn = Day; d.Locked = false; d.Word = word; d.WordOn = Day; DoorsBroken++; HandChanged(st.Cells); st.Keeper.Touch(); }
+    void BreakIn(Stead st, Door d, string word) { d.Broken = true; d.Open = false; d.BrokenOn = Day; d.Locked = false; d.Word = word; d.WordOn = Day; DoorsBroken++; HandChanged(st.Cells); st.Keeper.Touch(); }
     /// <summary>A lock on a door is forced: the door stays whole, the lock does not.</summary>
     void Forced(Door d, string word) { d.Locked = false; d.Word = word; d.WordOn = Day; }
 }

@@ -116,13 +116,13 @@ public sealed partial class Host
             if (-near > Roams) return true; var here = On(c);
             foreach (var (dx, dy) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) })
             {
-                var to = (c.X + dx, c.Y + dy); var there = On(to); if (been.Contains(to) || Protocol.Deep(Realm.Land, _now, there) || _houses.Between(here, there, 0) || Walled(here, there) || Walled(Beside(here, dy, dx), Beside(there, dy, dx)) || Walled(Beside(here, -dy, -dx), Beside(there, -dy, -dx))) continue;
+                var to = (c.X + dx, c.Y + dy); var there = On(to); if (been.Contains(to) || Protocol.Deep(Realm.Land, _now, there) || _houses.Between(here, there, 0, false) || Walled(here, there) || Walled(Beside(here, dy, dx), Beside(there, dy, dx)) || Walled(Beside(here, -dy, -dx), Beside(there, -dy, -dx))) continue;
                 been.Add(to); next.Enqueue(to, -Map.Distance(from, there));
             }
         }
         return false;
-        // A body does not go through where only a line would, at the corner of two walls. The doors of villagers' houses are narrower, and always there.
-        static Point Beside(Point p, int x, int y) => new(p.X + x * HalfBody, p.Y + y * HalfBody); bool Walled(Point a, Point b) => _yards.Between(a, b, 0, false, g.Who);
+        // A body does not go through where only a line would, at the corner of two walls. The doors of villagers' houses are narrower, and open to whoever is within. A shut door that would open to them is a way out.
+        static Point Beside(Point p, int x, int y) => new(p.X + x * HalfBody, p.Y + y * HalfBody); bool Walled(Point a, Point b) => _yards.Between(a, b, 0, false, g.Who, LockedTo);
     }
     /// <summary>
     /// Where somebody comes down who climbs out of a place with no way out on foot, or null if they are not shut in, or have no hand free for
@@ -150,8 +150,12 @@ public sealed partial class Host
     (Door Door, Settler Keeper)? DoorAt(BuiltWall w) => w.Door is { } at && Realm.DoorAt(at) is { } x && Map.Distance(x.Door.Middle, at) < 0.1 ? x : null;
     /// <summary>Whether a door opens to somebody from outside: to those who may build there, and to whom the land says, its keeper, a guest who has paid, or anybody while the house serves.</summary>
     bool Lets((Door Door, Settler Keeper) x, int who) => _yards.Find(Realm.Settlers.ToList().IndexOf(x.Keeper)) is { } yard && yard.Lets(who) || Realm.OpensTo(x.Door, Realm.Settlers[who]);
-    /// <summary>Whether a locked door is shut to somebody who comes from a spot. From within it opens to anybody, so that nobody is locked in.</summary>
-    bool Bars(BuiltWall w, Point from, int who) => DoorAt(w) is { Door: { Locked: true, Broken: false } } x && (who < 0 || !Lets(x, who) && (w.Beside || !Within(w, x, from)));
+    /// <summary>Whether a door is shut, to whoever it is: it has to be opened first.</summary>
+    bool Bars(BuiltWall w, Point from, int who) => DoorAt(w) is { Door: { Broken: false, Open: false } };
+    /// <summary>Whether a door cannot be opened by somebody who comes from a spot. From within it opens to anybody, so that nobody is locked in.</summary>
+    bool LockedTo(BuiltWall w, Point from, int who) => DoorAt(w) is { Door: { Locked: true, Broken: false, Open: false } } x && (who < 0 || !Lets(x, who) && (w.Beside || !Within(w, x, from)));
+    /// <summary>Whether a player can open a door where they stand.</summary>
+    bool OpensNow(Guest g, Door d) { foreach (var y in _yards.All) foreach (var lot in y.Lots.All) foreach (var (_, w) in _yards.DoorsOf(lot)) if (w.Door is { } at && Map.Distance(at, d.Middle) < 0.1) return !LockedTo(w, g.At, g.Who); return !d.Locked; }
     /// <summary>Whether a spot is on the inner side of a door that leads out of a room.</summary>
     bool Within(BuiltWall w, (Door Door, Settler Keeper) x, Point from)
     {
@@ -160,11 +164,11 @@ public sealed partial class Host
     /// <summary>How a door is to a player where they stand, for their game to show and to stop them at.</summary>
     DoorIs Seems(BuiltWall w, Guest g)
     {
-        if (DoorAt(w) is not { } x) return DoorIs.Opens; if (x.Door.Broken) return DoorIs.Broken; if (!x.Door.Locked) return DoorIs.Opens;
+        if (DoorAt(w) is not { } x) return DoorIs.Opens; if (x.Door.Broken) return DoorIs.Broken; if (x.Door.Open) return DoorIs.Open; if (!x.Door.Locked) return DoorIs.Opens;
         double far = Map.Distance(x.Door.Middle, g.At); if (far > 60) return DoorIs.Barred; if (Lets(x, g.Who)) return DoorIs.Opens; return far < 30 && (far < 1.2 || Realm.DoorsRound(x.Keeper, g.At).Contains(x.Door)) && Within(w, x, g.At) ? DoorIs.Opens : DoorIs.Barred;
     }
-    /// <summary>All the doors of a house as they are to a player, in one number. Nought if every one of them opens.</summary>
-    int Doors(Lot lot, Guest g) { int all = 0; foreach (var (_, w) in _yards.DoorsOf(lot)) all = unchecked(all * 3 + (int)Seems(w, g)); return all; }
+    /// <summary>All the doors of a house as they are to a player, in one number. Nought if every one of them is shut and opens.</summary>
+    int Doors(Lot lot, Guest g) { int all = 0; foreach (var (_, w) in _yards.DoorsOf(lot)) all = unchecked(all * 4 + (int)Seems(w, g)); return all; }
 
     /// <summary>What people have pulled down because it stood in their way comes off, on every floor. The planks and blocks lie where it stood, and are still the builder's. The gate is held.</summary>
     void PulledApart()
@@ -187,14 +191,14 @@ public sealed partial class Host
     /// <summary>Tells each player of what stands near them and has changed since they were last told.</summary>
     void ShowBuilt()
     {
-        if (_time < _yardsAt) return; _yardsAt = _time + 1; var stands = new HashSet<Lot>();
+        if (_time < _yardsAt) return; _yardsAt = _time + 1; ShowDoors(); var stands = new HashSet<Lot>();
         foreach (var y in _yards.All) stands.UnionWith(y.Lots.All);
         foreach (var g in _guests.Values)
         {
             List<(Yard? Yard, Lot Lot, int Of, bool May)>? fresh = null;
             foreach (var y in _yards.All)
             {
-                bool may = y.Lets(g.Who), doors = Realm.SteadOf(Realm.Settlers[y.Keeper])?.Doors.Exists(d => d.Locked || d.Broken) == true;
+                bool may = y.Lets(g.Who), doors = Realm.SteadOf(Realm.Settlers[y.Keeper])?.Doors.Exists(d => d.Locked || d.Broken || d.Open) == true;
                 foreach (var lot in y.Lots.All)
                 {
                     if (Map.Distance(new(lot.X, -lot.Z), g.At) >= SeesBuilt) continue; var now = (y.Keeper, lot.Version, may, doors ? Doors(lot, g) : 0); if (g.Shows.TryGetValue(lot, out var had) && had == now) continue;
@@ -206,6 +210,19 @@ public sealed partial class Host
             var bytes = new MemoryStream(); bytes.WriteByte((byte)Tells.Built);
             using (var zip = new BrotliStream(bytes, CompressionLevel.Fastest, true)) using (var to = new BinaryWriter(new BufferedStream(zip, 1 << 14))) { to.Write(fresh.Count); foreach (var x in fresh) Yards.Write(to, x.Of, x.May, x.Lot, x.Yard == null, p => _yards.DoorsOf(x.Lot).FirstOrDefault(d => d.Piece == p).Wall is { } w ? Seems(w, g) : DoorIs.Opens); }
             Send(g, bytes.ToArray());
+        }
+    }
+
+    /// <summary>How far off a door of the land's is told of, and the hour the barring of doors was last seen to.</summary>
+    const double SeesDoors = 150; long _barredAt = -1;
+    /// <summary>Tells each player which doors of homes, inns and the like stand open about them. At dusk a household shuts its own.</summary>
+    void ShowDoors()
+    {
+        long hour = Protocol.HourOf(_now); if (_barredAt != hour) { _barredAt = hour; if (_now.Hour == 22) _houses.Open.RemoveWhere(k => k >= 0 && k < Realm.Houses.Count && Realm.Houses[k].Household >= 0); }
+        foreach (var g in _guests.Values)
+        {
+            var now = _houses.Open.Where(k => _houses.PlaceOf(k, _now) is { } at && Map.Distance(at, g.At) < SeesDoors).OrderBy(k => k).Take(1000).ToArray(); if (now.AsSpan().SequenceEqual(g.DoorsTold)) continue;
+            g.DoorsTold = now; var to = new NetDataWriter(); to.Put((byte)Tells.Doors); foreach (int k in now) to.Put(k); Send(g, to);
         }
     }
 

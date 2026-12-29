@@ -47,7 +47,7 @@ public sealed partial class Host
             who.Lodges = false; who.ComeRound();       // if they left while they lay there
         }
         int self = Realm.Settlers.ToList().IndexOf(who); var guest = new Guest { Peer = peer, Line = _knocked[peer].Line!, Id = id, Who = self, At = at, Secret = secret, Deals = new Dealings(_frames, who) { Yards = _yards, Who = self }, Brawl = new Brawl { Fray = new Fray(who) { Winds = true }, Roped = roped, HeldUntil = stocks > 0 ? _time + stocks : 0 } };
-        guest.Deals.Roams = RoamsAt; guest.Deals.ShutIn = () => ShutIn(guest); guest.Deals.ClimbOut = () => ClimbOut(guest); guest.Deals.Demand = id => Demand(guest, id);
+        guest.Deals.Houses = _houses; guest.Deals.DoorOpens = d => OpensNow(guest, d); guest.Deals.Swung = () => _yardsAt = 0; guest.Deals.Roams = RoamsAt; guest.Deals.ShutIn = () => ShutIn(guest); guest.Deals.ClimbOut = () => ClimbOut(guest); guest.Deals.Demand = id => Demand(guest, id);
         guest.Deals.Free = _o.FreeBuilding; guest.Deals.Standing = (p, yard) => YardFor(guest, yard) is var y && y.Lots.Refusal(Aimed(y, p)) != null; guest.Deals.PutUp = (p, yard) => PutUp(guest, YardFor(guest, yard), new(Hand.Put, yard, Array.IndexOf(Yards.Names, p.Piece), p.X, p.Z, p.Floor, p.Turns));
         guest.Deals.Stirred = sleeper => Stirs(guest, sleeper); guest.Deals.Finishes = victim => Finish(guest, victim); guest.Deals.Binds = victim => Ties(guest, victim); guest.Deals.Frees = id => CutsLoose(guest, id); guest.Deals.TellsThem = (who, text) => _guests.Values.FirstOrDefault(o => o.Deals.Me == who)?.Deals.Say(text); if (woke != "") guest.Deals.Say(woke); return guest;
     }

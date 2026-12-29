@@ -61,6 +61,8 @@ public sealed class KitPiece
     public bool Solid = true;
     /// <summary>True for stairs, which are stood on and climbed but never block the way.</summary>
     public bool Steps;
+    /// <summary>True for the leaf of a door, which is hung on its own so that it can swing.</summary>
+    public bool Leaf => Name is "door_plank" or "door_barn";
     /// <summary>True for a ladder, which is climbed hand over hand and does not block the way either.</summary>
     public bool Ladder;
     /// <summary>True for a mill's sails or a water wheel, which go round on their own axle.</summary>
@@ -502,9 +504,9 @@ public sealed class Kit
                     Enum.Parse<KitStage>(q.GetProperty("stage").GetString()!, true), q.GetProperty("storey").GetInt32()));
             kit.Measure(plan, pieces);
             kit.ClearStairwells(pieces);
-            // Whatever goes round is left out of the one mesh a finished building is drawn with, and drawn on its own.
+            // Whatever goes round, or swings on a hinge, is left out of the one mesh a finished building is drawn with, and drawn on its own.
             foreach (var placed in pieces)
-                if (!kit.Pieces[placed.Piece].Spins) whole.Add(kit.Pieces[placed.Piece].Shape, new Transform3D(new Basis(Vector3.Up, placed.Turn), placed.At));
+                if (!kit.Pieces[placed.Piece].Spins && !kit.Pieces[placed.Piece].Leaf) whole.Add(kit.Pieces[placed.Piece].Shape, new Transform3D(new Basis(Vector3.Up, placed.Turn), placed.At));
             plan.Spinners = pieces.Where(placed => kit.Pieces[placed.Piece].Spins).ToArray();
             var furnish = new List<Placed>();
             if (p.Value.TryGetProperty("furnish", out var things))

@@ -58,6 +58,8 @@ public sealed partial class Host : IDisposable
         public required NetPeer Peer; public required int Id; public required Sealed Line;
         /// <summary>Their line is gone, and there is nobody left to tell anything.</summary>
         public bool Gone;
+        /// <summary>The open doors of the land's own buildings they were last told of.</summary>
+        public int[] DoorsTold = Array.Empty<int>();
         public Point At; public float Up, Facing; public Gait Gait; public double LowSince;
         /// <summary>How far they may still go before they have gone too fast, in metres.</summary>
         public double Leave = 4; public int Puts, Stepped; public double Says = 4, NotedAt = -99;

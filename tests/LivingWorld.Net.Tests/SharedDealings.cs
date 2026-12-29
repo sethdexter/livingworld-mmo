@@ -47,6 +47,19 @@ public class SharedDealings
         Assert.True(tried > 0);
     }
 
+    /// <summary>A child is spoken to, and barters nothing: not for themselves, and not for the household whose door is out of reach.</summary>
+    [Fact]
+    public void NobodyBartersWithAChild()
+    {
+        var t = new Two(); var r = t.Realm; int children = 0, grown = 0;
+        foreach (var w in t.A.Now.Walkers.Take(t.A.Now.Count).ToList())
+        {
+            if (!w.At(0.5, out var there, out _, out _)) continue; t.A.At = new(there.X - 1, there.Y); t.A.Facing = 0; t.Do(t.A, "close"); if (Find(t.Do(t.A, "use"), k => k.Id.StartsWith("rob:")) is not { } who) continue;
+            var p = r.Souls[int.Parse(who.Id.Split(':')[1])]; var page = t.A.Write()!; if (p.Grown(r.Day)) { if (page.Box != null) grown++; continue; } children++; Assert.Null(page.Box); Assert.Contains("do not barter", page.Note);
+        }
+        Assert.True(children > 0 && grown > 0, $"{children} children and {grown} grown");
+    }
+
     [Fact]
     public void AVillagerAndAPlayerAreSpokenToInTheSameWordsAndEitherCanBeGivenThings()
     {
