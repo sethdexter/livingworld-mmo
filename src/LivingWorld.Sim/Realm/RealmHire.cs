@@ -136,7 +136,7 @@ public sealed partial class Realm
     /// <summary>The house going up that somebody is at work by, and the pieces that went up on it in the day just lived through, in order.</summary>
     internal (House? House, List<Laid>? Pieces) GoesUpToday(Point at)
     {
-        foreach (var h in Houses) if (!h.Complete && Map.Distance(h.Pitch.Door, at) < 6) { var all = h.Standing(Day - 1, out int n); if (n > 0) return (h, all.GetRange(all.Count - n, n)); }
+        foreach (var h in Houses.Where(h => !h.Complete && Map.Distance(h.Pitch.Door, at) < 6).OrderBy(h => Map.Distance(h.Pitch.Door, at))) { var all = h.Standing(Day - 1, out int n); if (n > 0) return (h, all.GetRange(all.Count - n, n)); }
         return default;
     }
     /// <summary>Where somebody stands to put a piece up: out of doors by the wall nearest to it. Null if there is no room on any side.</summary>

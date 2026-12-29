@@ -10,14 +10,16 @@ public static class Raising
     public static (Laid Aimed, int Match, string? Why) Aim(in Plot plot, List<Laid> standing, IReadOnlyList<Laid> wanted, BuildPart part, Point spot, int floor, int turns)
     {
         var lots = new Lots(); lots.All.Add(new Lot { X = 0, Z = 0, Pieces = standing }); var (x, z) = new Pitch(plot, 0, 0, 0).Of(spot); var aim = lots.AimAt(part, (float)x, (float)z, floor, turns);
-        var aimed = new Laid(aim.Part.Piece, aim.X, aim.Y, aim.Z, aim.Turn, aim.Floor); bool kind = false, turned = false;
+        var aimed = new Laid(aim.Part.Piece, aim.X, aim.Y, aim.Z, aim.Turn, aim.Floor); bool kind = false, turned = false; int match = -1; double best = double.MaxValue;
         for (int i = 0; i < wanted.Count; i++)
         {
             var w = wanted[i]; if (InMenu(w.Piece) != InMenu(part.Piece)) continue; kind = true;
             // Loose things stand to a quarter of a metre, which nobody could hit by eye: near is near enough, and they are set as they are drawn.
             float near = part.Fit == Fit.Loose ? 0.8f : 0.1f; if (Lots.FloorOf(w) != aim.Floor || Math.Abs(w.X - aim.X) > near || Math.Abs(w.Z - aim.Z) > near) continue;
-            if (!Turns(part) || w.Turn == aim.Turn) return (w, i, null); turned = true;
+            if (Turns(part) && w.Turn != aim.Turn) { turned = true; continue; }
+            double off = Math.Abs(w.X - aim.X) + Math.Abs(w.Z - aim.Z); if (off < best) { best = off; match = i; }
         }
+        if (match >= 0) return (wanted[match], match, null);
         return (aimed, -1, turned ? "It goes there, but turned another way. R turns it." : kind ? "That is not where one is marked. The green ones are." : $"Nobody wants that here today. Marked: {Named(wanted)}.");
     }
     /// <summary>Whether it matters which way the builder turns it. A floor or a post is the same all round, and a gable or a ridge takes its turn from the roof.</summary>

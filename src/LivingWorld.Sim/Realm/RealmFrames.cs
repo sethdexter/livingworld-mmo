@@ -558,8 +558,8 @@ public sealed partial class RealmFrames
                     var (raising, todays) = p.Acting == Job.Builder ? r.GoesUpToday(p.At) : default;
                     void About(double until) { if (todays is { Count: > 0 }) { for (int k = 0; k < todays.Count; k++) { double from = LivingWorld.Sim.Home.GoesUpAt(k - 1, todays.Count); if (LivingWorld.Sim.Home.GoesUpAt(k, todays.Count) <= at || Math.Max(at, from) + 0.05 >= until) continue; Go(Math.Max(at + 0.02, from), r.Beside(raising!, todays[k], p.Id) ?? spot, false, "", true, raising!.Pitch.On(todays[k].X, todays[k].Z)); } return; } while (at + 0.5 < until) { var to = Map.About(spot, reach, p.Seed + day * 31 + n); at += 0.2 + 0.3 * World.Own(p.Seed, day, 200 + n++); if (!r.Land.Wet(to)) Go(at, to, false, "", true, face); } }
                     if (p.NapOn == day) quits += Realm.NapHours; double sets = at + 0.3 + 0.5 * R(7);
-                    // They set out in time to be there when the first piece goes up.
-                    if (todays is { Count: > 0 }) sets = Math.Clamp(LivingWorld.Sim.Home.BuildsFrom - 1.3 * Map.Distance(home, spot) / Math.Max(500, b.Pace), Math.Min(at, 5.5), sets);
+                    // They set out in time to be there when the first piece goes up, and stay until the last.
+                    if (todays is { Count: > 0 }) { quits = Math.Max(quits, LivingWorld.Sim.Home.BuildsUntil); sets = Math.Clamp(LivingWorld.Sim.Home.BuildsFrom - 1.3 * Map.Distance(home, spot) / Math.Max(500, b.Pace), Math.Min(at, 5.5), sets); }
                     Go(sets, spot, false, what, true, face); About(Math.Min(quits, todays is { Count: > 0 } ? LivingWorld.Sim.Home.Rests : 10.5)); Midday(p, b, h, id, day, quits, spot, face, ref at); About(quits); at = Math.Max(at, quits); Home("Comes home");
                 }
             }
@@ -747,7 +747,7 @@ public sealed partial class RealmFrames
             foreach (int i in changed)
             {
                 var h = r.Houses[i]; int today = 0; var up = h.Complete ? null : h.Standing(r.Day - 1, out today).ToArray();       // the day that is shown is the one the land has just lived through _rising[i] = (h.Planks, r.Day);
-                homes[i] = new Home(h.Pitch.Place, h.Design, up, h.Version, h.Stage == House.Finished, today, h.Complete || h.Household < 0 || h.FellOn >= 0 || h.Quota(1, true) is not { Count: > 0 } wanted ? null : wanted.ToArray());
+                homes[i] = new Home(h.Pitch.Place, h.Design, up, h.Version, h.Stage == House.Finished, today, h.Complete || h.Household < 0 || h.FellOn >= 0 || h.Marked(r.Day) is not { Count: > 0 } wanted ? null : wanted.ToArray());
             }
             _homes = homes;
         }
