@@ -6,7 +6,7 @@ from skimage.measure import marching_cubes
 from PIL import Image
 from scipy.interpolate import PchipInterpolator
 import fast_simplification, xatlas
-import os; TEX=os.environ.get('TEX','/mnt/project-files/livingworld-mmo/assets/v1/textures/')
+
 _L=np.random.default_rng(7).random((32,32,32)).astype(np.float32)
 A=lambda *v: np.array(v,np.float32)
 def noise(P,f,s=0.):
@@ -51,19 +51,43 @@ def ragged(th,s,a=.03):                # torn hem: long bites and small tatters
 def front(sdf,x,y,z0=.7,back=False):   # where the surface is met coming from the front (or the back)
     z=np.linspace(z0,-z0,1400,dtype=np.float32); z=-z if back else z
     P=np.stack([np.full_like(z,x),np.full_like(z,y),z],1); return float(z[np.argmax(sdf(P)<0)])
-class Mat:                              # colour in shade / mid / light, how worn, which painted texture lends its grain
-    def __init__(s,lo,mid,hi,grain,k=.5,scale=.7,edge=.5,dirt=.5,mottle=.12,dye=0): s.lo,s.mid,s.hi,s.grain,s.k,s.scale,s.edge,s.dirt,s.mottle,s.dye=[A(*c)/255 for c in (lo,mid,hi)]+[grain,k,scale,edge,dirt,mottle,dye]
+import os; PAINTING=os.environ.get('PAINTING','/mnt/project-files/livingworld-mmo/assets/v1/sprites/townsperson.png')   # colours and brush marks come from this painting
+SRC=dict(wool=(370,340,500,450),linen=(395,470,530,548),skin=(278,625,348,700),trouser=(338,742,430,812),boot=(515,832,615,892),leather=(385,605,458,680))
 _t={}
-def grain(name):
+def swatch(name):                       # -> tile of brush marks (light left out), and the painting's own dark / middle / light
     if name not in _t:
-        a=np.asarray(Image.open(TEX+name+'.png').convert('L').resize((512,512)),np.float32)/255
         from scipy.ndimage import gaussian_filter
-        a=a/np.maximum(gaussian_filter(a,60,mode='wrap'),.05); _t[name]=np.clip(a,.45,1.7)
+        a=np.asarray(Image.open(PAINTING).convert('RGB').crop(SRC[name]),np.float32)/255; h,w,_=a.shape
+        L=a.mean(2); o=np.argsort(L.ravel()); c=a.reshape(-1,3)[o]; n=len(c); q=[c[int(n*x):int(n*y)].mean(0) for x,y in ((0,.06),(.4,.6),(.93,1))]
+        g=np.stack([gaussian_filter(a[...,k],11,mode='nearest') for k in range(3)],2); a=np.clip(a/np.maximum(g,.03),.4,1.9)
+        B,O,S=34,12,528; z=B-O; rng=np.random.default_rng(len(name)); out=np.zeros((S+B,S+B,3),np.float32); wt=np.zeros((S+B,S+B,1),np.float32)
+        ramp=np.minimum(1,(np.minimum(np.arange(B),np.arange(B)[::-1])+1)/O)**2; W=(ramp[:,None]*ramp[None])[...,None].astype(np.float32)
+        for y in range(0,S,z):
+            for x in range(0,S,z):
+                best=None; m=wt[y:y+B,x:x+B]>0; cur=out[y:y+B,x:x+B]/np.maximum(wt[y:y+B,x:x+B],1e-6)
+                for _ in range(24):
+                    v,u=rng.integers(0,h-B),rng.integers(0,w-B); b=a[v:v+B,u:u+B]; b=b[:,::-1] if rng.random()<.5 else b; e=(((b-cur)**2)*m).sum()
+                    if best is None or e<best[0]: best=(e,b)
+                out[y:y+B,x:x+B]+=best[1]*W; wt[y:y+B,x:x+B]+=W
+        t=(out/np.maximum(wt,1e-6))[:512,:512]; m=16; f=np.linspace(0,1,m)[:,None,None]; t[:m]=t[:m]*f+t[-m:][::-1]*(1-f); f=f.reshape(1,-1,1); t[:,:m]=t[:,:m]*f+t[:,-m:][:,::-1]*(1-f)
+        _t[name]=(t,q)
     return _t[name]
-def tri(name,P,N,scale):
-    g=grain(name); w=np.abs(N)**4; w/=w.sum(1,keepdims=True); q=P/scale*512; o=0
-    for i,(a,b) in enumerate(((2,1),(0,2),(0,1))): o=o+w[:,i]*map_coordinates(g,[(-q[:,b])%512,q[:,a]%512],order=1,mode='grid-wrap')
+class Mat:                              # which piece of the painting lends its strokes and colours; tint moves the colour; edge = how worn
+    def __init__(s,src,tint=(1,1,1),k=1.,edge=.5,mottle=.12,dab=.026,lift=1.,cols=None,deep=.55):
+        s.deep=deep
+        s.grain,s.k,s.edge,s.mottle,s.dab=src,k,edge,mottle,dab; q=[A(*c)/255 for c in cols] if cols else swatch(src)[1]; s.lo,s.mid,s.hi=[np.clip(c*A(*tint)*lift,0,1) for c in q]
+def tri(name,P,N,scale=1.):
+    g=swatch(name)[0]; w=np.abs(N)**6; w/=w.sum(1,keepdims=True); q=P/scale*512; o=0
+    for a,b,i in ((2,1,0),(0,2,1),(0,1,2)):
+        c=[(-q[:,b])%512,q[:,a]%512]; o=o+w[:,i:i+1]*np.stack([map_coordinates(g[...,k],c,order=1,mode='grid-wrap') for k in range(3)],1)
     return o
+def dabs(P,size,s=0):                   # flat brush dabs: which stroke each point belongs to
+    q=P/size+50; c=np.floor(q).astype(int); best=np.full(len(P),9e9); who=np.zeros(len(P),np.int64)
+    for dx in (-1,0,1):
+        for dy in (-1,0,1):
+            for dz in (-1,0,1):
+                k=c+[dx,dy,dz]; h=(k[:,0]*73856093)^(k[:,1]*19349663)^(k[:,2]*83492791)^s; j=np.stack([(h*m%1009)/1009. for m in (7919,104729,15485863)],1); d=((k+j-q)**2).sum(1); m=d<best; best[m]=d[m]; who[m]=(k[m,0]*512+k[m,1])*512+k[m,2]
+    return np.unique(who,return_inverse=True)[1].reshape(-1)
 class Part:
     def __init__(s,name,lo,hi,step,tris,layers,paint=None): s.name,s.lo,s.hi,s.step,s.tris,s.layers,s.paint=name,A(*lo),A(*hi),step,tris,layers,paint   # layers: (material, fn)
     def all(s,P): return np.stack([f(P) for _,f in s.layers])
@@ -78,7 +102,7 @@ class Part:
         n,l=connected_components(coo_matrix((np.ones(len(f)*2),(np.r_[f[:,0],f[:,1]],np.r_[f[:,1],f[:,2]])),shape=(len(v),)*2)); c=np.bincount(l[f[:,0]],minlength=n); f=f[c[l[f[:,0]]]>60]
         u,i=np.unique(f,return_inverse=True); v,f=v[u].astype(np.float32),i.reshape(-1,3)
         for _ in range(3): 
-            if len(f)>s.tris*1.02: v,f=fast_simplification.simplify(v,f.astype(np.int32),target_count=s.tris,agg=4)
+            if len(f)>s.tris*1.02: v,f=fast_simplification.simplify(v,f.astype(np.int32),target_count=s.tris,agg=2 if s.name=='trim' else 4)
         return v.astype(np.float32),f.astype(np.uint32)
     def normal(s,P,e=.004):
         g=np.stack([s.d(P+A(*[(e if i==j else 0) for j in range(3)]))-s.d(P-A(*[(e if i==j else 0) for j in range(3)])) for i in range(3)],1); return g/np.maximum(np.linalg.norm(g,axis=1,keepdims=True),1e-6)
@@ -92,37 +116,48 @@ class Part:
         bad|=(np.linalg.norm(Q-P,axis=1)>.05); P=np.where(bad[:,None],P,Q)
         for _ in range(2): P=P-s.normal(P)*np.clip(s.d(P),-.01,.01)[:,None]
         N=s.normal(P); D=s.all(P); top=D.argmin(0); srt=np.sort(D,axis=0)
-        ao=1.
-        for h,k in ((.012,.34),(.03,.42),(.07,.36),(.14,.24)): ao=ao-k*np.clip(1-s.d(P+N*h)/h,0,1)
+        def light(P,N):
+            ao=1.
+            for h,k in ((.012,.30),(.03,.42),(.07,.38),(.14,.26)): ao=ao-k*np.clip(1-s.d(P+N*h)/h,0,1)
+            return np.clip(.54+.36*N[:,1]+.14*N[:,2]+.08*N[:,0],0,1)*(.16+.84*np.clip(ao,0,1))
+        fine=light(P,N); flat=np.zeros_like(fine)
+        for i,(m,_) in enumerate(s.layers):                                          # the light goes on in flat strokes, not a smooth blend
+            j=np.flatnonzero(top==i)
+            if len(j)==0: continue
+            for size,w in ((m.dab,.55),(m.dab*.5,.45)):
+                g=dabs(P[j]*A(1,.72,1),size,i); n=np.bincount(g); flat[j]+=w*(np.bincount(g,fine[j])/n)[g]+w*.05*np.sin(g*12.9898)
+        h=.026; cav=sum(s.d(P+A(*e)*h)+s.d(P-A(*e)*h) for e in ((1,0,0),(0,1,0),(0,0,1)))/(6*h); h=.055; cav=cav+.8*sum(s.d(P+A(*e)*h)+s.d(P-A(*e)*h) for e in ((1,0,0),(0,1,0),(0,0,1)))/(6*h)
+        v=(.72*flat+.28*fine)*np.clip(.86+1.5*cav,.35,1.35)                          # creases sink, ridges catch the light
         inn=np.clip(1+s.d(P-N*.012)/.012,0,1)+.6*np.clip(1+s.d(P-N*.03)/.03,0,1)       # thin or sharp: a worn edge
-        seam=np.exp(-(srt[1]/.006)**2) if len(D)>1 else np.zeros(len(P))
-        light=.52+.34*N[:,1]+.12*N[:,2]+.06*N[:,0]; v=np.clip(light*(.22+.78*np.clip(ao,0,1)),0,1)
-        v=v+.11*fbm(P,9,3)+.10*fbm(P*A(1,.45,1),30,4)                                        # loose brush strokes
-        C=np.zeros_like(P); 
+        seam=np.exp(-(srt[1]/.0075)**2) if len(D)>1 else np.zeros(len(P))
+        v=v+.07*fbm(P,9,3); C=np.zeros_like(P)
         for i,(m,_) in enumerate(s.layers):
             j=top==i
             if not j.any(): continue
-            p,n,t=P[j],N[j],np.clip(v[j]*1.18,0,1)[:,None]
-            c=np.where(t<.5,m.lo+(m.mid-m.lo)*ss(0,.5,t),m.mid+(m.hi-m.mid)*ss(.5,1,t))
-            c=c*(1+m.k*(tri(m.grain,p,n,m.scale)-1))[:,None]
+            p,n,t=P[j],N[j],np.clip(v[j]*1.22,0,1)[:,None]
+            c=np.where(t<.5,m.lo*m.deep+(m.mid-m.lo*m.deep)*ss(0,.5,t),m.mid+(m.hi-m.mid)*ss(.5,1,t))
+            c=c*(1+m.k*(tri(m.grain,p,n)-1))
             c=c*(1+m.mottle*fbm(p,5,i+9))[:,None]; c=c*(1+m.mottle*.5*np.stack([fbm(p,7,20),fbm(p,7,21)*.4,fbm(p,7,22)],1))
-            e=np.clip(inn[j]*1.4-.35,0,1)*m.edge*(.55+.6*noise(p,40,2)); c=c+(m.hi*1.12-c)*np.clip(e,0,.8)[:,None]
+            e=np.clip(inn[j]*1.4-.35,0,1)*m.edge*(.6+.7*noise(p,40,2)); c=c+(m.hi*1.15-c)*np.clip(e,0,.85)[:,None]
             C[j]=c
-        C=C*(1-.5*seam)[:,None]
+        C=C*(1-.72*seam)[:,None]
         if s.paint: C=s.paint(P,N,C,[m for m,_ in s.layers],top,v)
-        C=np.clip(C,0,1); g=C.mean(1,keepdims=True); C=g+(C-g)*.86; return np.clip(C**1.32*.80,0,1)      # darker best
-def patch(P,C,sel,c,u,v,hw,hh,col,s,stitch=(150,118,78)):      # a sewn-on patch with big crooked stitches; u,v = its axes
-    u,v=A(*u),A(*v); q=P-A(*c); x,y,far=q@u,q@v,np.linalg.norm(q,axis=1)
-    a=np.maximum(np.abs(x)/hw,np.abs(y)/hh)+.13*noise(P,17,s)+.06*noise(P,45,s); near=sel&(far<max(hw,hh)*1.9)
-    inside=near&(a<1); rim=near&(np.abs(a-1.04)<.09)
-    C=C.copy(); lum=C.mean(1,keepdims=True); C[inside]=(A(*col)/255*.92*(lum/lum[inside].mean() if inside.any() else lum))[inside]; C[rim]*=.45
-    per=np.where(np.abs(x)/hw>np.abs(y)/hh,y,x); st=near&(np.abs(a-1.03)<.2)&(np.abs((per/.034+.5*noise(P,9,s))%1-.5)<.13)
-    C[st]=A(*stitch)/255*(.7+.5*lum[st]); return C
-def seamline(P,C,sel,pts,w=.004,stitch=(170,134,88),gap=.03):   # a mended tear
+        C=np.clip(C,0,1); return np.clip(C**1.14*.90,0,1)      # darker best
+def patch(P,C,sel,c,u,v,hw,hh,col,s,stitch=(140,104,64)):      # a sewn-on patch, torn square, held by big separate stitches; u,v = its axes
+    u,v=A(*u),A(*v); u=u/np.linalg.norm(u); v=v/np.linalg.norm(v); q=P-A(*c); x,y,far=q@u,q@v,np.linalg.norm(q,axis=1); near=sel&(far<max(hw,hh)*1.9)
+    a=np.maximum(np.abs(x)/hw,np.abs(y)/hh)+.16*noise(P,17,s)+.07*noise(P,45,s); inside=near&(a<1); C=C.copy(); lum=C.mean(1,keepdims=True)
+    if inside.any(): C[inside]=A(*col)/255*.80*(lum[inside]/lum[inside].mean())*(1+.9*(tri('wool',P[inside],np.tile(A(0,0,1),(inside.sum(),1)))-1))
+    d=(a-1)*min(hw,hh); C[near&(d>=0)&(d<.008)]*=.32; C[near&(d<0)&(d>-.006)]*=1.3; rng=np.random.default_rng(s)
+    for side in range(4):
+        L=hw if side<2 else hh
+        for k in np.arange(-L*.78,L*.8,.036):
+            k=k+rng.uniform(-.006,.006); lean=rng.uniform(-.35,.35); o,al=(y,x) if side<2 else (x,y); e=(hh if side<2 else hw)*(1 if side%2 else -1); m=near&(np.abs(o-e)<.021)&(np.abs(al-k-(o-e)*lean)<.0095); w=near&(np.abs(o-e)<.017)&(np.abs(al-k-(o-e)*lean)<.0055); C[m]*=.35; C[w]=A(*stitch)/255
+    return C
+def seamline(P,C,sel,pts,w=.005,stitch=(140,104,64),gap=.042):   # a mended tear
     C=C.copy(); L=0
     for a,b in zip(pts,pts[1:]):
         a,b=A(*a),A(*b); d=b-a; n=np.linalg.norm(d); t=(P-a)@d/n; q=P-a-np.clip(t,0,n)[:,None]*d/n; r=np.linalg.norm(q,axis=1); on=sel&(t>-.004)&(t<n+.004)
-        C[on&(r<w)]*=.35; k=on&(r<w*5)&(np.abs(((t+L)/gap)%1-.5)<.14); C[k]=A(*stitch)/255; L+=n
+        C[on&(r<w)]*=.25; k=on&(r<.026)&(np.abs(((t+L)/gap)%1-.5)<.24); C[k]*=.35; k=on&(r<.022)&(np.abs(((t+L)/gap)%1-.5)<.14); C[k]=A(*stitch)/255; L+=n
     return C
 def unwrap(parts,size):
     at=xatlas.Atlas(); M=[]
