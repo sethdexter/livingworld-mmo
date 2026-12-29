@@ -48,7 +48,7 @@ public sealed partial class Realm
     /// <summary>Loads of dung a day from a beast under a roof, over what is picked up behind one in a yard: all of it in winter, and the night's the rest of the year.</summary>
     const double StallDung = 0.17, NightDung = 0.07;
     /// <summary>What a load does spread on a field. Half of it is gone with the winter's rain before anything grows there.</summary>
-    const double FieldFeeds = 4;
+    const double FieldFeeds = 2;
     /// <summary>What a load of dung brings back in grain, over the two harvests that feel it.</summary>
     static double GrainALoad => 2 * FieldFeeds / Croft.Acre * Croft.Yields * 0.8 * 0.55;
     /// <summary>Loads of dung carried out onto the fields since the beginning.</summary>
@@ -67,7 +67,7 @@ public sealed partial class Realm
     {
         var s = Places[f.Place]; double land = f.Fields.Sum(x => x.Size), herd = Math.Min(f.Herd, beasts), days = World.DaysPerYear;
         // No more dung than their own ground can use.
-        double loads = Math.Min(beasts * (StallDung * days / 4 + NightDung * days * 3 / 4), (land * Croft.Acre * 0.2 + (f.Garden?.Size ?? 0) * 0.3) / FieldFeeds);
+        double loads = Math.Min(beasts * (StallDung * days / 4 + NightDung * days * 3 / 4), (land * Croft.Acre * 0.2 + (f.Garden?.Size ?? 0) * 0.15) / FieldFeeds);
         double milk = herd * Milk(s) / Minds * 0.5 * (StallMilk - YardMilk) * days / 4, saved = beasts * 0.04 * StallSaves;
         return loads * GrainALoad * m.Price[(int)Ware.Grain] + milk * m.Price[(int)Ware.Cheese] + saved * m.Price[(int)Ware.Beast];
     }

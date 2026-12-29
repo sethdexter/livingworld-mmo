@@ -48,6 +48,17 @@ public sealed class AKeptLand : IDisposable
     }
 
     [Fact]
+    public void FieldsOfALandKeptFromBeforeStripsWereHalvedDrawInAndBearAsMuch()
+    {
+        var land = Land(2, 150); var before = Keeping.Read(Keeping.Write(land)).Land.Realm; Assert.NotEmpty(before.Fields);
+        // As they lay before: twice the ground for a strip of the same size.
+        foreach (var c in land.Land.Realm.Commons) { c.Broad *= Math.Sqrt(2); var lines = (List<(double A, double B)>)typeof(Common).GetField("Lines", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(c)!; for (int i = 0; i < lines.Count; i++) lines[i] = (lines[i].A * Math.Sqrt(2), lines[i].B * Math.Sqrt(2)); }
+        var kept = Keeping.Read(Keeping.Write(land)); var now = kept.Land.Realm; Assert.Equal(before.Fields.Count, now.Fields.Count);
+        for (int i = 0; i < now.Fields.Count; i++) { var (x, was) = (now.Fields[i], before.Fields[i]); Assert.Equal(was.Size, x.Size, 6); Assert.Equal(was.Spread.Across, x.Spread.Across, 6); Assert.Equal(was.Spread.Along, x.Spread.Along, 6); }
+        Assert.All(kept.Shown.Commons, c => Assert.Contains(now.Commons, o => ReferenceEquals(o.Edge, c.Edge)));
+    }
+
+    [Fact]
     public void ADamagedSaveFallsBackOnTheOneBefore()
     {
         var land = Land(2, 20); Assert.Null(Keeping.Load(At, out _)); Keeping.Save(Keeping.Write(land), At); int first = land.Land.Realm.Day;

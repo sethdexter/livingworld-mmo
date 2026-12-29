@@ -8,6 +8,17 @@ namespace LivingWorld.View;
 
 public partial class OnlineMain
 {
+    /// <summary>For trying it without hands: walks out to the nearest shared field and looks at it from close by and from as far as one can.</summary>
+    async Task ByTheFields(Func<double, Task> wait, Func<string, Task> snap)
+    {
+        // Only the pictures are drawn: it needs --fixed-fps.
+        async Task Shoot(string name) { RenderingServer.RenderLoopEnabled = true; for (int i = 0; i < 6; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); await snap(name); RenderingServer.RenderLoopEnabled = false; }
+        RenderingServer.RenderLoopEnabled = false; var field = _frame!.Commons.Where(c => c.Strips.Length > 5).OrderBy(c => Map.Distance(c.At, MyPoint)).First(); var to = field.Edge.OrderBy(p => Map.Distance(p, MyPoint)).First();
+        for (int i = 0; i < 1200 && Map.Distance(MyPoint, to) > 3; i++) { if (i % 8 == 0) { var way = Round(MyPoint, to); _me.Goal = way.Count < 2 ? Main.V(to) : Main.V(way[Math.Min(way.Count - 1, 6)]); } await wait(0.1); }
+        _me.Goal = null; _rig.Zoom(2); await wait(2); await Shoot("1-by-the-field"); _rig.Zoom(9); await wait(2); await Shoot("2-from-afar");
+        GD.Print($"fields: at {MyPoint}, {Map.Distance(MyPoint, to):0} m from a field of {field.Strips.Length} strips, {_frame.Commons.Length} fields in all");
+    }
+
     /// <summary>For trying land of one's own without hands: the heart set on it, the arrow to it, the pegs round it, and one key to plough until it shows. Whoever runs the server puts the player down there.</summary>
     async Task Plotting(Func<double, Task> wait, Func<string, Task> snap)
     {

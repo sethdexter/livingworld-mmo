@@ -4,7 +4,7 @@ namespace LivingWorld.Sim;
 public sealed partial class Croft
 {
     /// <summary>What a strip of <see cref="Size"/> 1 is, in square metres.</summary>
-    public const double Acre = 1008;
+    public const double Acre = 504;
     /// <summary>What a year asks of a farmer for so much land: days to plough and sow it alone, and days to bring it in; and what it gives.</summary>
     public const double SowDays = 5.8, ReapDays = 6, Yields = 285;
     /// <summary>Who works it, or -1 when nobody does.</summary>
@@ -44,11 +44,11 @@ public sealed class Common
 {
     public int Id; public Point At; public double Facing;
     /// <summary>How broad a strip is here.</summary>
-    public double Broad = 7;
+    public double Broad = 5;
     /// <summary>In order across the furrows, from the first line to the last.</summary>
     public readonly List<Croft> Strips = new();
     // The lines between strips, the first being number Low, each from A to B along the furrows. Neighbours share them.
-    internal readonly List<(double A, double B)> Lines = new(); internal int Low; internal double Long = 40; internal int Most = 20;
+    internal readonly List<(double A, double B)> Lines = new(); internal int Low; internal double Long = 28; internal int Most = 20;
     /// <summary>How many plough here in a day of spring, as it has been lately, and who has today.</summary>
     internal double Ploughs; internal readonly HashSet<int> Today = new();
     internal bool ShutLow, ShutHigh; internal double Reach;
@@ -80,7 +80,7 @@ public sealed partial class Realm
     bool OnField(Point p, double within = 0) { foreach (var c in Commons) if (c.Covers(p, within)) return true; return false; }
 
     /// <summary>How trodden a way must be before nobody would plough it up, and the shortest furrow worth turning a team for.</summary>
-    const double Path = 0.45, Shortest = 14, Bank = 6;
+    const double Path = 0.45, Shortest = 10, Bank = 6;
     /// <summary>Whether a spot could go under the plough: dry, not stony or poor, and nobody's house, wall, way or field.</summary>
     bool Ploughable(Point p, Common? own, List<Common> about, List<House> homes, List<Settlement> walled)
     {
@@ -129,10 +129,10 @@ public sealed partial class Realm
     {
         if (high ? x.ShutHigh : x.ShutLow) return null; int k = high ? x.Low + x.Lines.Count : x.Low - 1; var (a, b) = high ? x.Lines[^1] : x.Lines[0];
         // The ends wander a little from one strip to the next, as the ground and the ploughman have it.
-        double Drift(int n) => 9 * (Own(x.Id * 131 + k, n, 26) - 0.5);
-        double mid = (a + b) / 2, back = Math.Clamp(a + Drift(1), mid - x.Long * 1.2, mid - 9), on = Math.Clamp(b + Drift(2), mid + 9, mid + x.Long * 1.2);
+        double Drift(int n) => 6.4 * (Own(x.Id * 131 + k, n, 26) - 0.5);
+        double mid = (a + b) / 2, back = Math.Clamp(a + Drift(1), mid - x.Long * 1.2, mid - 6.4), on = Math.Clamp(b + Drift(2), mid + 6.4, mid + x.Long * 1.2);
         (double A, double B)? line = null; foreach (double t in new[] { 0.5, 0.25, 0.75 }) if ((line = Furrow(x, k, a + (b - a) * t, back, on, high ? 1 : -1, own)) != null) break;
-        if (line is not { } l || l.A > b - 6 || l.B < a + 6) { if (high) x.ShutHigh = true; else x.ShutLow = true; return null; }
+        if (line is not { } l || l.A > b - 4 || l.B < a + 4) { if (high) x.ShutHigh = true; else x.ShutLow = true; return null; }
         var strip = new Croft { In = x, K = high ? k - 1 : k };
         if (high) { x.Lines.Add(l); x.Strips.Add(strip); } else { x.Lines.Insert(0, l); x.Low--; x.Strips.Insert(0, strip); }
         // A corner of the field beyond may stick in between two furrows that both miss it. Then the new one stops short of it.
@@ -217,7 +217,7 @@ public sealed partial class Realm
     /// <summary>A new field of one strip as it would lie here, not yet broken. Null if there is no room.</summary>
     (Common Field, Croft Strip)? Lays(Point at, double facing)
     {
-        int key = (int)(at.X * 7 + at.Y * 13); var x = new Common { Id = _commons, At = at, Facing = facing, Broad = 5.5 + 3.5 * Own(key, 1, 27), Long = 26 + 26 * Own(key, 2, 27), Most = 8 + (int)(26 * Own(key, 3, 27)) };
+        int key = (int)(at.X * 7 + at.Y * 13); var x = new Common { Id = _commons, At = at, Facing = facing, Broad = 3.9 + 2.5 * Own(key, 1, 27), Long = 18.4 + 18.4 * Own(key, 2, 27), Most = 8 + (int)(26 * Own(key, 3, 27)) };
         if (Furrow(x, 0, 0, -x.Long, x.Long, 0) is not { } first) return null; x.Lines.Add(first); x.Measure();
         return (Draws(x, true) ?? Draws(x, false)) is { } strip ? (x, strip) : null;
     }
@@ -225,6 +225,20 @@ public sealed partial class Realm
     void Meet(Common x)
     {
         for (int i = 0; i < x.Lines.Count; i++) { var (a, b) = x.Lines[i]; if (b - a > 2 * x.Long * 1.5) continue; if (Furrow(x, x.Low + i, (a + b) / 2, a, b, 0) is { } l && l.A <= a && l.B >= b && (l.A < a || l.B > b)) { x.Lines[i] = l; x.Measure(); if (Pokes(x) != null) { x.Lines[i] = (a, b); x.Measure(); } } }
+    }
+
+    /// <summary>A land kept from when a strip took twice the ground: each field draws in about its own middle, and what it holds and bears stays as it was. True if any did.</summary>
+    internal bool DrawIn()
+    {
+        bool any = false;
+        foreach (var x in Commons)
+        {
+            double was = x.Strips.Sum(q => q.Size); int half = x.Lines.Count / 2; if (x.Lines.Count < 2) continue; var (a, b) = x.Lines[half]; var middle = x.On((a + b) / 2, (x.Low + half) * x.Broad);
+            x.Measure(); double k = Math.Sqrt(was / x.Strips.Sum(q => q.Size)); if (!(k < 0.9)) continue;
+            x.At = new(middle.X + (x.At.X - middle.X) * k, middle.Y + (x.At.Y - middle.Y) * k); x.Broad *= k; x.Long *= k; for (int i = 0; i < x.Lines.Count; i++) x.Lines[i] = (x.Lines[i].A * k, x.Lines[i].B * k);
+            x.Measure(); any = true;
+        }
+        return any;
     }
 
     double AlongTheSlope(Point p, double orElse)
