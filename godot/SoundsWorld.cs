@@ -46,7 +46,7 @@ public partial class Sounds
     {
         _bus = AudioServer.GetBusIndex("Music"); if (_bus < 0) { AudioServer.AddBus(); _bus = AudioServer.BusCount - 1; AudioServer.SetBusName(_bus, "Music"); AudioServer.AddBusEffect(_bus, new AudioEffectReverb { RoomSize = 0.7f, Damping = 0.6f, Wet = 0.22f }); }
         AddChild(_music = new AudioStreamPlayer { Bus = "Music" }); for (int i = 0; i < _drones.Length; i++) AddChild(_drones[i] = new AudioStreamPlayer { VolumeDb = -80 });
-        foreach (string name in new[] { "bar", "room", "tables", "loud", "near", "laughing" }) { var said = GD.Load<AudioStreamOggVorbis>($"res://voices/{name}.ogg"); said.Loop = true; var player = new AudioStreamPlayer { Stream = said, VolumeDb = -80 }; AddChild(player); _talkers.Add(new() { Name = name, Player = player }); }
+        foreach (string name in new[] { "pub", "shouting", "beer", "hall", "plates" }) { var said = GD.Load<AudioStreamOggVorbis>($"res://voices/{name}.ogg"); said.Loop = true; var player = new AudioStreamPlayer { Stream = said, VolumeDb = -80 }; AddChild(player); _talkers.Add(new() { Name = name, Player = player }); }
         _droning = Task.Run(() => Enum.GetValues<Drone>().Select(Droned).ToArray());
     }
     void World(float delta)
