@@ -73,7 +73,7 @@ public partial class OnlineMain
         {
             case Does.Chop: _sounds.Play(Noise.Chop, 0.8f, far); break;
             case Does.Mine: _sounds.Play(Noise.Pick, 0.8f, far); break;
-            case Does.Hammer: if (iron) _sounds.Play(Noise.Anvil, 0.8f, far); else _sounds.Play(Noise.Chop, 0.6f, far, 1.6f); break;
+            case Does.Hammer: if (iron) _sounds.Play(Noise.Anvil, 0.8f, far); else _sounds.Play(Noise.Chop, 0.4f, far, 1.6f); break;
             case Does.Saw: _sounds.Play(Noise.Saw, 0.7f, far); break;
             case Does.Knead: _sounds.Play(Noise.Knead, 0.6f, far); break;
             case Does.Fork: _sounds.Play(Noise.Hay, 0.6f, far); break;
