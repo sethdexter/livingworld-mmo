@@ -465,7 +465,7 @@ public partial class Land : Node3D
         _map = map; _kit = kit;
         _ground = new ShaderMaterial { Shader = GD.Load<Shader>("res://land.gdshader") };
         AddChild(_hills = new MeshInstance3D { Mesh = Net(), MaterialOverride = _ground, ExtraCullMargin = 16000, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-        Rise.Begin(map); if (map.Island) _ground.SetShaderParameter("lie", Rise.Lie()); Paint();
+        Rise.Begin(map.Island ? map : null); if (map.Island) _ground.SetShaderParameter("lie", Rise.Lie()); Paint();
         _solid = new ShaderMaterial { Shader = GD.Load<Shader>("res://solid.gdshader") };
         _solid.SetShaderParameter("rough", 0.9f); _wooden = (ShaderMaterial)_solid.Duplicate(); _wooden.SetShaderParameter("rises", 0f);
 

@@ -36,6 +36,8 @@ public sealed class HostOptions
     public bool Builds;
     /// <summary>For trying things out and for pictures: whoever is new carries what a tent takes, is hurt enough for sleep to mend, and stands on free ground at a village's edge, the next of them beside the first.</summary>
     public bool Camps;
+    /// <summary>For pictures: the land goes on, a day at a time, to a night that somebody spends beside a road for want of an inn, and whoever is new stands by them.</summary>
+    public bool Roughs;
     /// <summary>Whether death is for good. Off: what would have been a death is counted and they come round.</summary>
     public bool DeathIsFinal;
 }
@@ -93,7 +95,10 @@ public sealed partial class Host : IDisposable
         else
         {
             var realm = new Realm(new RealmOptions { Seed = _o.Seed, Island = _o.Island, Wolves = _o.Wolves, Coaches = _o.Travel }); _frames = new RealmFrames(realm); _log($"A new land, seed {_o.Seed}. Letting {_o.Years} years go by.");
-            _frames.Skip(_o.Years * World.DaysPerYear * 24 + _o.Opens); _now = _frames.Next();
+            _frames.Skip(_o.Years * World.DaysPerYear * 24 + _o.Opens);
+            // A first day lived hour by hour, so that everybody is where their days have taken them, and then on until the dark finds somebody on the road.
+            if (_o.Roughs) for (int d = 0; d < 60 && (d == 0 || RoughTonight() == null); d++) for (int h = 0; h < 24; h++) _frames.Next();
+            _now = _frames.Next();
         }
         if (_o.Wolves) Realm.Wolves = true; if (_o.Travel) Realm.Coaches = true; Realm.DeathIsFinal = _o.DeathIsFinal; _self = Self(); _salt = SHA256.HashData(_self.ExportECPrivateKey()); _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000, BroadcastReceiveEnabled = true, UnconnectedMessagesEnabled = true };
         _ears.ConnectionRequestEvent += r =>
@@ -207,6 +212,9 @@ public sealed partial class Host : IDisposable
 
     /// <summary>Somewhere dry and clear by the largest place.</summary>
     Point Arrival() => Clear(_now.Places.OrderByDescending(p => p.People).First().Centre);
+    /// <summary>Somebody on the road with the cart whom the dark finds tonight with no inn near: they sleep beside the road.</summary>
+    Journey? RoughTonight() => Realm.Families.Where(f => !f.Gone && f.Trip is { Stays: < 0 } t && (t.Homeward || t.Gone > 0) && t.Gone < t.Metres && t.BedDay != Realm.Day - 1 && Realm.Souls[t.Who].Alive).Select(f => f.Trip).FirstOrDefault();
+
     Point? _camp;
     /// <summary>Free ground at the edge of the biggest village, with room for a tent three steps north-west of it. For --camps.</summary>
     Point Camping(Settler who)

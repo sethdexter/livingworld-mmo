@@ -5,7 +5,9 @@ public sealed partial class Land
     /// <summary>Whether this is one island. Lands kept from before there were islands say no.</summary>
     public readonly bool Island;
     /// <summary>How cold and how wet each cell's own climate is, 0 to 255. The middle everywhere in a land that is no island.</summary>
-    public readonly byte[] Cold = Even(), Moist = Even();
+    public byte[] Cold = Even(), Moist = Even();
+    /// <summary>A land kept from before there were climates comes back without them: it has the middle everywhere.</summary>
+    internal void Whole() { if (Cold is not { Length: Side * Side }) Cold = Even(); if (Moist is not { Length: Side * Side }) Moist = Even(); }
     static byte[] Even() { var all = new byte[Side * Side]; Array.Fill(all, (byte)127); return all; }
 
     public Biome BiomeOf(int c) => Cold[c] > 178 && Height[c] > 170 ? Biome.Fells : Cold[c] > 158 ? Biome.Pinewood : Moist[c] > 163 && Height[c] < 32 ? Biome.Fen : Moist[c] < 96 ? Biome.Downs : Biome.Greenwood;

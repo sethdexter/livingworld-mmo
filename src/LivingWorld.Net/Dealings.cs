@@ -120,8 +120,9 @@ sealed partial class Dealings
         for (int i = 0; i < Now.Count; i++)
         {
             ref readonly var w = ref Now.Walkers[i]; if (_realm.Souls[w.Id] is not { Alive: true, Clan: < 0, Family: >= 0 }) continue;
-            // Whoever is in the room with them can be spoken to as well, on the same storey, unless they are asleep.
+            // Whoever is in the room with them can be spoken to as well, on the same storey, unless they are asleep. Nor is whoever sleeps rough out of doors.
             if (!w.At(Part, out var there, out _, out _)) { if (!w.Inside(Part, 0, out var nook, out _) || nook.Pose == Pose.Sleeps || Math.Abs(nook.Up - Up) > 2 || !_frames.SameRoof(At, nook.At)) continue; there = nook.At; }
+            else if ((w.Path == null || Part >= w.Stop) && w.PoseAt(Part) == Pose.Sleeps) continue;
             double d = Off(there); if (d < near) { near = d; who = w.Id; plays = false; }
         }
         if (chest != null && Map.Distance(chest.At, At) < near) return Theirs(chest);

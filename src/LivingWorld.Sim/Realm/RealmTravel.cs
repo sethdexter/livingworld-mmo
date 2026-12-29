@@ -81,20 +81,30 @@ public sealed partial class Realm
             if (t.Homeward) { for (int w = 0; w < Callings.Wares; w++) { if (t.Cargo[w] > 0) f.Ask[w] = Math.Max(1, (int)Places[f.Place].Market.Price[w]); f.Stock[w] += t.Cargo[w]; } WordWith(f, t.Who, t.To, t.From); f.Trip = null; if (f.CartWorn >= 1) { f.HasCart = false; f.CartWorn = 0; } }
             else { t.Stays = 2; WordWith(f, t.Who, t.From, t.To); var m = Places[t.To].Market; for (int w = 0; w < Callings.Wares; w++) if (t.Cargo[w] > 0) f.Ask[w] = Math.Max(1, (int)(m.Price[w] * 0.97)); }
         }
-        else Benighted(f, TownPlan.Along(t.Path, t.Gone));
+        else if (Benighted(f, TownPlan.Along(t.Path, t.Gone))) { t.BedDay = Day; t.Host = -1; }
     }
 
-    /// <summary>Dark falls on the road. If there is an inn within a short walk they sleep there and pay for it; if not they sleep under the cart, and remember the place.</summary>
-    void Benighted(Family f, Point at)
+    /// <summary>The inn that takes in whoever the dark finds at a spot on the road: the first within a short walk, if somebody keeps it.</summary>
+    public Structure? InnBy(Point at)
     {
-        foreach (var w in Works)
-            if (w.Plan == "waystation" && w.Done && Map.Distance(w.Place.At, at) < 2500)
-            {
-                var host = w.Owner >= 0 ? Families[w.Owner] : null; if (host is not { Gone: false }) break; var their = Places[host.Place].Market; long pay = Math.Min(f.Coins, (long)(their.Price[(int)Ware.Lodging] + their.Price[(int)Ware.Cheer]));
-                f.Coins -= pay; host.Coins += pay; host.Took += pay; return;
-            }
-        for (int i = 0; i < _camps.Count; i++) if (Map.Distance(_camps[i].At, at) < 1300) { var (o, n) = _camps[i]; _camps[i] = (Map.Between(o, at, 1 / (n + 1)), n + 1); return; }
-        _camps.Add((at, 1));
+        foreach (var w in Works) if (w.Plan == "waystation" && w.Done && Map.Distance(w.Place.At, at) < 2500) return w.Owner >= 0 && !Families[w.Owner].Gone ? w : null;
+        return null;
+    }
+
+    /// <summary>
+    /// Dark falls on the road. If there is an inn within a short walk they sleep there and pay for it. If not they sleep rough beside the road,
+    /// under the cart if they have one, which is the poor sleep of whoever has no bed; and the place is remembered.
+    /// </summary>
+    /// <returns>Whether they have a bed for the night.</returns>
+    bool Benighted(Family f, Point at)
+    {
+        if (InnBy(at) is { } inn)
+        {
+            var host = Families[inn.Owner]; var their = Places[host.Place].Market; long pay = Math.Min(f.Coins, (long)(their.Price[(int)Ware.Lodging] + their.Price[(int)Ware.Cheer]));
+            f.Coins -= pay; host.Coins += pay; host.Took += pay; return true;
+        }
+        for (int i = 0; i < _camps.Count; i++) if (Map.Distance(_camps[i].At, at) < 1300) { var (o, n) = _camps[i]; _camps[i] = (Map.Between(o, at, 1 / (n + 1)), n + 1); return false; }
+        _camps.Add((at, 1)); return false;
     }
 
     /// <summary>Somebody with some coin and no fear of quiet builds an inn where travellers are caught by the dark.</summary>

@@ -26,7 +26,7 @@ public partial class HostMain : Node3D
             if (args[i] == "--password") o.Password = args[i + 1];
             if (args[i] == "--hour-seconds") o.SecondsPerHour = double.Parse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture);
         }
-        if (args.Contains("--outfit")) o.Outfit = true; if (args.Contains("--benches")) o.Benches = true; if (args.Contains("--builds")) o.Builds = true; if (args.Contains("--camps")) o.Camps = true;
+        if (args.Contains("--outfit")) o.Outfit = true; if (args.Contains("--benches")) o.Benches = true; if (args.Contains("--builds")) o.Builds = true; if (args.Contains("--camps")) o.Camps = true; if (args.Contains("--roughs")) o.Roughs = true;
         // A folder of its own: the lands somebody plays by themselves are not touched.
         if (!args.Contains("--forget")) o.File = ProjectSettings.GlobalizePath($"user://shared/land-{o.Seed}.land");
         _runs = Task.Run(() => { using var host = new Host(o, s => Console.WriteLine($"{DateTime.Now:HH:mm:ss}  {s}")); host.Run(_stop.Token); });

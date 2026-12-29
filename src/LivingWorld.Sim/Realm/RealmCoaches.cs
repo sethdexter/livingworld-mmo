@@ -255,7 +255,7 @@ public sealed partial class Realm
         long corn = (long)(f.Horses * CornAtWork * Places[c.At].Market.Price[(int)Ware.Grain]); c.Corn += corn; c.SpentToday += corn;
         Busy(driver); Learn(driver, Job.Coachman); foreach (int i in c.Aboard) Busy(Souls[i]);
         Robbed(c, f); Tread.Walk(c.Path!, 0.12f * (float)(did / Math.Max(1, c.Metres)));
-        if (c.Gone < c.Metres) { var at = TownPlan.Along(c.Path!, c.Gone); if (c.Owner == null) Benighted(f, at); foreach (int i in c.Aboard) if (Souls[i].Alive) Benighted(Families[Souls[i].Family], at); driver.At = at; return; }
+        if (c.Gone < c.Metres) { var at = TownPlan.Along(c.Path!, c.Gone); if (c.Owner == null) Benighted(f, at); foreach (int i in c.Aboard) if (Souls[i].Alive && Benighted(Families[Souls[i].Family], at) && Abroad(i) is { } rider) rider.BedDay = Day; driver.At = at; return; }
         int from = c.At; Wade(c.Path!); WordWith(Families[driver.Family], c.Driver, from, c.To); c.At = c.To; c.To = -1; c.Came = Day; driver.At = c.Stand; Unloaded(c, f, from);
         foreach (var w in _wayfarers.ToArray()) if (w.Coach == c.Id) { w.Coach = -1; Arrives(w); }
     }
@@ -323,7 +323,7 @@ public sealed partial class Realm
         }
         if (w.Path == null) { var way = Road(a, b); if (way.Path == null) { Home_(w); return; } w.Path = way.Path; w.Metres = way.Metres; w.Gone = 0; }
         w.Before = w.Gone; _trod[w.Who] = (w.Path, w.Before, Math.Min(w.Metres, w.Gone + Walk * 9 * (f.Horses > 0 && f.Trip == null ? 1.8 : 1)), w.Homeward ? f.Place : w.To); w.Gone = Math.Min(w.Metres, w.Gone + Walk * 9 * (f.Horses > 0 && f.Trip == null ? 1.8 : 1) * (p.Sick ? 0.5 : 1) * (Season == 3 ? 0.8 : 1)); Busy(p); p.At = TownPlan.Along(w.Path, w.Gone); OnFootRobbed(w, f);
-        if (!p.Alive) return; if (w.Gone < w.Metres) { Benighted(f, p.At); return; }
+        if (!p.Alive) return; if (w.Gone < w.Metres) { if (Benighted(f, p.At)) w.BedDay = Day; return; }
         Tread.Walk(w.Path, 0.03f); Wade(w.Path); Arrives(w);
     }
     void OnFootRobbed(Wayfarer w, Family f)

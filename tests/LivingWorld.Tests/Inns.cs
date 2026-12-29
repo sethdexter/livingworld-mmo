@@ -175,4 +175,39 @@ public class Inns
         Assert.True(dryOnGrain < 0.25 * dry + 5, $"{dryOnGrain} of {dry} dry days with grain to spare in the house");
         Assert.Equal(r.CoinsBrought, r.CountCoins());
     }
+
+    /// Whoever the dark finds on the road with the cart, with no inn near, lies down beside it and sleeps as one without a bed does: seen
+    /// lying there through the night, and never rested past nine tenths. An inn on the way is a bed, and whoever has one is within doors.
+    [Theory, InlineData(2, 6, 40)]
+    public void WhoeverTheDarkFindsOnTheRoadSleepsRoughBesideItAndIsSeenTo(int seed, int years, int days)
+    {
+        var frames = new RealmFrames(new Realm(new RealmOptions { Seed = seed })); frames.Skip((years * World.DaysPerYear + 20) * 24); var r = frames.Realm;
+        static bool OnTheRoad(Journey t) => t.Stays < 0 && (t.Homeward || t.Gone > 0) && t.Gone < t.Metres;
+        int rough = 0, lying = 0, inn = 0, felt = 0; var say = new List<string>(); var before = new Dictionary<int, double>();
+        for (int h = 0; h < days * 24; h++)
+        {
+            var f = frames.Next();
+            // The day is reckoned at its first hour, the night at its end with it: what that night does shows against the evening before.
+            if (f.Hour == 0)
+                foreach (var g in r.Families)
+                {
+                    if (g.Gone || g.Trip is not { } t || !OnTheRoad(t) || t.BedDay == r.Day - 1 || !before.TryGetValue(t.Who, out double was) || r.Souls[t.Who] is not { Alive: true, Sick: false } p) continue;
+                    if (p.Health > Math.Max(was, Realm.RestedWithoutABed) + 1e-9) say.Add($"day {r.Day}: {p.Name} sleeps beside the road and is better rested for it ({was:0.000} to {p.Health:0.000})");
+                    if (was > Realm.RestedWithoutABed && p.Health < was) felt++;
+                }
+            if (f.Hour != 23) continue;
+            foreach (var g in r.Families)
+            {
+                if (g.Gone || g.Trip is not { } t || !OnTheRoad(t) || !r.Souls[t.Who].Alive) continue;
+                bool seen = false; var pose = Pose.None;
+                for (int i = 0; i < f.Count; i++) if (f.Walkers[i] is var w && w.Id == t.Who) { seen = w.At(0.5, out _, out _, out _); pose = w.Path == null || 0.5 >= w.Stop ? w.PoseAt(0.5) : Pose.None; }
+                if (t.BedDay == r.Day - 1) { inn++; if (seen) say.Add($"day {r.Day}: {r.Souls[t.Who].Name} has a bed at an inn on the road and is out of doors at midnight ({frames.Busy(t.Who)})"); }
+                else { rough++; if (seen && pose == Pose.Sleeps) lying++; else say.Add($"day {r.Day}: {r.Souls[t.Who].Name} has no bed on the road and {(seen ? "is not lying down" : "is not to be seen")} at midnight ({frames.Busy(t.Who)})"); }
+            }
+            before.Clear(); foreach (var g in r.Families) if (!g.Gone && g.Trip is { } t && !r.Souls[t.Who].Sick) before[t.Who] = r.Souls[t.Who].Health;
+        }
+        Assert.True(say.Count == 0, $"{say.Count} wrong of {rough} nights beside the road and {inn} at an inn:\n" + string.Join("\n", say.Take(8)));
+        Assert.True(rough > 0 && lying == rough, $"{days} days: {rough} nights beside the road, {lying} of them seen lying there, {inn} at an inn on the way");
+        Assert.True(felt > 0, $"none of {rough} nights beside the road cost anybody their rest");
+    }
 }

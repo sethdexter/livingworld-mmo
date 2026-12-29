@@ -507,6 +507,7 @@ public sealed partial class RealmFrames
                 b.Pace = Math.Max(1050, (trod.To - trod.From) / 9.5); bool home_ = trod.Toward == f.Place && r.Abroad(id) == null;
                 b.Day.Enqueue(new Errand { Leaves = wake + 0.5, Path = new List<Point>(trod.Path), From = trod.From, Until = trod.To, Says = home_ || trod.Toward == f.Place ? $"Is on the road home to {s.Name}" : $"Is on the road to {r.Places[trod.Toward].Name}" });
                 if (home_) b.Day.Enqueue(new Errand { Leaves = wake + 0.5, To = home, Inside = true, Says = "Is home from the road" }); else if (r.Abroad(id) is { Stays: >= 0 }) b.Day.Enqueue(new Errand { Leaves = wake + 0.5, To = Bed(r.Places[trod.Toward], p), Inside = true, Says = $"Is staying in {r.Places[trod.Toward].Name}" });
+                else if (trod.To < TownPlan.Length(trod.Path) - 1) Benighted(b, p, TownPlan.Along(trod.Path, trod.To), wake + 0.5, false, true, r.Abroad(id)?.BedDay >= r.Day - 1);
                 continue;
             }
             if (r.Abroad(id) is { } far) { if (far.Stays >= 0) b.Day.Enqueue(new Errand { Leaves = wake + 0.5, To = Bed(r.Places[far.To], p), Inside = true, Says = $"Is staying in {r.Places[far.To].Name}" }); continue; }
@@ -523,7 +524,7 @@ public sealed partial class RealmFrames
             if (minding.TryGetValue(id, out var c))
             {
                 Go(at + 0.2 + 0.5 * R(7), new(c.At.X - 1.1 * Math.Cos(c.Facing), c.At.Y - 1.1 * Math.Sin(c.Facing)), false, $"Sets up the stall with {c.Sells.ToString().ToLowerInvariant()}", true, new(c.At.X + 3 * Math.Cos(c.Facing), c.At.Y + 3 * Math.Sin(c.Facing)));
-                at = Math.Max(at + 4, 13.5 + 3 * who.Diligent + R(8)); if (f.Trip?.Who == id) { var night = Night(f.Trip, p); Go(at, night.At, night.Inside, night.Says); continue; } Home("Packs up and goes home");
+                at = Math.Max(at + 4, 13.5 + 3 * who.Diligent + R(8)); if (f.Trip?.Who == id) { var night = Night(f.Trip, p); Go(at, night.At, night.Inside, night.Says); if (!night.Inside) Rough(b, p, night.At, at, "Sleeps under the cart"); continue; } Home("Packs up and goes home");
             }
             else if (age < 14) { bool ate = false; double until = h.Supper - 0.6 - R(8); for (int g = 0; g < 9 && at < until; g++) { if (!ate && at > h.Noon - 1.2) { Go(Math.Max(at, h.Noon), seat, !h.Out, "Comes in to eat", faces: h.Fire, pose: Pose.Eats); at += 0.25 + 0.2 * R(9); ate = true; Home(""); } Go(at + (0.2 + 1.5 * R(10 + g)) * (winter ? 2 : 1), Playground(s, p, home, day, g), false, "Plays outside", pose: Pose.Plays); at += (0.5 + 1.8 * R(120 + g)) * (winter ? 0.6 : 1); if (at >= until || R(130 + g) < 0.25 + 0.4 * (1 - who.Restless) + (winter ? 0.3 : 0)) Go(at, seat, !h.Out, "", faces: h.Fire, pose: h.Out ? Pose.Sits : R(150 + g) < 0.3 + 0.5 * who.Restless ? Pose.Plays : Pose.None); } }
             else if (watch) { var stand = r.PostOf(s, id); Go(wake, home, true, "Comes off the night watch", pose: Pose.Sleeps); Go(18.5 + 1.5 * R(7), stand?.At ?? p.At, false, stand != null ? "Keeps the night watch on the road in" : "Goes on the night watch", true, stand?.Looks ?? Map.About(p.At, 9, p.Seed + day)); continue; }
@@ -581,6 +582,22 @@ public sealed partial class RealmFrames
         for (int i = 0; i < 5; i++) { double a = 2 * Math.PI * World.Own(number, i, 76), d = far * (0.25 + 0.75 * World.Own(number, i, 77)); var q = new Point(from.X + d * Math.Cos(a), from.Y + d * Math.Sin(a)); if (!Realm.Land.Wet(q) && s.Streets.Open(q)) return q; }
         double by = 2 * Math.PI * World.Own(number, 5, 76); return new(s.Centre.X + 3.4 * Math.Cos(by), s.Centre.Y + 3.4 * Math.Sin(by));
     }
+    /// <summary>
+    /// Where the dark finds somebody on the road. In at the inn if the day's reckoning gave them a bed there (<see cref="Realm.InnBy"/>),
+    /// and else a few steps off the road, and down on the ground there at their bedtime: under the cart, if they drive one.
+    /// </summary>
+    void Benighted(Being b, Soul p, Point stop, double leaves, bool cart, bool came, bool bed)
+    {
+        var r = Realm;
+        if (bed && r.InnBy(stop) is { } inn) { b.Day.Enqueue(new Errand { Leaves = leaves, To = inn.Place.At, Inside = true, Says = $"Stops for the night at {r.Places[inn.Settlement].Name}" }); return; }
+        var beside = came ? r.Near(stop, 8, p.Seed + r.Day) : b.At;
+        if (came) b.Day.Enqueue(new Errand { Leaves = leaves, To = beside, Cart = cart, Says = cart ? "Draws up beside the road for the night" : "Stops beside the road for the night" });
+        Rough(b, p, beside, leaves, cart ? "Sleeps under the cart" : "Sleeps on the ground beside the road");
+    }
+    /// <summary>Down on the bare ground where they are, at their bedtime, for want of a bed: the poor sleep of whoever has none.</summary>
+    void Rough(Being b, Soul p, Point at, double leaves, string says) =>
+        b.Day.Enqueue(new Errand { Leaves = Math.Max(leaves, BedOf(p, Realm.Day, Realm.Day % World.DaysPerYear >= 90)), To = at, Says = says, Pose = Pose.Sleeps });
+
     /// <summary>Where a stranger sleeps in a place: at its inn, or in somebody's house.</summary>
     /// <summary>Where somebody away at a far market spends the night: with the household that took them in, at the inn, or by the cart on the market.</summary>
     (Point At, bool Inside, string Says) Night(Journey t, Soul p)
@@ -600,7 +617,7 @@ public sealed partial class RealmFrames
         if (f.Went is not { } w)
         {
             // Away at the far market they are where they found a bed: the household that took them in, the inn, or by the cart on the market.
-            if (f.Trip is { Stays: >= 0 } t) { var night = Night(t, p); b.Day.Enqueue(new Errand { Leaves = 8, To = night.At, Inside = night.Inside, Says = "Waits for buyers" }); }
+            if (f.Trip is { Stays: >= 0 } t) { var night = Night(t, p); b.Day.Enqueue(new Errand { Leaves = 8, To = night.At, Inside = night.Inside, Says = "Waits for buyers" }); if (!night.Inside) Rough(b, p, night.At, 8, "Sleeps under the cart"); }
             return;
         }
         var from = TownPlan.Along(w.Path, w.From); b.Pace = Math.Max(1050, (w.To - w.From) / 9.5);
@@ -612,7 +629,7 @@ public sealed partial class RealmFrames
         b.Day.Enqueue(new Errand { Leaves = leaves, Path = road, From = gone, Until = until, Cart = f.HasCart && f.Draws, Says = f.Trip == null || f.Trip.Homeward ? $"Drives on toward {r.Places[f.Place].Name} and home" : $"Drives on toward {r.Places[f.Trip.To].Name}" });
         if (f.Trip == null) b.Day.Enqueue(new Errand { Leaves = leaves, To = home, Inside = true, Says = "Is home from the road" });
         else if (there) b.Day.Enqueue(new Errand { Leaves = leaves, To = Bed(r.Places[f.Trip.To], p), Inside = true, Says = "Puts up for the night" });
-        else { var stop = TownPlan.Along(w.Path, w.To); if (r.Works.Where(x => x.Plan == "waystation" && x.Done && Map.Distance(x.Place.At, stop) < 2500).OrderBy(x => Map.Distance(x.Place.At, stop)).FirstOrDefault() is { } inn) b.Day.Enqueue(new Errand { Leaves = leaves, To = inn.Place.At, Inside = true, Says = $"Stops for the night at {r.Places[inn.Settlement].Name}" }); else if (until > gone + 1) b.Day.Enqueue(new Errand { Leaves = leaves, To = r.Near(stop, 8, p.Seed + r.Day), Cart = f.HasCart && f.Draws, Says = "Draws up beside the road for the night" }); }
+        else Benighted(b, p, TownPlan.Along(w.Path, w.To), leaves, f.HasCart && f.Draws, until > gone + 1, f.Trip.BedDay >= r.Day - 1);
     }
 
     // ---- what stands ----
@@ -876,6 +893,7 @@ public sealed partial class RealmFrames
         if (r.SeedOwedBy(f) is >= 0.5 and var owes) { var first = r.SeedDebts.First(d => d.Who == f.Id); facts.Add($"Their household owes {(r.Head(r.Families[first.To]) is { } giver ? giver.Name + "'s household" : "a neighbour")} for corn given on trust: {owes:0} coins' worth, to come out of the harvest"); }
         if (r.SeedOwedTo(f) is >= 0.5 and var owed) { int n = r.SeedDebts.Where(d => d.To == f.Id).Select(d => d.Who).Distinct().Count(); facts.Add($"Their household is owed {owed:0} coins' worth of corn by {(n == 1 ? "a neighbour" : n + " neighbours")}, given on trust against their harvest"); }
         if (f.Trip is { Stays: >= 0, Homeward: false } far && far.Who == id) facts.Add(far.BedDay < day - 1 ? "Sleeps under the cart: no bed to be had for what they can give" : far.Host >= 0 && r.Head(r.Families[far.Host]) is { } host ? $"Has a bed for the night with {host.Name}'s household, for {far.BedCost} {(far.BedCost == 1 ? "coin" : "coins")}" : "Has a bed at the inn");
+        else if (f.Trip is { } onTheWay && onTheWay.Who == id && (onTheWay.Homeward || onTheWay.Gone > 0)) facts.Add(onTheWay.BedDay >= day - 1 ? "Has a bed at an inn on the road" : "Sleeps rough beside the road: no inn where the dark finds them");
         if (f.Animals.Count > 0) facts.Add($"Their household keeps {Realm.HerdInWords(f.Animals)}");
         if (p.Nature.InWords() is { Length: > 0 } like) facts.Add(like);
         if (r.TiesInWords(p) is { } ties) facts.Add(ties);

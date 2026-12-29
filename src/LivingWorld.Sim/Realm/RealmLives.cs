@@ -27,8 +27,9 @@ public sealed partial class Realm
         {
             var p = Souls[id];
             // A night in a bed mends. Whoever has none is never quite rested: fed, they come to nine tenths of their strength and no further.
-            // Whoever is away at a far market is rested by the bed they found there, not by the one at home.
-            bool bed = f.Trip is { Stays: >= 0, Homeward: false } away && away.Who == id ? away.BedDay == Day : Abroad(id) is { } far ? far.BedDay == Day : !floor.Contains(id);
+            // Whoever is away with the cart is rested by the bed they found that night, at the far market or at an inn on the way, and not by
+            // the one at home. Where the dark found them on the road with no inn near they slept rough beside it, which rests like the floor.
+            bool bed = f.Trip is { } away && away.Who == id && (away.Stays >= 0 || away.Homeward || away.Gone > 0) ? away.BedDay == Day : Abroad(id) is { } far ? far.BedDay == Day : !floor.Contains(id);
             double mends = bed ? 0.02 : p.Health < RestedWithoutABed ? Math.Min(0.02, RestedWithoutABed - p.Health) : Math.Max(-0.01, RestedWithoutABed - p.Health);
             p.Health = Math.Clamp(p.Health + (went > 0.35 ? -0.035 * went : mends) - (p.Sick ? 0.03 : 0), 0, 1);
             if (p.Sick) { if (_rng.Chance(0.11)) p.Sick = false; else if (p.Health < 0.3 && _rng.Chance(0.05)) { Die(p, f.Hunger > 0.3 ? "of hunger" : "of a fever"); continue; } }
