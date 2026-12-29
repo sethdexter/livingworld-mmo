@@ -127,7 +127,8 @@ public partial class OnlineMain : Node3D
         Everybody((float)delta); _train = Follow(_train, (float)delta, _me.Feet, before, _poseAlong ?? _visit.Stands.Along, _me.Facing); PoseWagons((float)delta); LayOut();
 
         // From behind the shoulder the mouse is the view itself, as in any third person game: it is held, and Alt lets it go to press something.
-        var held = PointerLeads && !Typing && !_building && _shots == null && GetWindow().HasFocus() && !Input.IsKeyPressed(Key.Alt) ? Input.MouseModeEnum.Captured : Input.MouseModeEnum.Visible; if (Input.MouseMode != held) Input.MouseMode = held;
+        // A swing, a blow taken or work in hand does not let it go: only a page, typing or building does.
+        var held = _rig.Shoulder && _visit.Page == null && !_longOpen && !Typing && !_building && _shots == null && GetWindow().HasFocus() && !Input.IsKeyPressed(Key.Alt) ? Input.MouseModeEnum.Captured : Input.MouseModeEnum.Visible; if (Input.MouseMode != held) Input.MouseMode = held;
         if (PointerLeads && !Typing && !_building && _points && GetViewport().GuiGetHoveredControl() == null) _rig.Steer(GetViewport().GetMousePosition().X / GetViewport().GetVisibleRect().Size.X * 2 - 1, (float)delta);
         Building((float)delta); _rig.Goal = _me.Shown + new Vector3(0, 1.1f, 0) + Regards(); if (_tour is { } there) _rig.Goal = there; _houses.SetPlayer(_me.Feet);
         double part = Math.Min(_visit.Part, 1); float hour = _frame.Hour + (float)part;
@@ -149,7 +150,7 @@ public partial class OnlineMain : Node3D
         if (_busySince == -1) { _busySince = _time; _hammered = 0; _me.Goal = null; _me.Held = doing switch { Busy.Fell or Busy.Clear or Busy.Split => Tool.Axe, Busy.Raise => Tool.Hammer, Busy.Fish or Busy.Hunt => Tool.Spear, Busy.Craft => HeldAt(_visit.Stands.Hands), _ => Tool.None }; }
         if (wish != Vector3.Zero || _me.Goal != null) { _busySince = -2; _me.Rest(); _me.Held = Tool.None; }
         if (_busySince >= 0 && Hammering(doing, _time - _busySince)) return;
-        if (_busySince >= 0 && WorkAt(doing == Busy.Craft && _visit.Stands.Hands is not Does.Stand and var hands ? hands : Folk.At(doing), _time - _busySince) is var (clip, phase) && clip != Clip.Idle) _me.Work(clip, phase); else if (_busySince >= 0) _me.Rest();
+        if (_busySince >= 0 && WorkAt(doing is Busy.Craft or Busy.Sit && _visit.Stands.Hands is not Does.Stand and var hands ? hands : Folk.At(doing), _time - _busySince) is var (clip, phase) && clip != Clip.Idle) _me.Work(clip, phase); else if (_busySince >= 0) _me.Rest();
         // Asleep, the body is drawn where it lies: on the bed, if that is what they lay down in.
         if (doing == Busy.Lie && _busySince >= 0)
         {
@@ -263,6 +264,7 @@ public partial class OnlineMain : Node3D
         if (OS.GetCmdlineUserArgs().Contains("--island")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Touring(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--weather")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Weathers(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--fields")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await ByTheFields(Wait, Snap); GetTree().Quit(0); return; }
+        if (OS.GetCmdlineUserArgs().Contains("--taps")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(6); _rig.Zoom(0.3f); _rig.Zoom(1.3f); await Wait(3); GD.PrintErr($"taps: {_frame!.Hour}h, in sight: {string.Join(" ", _visit.About.Values.Select(q => q.Does).GroupBy(d => d).Select(g => $"{g.Key} {g.Count()}"))}; heard '{string.Join(" / ", _told.TakeLast(2))}'"); await Snap("1-evening-in-the-inn"); await Wait(20); await Snap("2-a-little-later"); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--roughs")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Roughing(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--camps")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Camping(Wait, Snap, OS.GetCmdlineUserArgs().Contains("--shows")); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--builds")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Building(Wait, Snap); await Pointing(Wait, Snap); GetTree().Quit(0); return; }

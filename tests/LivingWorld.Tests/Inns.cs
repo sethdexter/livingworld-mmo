@@ -210,4 +210,25 @@ public class Inns
         Assert.True(rough > 0 && lying == rough, $"{days} days: {rough} nights beside the road, {lying} of them seen lying there, {inn} at an inn on the way");
         Assert.True(felt > 0, $"none of {rough} nights beside the road cost anybody their rest");
     }
+
+    [Fact]
+    public void AnInnIsWhereAVillageSpendsItsEveningsOverAleDiceAndTales()
+    {
+        var frames = new RealmFrames(new Realm(new RealmOptions { Seed = 3 })); frames.Skip((8 * World.DaysPerYear + 20) * 24); var r = frames.Realm; int ale = 0, dice = 0, tales = 0, evenings = 0, most = 0;
+        for (int h = 0; h < 10 * 24; h++)
+        {
+            var f = frames.Next(); if (f.Hour != 20) continue; evenings++; int here = 0;
+            for (int i = 0; i < r.Souls.Count; i++) { if (!r.Souls[i].Alive) continue; string at = frames.Busy(i); if (!at.Contains("in the inn")) continue; here++; if (at.StartsWith("Tells")) tales++; else if (at.StartsWith("Plays")) dice++; else ale++; }
+            most = Math.Max(most, here);
+        }
+        Assert.True(ale > 0 && dice > 0 && tales > 0 && most >= 4, $"over {evenings} evenings: {ale} over ale, {dice} at dice, {tales} telling a tale, {most} in the inns at most");
+    }
+
+    [Fact]
+    public void NoVillageDigsItsWellsOnTopOfOneAnother()
+    {
+        var r = new Realm(new RealmOptions { Seed = 3 }); for (int d = 0; d < 14 * World.DaysPerYear; d++) r.StepDay(); int wells = 0;
+        foreach (var s in r.Places) { var all = s.Works.Where(w => w.Plan == "well").ToList(); wells += all.Count; for (int a = 0; a < all.Count; a++) for (int b = a + 1; b < all.Count; b++) Assert.True(Map.Distance(all[a].Place.At, all[b].Place.At) >= 60, $"{s.Name} has two wells {Map.Distance(all[a].Place.At, all[b].Place.At):0} m apart"); }
+        Assert.True(wells > 0, "no wells at all");
+    }
 }

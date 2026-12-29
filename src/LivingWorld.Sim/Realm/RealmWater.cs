@@ -184,7 +184,7 @@ public sealed partial class Realm
     bool DigsAWell(Settlement s, List<Family> fs)
     {
         if (fs.Count == 0 || s.Works.Exists(w => w.Plan == "well" && !w.Done)) return false; var m = s.Market;
-        bool none = !s.Works.Exists(w => w.Plan == "well"); var spots = none ? new List<Point> { s.Centre } : fs.OrderByDescending(f => f.Toil).ThenBy(f => f.Id).Take(8).Select(f => f.WaterHome).ToList();
+        bool none = !s.Works.Exists(w => w.Plan == "well"); var spots = none ? new List<Point> { s.Centre } : fs.OrderByDescending(f => f.Toil).ThenBy(f => f.Id).Take(8).Select(f => f.WaterHome).Where(p => !TooNearAWell(s, p, WellsApart)).ToList();
         Point? best = null; double most = 0;
         foreach (var at in spots)
         {
@@ -194,9 +194,12 @@ public sealed partial class Realm
         const double Ahead = 3 * World.DaysPerYear;
         if (best is not { } spot || most / WorkHours * m.DaysPay * Ahead < 1.5 * CostOf("well", m)) return false;
         if (none) { Start(s, "well", -1, new Plot(s.Centre, 0, 0)); return true; }
-        if (s.Streets.Look(ref _rng, Nature.Middling, new[] { spot }, null, 2, 2, false, p => 4 * Map.Distance(p, spot)) is not { } pitch || Map.Distance(pitch.Middle, spot) > 90) return false;
+        if (s.Streets.Look(ref _rng, Nature.Middling, new[] { spot }, null, 2, 2, false, p => 4 * Map.Distance(p, spot)) is not { } pitch || Map.Distance(pitch.Middle, spot) > 90 || TooNearAWell(s, pitch.Middle, WellsApart * 0.75)) return false;
         TakeGround(pitch, s); Start(s, "well", -1, new Plot(pitch.Middle, pitch.Place.Facing, 0)); return true;
     }
+    /// <summary>No well is dug this near another: a second one goes where the first does not reach, and whoever is between carries from the river or the brook if that is nearer.</summary>
+    const double WellsApart = 90;
+    static bool TooNearAWell(Settlement s, Point at, double within) => s.Works.Exists(x => x.Plan == "well" && Map.Distance(x.Place.At, at) < within);
     /// <summary>How far round a well it spares people their carrying.</summary>
     const double WellServes = 160;
 

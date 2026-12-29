@@ -10,6 +10,13 @@ namespace LivingWorld.Net;
 // the same loaf are served one after the other. Dealings.cs has what may be done.
 public sealed partial class Host
 {
+    /// <summary>How a tale told in an inn begins.</summary>
+    static readonly string[] Tales =
+    {
+        "My grandfather swore the trolls once came down as far as the mill, and it was a goose that saw them off.", "There was a carter who slept one night on the fells and woke with his cart turned to face home.",
+        "They say the first well here was dug by a woman alone, in one winter, for a wager.", "I knew a man who sold the same horse three times in a day, and bought it back the fourth.",
+        "Before any of us there was a house on the hill, and nobody will tell you who put it up.", "A fisher pulled up a pot of coins once, and put it back, for whose it might be.",
+    };
     /// <summary>What everybody new comes with. Counted as brought into the land, like what any newcomer brings.</summary>
     public const long NewcomersCoins = 500;
     /// <summary>A player who has been here before: which of the land's settlers they are, where they stood, and the real seconds they still had to stand in the stocks.</summary>
@@ -27,6 +34,8 @@ public sealed partial class Host
             else if (_o.Benches) { who = Realm.Settle(NewcomersCoins); at = Clear(Realm.Benches.Count > 0 ? Realm.Benches[0].At : Realm.OutfitBenches(who)); }
             else if (_o.Builds && Realm.Places.Where(p => p.Living).SelectMany(p => Realm.Board(p.Id)).Where(j => j.Kind == TaskKind.Build && j.Target < 0 && j.Client >= 0 && Realm.Families[j.Client].Home is { Complete: false } h && h.Quota().Count >= 2).Cast<RealmJob?>().FirstOrDefault() is { } site) { who = Realm.Settle(NewcomersCoins); Realm.TakeJob(who, site); at = site.At; }
             else if (_o.Roughs && RoughTonight() is { } rough && _frames.Where(rough.Who, _part, _now) is { Indoors: false } lies) { who = Realm.Settle(NewcomersCoins); who.Take(Ware.Log, 1); at = new Point(lies.At.X + 2.5, lies.At.Y - 2.5); _log($"roughs: {Realm.Souls[rough.Who].Name} is beside the road at {lies.At.X:0}, {lies.At.Y:0} ({_frames.Busy(rough.Who)})"); }
+            else if (_o.Taps && Realm.Works.Where(x => x.Done && x.Plan is "inn" or "waystation").Select(x => (Inn: x, In: Enumerable.Range(0, Realm.Souls.Count).Count(i => Realm.Souls[i].Alive && _frames.Busy(i).Contains("in the inn") && _frames.Where(i, _part, _now) is { } w && Map.Distance(w.At, x.Place.At) < 10))).OrderByDescending(x => x.In).FirstOrDefault() is { Inn: { } tap } best)
+            { who = Realm.Settle(NewcomersCoins); at = tap.Place.At; _log($"taps: {best.In} in the inn at {Realm.Places[tap.Settlement].Name}: {string.Join("; ", Enumerable.Range(0, Realm.Souls.Count).Where(i => Realm.Souls[i].Alive && _frames.Busy(i).Contains("in the inn")).Take(8).Select(i => _frames.Busy(i)))}"); }
             else if (_o.Camps) { who = Realm.Settle(NewcomersCoins); who.Take(Ware.Cloth, Realm.ClothForATent); who.Take(Ware.Log, Realm.PolesForATent); Realm.Hurt(who, 30); at = _camp is { } first ? new Point(first.X + 3, first.Y - 3) : (_camp = Camping(who)).Value; }
             else if (_o.Kin && Realm.SettleAsChild() is { } born) { who = born; at = Clear(Realm.HomeOf(Realm.KinOf(born)!)); }
             else { who = Realm.Settle(_o.Kin ? 0 : NewcomersCoins); at = Arrival(); }
@@ -78,6 +87,8 @@ public sealed partial class Host
                 var p = realm.Souls[w.Id]; if (!p.Alive || p.Clan >= 0 || p.Family < 0) continue;
                 // An old farmer who feels the weather turn says so to whoever is by, whatever they are at.
                 string? says = !sky ? null : w.PoseAt(_part) != Pose.Sleeps && realm.ReadsSkies(p) ? realm.ReadsTheSky(at, Protocol.HourOf(_now) + _part) : null;
+                // Whoever stands up in an inn to tell a tale is heard telling it.
+                if (says == null && !sky && w.PoseAt(_part) == Pose.Talks && realm.Works.Any(x => x.Done && x.Plan is "inn" or "waystation" && Map.Distance(x.Place.At, at) < 8)) says = Tales[(int)((uint)(w.Id * 17 + realm.Day) % (uint)Tales.Length)];
                 if (says == null) { if (sky || !talks || realm.Families[p.Family].Heard is not { Count: > 0 } heard) continue; var told = heard[(int)((uint)(w.Id * 31 + realm.Day) % (uint)heard.Count)]; if (realm.Day - told.Day > Realm.NewsStale) continue; says = told.Text; }
                 _lastSpoke[w.Id] = _time;
                 foreach (var o in _guests.Values)

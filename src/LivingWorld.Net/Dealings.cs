@@ -193,6 +193,8 @@ sealed partial class Dealings
     {
         _clock = now; if (now >= _drankAt + 1) { _drankAt = now; Drink(); March(); Alarmed(); Creeps(); }
         if (_day != Now.Day) { if (_day >= 0) Woken(); _day = Now.Day; }
+        if (Me.CheeredOn != _cheered) { if (_cheered != int.MinValue && Me.CheeredOn == _realm.Day && _busy == Busy.None) { _page = ""; _busy = Busy.Sit; _busyUntil = now + 1e9; _busyAt = At; _drinks = true; } _cheered = Me.CheeredOn; }
+        if (_busy != Busy.Sit) _drinks = false;
         // Asleep, the hours mend. Whoever was woken by somebody else is up already; a step away from where they lay gets them up too.
         if (_busy == Busy.Lie) { _realm.Resting(Me, HourOfTheLand); if (Me.RestsFrom <= 0) { _busy = Busy.None; return; } if (Map.Distance(At, _busyAt) > Strays) { GetUp(); return; } }
         if (_busy == Busy.None) return; if (Map.Distance(At, _busyAt) > Strays) { _busy = Busy.None; return; } if (now < _busyUntil) return;
@@ -566,7 +568,9 @@ sealed partial class Dealings
     public void Hold(Palm what) { _shows = what; _showsUntil = Environment.TickCount64 + 4000; }
     long _handsUntil; Does _hands; Point _handsAt;
     /// <summary>What their hands are at over a bench, for all to see: the work of its trade, for a stroke at a time or for a whole spell.</summary>
-    public Does Handling => _busy == Busy.Craft ? _realm.ShopAt(Me, At) is { } x ? Folk.AtBench(x.Job) : Does.Knead : _busy == Busy.None && Environment.TickCount64 < _handsUntil && Map.Distance(At, _handsAt) < 0.5 ? _hands : Does.Stand;
+    /// <summary>They sat down to their evening's cheer and sit over it still, mug in hand, for all to see.</summary>
+    bool _drinks; int _cheered = int.MinValue;
+    public Does Handling => _busy == Busy.Sit && _drinks ? Does.Drink : _busy == Busy.Craft ? _realm.ShopAt(Me, At) is { } x ? Folk.AtBench(x.Job) : Does.Knead : _busy == Busy.None && Environment.TickCount64 < _handsUntil && Map.Distance(At, _handsAt) < 0.5 ? _hands : Does.Stand;
     void Bend(Does work) { _hands = work; _handsAt = At; _handsUntil = Environment.TickCount64 + 1600; }
     static Palm HeldFor(string knob) => knob switch { "redeem" or "pin" or "unpin" or "givepaper" or "tear" or "compare" or "paperput" or "papertake" or "forgepass" or "forgeslip" or "forgewill" or "will" or "slip" => Palm.Paper, "pass" or "permit" or "bribe" => Palm.Coins, "dose" or "brewpoison" => Palm.Vial, _ => Palm.Nothing };
     public List<int> Saw(Stir? how = null)

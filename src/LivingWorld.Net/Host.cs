@@ -38,6 +38,8 @@ public sealed class HostOptions
     public bool Camps;
     /// <summary>For pictures: the land goes on, a day at a time, to a night that somebody spends beside a road for want of an inn, and whoever is new stands by them.</summary>
     public bool Roughs;
+    /// <summary>For pictures: whoever comes new stands in the inn that has most company at that hour.</summary>
+    public bool Taps;
     /// <summary>Whether death is for good. Off: what would have been a death is counted and they come round.</summary>
     public bool DeathIsFinal;
 }
