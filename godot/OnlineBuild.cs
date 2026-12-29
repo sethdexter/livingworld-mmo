@@ -23,7 +23,7 @@ public partial class OnlineMain
         {
             var cell = ((int)Math.Floor(at.X), (int)Math.Floor(-at.Y)); if (_sites.TryGetValue(cell, out var known) && _time < known.At + 5) return known.Why; _toAsk = cell; return known.Why;
         };
-        _hud.AddChild(_buildPanel = new BuildPanel { Theme = _hud.Look, Visible = false }); _buildPanel.Chosen += piece => { _built.Part = _built.Parts.Find(p => p.Piece == piece) ?? _built.Part; _built.Turns = 0; }; _buildPanel.Fill(_built.Parts); BeginRaise();
+        _hud.AddChild(_buildPanel = new BuildPanel { Theme = _hud.Look, Visible = false }); _buildPanel.Made += () => _visit.Do("makepiece"); _buildPanel.Chosen += piece => { _built.Part = _built.Parts.Find(p => p.Piece == piece) ?? _built.Part; _built.Turns = 0; }; _buildPanel.Fill(_built.Parts); BeginRaise();
     }
     void Answered(float x, float z, string why, float rent) { _sites[((int)Math.Floor(x), (int)Math.Floor(z))] = (why == "" ? null : why, _time, rent); _built?.AskAgain(); }
 
@@ -42,7 +42,7 @@ public partial class OnlineMain
         {
             if (_shots == null) { var mouse = GetViewport().GetMousePosition(); _built.Point(_rig.Cam.ProjectRayOrigin(mouse), _rig.Cam.ProjectRayNormal(mouse), _me.Feet); }
             if (_toAsk is { } cell && _time >= _askedLast + 0.15) { _askedLast = _time; _toAsk = null; _visit.AskSite(_yard, cell.X + 0.5f, cell.Z + 0.5f); }
-            var part = _built.Part; var s = _visit.Stands;
+            var part = _built.Part; var s = _visit.Stands; _buildPanel.Wanted(s.Prompt.StartsWith("B  make") ? "Make" + s.Prompt[7..] : null);
             string takes = part == null ? "" : part.Piece == "camp_tent" ? $"A tent takes {Realm.ClothForATent} lengths of cloth or {Realm.ClothForATent} hides, and {Realm.PolesForATent} logs for its poles. R turns it. A right click strikes it." : part.Planks + part.Blocks == 0 ? $"{part.Label} takes nothing." : $"{part.Label} takes {(part.Planks > 0 ? $"{part.Planks} planks" : "")}{(part.Planks > 0 && part.Blocks > 0 ? " and " : "")}{(part.Blocks > 0 ? $"{part.Blocks} blocks" : "")}.";
             bool tent = part?.Piece == "camp_tent";      // no part of any house, and no ground rent is asked for it
             string said = tent ? $"{takes}\n{_built.Problem ?? ""}" : $"{takes} You carry {s.Planks} planks and {s.Blocks} dressed blocks.\n{(_yard == _visit.Who ? "" : "This goes on your friend's house. ")}Floor {_built.Floor}. {_built.Problem ?? ""}{(_built.Problem == null && _built.Floor == 0 && _built.Aimed is { } aim && _sites.TryGetValue(((int)Math.Floor(aim.X), (int)Math.Floor(aim.Z)), out var site) && site.Rent >= 0.05f ? $"The village wants {site.Rent:0.0} a day for this square." : "")}"; if (_plan == null && said != _buildSaid) _buildPanel.Say(_buildSaid = said);

@@ -58,8 +58,17 @@ public partial class OnlineMain
         await Till(() => _visit.Stands.Purse != "" && _frame != null, 20); await wait(3); _rig.Zoom(0.3f); _rig.Zoom(2.2f);
         for (int i = 0; i < 100 && !_visit.Stands.Prompt.Contains("marked"); i++) { if (_visit.Stands.Way != "") _me.Goal = Main.V(_visit.Stands.To); await wait(0.2); }
         _me.Goal = null; await wait(1.5); GD.PrintErr($"builds: prompt '{_visit.Stands.Prompt}', way '{_visit.Stands.Way}'; {Sites()}");
-        await snap("1-marked-for-today"); _visit.Do("use"); await Till(() => _visit.Stands.Doing == Busy.Raise, 4); await wait(2.6); string at = _visit.Stands.Prompt; await snap("2-putting-them-up");
-        await Till(() => _visit.Stands.Doing == Busy.None, 90); await wait(1.5); await snap("3-the-days-work-stands");
+        await snap("1-marked-for-today"); SetBuilding(true); await wait(0.8); await snap("2-make-it-in-the-build-menu"); string at = "";
+        for (int n = 0; n < 12 && _visit.Stands.Prompt.Contains("marked"); n++)
+        {
+            _visit.Do("makepiece"); await Till(() => _visit.Stands.Doing == Busy.Raise, 4); await Till(() => _visit.Stands.Doing == Busy.None, 6); await wait(0.4); at = _visit.Stands.Prompt; if (n == 0) SetBuilding(false);
+            // To where the next pale piece is, as anybody would walk who saw it.
+            if (_frame!.Homes.Where(h => h.Wanted is { Length: > 0 }).OrderBy(h => Map.Distance(h.Place.At, MyPoint)).Cast<LivingWorld.Sim.Home?>().FirstOrDefault() is { } site)
+            { var p = site.Wanted![0]; double sin = Math.Sin(site.Place.Facing), cos = Math.Cos(site.Place.Facing); _me.Sent = Main.V(new Point(site.Place.At.X - p.X * sin + p.Z * cos, site.Place.At.Y + p.X * cos + p.Z * sin)); }
+            await Till(() => _visit.Stands.Prompt.StartsWith("F  set"), 15); _me.Sent = null; if (n == 0) { await wait(0.5); await snap("3-carried-to-its-place"); }
+            GD.PrintErr($"builds: piece {n}: after making '{at}', told '{_told.LastOrDefault()}', now '{_visit.Stands.Prompt}'"); _visit.Do("use"); await wait(0.6);
+        }
+        await wait(1.5); await snap("4-the-days-work-stands");
         GD.PrintErr($"builds: at work '{at}', then '{_visit.Stands.Prompt}', told '{string.Join(" / ", _told)}', purse '{_visit.Stands.Purse}'; {Sites()}");
         // The nearest house that the village's own are building today, while some of the day's pieces are still to go up, and again two hours on.
         float Hour() => _frame!.Hour + (float)Math.Min(_visit.Part, 1);

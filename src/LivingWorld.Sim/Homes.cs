@@ -94,17 +94,22 @@ public sealed class House
     /// The pieces a day's building would put up next, in order, as far as the planks on the plot go: what is wanted of whoever comes to
     /// build here. Nothing while old work has to come down first.
     /// </summary>
-    public List<Laid> Quota(double days = 1)
+    public List<Laid> Quota(double days = 1, bool whatever = false)
     {
         var all = new List<Laid>(); if (_up == null || _old != null) return all;
         double left = days * Carpentry.PlanksPerDay; int planks = Planks; var plan = Plan;
         for (int i = 0; i < _up.Length && left > 1e-9; i++)
         {
-            if (_up[i]) continue; int needs = Lots.PartOf(plan[i].Piece)?.Planks ?? 0; if (planks < needs) break;
+            if (_up[i]) continue; int needs = Lots.PartOf(plan[i].Piece)?.Planks ?? 0; if (!whatever && planks < needs) break;
             left -= Architect.Effort(plan[i].Piece); planks -= needs; all.Add(plan[i]);      // the last of a day is finished, not left half up
         }
         return all;
     }
+
+    /// <summary>The next piece to put up and where it goes on the plot. None while old work has to come down first.</summary>
+    internal Laid? NextUp() { if (_up == null || _old != null) return null; int i = Array.IndexOf(_up, false); return i < 0 ? null : Plan[i]; }
+    /// <summary>The next piece, made beforehand of planks already counted, is set in its place.</summary>
+    internal bool PutUpMade(bool lived) { if (NextUp() == null) return false; _up![Array.IndexOf(_up, false)] = true; _begun = 0; Settle(lived); return true; }
 
     /// <summary>The next piece goes up whole under somebody's own hands, if its planks are on the plot.</summary>
     internal bool PutUpNext(bool lived)

@@ -43,11 +43,10 @@ sealed partial class Dealings
     }
     /// <summary>The day's building on somebody else's house that they are at, piece by piece.</summary>
     Undertaking? _raises;
-    /// <summary>One of the pieces marked for today on somebody's house stands, and everybody sees it. The next follows for as long as they stay and the day asks more.</summary>
+    /// <summary>The hammering is done: the next piece marked for today on somebody's house is made, and is theirs to carry to its place.</summary>
     void OneOfTheDay(double now)
     {
-        var t = _raises!; _raises = null; var step = _realm.Work(t, At); _word = step.Say; if (!step.Moved) return; Rebuilt = true;
-        if (_realm.PiecesToday(t) > 0) { _raises = t; _busy = Busy.Raise; _busyUntil = now + PieceSeconds; }
+        var t = _raises!; _raises = null; _word = _realm.MakePiece(t, At).Say;
     }
     /// <summary>The next piece goes up. They go on to the one after it by themselves.</summary>
     void OnePiece(double now)

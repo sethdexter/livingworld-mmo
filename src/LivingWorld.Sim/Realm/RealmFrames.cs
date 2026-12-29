@@ -737,7 +737,7 @@ public sealed partial class RealmFrames
             foreach (int i in changed)
             {
                 var h = r.Houses[i]; int today = 0; var up = h.Complete ? null : h.Standing(r.Day - 1, out today).ToArray();       // the day that is shown is the one the land has just lived through _rising[i] = (h.Planks, r.Day);
-                homes[i] = new Home(h.Pitch.Place, h.Design, up, h.Version, h.Stage == House.Finished, today, h.Complete || h.Household < 0 || h.FellOn >= 0 || h.Quota() is not { Count: > 0 } wanted ? null : wanted.ToArray());
+                homes[i] = new Home(h.Pitch.Place, h.Design, up, h.Version, h.Stage == House.Finished, today, h.Complete || h.Household < 0 || h.FellOn >= 0 || h.Quota(1, true) is not { Count: > 0 } wanted ? null : wanted.ToArray());
             }
             _homes = homes;
         }

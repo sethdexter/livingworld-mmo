@@ -331,6 +331,11 @@ public partial class RealmMain
 public partial class BuildPanel : PanelContainer
 {
     public event Action<string>? Chosen, Planned;
+    /// <summary>Pressed to make the piece somebody wants of whoever builds here today.</summary>
+    public event Action? Made;
+    readonly Button _wanted = new() { Visible = false, FocusMode = FocusModeEnum.None, AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(420, 0) };
+    /// <summary>What is wanted here today, as the button that makes it, or nothing.</summary>
+    public void Wanted(string? what) { _wanted.Visible = what != null; if (what != null && _wanted.Text != what) _wanted.Text = what; }
     readonly HFlowContainer _plans = new() { CustomMinimumSize = new Vector2(420, 0), Visible = false };
     readonly Label _planHead = new() { Text = "Build from a plan", Visible = false }, _pieceHead = new() { Text = "Build" };
     readonly HFlowContainer _groups = new() { CustomMinimumSize = new Vector2(420, 0) };
@@ -345,6 +350,7 @@ public partial class BuildPanel : PanelContainer
         GrowHorizontal = GrowDirection.Begin;
         var box = new VBoxContainer();
         box.AddThemeConstantOverride("separation", 8);
+        _wanted.Pressed += () => Made?.Invoke(); box.AddChild(_wanted);
         box.AddChild(_planHead);
         box.AddChild(_plans);
         box.AddChild(_pieceHead);

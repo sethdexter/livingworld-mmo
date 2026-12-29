@@ -31,6 +31,8 @@ public sealed class Undertaking
     public long Held { get; internal set; } public int Did { get; internal set; } public JobState State { get; internal set; } internal int WorkedDay = -1;
     /// <summary>The pieces of a house still to put up for today's building to count, once it is begun.</summary>
     public int Quota { get; internal set; } internal int QuotaDay = -1;
+    /// <summary>Whether they carry a piece made for this house and not yet set in its place.</summary>
+    public bool Made { get; internal set; }
 }
 
 /// <summary>A stall kept by a player. While somebody minds it, it sells with everybody else's.</summary>
@@ -221,8 +223,16 @@ public sealed partial class Realm
                 // shortcut: a mill, a wall or a house whose old work must come down first is still a day at a stroke; give those pieces when they are drawn piece by piece.
                 if (w == null && client?.Home is { Complete: false } site)
                 {
-                    if (t.QuotaDay != Day) { t.QuotaDay = Day; t.Quota = site.Quota().Count; if (t.Quota == 0) site.Build(1, Roofed(client)); }
-                    if (t.Quota > 0 && site.PutUpNext(Roofed(client)) && --t.Quota > 0) { who.Touch(); return new(true, false, 0, 0, false, $"That one stands. {t.Quota} more {(t.Quota == 1 ? "piece" : "pieces")} today."); }
+                    if (t.QuotaDay != Day) { t.QuotaDay = Day; t.Quota = site.Quota(1, true).Count; if (t.Quota == 0) site.Build(1, Roofed(client)); }
+                    // Where neither the household nor the builder has the planks for the next piece, the day counts with what stands.
+                    if (t.Quota > 0 && !t.Made && site.NextUp() is { } lacks && (Lots.PartOf(lacks.Piece)?.Planks ?? 0) is var few && site.Planks < few && who.Has(Ware.Plank) < few) t.Quota = 0;
+                    if (t.Quota > 0)
+                    {
+                        // Each piece is made first, of their planks or the builder's own, and then carried to where it is marked and set there.
+                        if (!t.Made) return No("Make the piece first: B, and it is at the top of what can be built.");
+                        if (PieceSpot(t) is { } spot && Map.Distance(at, spot) > PieceReach) return No($"Carry it to where it is marked, {Map.Distance(at, spot):0} m from here.");
+                        t.Made = false; if (site.PutUpMade(Roofed(client)) && --t.Quota > 0) { who.Touch(); return new(true, false, 0, 0, false, $"That one stands. {t.Quota} more {(t.Quota == 1 ? "piece" : "pieces")} today."); }
+                    }
                     t.Quota = 0;
                 }
                 t.WorkedDay = Day; t.Did++; if (w != null) { w.Days = Math.Min(w.NeedDays, w.Days + 1); w.Version++; } break;
@@ -237,7 +247,33 @@ public sealed partial class Realm
         static JobStep No(string say) => new(false, false, 0, 0, false, say);
     }
     /// <summary>The pieces a day's building on this job still asks today, each put up by hand. None where the work is not on a house with its timber by it: there a day is a day.</summary>
-    public int PiecesToday(Undertaking t) => t is { State: JobState.Open, Job: { Kind: TaskKind.Build, Target: < 0, Client: >= 0 } } && t.WorkedDay != Day && Families[t.Job.Client].Home is { Complete: false } h ? t.QuotaDay == Day ? t.Quota : h.Quota().Count : 0;
+    public int PiecesToday(Undertaking t) => t is { State: JobState.Open, Job: { Kind: TaskKind.Build, Target: < 0, Client: >= 0 } } && t.WorkedDay != Day && Families[t.Job.Client].Home is { Complete: false } h ? t.QuotaDay == Day ? t.Quota : h.Quota(1, true).Count : 0;
+
+    /// <summary>How near its marked place a made piece is set from.</summary>
+    public const double PieceReach = 8;       // shortcut: far enough to reach a back wall from the front, since walls already up are in the way; bring it down once builders can get round or in
+    /// <summary>Where on the map the next piece of the house a job is on goes.</summary>
+    public Point? PieceSpot(Undertaking t)
+    {
+        if (t.Job is not { Kind: TaskKind.Build, Target: < 0, Client: >= 0 } j || Families[j.Client].Home is not { Complete: false } h || h.NextUp() is not { } p) return null;
+        var plot = h.Pitch.Place; double sin = Math.Sin(plot.Facing), cos = Math.Cos(plot.Facing); return new(plot.At.X - p.X * sin + p.Z * cos, plot.At.Y + p.X * cos + p.Z * sin);
+    }
+    /// <summary>The next piece wanted on the house of a job, and the planks it takes.</summary>
+    public (string Name, int Planks, int Theirs)? PieceWanted(Undertaking t) => PiecesToday(t) > 0 && Families[t.Job.Client].Home is { } h && h.NextUp() is { } p && Lots.PartOf(p.Piece) is { } part ? (part.Label.ToLowerInvariant(), part.Planks, h.Planks) : null;
+    /// <summary>
+    /// Makes the next piece wanted on a house, by the house: of the household's planks if they lie on the plot, else of the builder's own,
+    /// which the household pays for at the going price as far as its coins go. So a household with its timber by it pays less.
+    /// </summary>
+    // shortcut: a piece made and never set (the job given up, the house finished by others) is lost with its planks; give them back when that is seen to matter.
+    public JobStep MakePiece(Undertaking t, Point at)
+    {
+        static JobStep No(string say) => new(false, false, 0, 0, false, say);
+        if (PieceWanted(t) is not { } next) return No("Nothing is wanted here today."); var j = t.Job; var who = t.Who; if (Map.Distance(at, j.At) > HireBoard.Near) return No("Not here.");
+        if (t.Made) return No("You have one made. Set it where it is marked."); var client = Families[j.Client]; var site = client.Home!; who.Touch();
+        if (site.Planks >= next.Planks) { site.Planks -= next.Planks; t.Made = true; return new(true, false, 0, 0, false, $"Made of their planks: {next.Name}. Set it where it is marked."); }
+        if (who.Has(Ware.Plank) < next.Planks) return No($"It takes {next.Planks} planks: {next.Name}. They have {site.Planks} by the house and you carry {who.Has(Ware.Plank)}.");
+        long pay = Math.Min(client.Coins, (long)Math.Ceiling(next.Planks * Places[j.Place].Market.Price[(int)Ware.Plank]));
+        who.Spend(Ware.Plank, next.Planks); client.Coins -= pay; who.Pay(pay); t.Made = true; return new(true, false, pay, 0, false, $"Made of your own planks: {next.Name}. They pay you {pay} coins for the timber. Set it where it is marked.");
+    }
     public void GiveUp(Undertaking t) { if (t.State != JobState.Open) return; t.State = JobState.Failed; Back(t); t.Who.Career.Failed++; if (t.Job.Client >= 0) t.Who.Career.LetDown(t.Job.Client, Day); t.Who.Touch(); }
     void Back(Undertaking t) { if (t.Job.Client >= 0 && !Families[t.Job.Client].Gone) Families[t.Job.Client].Coins += t.Held; else Places[t.Job.Place].Treasury += t.Held; t.Held = 0; }
 

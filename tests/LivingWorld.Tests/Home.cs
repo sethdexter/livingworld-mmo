@@ -42,11 +42,18 @@ public class Home
                 {
                     if (r.Board(s.Id).FirstOrDefault(j => j.Kind == TaskKind.Build && j.Target < 0 && j.Client >= 0 && r.Families[j.Client].Home is { Complete: false } h && h.Quota().Count >= 2) is not { } job) continue;
                     var who = r.Settle(100); var house = r.Families[job.Client].Home!; var t = r.TakeJob(who, job); Assert.NotNull(t);
-                    int marked = r.PiecesToday(t!), stood = house.Standing().Count; Assert.Equal(house.Quota().Count, marked);
+                    int marked = r.PiecesToday(t!), stood = house.Standing().Count; Assert.Equal(house.Quota(1, true).Count, marked); long all = r.CountCoins();
                     // Each time one piece, the one the drawing has next; the day counts with the last of them and not before.
                     for (int i = 1; i <= marked; i++)
                     {
-                        var next = house.Quota()[0]; var step = r.Work(t!, job.At); Assert.True(step.Moved, step.Say); Assert.Equal(stood + i, house.Standing().Count); Assert.Contains(next, house.Standing());
+                        var next = house.Quota(1, true)[0]; var spot = r.PieceSpot(t!)!.Value;
+                        // It is made first, of their planks, or of the builder's own where they have none, which they then pay for; and set from beside its place.
+                        if (i == 1) Assert.False(r.Work(t!, spot).Moved, "a piece went up that nobody made"); int theirs = house.Planks, needs = r.PieceWanted(t!)!.Value.Planks; long had = who.Coins;
+                        if (i >= 2) { theirs = house.Planks = 0; if (needs > 0) Assert.False(r.MakePiece(t!, job.At).Moved, "made of nothing"); who.Take(Ware.Plank, needs); Assert.False(r.Work(t!, spot).Moved, "a piece went up that nobody made"); }
+                        var made = r.MakePiece(t!, job.At); Assert.True(made.Moved, made.Say); Assert.True(t!.Made); Assert.False(r.MakePiece(t!, job.At).Moved);
+                        if (theirs >= needs) { Assert.Equal(theirs - needs, house.Planks); Assert.Equal(had, who.Coins); } else { Assert.Equal(0, who.Has(Ware.Plank)); Assert.True(who.Coins > had || r.Families[job.Client].Coins == 0, "nothing paid for the builder's own timber"); }
+                        Assert.Equal(all, r.CountCoins()); Assert.False(r.Work(t!, new Point(spot.X + 9, spot.Y)).Moved, "set from far off");
+                        var step = r.Work(t!, spot); Assert.True(step.Moved, step.Say); Assert.Equal(stood + i, house.Standing().Count); Assert.Contains(next, house.Standing());
                         Assert.Equal(marked - i, r.PiecesToday(t!)); Assert.Equal(i == marked ? 1 : 0, t!.Did);
                     }
                     Assert.False(r.Work(t!, job.At).Moved); return;
