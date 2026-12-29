@@ -91,7 +91,7 @@ public partial class Rig : Node3D
     /// <summary>The view from behind the shoulder, which the wheel comes down to on foot once the angled view is at its nearest. A trial.</summary>
     public bool Shoulder; float _near;
     /// <summary>How far down the view from behind the shoulder looks, in degrees: the mouse sets it.</summary>
-    public float ShoulderPitch = 10; public void Look(float by) => ShoulderPitch = Mathf.Clamp(ShoulderPitch + by, 0, 65);
+    public float ShoulderPitch = 10; public void Look(float by) => ShoulderPitch = Mathf.Clamp(ShoulderPitch + by, -40, 65);
     const float ShoulderBack = 2.8f;
     public void Zoom(float factor)
     {
@@ -145,7 +145,9 @@ public partial class Rig : Node3D
         Lift = Rise.At(_target); var over = _target + new Vector3(0, Lift, 0);
         // Where a hillside would come between, it looks over that from higher up.
         float least = 0; for (int i = 1; i <= 12; i++) { float off = Dist * i / 12f; least = Mathf.Max(least, Mathf.Atan2(Rise.At(_target.X + Mathf.Sin(Yaw) * off, _target.Z + Mathf.Cos(Yaw) * off) + 1.5f - over.Y, off)); }
-        float pitch = Mathf.Clamp(Mathf.Max(Mathf.DegToRad(_pitch), least + 0.06f), 0, 1.45f); var back = new Vector3(Mathf.Sin(Yaw) * Mathf.Cos(pitch), Mathf.Sin(pitch), Mathf.Cos(Yaw) * Mathf.Cos(pitch)); 
+        float pitch = Mathf.Clamp(Mathf.Max(Mathf.DegToRad(_pitch), least + 0.06f), 0, 1.45f);
+        // Behind the shoulder the mouse alone says how high it looks, up into the sky too: so near, no hillside comes between.
+        pitch = Mathf.Lerp(pitch, Mathf.DegToRad(_pitch), _near); var back = new Vector3(Mathf.Sin(Yaw) * Mathf.Cos(pitch), Mathf.Sin(pitch), Mathf.Cos(Yaw) * Mathf.Cos(pitch)); 
         // Behind the shoulder the eye sits above and to the right of whoever is followed, and comes forward rather than look through a wall. Walls stand on the flat, so that is where it is looked for.
         var eye = _target + (Vector3.Up * 0.5f + new Vector3(Mathf.Cos(Yaw), 0, -Mathf.Sin(Yaw)) * 0.55f) * _near; float dist = Dist;
         if (_near > 0.5f && IsInsideTree())
@@ -153,7 +155,7 @@ public partial class Rig : Node3D
             var ray = PhysicsRayQueryParameters3D.Create(eye, eye + back * (Dist + 0.3f)); ray.CollisionMask = Kit.WallLayer;
             if (GetWorld3D().DirectSpaceState.IntersectRay(ray) is { Count: > 0 } met) dist = Mathf.Max(0.3f, eye.DistanceTo((Vector3)met["position"]) - 0.3f);
         }
-        Cam.Position = eye + new Vector3(0, Lift, 0) + back * dist;
+        Cam.Position = eye + new Vector3(0, Lift, 0) + back * dist; if (_near > 0.5f) Cam.Position = new Vector3(Cam.Position.X, Mathf.Max(Cam.Position.Y, Rise.At(Cam.Position) + 0.3f), Cam.Position.Z);
         // Tilted low, it also looks up from what it follows, so that far mountains come into sight over it.
         float up = Mathf.Max(0, 0.5f - pitch) * 0.55f * (1 - _near), look = pitch - up; Cam.Basis = Basis.LookingAt(-new Vector3(Mathf.Sin(Yaw) * Mathf.Cos(look), Mathf.Sin(look), Mathf.Cos(Yaw) * Mathf.Cos(look)), Vector3.Up);
         Cam.Fov = Mathf.Lerp(28, 58, _near);
