@@ -150,7 +150,7 @@ public sealed class Rooms
     static (float X, float Z)[] Bulk(string piece) => piece switch
     {
         "bed" or "healer_cot" or "straw_pallet" => new[] { (0f, -0.6f), (0f, 0f), (0f, 0.6f) },
-        "table" or "bench" or "workbench" or "tailor_table" or "bar_counter" or "sawmill_frame" => new[] { (-0.6f, 0f), (0f, 0f), (0.6f, 0f) },
+        "table" or "bench" or "workbench" or "tailor_table" or "bar_counter" or "bar_run" or "back_bar" or "bar_flap" or "sawmill_frame" => new[] { (-0.6f, 0f), (0f, 0f), (0.6f, 0f) },
         _ when piece.StartsWith("fireplace") => new[] { (-0.6f, -0.6f), (0f, -0.6f), (0.6f, -0.6f) },
         _ when piece.StartsWith("stairs") => new[] { (-0.8f, 0f), (0f, 0f), (0.8f, 0f), (0f, -0.5f), (0f, 0.5f) },
         _ => new[] { (0f, 0f) },
