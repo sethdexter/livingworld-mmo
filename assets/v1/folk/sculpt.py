@@ -86,7 +86,7 @@ class Mat:                              # which piece of the painting lends its 
     def __init__(s,src,tint=(1,1,1),k=1.,edge=.5,mottle=.12,dab=.026,lift=1.,cols=None,deep=.55,dye=0):
         s.dye=dye
         s.deep=deep
-        s.grain,s.k,s.edge,s.mottle,s.dab=src,k*.45,edge,mottle*.7,dab*1.7;      # simple, broad paint: little grain, big strokes
+        s.grain,s.k,s.edge,s.mottle,s.dab=src,k*.30,edge,mottle*.5,dab*1.5;      # simple, broad paint: little grain, big strokes
         q=[A(*c)/255 for c in cols] if cols else swatch(src)[1]; s.lo,s.mid,s.hi=[np.clip(c*A(*tint)*lift,0,1) for c in q]
 def tri(name,P,N,scale=1.):
     g=swatch(name)[0]; w=np.abs(N)**6; w/=w.sum(1,keepdims=True); q=P/scale*512; o=0
@@ -147,19 +147,20 @@ class Part:
             ao=1.
             for h,k in ((.012,.30),(.03,.42),(.07,.38),(.14,.26)): ao=ao-k*np.clip(1-s.d(P+N*h)/h,0,1)
             return np.clip(.54+.36*N[:,1]+.14*N[:,2]+.08*N[:,0],0,1)*(.16+.84*np.clip(ao,0,1))
-        fine=light(P,N); flat=np.zeros_like(fine)
-        for i,(m,_) in enumerate(s.layers):                                          # the light goes on in flat strokes, not a smooth blend
+        h=.026; cav=sum(s.d(P+A(*e)*h)+s.d(P-A(*e)*h) for e in ((1,0,0),(0,1,0),(0,0,1)))/(6*h); h=.055; cav=cav+.8*sum(s.d(P+A(*e)*h)+s.d(P-A(*e)*h) for e in ((1,0,0),(0,1,0),(0,0,1)))/(6*h)
+        fine=light(P,N)*np.clip(.86+1.5*cav,.35,1.35); flat=np.zeros_like(fine); warm=np.zeros_like(fine)     # creases sink, ridges catch the light
+        W=P+.012*np.stack([noise(P,26,31),noise(P,26,32),noise(P,26,33)],1)                                    # a brush does not pull a straight edge
+        for i,(m,_) in enumerate(s.layers):                                          # laid on in separate strokes, each of one tone, big ones under small ones; no smooth blends
             j=np.flatnonzero(top==i)
             if len(j)==0: continue
-            for size,w in ((m.dab,.55),(m.dab*.5,.45)):
-                g=dabs(P[j]*A(1,.72,1),size,i); n=np.bincount(g); flat[j]+=w*(np.bincount(g,fine[j])/n)[g]+w*.05*np.sin(g*12.9898)
-        h=.026; cav=sum(s.d(P+A(*e)*h)+s.d(P-A(*e)*h) for e in ((1,0,0),(0,1,0),(0,0,1)))/(6*h); h=.055; cav=cav+.8*sum(s.d(P+A(*e)*h)+s.d(P-A(*e)*h) for e in ((1,0,0),(0,1,0),(0,0,1)))/(6*h)
-        v=(.72*flat+.28*fine)*np.clip(.86+1.5*cav,.35,1.35)                          # creases sink, ridges catch the light
+            for size,w,lean in ((m.dab*1.5,.5,.45),(m.dab*.8,.5,.55)):
+                g=dabs(W[j]*A(1,lean,1),size,i); n=np.maximum(np.bincount(g),1); jit=np.random.default_rng(i+7).uniform(-1,1,(2,len(n))); flat[j]+=w*(np.bincount(g,fine[j])/n*(1+.25*jit[0]))[g]; warm[j]+=w*jit[1][g]
+        k=flat*4.5; step=(np.floor(k)+ss(.30,.70,k-np.floor(k)))/4.5; v=.62*step+.26*flat+.12*fine
         inn=np.clip(1+s.d(P-N*.012)/.012,0,1)+.6*np.clip(1+s.d(P-N*.03)/.03,0,1)       # thin or sharp: a worn edge
         seam=np.exp(-(srt[1]/.0075)**2) if len(D)>1 else np.zeros(len(P))
         if len(D)>1:                                                                 # only where two things meet, not where one lies close under the other
             j=np.flatnonzero(seam>.03); k=np.argsort(D[:,j],axis=0)[1]; B=s.all(P[j]-N[j]*.006); sink=(D[k,j]-B[k,np.arange(len(j))])/.006; seam[j]*=1-ss(.70,.95,sink)
-        v=v+.07*fbm(P,9,3); C=np.zeros_like(P)
+        C=np.zeros_like(P)
         for i,(m,_) in enumerate(s.layers):
             j=top==i
             if not j.any(): continue
@@ -167,6 +168,7 @@ class Part:
             c=np.where(t<.5,m.lo*m.deep+(m.mid-m.lo*m.deep)*ss(0,.5,t),m.mid+.6*(m.hi-m.mid)*ss(.5,1,t))      # the light side stays matt: no glossy patches
             c=c*(1+m.k*(tri(m.grain,p,n)-1))
             c=c*(1+m.mottle*fbm(p,5,i+9))[:,None]; c=c*(1+m.mottle*.5*np.stack([fbm(p,7,20),fbm(p,7,21)*.4,fbm(p,7,22)],1))
+            c=c*(1+warm[j,None]*A(.10,.0,-.12)+(t-.5)*A(.10,.02,-.14))                      # strokes differ in warmth; light is warm and shade cool
             e=np.clip(inn[j]*1.4-.35,0,1)*m.edge*(.6+.7*noise(p,40,2)); c=c+(m.hi-c)*np.clip(e*.7,0,.6)[:,None]
             C[j]=c
         C=C*(1-.72*seam)[:,None]

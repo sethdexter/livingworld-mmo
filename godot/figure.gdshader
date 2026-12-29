@@ -143,8 +143,15 @@ void fragment() {
 	ALBEDO = wooden > 0.5 ? vec3(0.2, 0.13, 0.08) : c * dye;
 	ROUGHNESS = 0.9;
 	SPECULAR = 0.0;       // no shine: everything is painted, metal too
+	// A darker line where a shape turns away, as the painter would draw round it.
+	ALBEDO *= 1.0 - 0.55 * smoothstep(0.62, 0.92, 1.0 - abs(dot(normalize(NORMAL), VIEW)));
 	if (torch > 2.5) {
 		ALBEDO = torch < 3.5 ? vec3(0.23, 0.15, 0.09) : torch < 4.5 ? vec3(0.06, 0.045, 0.035) : torch < 5.5 ? vec3(0.14, 0.14, 0.15) : vec3(0.0);
 		if (torch > 5.5) EMISSION = torch > 6.5 ? vec3(1.0, 0.78, 0.32) * 2.2 : mix(vec3(1.0, 0.42, 0.08), vec3(0.8, 0.12, 0.02), clamp(UV.y * 2.6, 0.0, 1.0)) * 1.8;
 	}
+}
+
+// The light and shade of the folds is in the paint already. The sun only tells a lit side from a shaded one, softly, so that nobody looks like a ball of clay.
+void light() {
+	DIFFUSE_LIGHT += (0.12 + 0.72 * smoothstep(0.30, 0.62, dot(NORMAL, LIGHT) * 0.5 + 0.5)) * ATTENUATION * LIGHT_COLOR / PI;
 }

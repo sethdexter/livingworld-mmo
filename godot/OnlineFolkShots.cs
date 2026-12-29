@@ -19,12 +19,15 @@ public partial class OnlineMain
     async Task OnGround(Func<double, Task> wait, Func<string, Task> shoot)
     {
         double from = _frame!.Day * 24.0; for (double h = from; h < from + 24 * World.DaysPerYear && _poseSky == null; h += 0.5) { var s = LivingWorld.Sim.Sky.At(_visit.Seed, MyPoint, h); if (h % 24 is > 9 and < 15 && s.Cloud < 0.1 && s.Frost == 0 && s.Drought == 0 && s.Rain == 0) { _poseSky = h; _wet = 0; } }
+        var came = new System.Collections.Generic.List<Vector3>();
         for (int stop = 0; stop < 2; stop++)
         {
             if (stop > 0) foreach (var (near, name) in new[] { (0.45f, "close"), (1f, "usual"), (2.6f, "far") }) { _rig.Zoom(near); await wait(1); await shoot($"{stop}-ground-{name}"); _rig.Zoom(1 / near); }
             if (stop == 0 && _frame!.Works.Where(w => w.Plan == "well").Select(w => w.Place.At).OrderBy(p => Map.Distance(p, MyPoint)).FirstOrDefault() is { X: not 0 } well)
-                for (int i = 0; i < 500 && Map.Distance(well, MyPoint) > 5; i++) { if (i % 8 == 0) { var way = Round(MyPoint, well); _me.Goal = Main.V(way.Count == 0 ? well : way[Math.Min(way.Count - 1, 2)]); } await wait(0.1); }
-            if (stop == 0) foreach (var by in new[] { new Vector3(3, 0, 0), new Vector3(0, 0, 3), new Vector3(-3, 0, 1) }) { _me.Goal = _me.Feet + by; await wait(2); }
+                for (int i = 0; i < 500 && Map.Distance(well, MyPoint) > 5; i++) { if (i % 8 == 0) { came.Add(_me.Feet); var way = Round(MyPoint, well); _me.Goal = Main.V(way.Count == 0 ? well : way[Math.Min(way.Count - 1, 2)]); } await wait(0.1); }
+            // Then some way back along one's own steps, so that they lie in view.
+            if (stop == 0) { for (int k = 2; k <= 8 && k <= came.Count; k++) { _me.Goal = came[^k]; await wait(0.9); } }
+            else { _poseArmour = 1; _rig.Zoom(0.36f); _me.Face(_me.Feet + new Vector3(Mathf.Sin(_rig.Yaw), 0, Mathf.Cos(_rig.Yaw)) * 4); await wait(1); await shoot("2-people"); _poseArmour = 0; }
             _me.Goal = null; GD.Print($"ground: {_folkSeen.Values.Count(b => b.Trail.Left)} others have left prints");
         }
         _poseSky = null;

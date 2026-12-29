@@ -261,7 +261,7 @@ def limbset(sp,woman):                                                  # shared
 def limbparts(key):
     kind,m,r=key; M=dict(dye=DYE,linen=LINEN,grey=GREY,brown=BROWN,green=GREEN,blue=BLUE)[m]()
     L=limbs(M,M,6 if m in('linen','green') else 11,r); return L[{'arm':0,'fore':1,'leg':2,'shin':3}[kind]]
-DENS=dict(body=112,head=180,trim=150,arm=115,fore=150,leg=100,shin=130,tool=120,hood=120)      # points of paint to a metre: low on purpose
+DENS=dict(body=170,head=240,trim=200,arm=170,fore=200,leg=150,shin=190,tool=170,hood=170)      # points of paint to a metre: enough for a stroke to have an edge
 FARTRIS=dict(body=400,head=330,trim=70,arm=40,fore=80,leg=30,shin=70,tool=50,hood=120)
 def jobs():
     J={}
@@ -281,7 +281,7 @@ def jobs():
 T0=time.time(); CACHE=os.environ.get('FOLK_CACHE','/tmp/folk_cache'); _J={}
 def part_kind(j): a,b=j.split('/'); return b.split('_')[0] if a=='limb' else 'tool' if a=='tool' else b
 def work(a):
-    j,far=a; p=_J[j](); k=part_kind(j); p.step*=1.25 if far else 1; d=make(p,(260 if 'plateshin' in j else FARTRIS[k]) if far else p.tris,DENS[k]*(.55 if far else 1)*(1.35 if any(x in j for x in ('armour_2/body','guard_livery/body','mail')) else 1)); pickle.dump(d,open(f"{CACHE}/{j.replace('/','__')}{'~far' if far else ''}",'wb')); print(round(time.time()-T0),j,'far' if far else '',len(d['f']),d['im'].shape[:2],flush=True)
+    j,far=a; p=_J[j](); k=part_kind(j); p.step*=1.25 if far else 1; d=make(p,(260 if 'plateshin' in j else FARTRIS[k]) if far else p.tris,DENS[k]*(.38 if far else 1)*(1.1 if any(x in j for x in ('armour_2/body','guard_livery/body','mail')) else 1)); pickle.dump(d,open(f"{CACHE}/{j.replace('/','__')}{'~far' if far else ''}",'wb')); print(round(time.time()-T0),j,'far' if far else '',len(d['f']),d['im'].shape[:2],flush=True)
 def run(a):
     try: work(a)
     except Exception: import traceback; print('FAILED',a,traceback.format_exc()[-600:],flush=True)
