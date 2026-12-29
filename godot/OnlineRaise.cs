@@ -54,35 +54,46 @@ public partial class OnlineMain
     async System.Threading.Tasks.Task Building(Func<double, System.Threading.Tasks.Task> wait, Func<string, System.Threading.Tasks.Task> snap)
     {
         async System.Threading.Tasks.Task Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await wait(0.05); }
+        async System.Threading.Tasks.Task Beside(Point middle, Point there, double off)
+        {
+            double far = Math.Max(0.1, Map.Distance(middle, there)); var stand = new Point(there.X + (there.X - middle.X) / far * off, there.Y + (there.Y - middle.Y) / far * off);
+            for (int i = 0; i < 160 && Map.Distance(stand, MyPoint) > 1; i++) { if (i % 8 == 0) { var way = Round(MyPoint, stand); _me.Goal = way.Count < 2 ? Main.V(stand) : Main.V(way[Math.Min(way.Count - 1, 3)]); } await wait(0.05); } _me.Goal = null;
+        }
         string Sites() { var homes = _frame!.Homes; float hour = _frame.Hour + (float)Math.Min(_visit.Part, 1); return $"hour {hour:0.0}: {homes.Count(h => h.Standing != null)} houses going up, something wanted at {homes.Count(h => h.Wanted != null)} ({homes.Sum(h => h.Wanted?.Length ?? 0)} pieces), built on today {homes.Count(h => h.Today > 0)} ({homes.Sum(h => h.Today)} pieces, {homes.Sum(h => h.StillToGoUp(hour))} not up yet)"; }
         await Till(() => _visit.Stands.Purse != "" && _frame != null, 20); await wait(3); _rig.Zoom(0.3f); _rig.Zoom(2.2f);
         for (int i = 0; i < 100 && !_visit.Stands.Prompt.Contains("marked"); i++) { if (_visit.Stands.Way != "") _me.Goal = Main.V(_visit.Stands.To); await wait(0.2); }
         _me.Goal = null; await wait(1.5); GD.PrintErr($"builds: prompt '{_visit.Stands.Prompt}', way '{_visit.Stands.Way}'; {Sites()}");
-        await snap("1-marked-for-today"); SetBuilding(true); await wait(0.8); await snap("2-make-it-in-the-build-menu"); string at = "";
-        for (int n = 0; n < 12 && _visit.Stands.Prompt.Contains("marked"); n++)
+        await snap("1-marked-for-today"); string at = _visit.Stands.Prompt;
+        _rig.Zoom(1.7f); for (int n = 0; n < 12 && HasBuildingJob; n++)
         {
-            _visit.Do("makepiece"); await Till(() => _visit.Stands.Doing == Busy.Raise, 4); await Till(() => _visit.Stands.Doing == Busy.None, 6); await wait(0.4); at = _visit.Stands.Prompt; if (n == 0) SetBuilding(false);
-            // To where the next pale piece is, as anybody would walk who saw it.
-            if (_frame!.Homes.Where(h => h.Wanted is { Length: > 0 }).OrderBy(h => Map.Distance(h.Place.At, MyPoint)).Cast<LivingWorld.Sim.Home?>().FirstOrDefault() is { } site)
-            { var p = site.Wanted![0]; double sin = Math.Sin(site.Place.Facing), cos = Math.Cos(site.Place.Facing); _me.Sent = Main.V(new Point(site.Place.At.X - p.X * sin + p.Z * cos, site.Place.At.Y + p.X * cos + p.Z * sin)); }
-            await Till(() => _visit.Stands.Prompt.StartsWith("F  set"), 15); _me.Sent = null; if (n == 0) { await wait(0.5); await snap("3-carried-to-its-place"); }
-            GD.PrintErr($"builds: piece {n}: after making '{at}', told '{_told.LastOrDefault()}', now '{_visit.Stands.Prompt}'");
-            // The hand clicks on the marked piece, as a player does.
-            if (_frame!.Homes.Where(h => h.Wanted is { Length: > 0 }).OrderBy(h => Map.Distance(h.Place.At, MyPoint)).Cast<LivingWorld.Sim.Home?>().FirstOrDefault() is { } mine)
-            {
-                var w = mine.Wanted![0]; SetBuilding(true); await wait(0.3); var eye = _rig.Cam.GlobalPosition; var on = new Pitch(mine.Place, 0, 0, 0).On(w.X, w.Z); PointAt(eye, (Rise.Up(Main.V(on, Built.HeightOf(0) + w.Y + 1)) - eye).Normalized());
-                await wait(0.4); GD.PrintErr($"builds: pointing at {w.Piece} {Map.Distance(on, MyPoint):0.0} m off and {w.Y} up, on the site {_onSite != null}, the grid says '{_built.Problem}'"); if (n == 0) await snap("3b-the-hand-on-it"); PutPiece(); await wait(0.8); GD.PrintErr($"builds: clicked, told '{_told.LastOrDefault()}'"); if (n == 0) await snap("3c-it-stands"); SetBuilding(false);
-            }
+            // Takes the piece in hand, walks by where it goes, and turns it until it fits, as a player does.
+            SetBuilding(true); await wait(0.4); if (Marked() is not { } w) break; TakeMarked(); if (n == 0) await snap("2-taken-in-hand");
+            var mine = _frame!.Homes.Where(h => h.Wanted is { Length: > 0 }).OrderBy(h => Map.Distance(h.Place.At, MyPoint)).First(); var on = Main.V(new Pitch(mine.Place, 0, 0, 0).On(w.X, w.Z), Built.HeightOf(_built.Floor));
+            // Round to the side of the house where the place is, a little off from it.
+            await Beside(mine.Place.At, new(on.X, -on.Z), 4); _hud.Flash("");
+            // The view is turned so that the place lies straight ahead, clear of the panels.
+            var ahead = -_rig.Cam.GlobalBasis.Z; ahead.Y = 0; var to = on - _me.Feet; to.Y = 0; if (to.Length() > 0.5f) _rig.Yaw += ahead.Normalized().SignedAngleTo(to.Normalized(), Vector3.Up); await wait(1.2);
+            void Over(Vector3 spot) { var eye = _rig.Cam.GlobalPosition; PointAt(eye, (Rise.Up(spot) - eye).Normalized()); }
+            Over(on + new Vector3(2, 0, 2)); await wait(0.3); if (n == 0) await snap("3-not-where-it-goes"); string off = _fits ?? "fits"; Over(on); for (int k = 0; k < 8 && _fits != null; k++) { _built.Turns++; Over(on); }
+            await wait(0.3); if (n == 0) await snap("3b-where-it-goes"); GD.PrintErr($"builds: {w.Piece} on floor {_built.Floor}, {Map.Distance(new(on.X, -on.Z), MyPoint):0.0} m off: beside it '{off}', on it '{_fits ?? "fits"}'"); PutPiece(); await wait(0.9); GD.PrintErr($"builds: clicked, told '{_told.LastOrDefault()}'"); if (n == 0) await snap("3c-it-stands"); SetBuilding(false);
         }
         await wait(1.5); await snap("4-the-days-work-stands");
         GD.PrintErr($"builds: at work '{at}', then '{_visit.Stands.Prompt}', told '{string.Join(" / ", _told)}', purse '{_visit.Stands.Purse}'; {Sites()}");
         // The nearest house that the village's own are building today, while some of the day's pieces are still to go up, and again two hours on.
         float Hour() => _frame!.Hour + (float)Math.Min(_visit.Part, 1);
+        await Till(() => _frame!.Homes.Any(h => h.StillToGoUp(Hour() + 1.5f) > 1 && Hour() is > 6.5f and < 14 && Map.Distance(h.Place.At, MyPoint) < 250), 200);
         if (_frame!.Homes.Where(h => h.StillToGoUp(Hour() + 1) > 0).OrderBy(h => Map.Distance(h.Place.At, MyPoint)).Cast<LivingWorld.Sim.Home?>().FirstOrDefault() is not { } theirs || Map.Distance(theirs.Place.At, MyPoint) > 250) { GD.PrintErr($"builds: no house near that the village is building today; {Sites()}"); return; }
         var front = new Point(theirs.Place.At.X + 9 * Math.Cos(theirs.Place.Facing), theirs.Place.At.Y + 9 * Math.Sin(theirs.Place.Facing));
         for (int i = 0; i < 300 && Map.Distance(front, MyPoint) > 1.5; i++) { if (i % 8 == 0) { var way = Round(MyPoint, front); _me.Goal = way.Count < 2 ? Main.V(front) : Main.V(way[Math.Min(way.Count - 1, 3)]); } await wait(0.05); }
         _me.Goal = null; _me.Face(Main.V(theirs.Place.At)); await wait(1.5); GD.PrintErr($"builds: at a village site {Map.Distance(theirs.Place.At, MyPoint):0} m off, {theirs.Today} pieces today, {theirs.StillToGoUp(Hour())} not up yet; {Sites()}"); await snap("4-the-villages-own-day");
-        float then = Hour(); await Till(() => Hour() >= then + 2 || Hour() < then, 200); await wait(1); GD.PrintErr($"builds: two hours on; {Sites()}"); await snap("5-two-hours-on");
+        // Each of the next pieces as it goes up, with whoever of the village is putting it there.
+        for (int n = 0; n < 3; n++)
+        {
+            if (_frame!.Homes.Cast<LivingWorld.Sim.Home?>().FirstOrDefault(h => h!.Value.Place.At == theirs.Place.At) is not { Standing: { } all } now || now.StillToGoUp(Hour()) is not (> 0 and var left)) break; var piece = all[^left]; var spot = new Pitch(now.Place, 0, 0, 0).On(piece.X, piece.Z); double due = LivingWorld.Sim.Home.GoesUpAt(now.Today - left, now.Today);
+            Body? At() => _folkSeen.Values.Where(b => b.Is.Does == Does.Hammer && Map.Distance(new(b.Is.X, b.Is.Y), spot) < 6).MinBy(b => Map.Distance(new(b.Is.X, b.Is.Y), spot));
+            await Till(() => Hour() >= due || At() != null, 90); if (At() is { } hand) { await Beside(now.Place.At, new(hand.Is.X, hand.Is.Y), 2.5); var ahead = -_rig.Cam.GlobalBasis.Z; ahead.Y = 0; var to = Main.V(spot) - _me.Feet; to.Y = 0; _rig.Yaw += ahead.Normalized().SignedAngleTo(to.Normalized(), Vector3.Up); await wait(0.6); }
+            string by = string.Join(", ", _folkSeen.Values.Where(b => Map.Distance(new(b.Is.X, b.Is.Y), spot) < 4).Select(b => $"{b.Is.Does} {Map.Distance(new(b.Is.X, b.Is.Y), spot):0.0} m")); GD.PrintErr($"builds: {piece.Piece} on floor {Lots.FloorOf(piece)} due at {due:0.0}, now {Hour():0.0}; people by it: {by}"); await snap($"5-villager-{n}-before"); await Till(() => Hour() >= due + 0.1, 30); await snap($"5-villager-{n}-stands");
+        }
     }
 
     /// <summary>For trying it without hands: from behind the shoulder, the pointer put up to the right, out to the left and low down, and where the figure looks and how far the view comes round each time.</summary>

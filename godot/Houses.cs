@@ -521,9 +521,24 @@ public partial class Houses : Node3D
     }
 
     /// <summary>Windows: a few lit by day, most in the evening, hardly any in the small hours.</summary>
-    /// <summary>Shows brighter than the rest the piece that goes up next on the house at a spot, or on none.</summary>
-    public void Next(Point? site) { if (site == _nextAt) return; _nextAt = site; Pale(_paleFrom); }
-    Point? _nextAt; ShaderMaterial? _nextLook; static readonly Color Brightest = new(0.55f, 1f, 0.45f, 0.95f);
+    /// <summary>The builder's hand over a house that is going up: the marked places for the piece in hand glow, and the piece is shown on the house's own grid as it would stand. No house: neither.</summary>
+    public void InHand(Point? site, string? piece, Laid? held, bool fits)
+    {
+        if (site != _handAt || piece != _handPiece) { _handAt = site; _handPiece = piece; Pale(_paleFrom); }
+        if (held is not { } hand || _pale.FindIndex(s => s.At == site) is not (>= 0 and var i) || _kit.Lay(new[] { hand }) is not { Length: > 0 } laid) { if (_handShown != null) _handShown.Visible = false; return; }
+        if (_handShown == null) { _handMesh = Another(); _handShown = new MultiMeshInstance3D { Multimesh = _handMesh, ExtraCullMargin = Rise.Most, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off }; AddChild(_handShown); }
+        _handShown.Visible = true; _handShown.MaterialOverride = fits ? _handFits ??= Through(Chalk(new(0.62f, 0.5f, 0.28f, 0.75f))) : _handNot ??= Through(Chalk(new(0.95f, 0.22f, 0.14f, 0.6f))); ((ShaderMaterial)_handShown.MaterialOverride).RenderPriority = 2; Stand(_handMesh!, _pale[i], laid[0]);
+    }
+    Point? _handAt; string? _handPiece; MultiMesh? _handMesh; MultiMeshInstance3D? _handShown; ShaderMaterial? _nextLook, _handFits, _handNot; static readonly Color Brightest = new(0.55f, 1f, 0.45f, 0.95f);
+    static MultiMesh Another() => new() { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, InstanceCount = 1 };
+    void Stand(MultiMesh mm, (Transform3D Xf, float Seed, float Size, Placed[] Pieces, Point At, int Next) site, Placed p)
+    {
+        mm.Mesh = _kit.Pieces[p.Piece].Mesh; var m = site.Xf.Basis; var o = site.Xf.Origin;
+        mm.Buffer = new float[] { m.X.X, m.Y.X, m.Z.X, o.X, m.X.Y, m.Y.Y, m.Z.Y, o.Y, m.X.Z, m.Y.Z, m.Z.Z, o.Z, site.Seed, site.Size, Kit.AllBuilt, 2, p.At.X, p.At.Y, p.At.Z, p.Turn };
+    }
+    // Seen through the walls that already stand: a floor upstairs or a back wall is hidden from the street otherwise.
+    static ShaderMaterial Through(ShaderMaterial look) { look.Shader = new Shader { Code = look.Shader.Code.Replace("render_mode ", "render_mode depth_test_disabled, ") }; look.RenderPriority = 1; return look; }
+    ShaderMaterial Chalk(Color colour) { var look = new ShaderMaterial { Shader = _kit.Ghost.Shader }; look.SetShaderParameter("tex", _kit.Ghost.GetShaderParameter("tex")); look.SetShaderParameter("ghost", colour); return look; }
 
     /// <summary>The marked pieces of the building sites near the eye, nearest first, each as its own pale shape.</summary>
     void Pale(Vector3 eye)
@@ -535,16 +550,13 @@ public partial class Houses : Node3D
                 if (n >= PaleAtMost) break; var p = site.Pieces[k];
                 if (n == _paleAt.Count)
                 {
-                    var mesh = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, InstanceCount = 1 };
+                    var mesh = Another();
                     var at = new MultiMeshInstance3D { Multimesh = mesh, ExtraCullMargin = Rise.Most, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off }; AddChild(at); _paleAt.Add((mesh, at));
                 }
-                var (mm, node) = _paleAt[n++]; mm.Mesh = _kit.Pieces[p.Piece].Mesh; node.Visible = true; node.MaterialOverride = k == site.Next && site.At == _nextAt ? _nextLook ??= Through(Chalk(Brightest)) : _paleLook ??= Chalk(Chalked); var m = site.Xf.Basis; var o = site.Xf.Origin;
-                mm.Buffer = new float[] { m.X.X, m.Y.X, m.Z.X, o.X, m.X.Y, m.Y.Y, m.Z.Y, o.Y, m.X.Z, m.Y.Z, m.Z.Z, o.Z, site.Seed, site.Size, Kit.AllBuilt, 2, p.At.X, p.At.Y, p.At.Z, p.Turn };
+                var (mm, node) = _paleAt[n++]; node.Visible = true; Stand(mm, site, p);
+                bool glows = site.Next >= 0 && k >= site.Next && site.At == _handAt && _handPiece is { } held && Raising.InMenu(_kit.Pieces[p.Piece].Name) == Raising.InMenu(held); node.MaterialOverride = glows ? _nextLook ??= Through(Chalk(Brightest)) : _paleLook ??= Chalk(Chalked);
             }
         for (; n < _paleAt.Count; n++) _paleAt[n].At.Visible = false;
-        // Seen through the walls that already stand: a floor upstairs or a back wall is hidden from the street otherwise.
-        ShaderMaterial Through(ShaderMaterial look) { look.Shader = new Shader { Code = look.Shader.Code.Replace("render_mode ", "render_mode depth_test_disabled, ") }; look.RenderPriority = 1; return look; }
-        ShaderMaterial Chalk(Color colour) { var look = new ShaderMaterial { Shader = _kit.Ghost.Shader }; look.SetShaderParameter("tex", _kit.Ghost.GetShaderParameter("tex")); look.SetShaderParameter("ghost", colour); return look; }
     }
 
     public void SetTime(float hour, float day)

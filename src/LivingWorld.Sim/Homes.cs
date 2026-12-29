@@ -106,10 +106,8 @@ public sealed class House
         return all;
     }
 
-    /// <summary>The next piece to put up and where it goes on the plot. None while old work has to come down first.</summary>
-    internal Laid? NextUp() { if (_up == null || _old != null) return null; int i = Array.IndexOf(_up, false); return i < 0 ? null : Plan[i]; }
-    /// <summary>The next piece, made beforehand of planks already counted, is set in its place.</summary>
-    internal bool PutUpMade(bool lived) { if (NextUp() == null) return false; _up![Array.IndexOf(_up, false)] = true; _begun = 0; Settle(lived); return true; }
+    /// <summary>A piece the drawing still wants is put up in its place by hand, its planks already counted.</summary>
+    internal bool PutUp(Laid piece, bool lived) { if (_up == null || _old != null) return false; var plan = Plan; int i = Array.FindIndex(plan, p => p == piece); while (i >= 0 && _up[i]) i = Array.FindIndex(plan, i + 1, p => p == piece); if (i < 0) return false; _up[i] = true; _begun = 0; Settle(lived); return true; }
 
     /// <summary>The next piece goes up whole under somebody's own hands, if its planks are on the plot.</summary>
     internal bool PutUpNext(bool lived)

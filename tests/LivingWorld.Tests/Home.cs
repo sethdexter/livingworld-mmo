@@ -43,23 +43,55 @@ public class Home
                     if (r.Board(s.Id).FirstOrDefault(j => j.Kind == TaskKind.Build && j.Target < 0 && j.Client >= 0 && r.Families[j.Client].Home is { Complete: false } h && h.Quota().Count >= 2) is not { } job) continue;
                     var who = r.Settle(100); var house = r.Families[job.Client].Home!; var t = r.TakeJob(who, job); Assert.NotNull(t);
                     int marked = r.PiecesToday(t!), stood = house.Standing().Count; Assert.Equal(house.Quota(1, true).Count, marked); long all = r.CountCoins();
-                    // Each time one piece, the one the drawing has next; the day counts with the last of them and not before.
+                    // Each time one of the pieces marked, aimed as on a house of one's own; the day counts with the last of them and not before.
                     for (int i = 1; i <= marked; i++)
                     {
-                        var next = house.Quota(1, true)[0]; var spot = r.PieceSpot(t!)!.Value;
-                        // It is made first, of their planks, or of the builder's own where they have none, which they then pay for; and set from beside its place.
-                        if (i == 1) Assert.False(r.Work(t!, spot).Moved, "a piece went up that nobody made"); int theirs = house.Planks, needs = r.PieceWanted(t!)!.Value.Planks; long had = who.Coins;
-                        if (i >= 2) { theirs = house.Planks = 0; if (needs > 0) Assert.False(r.MakePiece(t!, job.At).Moved, "made of nothing"); who.Take(Ware.Plank, needs); Assert.False(r.Work(t!, spot).Moved, "a piece went up that nobody made"); }
-                        var made = r.MakePiece(t!, job.At); Assert.True(made.Moved, made.Say); Assert.True(t!.Made); Assert.False(r.MakePiece(t!, job.At).Moved);
-                        if (theirs >= needs) { Assert.Equal(theirs - needs, house.Planks); Assert.Equal(had, who.Coins); } else { Assert.Equal(0, who.Has(Ware.Plank)); Assert.True(who.Coins > had || r.Families[job.Client].Coins == 0, "nothing paid for the builder's own timber"); }
-                        Assert.Equal(all, r.CountCoins()); Assert.False(r.Work(t!, new Point(spot.X + 9, spot.Y)).Moved, "set from far off");
-                        var step = r.Work(t!, spot); Assert.True(step.Moved, step.Say); Assert.Equal(stood + i, house.Standing().Count); Assert.Contains(next, house.Standing());
-                        Assert.Equal(marked - i, r.PiecesToday(t!)); Assert.Equal(i == marked ? 1 : 0, t!.Did);
+                        var next = r.PiecesWanted(t!)[^1]; string piece = Raising.InMenu(next.Piece); var spot = house.Pitch.On(next.X, next.Z); var from = house.Pitch.Door; int floor = Lots.FloorOf(next), needs = Lots.PartOf(piece)!.Planks; long had = who.Coins;
+                        Assert.False(r.Work(t!, job.At).Moved, "the day counted with pieces still to put up"); Assert.False(r.PutUpFor(t!, piece, house.Pitch.On(next.X + 60, next.Z), floor, 0, from).Moved, "put up from far off");
+                        Assert.False(r.PutUpFor(t!, "forge", spot, floor, 0, from).Moved, "a piece nobody marked went up"); int theirs = house.Planks;
+                        // Of their planks, or of the builder's own where they have none, which they then pay for.
+                        if (i >= 2 && needs > 0) { theirs = house.Planks = 0; Assert.False(Turned(i).Moved, "made of nothing"); who.Take(Ware.Plank, needs); }
+                        var step = Turned(i); Assert.True(step.Moved, step.Say); Assert.Equal(stood + i, house.Standing().Count); Assert.Contains(next, house.Standing());
+                        if (theirs >= needs) Assert.Equal(theirs - needs, house.Planks); else { Assert.Equal(0, who.Has(Ware.Plank)); Assert.True(who.Coins > had || r.Families[job.Client].Coins == 0, "nothing paid for the builder's own timber"); }
+                        Assert.Equal(all, r.CountCoins()); Assert.Equal(marked - i, r.PiecesToday(t!)); Assert.Equal(i == marked ? 1 : 0, t!.Did);
+                        JobStep Turned(int _) { JobStep last = default; for (int turns = 0; turns < 8; turns++) { last = r.PutUpFor(t!, piece, spot, floor, turns, from); if (last.Moved) break; } return last; }
                     }
                     Assert.False(r.Work(t!, job.At).Moved); return;
                 }
         }
         throw new Xunit.Sdk.XunitException("no house going up that wanted a day's building, in six lands");
+    }
+
+    [Fact]
+    public void EveryPieceOfAVillagersHouseCanBeAimedByHandFromTheBuildMenu()
+    {
+        var r = Grown(1, 4 * World.DaysPerYear); int tried = 0;
+        foreach (var d in r.Houses.Select(h => h.Design).Where(d => d.Drawn).DistinctBy(d => (d.Wide, d.Storeys, d.Behind, d.Ground, d.Slate, d.Hipped, d.Trade)).Take(80))
+        {
+            var plan = Architect.Draw(d, out _); var plot = new Plot(new(40, 70), 0.7, 0); var pitch = new Pitch(plot, 0, 0, 0); var up = new List<Laid>(); tried++;
+            foreach (var p in plan)
+            {
+                var part = Lots.Parts.FirstOrDefault(x => x.Piece == Raising.InMenu(p.Piece)); Assert.True(part != null, $"{p.Piece} is not in the menu");
+                Assert.True(Enumerable.Range(0, 8).Any(turns => Raising.Aim(plot, up.ToList(), new[] { p }, part!, pitch.On(p.X, p.Z), Lots.FloorOf(p), turns).Match == 0), $"{p} cannot be aimed, in {d}"); up.Add(p);
+            }
+        }
+        Assert.True(tried > 5);
+    }
+
+    [Fact]
+    public void WhoeverBuildsStandsByThePieceThatGoesUp()
+    {
+        var f = new RealmFrames(new Realm(new RealmOptions { Seed = 1, Trolls = false })); f.Skip(2 * World.DaysPerYear * 24); int by = 0, of = 0;
+        for (int hour = 0; hour < 24 * 30; hour++)
+        {
+            var now = f.Next(); if (now.Hour is < 8 or > 14 or 12) continue;
+            foreach (var h in now.Homes.Where(h => h.Today > 0 && h.Standing != null))
+            {
+                int next = h.Standing!.Length - h.StillToGoUp(now.Hour); if (next >= h.Standing.Length) continue; var p = h.Standing[next]; var spot = new Pitch(h.Place, 0, 0, 0).On(p.X, p.Z); of++;
+                for (int i = 0; i < now.Count; i++) if (now.Walkers[i].At(0.1, out var at, out _, out _) && Map.Distance(at, spot) < 6) { by++; break; }
+            }
+        }
+        Assert.True(of > 20 && by > of * 0.7, $"somebody by it {by} times of {of}");
     }
 
     [Fact]
@@ -73,7 +105,7 @@ public class Home
             {
                 if (h.Complete) continue; var all = h.Standing(day, out int today); if (today < 2) continue;
                 // The same pieces as stand, the day's own last; none of them before the builders are about, all of them by evening, and none the day after.
-                Assert.Equal(h.Standing().OrderBy(p => p.ToString()), all.OrderBy(p => p.ToString())); var home = new LivingWorld.Sim.Home(h.Pitch.Place, h.Design, all.ToArray(), h.Version, false, today); const float from = LivingWorld.Sim.Home.BuildsFrom, until = LivingWorld.Sim.Home.BuildsUntil;
+                Assert.Equal(h.Standing().OrderBy(p => p.ToString()), all.OrderBy(p => p.ToString())); var home = new LivingWorld.Sim.Home(h.Pitch.Place, h.Design, all.ToArray(), h.Version, false, today); const float from = (float)LivingWorld.Sim.Home.BuildsFrom, until = (float)LivingWorld.Sim.Home.BuildsUntil;
                 Assert.Equal(today, home.StillToGoUp(from - 1)); Assert.Equal(0, home.StillToGoUp(until)); Assert.InRange(home.StillToGoUp(12), 1, today - 1);
                 h.Standing(day + 1, out int after); Assert.Equal(0, after); return;
             }

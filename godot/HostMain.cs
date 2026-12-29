@@ -24,6 +24,7 @@ public partial class HostMain : Node3D
             if (args[i] == "--free-building") o.FreeBuilding = args[i + 1] == "yes"; if (args[i] == "--falls") o.Falls = Enum.Parse<Sim.Falls>(args[i + 1], true); if (args[i] == "--seed") o.Seed = int.Parse(args[i + 1]); if (args[i] == "--players") o.MostPlayers = int.Parse(args[i + 1]); if (args[i] == "--years") o.Years = int.Parse(args[i + 1]); if (args[i] == "--port") o.Port = int.Parse(args[i + 1]);
             if (args[i] == "--opens") o.Opens = int.Parse(args[i + 1]);
             if (args[i] == "--password") o.Password = args[i + 1];
+            if (args[i] == "--opens") o.Opens = int.Parse(args[i + 1]);      // hours into the first year that is played
             if (args[i] == "--hour-seconds") o.SecondsPerHour = double.Parse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture);
         }
         if (args.Contains("--outfit")) o.Outfit = true; if (args.Contains("--benches")) o.Benches = true; if (args.Contains("--builds")) o.Builds = true; if (args.Contains("--camps")) o.Camps = true; if (args.Contains("--roughs")) o.Roughs = true; if (args.Contains("--taps")) o.Taps = true;
