@@ -21,7 +21,7 @@ public class LandOfYourOwn
     [Fact]
     public void AStripIsTakenPloughedSownAndReaped()
     {
-        var r = Grown(5); Season(r, 1); var s = Largest(r); var who = r.Settle(20_000); who.Take(Ware.Tool, 2); long coins = r.CountCoins() - r.CoinsBrought; var x = Takes(r, who, s)!; Assert.NotNull(x); Assert.Contains(x, r.HoldingOf(who)!.Strips); Assert.Equal(Footing.Yours, r.GroundAt(who, x.At).What); Assert.Contains(x, x.In.Strips); Assert.Equal(-1, x.Family); Assert.Equal(coins, r.CountCoins() - r.CoinsBrought);
+        var r = Grown(6); Season(r, 1); var s = Largest(r); var who = r.Settle(20_000); who.Take(Ware.Tool, 2); long coins = r.CountCoins() - r.CoinsBrought; var x = Takes(r, who, s)!; Assert.NotNull(x); Assert.Contains(x, r.HoldingOf(who)!.Strips); Assert.Equal(Footing.Yours, r.GroundAt(who, x.At).What); Assert.Contains(x, x.In.Strips); Assert.Equal(-1, x.Family); Assert.Equal(coins, r.CountCoins() - r.CoinsBrought);
         // No seed, no corn.
         while (x.Rough > 0) { if (!r.TillHere(who, x.At).Done) { who.Take(Ware.Bread, 3); r.StepDay(); } }
         if (r.Season != 0) return; r.StepDay(); Assert.False(r.TillHere(who, x.At).Done); Assert.Equal(0, x.Sown);

@@ -601,6 +601,8 @@ public partial class Land : Node3D
         foreach (var tile in wear)
         {
             if (_tiles.TryGetValue((tile.X, tile.Y), out var had) && ReferenceEquals(had, tile)) continue;
+            // A path that has come or gone changes what stands in the fields.
+            for (int i = 0; !_pathsMoved && i < tile.Cells.Length; i++) _pathsMoved = tile.Cells[i] > Bare != (had?.Cells[i] ?? 0) > Bare;
             _tiles[(tile.X, tile.Y)] = tile; changed = true; _nearStale = true;
             // A tile is 64 cells of 2 m each way; the coarse picture has a dot for every 8 m, the most worn of its sixteen cells.
             for (int y = 0; y < 16; y++)
@@ -615,6 +617,17 @@ public partial class Land : Node3D
         if (!changed) return;
         var image = Image.CreateFromData(FarSide, FarSide, false, Image.Format.R8, _far);
         if (_farTex == null) _ground.SetShaderParameter("worn_far", _farTex = ImageTexture.CreateFromImage(image)); else _farTex.Update(image);
+    }
+
+    /// <summary>From where on ground is walked too bare for anything to be sown, as the land itself has it (<see cref="Realm.Path"/>).</summary>
+    const float Bare = (float)Realm.Path * 255; bool _pathsMoved;
+    /// <summary>Whether a spot is walked bare, smoothed between the cells so that a path has no steps in its sides.</summary>
+    bool Trodden(double x, double y)
+    {
+        const int Fine = Treading.Fine, Tile = Treading.Tile;
+        float cx = (float)((x - LivingWorld.Sim.Land.Corner) / Fine - 0.5), cy = (float)((y - LivingWorld.Sim.Land.Corner) / Fine - 0.5); int ix = Mathf.FloorToInt(cx), iy = Mathf.FloorToInt(cy);
+        float At(int i, int j) => i >= 0 && j >= 0 && _tiles.TryGetValue((i / Tile, j / Tile), out var tile) ? tile.Cells[j % Tile * Tile + i % Tile] : 0;
+        return Mathf.Lerp(Mathf.Lerp(At(ix, iy), At(ix + 1, iy), cx - ix), Mathf.Lerp(At(ix, iy + 1), At(ix + 1, iy + 1), cx - ix), cy - iy) > Bare;
     }
 
     /// <summary>Where whoever is on foot stands, so that no trunk hides them. Null while nobody is.</summary>
@@ -708,8 +721,8 @@ public partial class Land : Node3D
         var commons = _frame.Commons;
         bool same = commons.Length == _commonsShown.Count;
         for (int i = 0; same && i < commons.Length; i++) same = ReferenceEquals(commons[i].Edge, _commonsShown[i].Edge) && ReferenceEquals(commons[i].Strips, _commonsShown[i].Strips);
-        if (same) return;
-        _commonsShown.Clear();
+        if (same && !_pathsMoved) return;
+        _pathsMoved = false; _commonsShown.Clear();
         foreach (var c in commons) _commonsShown.Add((c.Edge, c.Strips));
         _fieldsShown = Array.Empty<Field>();
         var b = new MeshBuilder();
@@ -761,8 +774,19 @@ public partial class Land : Node3D
                         float from = cuts[pair], to = cuts[pair + 1], length = to - from;
                         if (length < 0.3f) continue;
                         float shade = 0.95f + 0.1f * (k % 2);
-                        b.Ridge(from, to, -across, 0.12f, 0, each + 0.02f, under.Mul(shade));
-                        b.Ridge(from, to, -across, 0.12f, high, each * 0.66f, col.Mul(shade));
+                        // Nothing stands where people walk: the furrow stops at the path and goes on beyond it.
+                        int steps = Mathf.CeilToInt(length); float begun = from;
+                        for (int n = 0; n <= steps; n++)
+                        {
+                            float at = from + length * (n + 0.5f) / steps, here = from + length * n / steps;
+                            if (n < steps && !Trodden(field.At.X + at * cf - across * sf, field.At.Y + at * sf + across * cf)) continue;
+                            if (here - begun > 0.3f)
+                            {
+                                b.Ridge(begun, here, -across, 0.12f, 0, each + 0.02f, under.Mul(shade));
+                                b.Ridge(begun, here, -across, 0.12f, high, each * 0.66f, col.Mul(shade));
+                            }
+                            begun = from + length * (n + 1) / steps;
+                        }
                     }
                 }
             }

@@ -204,7 +204,7 @@ public sealed partial class Realm
         }
         if (Day % 10 == 9)
         {
-            Tread.Grow(10); foreach (int c in _waded.Keys.ToArray()) if ((_waded[c] *= 0.95) < 0.2) _waded.Remove(c);
+            Tread.Grow(10); Trample(); foreach (int c in _waded.Keys.ToArray()) if ((_waded[c] *= 0.95) < 0.2) _waded.Remove(c);
             foreach (var w in Works) if (w.Plan == "bridge" && w.Done && !Over.Bridged(Land.At(w.Place.At))) { Over.Bridge(Land.Round(w.Place.At, 45).Where(c => Land.Kind[c] is Terrain.River or Terrain.Brook && Math.Abs((Land.Middle(c).X - w.Place.At.X) * -Math.Sin(w.Place.Facing) + (Land.Middle(c).Y - w.Place.At.Y) * Math.Cos(w.Place.Facing)) < 16).ToList()); }
         }
         if (Day % 30 == 29) { Over.Weigh(); WaysideInns(); Enterprise(); Regrow(); WildStock.Carry(Fields); }

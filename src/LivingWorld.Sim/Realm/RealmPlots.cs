@@ -48,7 +48,7 @@ public sealed partial class Realm
         void Think(Point p)
         {
             var g = GroundAt(who, p); if (g.No != null || g.What is not (Footing.Free or Footing.Beside or Footing.New) || Village(p) != s) return;
-            double size = Spread(g.Edge!); int c = Land.At(p);
+            double size = g.Strip?.Size ?? Spread(g.Edge!); int c = Land.At(p);
             double rough = g.Strip?.Rough ?? Land.Trees[c] * Croft.Acre / (Land.Cell * Land.Cell) / LogsADay * 0.5 * size, days = rough + size * Croft.SowDays / BySpade;
             double trouble = Map.Distance(p, s.Centre) / Afoot / 60 + days * 1.5 + g.Price / Math.Max(1.0, s.Market.DaysPay) * 10 + (g.Price > who.Coins ? 1000 : 0); if (trouble >= least) return;
             least = trouble; best = new(g.What, p, size, g.Price, g.PaidTo, days, (int)Math.Ceiling(size * SeedCorn - 0.01), (int)(Croft.Yields * size * (g.Strip?.Soil ?? 0.3 + Land.Soil[c] / 255.0)), g.Edge!);
