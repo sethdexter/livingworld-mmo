@@ -11,7 +11,7 @@ public sealed class Visit : IDisposable
     readonly Dictionary<long, Frame> _hours = new(); Frame _last = new(); long _hour = -1;
     int _puts, _stepped; readonly List<(Point At, float Up)> _steps = new();
 
-    public int Me { get; private set; } = -1; public Land Land { get; private set; } = null!; public double SecondsPerHour { get; private set; } = 600;
+    public int Me { get; private set; } = -1; public Land Land { get; private set; } = null!; public int Seed { get; private set; } public double SecondsPerHour { get; private set; } = 600;
     /// <summary>Where the server says this player is: on arrival, and whenever it puts them back.</summary>
     public Point At { get; private set; }
     /// <summary>The hour that is on, without its people, and how far through it we are. Null until the first one is here.</summary>
@@ -157,7 +157,7 @@ public sealed class Visit : IDisposable
         {
             case Tells.Welcome:
                 Me = from.GetInt(); Who = from.GetInt(); int seed = from.GetInt(); SecondsPerHour = from.GetFloat(); At = new Point(from.GetFloat(), from.GetFloat()); _hour = from.GetLong(); Part = from.GetFloat();
-                Land = new Land(seed, from.GetBool());
+                Land = new Land(Seed = seed, from.GetBool());
                 return;
             case Tells.Ground: Protocol.UnpackGround(Land, from.GetRemainingBytesMemory()); return;
             case Tells.Hour:
@@ -175,7 +175,7 @@ public sealed class Visit : IDisposable
                 else if (on > _hour && _hours.ContainsKey(on) && Now != null) { foreach (long old in _hours.Keys.Where(h => h < on).ToList()) _hours.Remove(old); _hour = on; Part = part; Turn(_hours[on]); }
                 return;
             case Tells.Put: _puts = from.GetInt(); _steps.Clear(); _stepped = 0; At = new Point(from.GetFloat(), from.GetFloat()); Put?.Invoke(At); return;
-            case Tells.Stands: Stands = new(from.GetString(), from.GetString(), from.GetString(), new Point(from.GetFloat(), from.GetFloat()), (Busy)from.GetByte(), Along.Of(from.GetByte(), from.GetByte()), from.GetFloat(), (Arm)from.GetByte(), from.GetBool(), from.GetInt(), from.GetInt(), from.GetBool(), new Chalk(from.GetByte(), from.GetInt(), from.GetFloat(), from.GetFloat(), from.GetByte()), from.GetFloat(), from.GetByte(), (Palm)from.GetByte(), from.GetByte(), from.GetByte()); return;
+            case Tells.Stands: Stands = new(from.GetString(), from.GetString(), from.GetString(), new Point(from.GetFloat(), from.GetFloat()), (Busy)from.GetByte(), Along.Of(from.GetByte(), from.GetByte()), from.GetFloat(), (Arm)from.GetByte(), from.GetBool(), from.GetInt(), from.GetInt(), from.GetBool(), new Chalk(from.GetByte(), from.GetInt(), from.GetFloat(), from.GetFloat(), from.GetByte()), from.GetFloat(), from.GetByte(), (Palm)from.GetByte(), from.GetByte(), from.GetByte(), new Point(from.GetFloat(), from.GetFloat()), (Does)from.GetByte(), from.GetBool()); return;
             case Tells.Things: var things = new Thing[from.GetByte()]; for (int i = 0; i < things.Length; i++) things[i] = new((Job)from.GetShort(), from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetInt(), from.GetInt(), (Own)from.GetByte()); Things = things; return;
             case Tells.Page: Page = Protocol.UnpackPage(from.GetRemainingBytesMemory()); Paged?.Invoke(Page); return;
             case Tells.Aims: Aims = Aims.Unpack(from.GetRemainingBytesMemory()); Aimed?.Invoke(); return;

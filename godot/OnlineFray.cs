@@ -62,9 +62,10 @@ public partial class OnlineMain
         else if (up) _me.Work(Clip.Guard, (float)(_time / _folk.Length(Clip.Guard) % 1));
         else if (_held) { var bound = _roped ? Clip.Bound : Clip.Stocks; _me.Work(bound, (float)(_time / _folk.Length(bound) % 1)); }
         else if (_visit.Stands.Shows != Palm.Nothing) { _me.Work(Clip.Serve, 0.5f); ShowInHand(MyBow, _visit.Stands.Shows, _me.Feet, _me.Facing); }
+        else if (AtTheBench()) { }
         else if (_crouch) { var here = new Vector2(_me.Feet.X, _me.Feet.Z); _creep = (_creep + here.DistanceTo(_creptAt) / 0.9f) % 1; _creptAt = here; _me.Work(Clip.Creep, _creep); }
         else { posed = false; if (_posed) _me.Rest(); }
-        _posed = posed; if (_visit.Stands.Doing == Busy.None || posed) _me.Held = ToolOf(arm);
+        _posed = posed; if (_visit.Stands.Doing == Busy.None || posed) _me.Held = _handsShown ? HeldAt(_visit.Stands.Hands) : ToolOf(arm);
         if (arm is Arm.Bow or Arm.Longbow && _downAt < 0) ShowBow(MyBow, arm == Arm.Longbow, _me.Feet, _me.Facing, Swinging, Swinging ? (float)((_time - _swungAt) / _visit.Body.Seconds) : 0, (float)Combat.Of(arm).Reach);
     }
 

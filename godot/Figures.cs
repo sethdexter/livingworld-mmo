@@ -205,6 +205,8 @@ public static class Figures
 
     /// <summary>What the corners of a hood are marked with, where a tool has its number. The figure shader has the same.</summary>
     const int HoodUp = 15;
+    /// <summary>The same for the torch in the left hand, there only while it is lit.</summary>
+    const int TorchUp = 14;
     static Shader? _shader;
     static readonly Dictionary<string, Texture2D> Atlases = new();
 
@@ -227,7 +229,7 @@ public static class Figures
 
         var own = Take(name, null, 0, null);
         bool person = moves == Moves.Of("human") && name != "raven";
-        if (person) Hood();
+        if (person) { Hood(); Torch(); }
         foreach (var (from, node, tool) in borrowed) Take(from, node, (int)tool, own);
 
         var built = new Godot.Collections.Array();
@@ -251,6 +253,29 @@ public static class Figures
         material.SetShaderParameter("hood_at", hoodAt); material.SetShaderParameter("hood_wide", person ? hoodWide : Vector3.Zero);
         material.SetShaderParameter("dye_all", dyeAll ? 1f : 0f);
         return new Figure(mesh, material, index.Count / 3, moves);
+
+        // Puts a torch in the left hand: a stick, a head wound with pitched cloth in an iron band, and a flame. The shader lifts the arm when it
+        // is lit. It is laid here so that it stands upright once the arm is up. The plain figures far off have no elbow, and lift the whole arm.
+        void Torch()
+        {
+            bool bends = pivots[6].Y > 0; int part = bends ? 6 : 2; float grown = pivots[1].Y > 1 ? 1 : 0.65f, raised = bends ? 1.95f : 0.6f;
+            var hand = pivots[part] + Vector3.Down * (bends ? 0.27f : 0.6f) * grown; var up = new Vector3(Mathf.Sin(raised), Mathf.Cos(raised), 0); var side = up.Cross(Vector3.Back).Normalized();
+            // How far up the stick, how wide, and what it is made of: 3 wood, 4 pitched cloth, 5 iron, 6 the flame, 7 its heart.
+            Turned(new[] { (-0.34f, 0.024f), (-0.1f, 0.03f), (0.36f, 0.038f) }, 3); Turned(new[] { (0.32f, 0.04f), (0.35f, 0.075f), (0.47f, 0.085f), (0.53f, 0.05f), (0.54f, 0f) }, 4); Turned(new[] { (0.385f, 0.083f), (0.42f, 0.09f), (0.44f, 0.083f) }, 5);
+            Turned(new[] { (0.42f, 0.06f), (0.50f, 0.105f), (0.62f, 0.095f), (0.80f, 0.05f), (1.02f, 0f) }, 6); Turned(new[] { (0.47f, 0.0f), (0.52f, 0.108f), (0.58f, 0.1f), (0.68f, 0.05f), (0.76f, 0f) }, 7);
+            void Turned((float Along, float Wide)[] rings, int of)
+            {
+                const int Round = 7; int first = corners.Count;
+                foreach (var (along, wide) in rings)
+                    for (int i = 0; i < Round; i++)
+                    {
+                        var (sin, cos) = Mathf.SinCos(Mathf.Tau * i / Round); var outward = side * cos + Vector3.Back * sin;
+                        corners.Add(hand + (up * along + outward * wide) * grown); normals.Add(outward); uv.Add(new Vector2(0, Mathf.Max(0, along - 0.5f))); tags.Add(new Vector2(part + 16 * TorchUp, of));
+                    }
+                for (int r = 0; r + 1 < rings.Length; r++)
+                    for (int i = 0; i < Round; i++) { int a = first + r * Round + i, b = first + r * Round + (i + 1) % Round, c = a + Round, d = b + Round; index.AddRange(new[] { a, c, b, b, c, d }); }
+            }
+        }
 
         // Sews a hood to the clothes, which is there whenever the shader is told that it is up: a cowl that turns with the head, and a
         // cape about the shoulders. What stands out of the cowl, as a hat does, is pressed in by the shader.

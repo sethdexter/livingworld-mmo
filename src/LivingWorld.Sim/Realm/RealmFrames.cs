@@ -204,7 +204,7 @@ public sealed partial class RealmFrames
         foreach (var k in _pitches.Where(x => day - x.Value.Day > 25).Select(x => x.Key).ToList()) _pitches.Remove(k);
         var shops = r.Families.Where(f => !f.Gone && f.Members.Exists(i => Sells(r.Souls[i].Calling))).ToLookup(f => f.Place);
         Evenings(day); _company.Clear(); _meets = r.TiesDay < day; if (_meets) r.TiesDay = day;
-        foreach (var f in r.Families) if (!f.Gone) Plan(f, day, counters, minding, shops);
+        foreach (var f in r.Families) if (!f.Gone) { Plan(f, day, counters, minding, shops); Shelter(f, day); }
         _roused.Clear(); _cornered.Clear(); _stays.Clear(); _ran.Clear();
         _trolls = 0; foreach (var c in r.Clans) for (int i = 0; i < c.Members.Count; i++) { _trolls++; TrollDay(c, i, day); }
         foreach (var x in _fights) Muster(x, day); _mustered = _fights.Select(x => x.Defenders.Count).ToList();
@@ -549,7 +549,7 @@ public sealed partial class RealmFrames
                     var post = p.Acting == Job.Guard && p.Doing == Doing.Work ? r.PostOf(s, id) : null; var spot = post?.At ?? p.At; if (post != null) what = "Stands post on the road in";
                     var face = post?.Looks ?? Map.About(spot, 3, p.Seed + day); double reach = post != null ? 1.2 : p.Acting == Job.Farmer || p.Doing is Doing.Forage or Doing.CutWood ? 12 : 4; int n = 0;
                     void About(double until) { while (at + 0.5 < until) { var to = Map.About(spot, reach, p.Seed + day * 31 + n); at += 0.2 + 0.3 * World.Own(p.Seed, day, 200 + n++); if (!r.Land.Wet(to)) Go(at, to, false, "", true, face); } }
-                    Go(at + 0.3 + 0.5 * R(7), spot, false, what, true, face); About(Math.Min(quits, 10.5)); Midday(p, b, h, id, day, quits, face, ref at); About(quits); at = Math.Max(at, quits); Home("Comes home");
+                    Go(at + 0.3 + 0.5 * R(7), spot, false, what, true, face); About(Math.Min(quits, 10.5)); Midday(p, b, h, id, day, quits, spot, face, ref at); About(quits); at = Math.Max(at, quits); Home("Comes home");
                 }
             }
             // A day nobody needs them at work is their own, and there is always something about the house.
@@ -795,14 +795,14 @@ public sealed partial class RealmFrames
         var saw = new List<int>(); if ((shown ?? _last) is not { } f || !Realm.Settlers.Contains(who) || victim < 0 || victim >= Realm.Souls.Count || Realm.Souls[victim] is not { Alive: true, Clan: < 0 } v || Where(victim, part, f) is not { } there) return (new(false, "There is nobody there.", 0, 0, 0, 0), saw);
         if (Map.Distance(at, there.At) > HireBoard.Near && Map.Distance(at, Realm.HomeOf(Realm.Families[v.Family])) > HireBoard.Near) return (new(false, "They are too far away.", 0, 0, 0, 0), saw);
         double far = f.Hour is >= 7 and < 19 ? Justice.SeesByDay : Justice.SeesByNight;
-        for (int i = 0; i < f.Count; i++) { ref var w = ref f.Walkers[i]; var p = Realm.Souls[w.Id]; if (!p.Alive || p.Clan >= 0 || p.Years(Realm.Day) < 6) continue; if (w.Id == victim ? w.At(part, out var q, out _, out _) is var _ && Map.Distance(at, q) <= HireBoard.Near : Notices(in w, part, at, f.Hour, tread)) saw.Add(w.Id); }
+        for (int i = 0; i < f.Count; i++) { ref var w = ref f.Walkers[i]; var p = Realm.Souls[w.Id]; if (!p.Alive || p.Clan >= 0 || p.Years(Realm.Day) < 6) continue; if (w.Id == victim ? w.At(part, out var q, out _, out _) is var _ && Map.Distance(at, q) <= HireBoard.Near : Notices(in w, part, at, f.Hour, tread, who.TorchLit)) saw.Add(w.Id); }
         return (null, saw);
     }
     /// <summary>Whoever of the land could see or hear what is done at a spot at that part of the hour: for wrongs done to nobody of the land's own.</summary>
-    public List<int> Onlookers(Point at, double hourPart = 1, Frame? shown = null, Stir tread = Stir.Plain)
+    public List<int> Onlookers(Point at, double hourPart = 1, Frame? shown = null, Stir tread = Stir.Plain, bool lit = false)
     {
         var saw = new List<int>(); if ((shown ?? _last) is not { } f) return saw;
-        for (int i = 0; i < f.Count; i++) { ref var w = ref f.Walkers[i]; var p = Realm.Souls[w.Id]; if (!p.Alive || p.Clan >= 0 || p.Years(Realm.Day) < 6) continue; if (Notices(in w, hourPart, at, f.Hour, tread)) saw.Add(w.Id); }
+        for (int i = 0; i < f.Count; i++) { ref var w = ref f.Walkers[i]; var p = Realm.Souls[w.Id]; if (!p.Alive || p.Clan >= 0 || p.Years(Realm.Day) < 6) continue; if (Notices(in w, hourPart, at, f.Hour, tread, lit)) saw.Add(w.Id); }
         return saw;
     }
     /// <summary>
@@ -810,13 +810,13 @@ public sealed partial class RealmFrames
     /// and not through a wall. What is behind them, through a wall, or outside while they are indoors, they can only hear, and how far that carries
     /// depends on how whoever does it is moving. It is the one rule for every wrong.
     /// </summary>
-    public bool Notices(in Walker w, double part, Point at, int hour, Stir tread)
+    public bool Notices(in Walker w, double part, Point at, int hour, Stir tread, bool lit = false)
     {
         bool outside = w.At(part, out var q, out double facing, out _); if (!outside && w.Inside(part, 0, out var nook, out _)) q = nook.At;       // indoors they are where they sit, not at the door
         double d = Map.Distance(at, q), hears = Justice.HearsIndoors * (tread == Stir.Loud ? Justice.LoudCarries : tread == Stir.Soft ? Justice.SoftCarries : 1);
         if (d <= hears) return true; if (!outside || WallBetween(at, q)) return false; bool day = hour is >= 7 and < 19;
         double turn = (Math.Atan2(at.Y - q.Y, at.X - q.X) - facing) % (2 * Math.PI); if (turn > Math.PI) turn -= 2 * Math.PI; else if (turn < -Math.PI) turn += 2 * Math.PI;
-        return Math.Abs(turn) <= Justice.SightArc && d <= (day ? Justice.SeesByDay : Justice.SeesByNight * (tread == Stir.Soft ? Justice.LowInTheDark : 1));
+        return Math.Abs(turn) <= Justice.SightArc && d <= (day || lit ? Justice.SeesByDay : Justice.SeesByNight * (tread == Stir.Soft ? Justice.LowInTheDark : 1));
     }
     /// <summary>Takes the best of what a family has, where one of them is or at their house.</summary>
     public Deed Steal(Settler who, int victim, int count, Point at, double hourPart = 1, Frame? shown = null)

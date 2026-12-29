@@ -25,15 +25,15 @@ public class Water
     {
         for (int seed = 1; seed < 60; seed++)
         {
-            var r = new Realm(new RealmOptions { Seed = seed, Trolls = false }); r.StepDay(); if (r.Weather >= 0.85) continue;
+            var r = new Realm(new RealmOptions { Seed = seed, Trolls = false }); r.StepDay();
             // A stretch of brook with no river and no well anywhere near it.
             Point? brook = null; for (int c = 0; c < r.Land.Kind.Length && brook == null; c += 7)
                 if (r.Land.Kind[c] == Terrain.Brook && Land.Round(Land.Middle(c), 260).All(k => r.Land.Kind[k] != Terrain.River) && r.Places.All(s => Map.Distance(s.Centre, Land.Middle(c)) > 500)) brook = Land.Middle(c);
-            if (brook is not { } at) continue; var who = r.Settle(100); var town = r.Places.First(s => s.Living);
-            Assert.False(r.BrooksDry); Assert.Equal(1, r.WellsStand); Assert.True(r.Drink(who, at)); Assert.Equal(Settler.SkinHolds, who.Skin);
-            r.RunDays(World.DaysPerYear / 4 + 4); Assert.True(r.BrooksDry); Assert.InRange(r.WellsStand, 0.4, 0.7); Assert.DoesNotContain(Living(r), f => f.WaterFrom == Spring.Brook); Assert.Contains(r.Events, e => e.Kind == "drought");
+            if (brook is not { } at || Sky.Kind(seed, at, 0) >= 0.8 || !r.Places.Exists(s => s.Living) || Sky.Kind(seed, r.Places.First(s => s.Living).Centre, 0) >= 0.8) continue; var who = r.Settle(100); var town = r.Places.First(s => s.Living);
+            Assert.False(r.BrooksDry(at)); Assert.Equal(1, r.WellsStand(town.Centre)); Assert.True(r.Drink(who, at)); Assert.Equal(Settler.SkinHolds, who.Skin);
+            r.RunDays(World.DaysPerYear / 4 + 4); Assert.True(r.BrooksDry(at)); Assert.InRange(r.WellsStand(town.Centre), 0.4, 0.7); Assert.DoesNotContain(Living(r).Where(f => r.Places[f.Place] == town), f => f.WaterFrom == Spring.Brook); Assert.Contains(r.Events, e => e.Kind == "drought");
             Assert.True(who.DaysDry > 0); Assert.False(r.Drink(who, at)); Assert.True(r.Drink(who, town.Centre));
-            r.RunDays(World.DaysPerYear / 4 + 3); Assert.False(r.BrooksDry); Assert.Equal(0, who.DaysDry); Assert.True(r.Drink(r.Settle(), at)); return;
+            r.RunDays(World.DaysPerYear / 4 + 3); Assert.False(r.BrooksDry(at)); Assert.Equal(0, who.DaysDry); Assert.True(r.Drink(r.Settle(), at)); return;
         }
         Assert.Fail("no land began with a poor year");
     }

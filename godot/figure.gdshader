@@ -20,6 +20,7 @@ const float ROWS = 33.0;            // moments stored for each movement, as in F
 
 varying vec2 dyed;                  // how far this spot takes the wearer's own colour, and the town's
 varying vec3 tint;
+varying float torch;               // of the torch: 3 wood, 4 pitched cloth, 5 iron, 6 the flame, 7 its heart; 0 for all else
 varying float wooden;              // 1 on a leg that is a wooden peg
 
 // Turns a point by a turn written as four numbers.
@@ -49,6 +50,9 @@ void vertex() {
 	// Per person: the colour of their clothes, the movement they are in and how far through it, what they
 	// hold, and a second movement that is fading out or in.
 	vec4 move = INSTANCE_CUSTOM;
+	// Whoever holds up a lit torch has 2 more in the last number.
+	bool lit = move.w > 1.5;
+	if (lit) move.w -= 2.0;
 	float first = floor(move.x + 0.5);
 	// Limbs lost for good ride above everything else in the first number: 1 a leg, 2 an arm.
 	float lost = floor(first / 1024.0);
@@ -69,6 +73,12 @@ void vertex() {
 		shift = mix(shift, pose(1.0, other, move.w).xyz, mixed);
 	}
 
+	// The left arm holds the torch up before the shoulder, and only sways with whatever the rest of the body does.
+	if (lit && upper == 2 && lost < 1.5) {
+		limb = between(normalize(limb), vec4(0.14, -0.051, 0.339, 0.929), 0.88);
+		if (hangs) bend = between(normalize(bend), vec4(0.0, 0.0, 0.682, 0.732), 0.94);
+	}
+
 	// The forearm or shin about its elbow or knee, the limb about its joint, then everything with the body, then
 	// the whole figure about the spot between its feet.
 	vec3 p = VERTEX, n = NORMAL;
@@ -78,7 +88,13 @@ void vertex() {
 	if (wooden > 0.5) p.xz = pivot[8].xz + (p.xz - pivot[8].xz) * 0.3;
 	if (part == 6 && lost > 1.5) p = pivot[6];
 	// Under a hood that is up, whatever stands out from the head is pressed in: hair, and the brim of a hat.
-	bool hooded = COLOR.a < 0.5 && hood_wide.x > 0.0, hood = carried > 14.5;
+	bool hooded = COLOR.a < 0.5 && hood_wide.x > 0.0, hood = carried > 14.5, brand = carried > 13.5 && !hood;
+	torch = brand ? UV2.y : 0.0;
+	if (brand && torch > 5.5) {
+		// The flame licks about, more the higher up it is.
+		float t = TIME * 9.0 + float(INSTANCE_ID) * 1.7 + UV.y * 9.0;
+		p += vec3(0.0, sin(t) + 0.5 * sin(t * 2.3), cos(t * 1.3)) * UV.y * 0.16;
+	}
 	if (hooded && part == 1 && !hood) {
 		vec3 from = (p - hood_at) / hood_wide;
 		p = hood_at + hood_wide * from / max(1.0, length(from));
@@ -98,11 +114,11 @@ void vertex() {
 	p = turned(whole, pivot[0] + turned(body, p - pivot[0])) + shift;
 	n = turned(whole, turned(body, n));
 	// Whatever is not in hand just now shrinks to nothing.
-	if (hood ? !hooded : carried > 0.5 && abs(carried - held) > 0.5) p = shift;
+	if (hood ? !hooded : brand ? !lit || lost > 1.5 : carried > 0.5 && abs(carried - held) > 0.5) p = shift;
 	VERTEX = p + rise_in(MODEL_MATRIX, rise_at(MODEL_MATRIX[3].xz));
 	NORMAL = n;
 
-	float marks = floor(UV2.y + 0.5), town = floor(marks / 2.0);
+	float marks = brand ? 0.0 : floor(UV2.y + 0.5), town = floor(marks / 2.0);
 	dyed = vec2(max(marks - town * 2.0, dye_all), town);
 	// Colours are given as they look. The renderers that light in linear colour need them turned; the older one does not.
 	tint = OUTPUT_IS_SRGB ? COLOR.rgb : pow(COLOR.rgb, vec3(2.2));
@@ -117,4 +133,8 @@ void fragment() {
 	ALBEDO = wooden > 0.5 ? vec3(0.2, 0.13, 0.08) : c * dye;
 	ROUGHNESS = 0.9;
 	SPECULAR = 0.2;
+	if (torch > 2.5) {
+		ALBEDO = torch < 3.5 ? vec3(0.23, 0.15, 0.09) : torch < 4.5 ? vec3(0.06, 0.045, 0.035) : torch < 5.5 ? vec3(0.14, 0.14, 0.15) : vec3(0.0);
+		if (torch > 5.5) EMISSION = torch > 6.5 ? vec3(1.0, 0.78, 0.32) * 2.2 : mix(vec3(1.0, 0.42, 0.08), vec3(0.8, 0.12, 0.02), clamp(UV.y * 2.6, 0.0, 1.0)) * 1.8;
+	}
 }

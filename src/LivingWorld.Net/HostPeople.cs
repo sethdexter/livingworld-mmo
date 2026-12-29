@@ -23,7 +23,8 @@ public sealed partial class Host
         {
             // A land put back from an older copy may not know somebody any more. They begin again.
             if (_known.TryGetValue(secret, out var k) && k.Who < Realm.Settlers.Count) { who = Realm.Settlers[k.Who]; at = new Point(k.X, k.Y); stocks = k.Stocks; roped = k.Roped && stocks > 0; }
-            else if (_o.Outfit) { who = Realm.Settle(NewcomersCoins); Realm.Outfit(who); at = Realm.Souls.Where(p => p is { Alive: true, Calling: Job.Guard, Family: >= 0 }).OrderBy(p => Realm.NightWatch(p, Realm.Day) ? 1 : 0).Select(p => Realm.PostOf(Realm.Places[Realm.Families[p.Family].Place], p.Id)).FirstOrDefault(p => p != null) is { } post ? Clear(new Point(post.At.X + (post.Looks.X - post.At.X) * 0.4, post.At.Y + (post.Looks.Y - post.At.Y) * 0.4)) : Realm.Works.FirstOrDefault(w => w is { Plan: Realm.NoticeBoard, Done: true }) is { } board ? Clear(new Point(board.Place.At.X + 3 * Math.Cos(board.Place.Facing), board.Place.At.Y + 3 * Math.Sin(board.Place.Facing))) : Arrival(); }
+            else if (_o.Outfit) { who = Realm.Settle(NewcomersCoins); Realm.Outfit(who); at = Realm.Souls.Where(p => p is { Alive: true, Calling: Job.Guard, Family: >= 0 }).OrderBy(p => Realm.NightWatch(p, Realm.Day) ? 1 : 0).Select(p => Realm.PostOf(Realm.Places[Realm.Families[p.Family].Place], p.Id)).FirstOrDefault(p => p != null) is { } post ? Clear(post.Looks) : Realm.Works.FirstOrDefault(w => w is { Plan: Realm.NoticeBoard, Done: true }) is { } board ? Clear(new Point(board.Place.At.X + 3 * Math.Cos(board.Place.Facing), board.Place.At.Y + 3 * Math.Sin(board.Place.Facing))) : Arrival(); }
+            else if (_o.Benches) { who = Realm.Settle(NewcomersCoins); at = Clear(Realm.Benches.Count > 0 ? Realm.Benches[0].At : Realm.OutfitBenches(who)); }
             else if (_o.Kin && Realm.SettleAsChild() is { } born) { who = born; at = Clear(Realm.HomeOf(Realm.KinOf(born)!)); }
             else { who = Realm.Settle(_o.Kin ? 0 : NewcomersCoins); at = Arrival(); }
             // They wake where their body lies, which may not be where they lay down, and hear what befell it.
@@ -66,19 +67,23 @@ public sealed partial class Host
         if (_guests.Count == 0) return; var realm = _frames.Realm;
         foreach (var g in _guests.Values)
         {
-            for (int i = 0; i < _now.Count; i++)
+            // A warning of the weather comes before any news.
+            foreach (bool sky in new[] { true, false }) { bool said = false; for (int i = 0; i < _now.Count && !said; i++)
             {
-                ref readonly var w = ref _now.Walkers[i]; if (!w.At(_part, out var at, out _, out bool moving) || moving || w.PoseAt(_part) is not (Pose.Talks or Pose.Drinks)) continue;
+                ref readonly var w = ref _now.Walkers[i]; if (!w.At(_part, out var at, out _, out bool moving) || moving && !sky) continue; bool talks = w.PoseAt(_part) is Pose.Talks or Pose.Drinks;
                 double far = Map.Distance(at, g.At); if (far > Protocol.Talks || _lastSpoke.TryGetValue(w.Id, out double last) && _time < last + 60) continue;
-                var p = realm.Souls[w.Id]; if (!p.Alive || p.Clan >= 0 || p.Family < 0 || realm.Families[p.Family].Heard is not { Count: > 0 } heard) continue;
-                var told = heard[(int)((uint)(w.Id * 31 + realm.Day) % (uint)heard.Count)]; if (realm.Day - told.Day > Realm.NewsStale) continue; _lastSpoke[w.Id] = _time;
+                var p = realm.Souls[w.Id]; if (!p.Alive || p.Clan >= 0 || p.Family < 0) continue;
+                // An old farmer who feels the weather turn says so to whoever is by, whatever they are at.
+                string? says = !sky ? null : w.PoseAt(_part) != Pose.Sleeps && realm.ReadsSkies(p) ? realm.ReadsTheSky(at, Protocol.HourOf(_now) + _part) : null;
+                if (says == null) { if (sky || !talks || realm.Families[p.Family].Heard is not { Count: > 0 } heard) continue; var told = heard[(int)((uint)(w.Id * 31 + realm.Day) % (uint)heard.Count)]; if (realm.Day - told.Day > Realm.NewsStale) continue; says = told.Text; }
+                _lastSpoke[w.Id] = _time;
                 foreach (var o in _guests.Values)
                 {
                     bool wall = _frames.WallBetween(o.At, at); int who = NumberOfSoul(o.Id, w.Id); if (who <= 0 || Map.Distance(o.At, at) > Protocol.Talks * (wall ? 0.5 : 1)) continue;
-                    var m = new NetDataWriter(); m.Put((byte)Tells.Heard); m.Put(who); m.Put(false); m.Put((byte)1); m.Put(wall ? Protocol.Broken(told.Text, o.Id) : told.Text); Send(o, m);
+                    var m = new NetDataWriter(); m.Put((byte)Tells.Heard); m.Put(who); m.Put(false); m.Put((byte)1); m.Put(wall ? Protocol.Broken(says, o.Id) : says); Send(o, m);
                 }
-                break;      // one voice at a time near each listener
-            }
+                said = true;      // one voice at a time near each listener
+            } if (said) break; }
         }
         if (_lastSpoke.Count > 400) foreach (int id in _lastSpoke.Where(x => _time > x.Value + 60).Select(x => x.Key).ToList()) _lastSpoke.Remove(id);
     }
@@ -95,7 +100,7 @@ public sealed partial class Host
             if (look) _seenAt = _time;
             if (_time >= _thingsAt + 1) { _thingsAt = _time; PulledApart(); LayOut(); Watches(); }
             if (_time >= _spokeAt + 4) { _spokeAt = _time; VillagersSpeak(); }
-            foreach (var g in _guests.Values) { g.Deals.Bound = g.Brawl.Roped && g.Brawl.HeldUntil > _time && g.Brawl.DownAt < 0; g.Deals.At = g.At; g.Deals.Facing = g.Facing; g.Deals.Up = g.Up; g.Deals.Near = _guests.Values.Where(o => o != g && (!o.Brawl.Rooted(_time) || o.Brawl.Roped && o.Brawl.DownAt < 0) && Map.Distance(o.At, g.At) < Realm.HandsReach).Select(o => (o.Id, o.Deals)).ToList(); g.Deals.Asleep = AsleepBy(g); g.Deals.Fallen = _guests.Values.Where(o => o != g && o.Brawl is { LaidBy: not null, DownAt: >= 0 } && Map.Distance(o.At, g.At) < Realm.HandsReach * 2).Select(o => (o.Deals.Me, o.At, Recently(o.Deals.Me, g.Deals.Me))).ToList(); }
+            foreach (var g in _guests.Values) { g.Deals.Bound = g.Brawl.Roped && g.Brawl.HeldUntil > _time && g.Brawl.DownAt < 0; g.Deals.At = g.At; g.Deals.Facing = g.Facing; g.Deals.Up = g.Up; g.Deals.Near = _guests.Values.Where(o => o != g && o.Deals.Me.RestsFrom <= 0 && (!o.Brawl.Rooted(_time) || o.Brawl.Roped && o.Brawl.DownAt < 0) && Map.Distance(o.At, g.At) < Realm.HandsReach).Select(o => (o.Id, o.Deals)).ToList(); g.Deals.Asleep = AsleepBy(g); g.Deals.Fallen = _guests.Values.Where(o => o != g && o.Brawl is { LaidBy: not null, DownAt: >= 0 } && Map.Distance(o.At, g.At) < Realm.HandsReach * 2).Select(o => (o.Deals.Me, o.At, Recently(o.Deals.Me, g.Deals.Me))).ToList(); }
             foreach (var g in _guests.Values)
             {
                 var d = g.Deals; d.At = g.At; d.Now = _now; d.Part = _part; d.InHand = g.Brawl.Arm; Build(g); bool did = g.Wants.Count > 0; if (!did && !look) continue;
@@ -103,7 +108,7 @@ public sealed partial class Host
                 d.Goes(_time);
                 if (did || d.Stale || d.Reading && _time >= g.PagedAt + 1 || !d.Reading && g.Shown != null) { d.Stale = false; ShowPage(g); }
                 if (d.Downed) { d.Downed = false; Tell(g, Blow.TreeDown); } if (d.Barren) { d.Barren = false; Tell(g, Blow.NoTree); } if (d.Bell) { d.Bell = false; Tell(g, Blow.Bell); } if (d.Bettered) { d.Bettered = false; Tell(g, Blow.Better); }
-                var s = d.Stands(); if (s != g.Stood) { g.Stood = s; var w = new NetDataWriter(); w.Put((byte)Tells.Stands); w.Put(s.Prompt); w.Put(s.Purse); w.Put(s.Way); w.Put((float)s.To.X); w.Put((float)s.To.Y); w.Put((byte)s.Doing); w.Put(s.Along.Led); w.Put(s.Along.Flags); w.Put(s.Swifter); w.Put((byte)s.Arm); w.Put(s.Limps); w.Put(s.Planks); w.Put(s.Blocks); w.Put(s.Hooded); w.Put(s.Chalk.Plan); w.Put(s.Chalk.Yard); w.Put(s.Chalk.X); w.Put(s.Chalk.Z); w.Put(s.Chalk.Turns); w.Put(s.Pace); w.Put(s.Armour); w.Put((byte)s.Shows); w.Put(s.Arrows); w.Put(s.Limbs); Send(g, w); }
+                var s = d.Stands(); if (s != g.Stood) { g.Stood = s; var w = new NetDataWriter(); w.Put((byte)Tells.Stands); w.Put(s.Prompt); w.Put(s.Purse); w.Put(s.Way); w.Put((float)s.To.X); w.Put((float)s.To.Y); w.Put((byte)s.Doing); w.Put(s.Along.Led); w.Put(s.Along.Flags); w.Put(s.Swifter); w.Put((byte)s.Arm); w.Put(s.Limps); w.Put(s.Planks); w.Put(s.Blocks); w.Put(s.Hooded); w.Put(s.Chalk.Plan); w.Put(s.Chalk.Yard); w.Put(s.Chalk.X); w.Put(s.Chalk.Z); w.Put(s.Chalk.Turns); w.Put(s.Pace); w.Put(s.Armour); w.Put((byte)s.Shows); w.Put(s.Arrows); w.Put(s.Limbs); w.Put((float)s.Lies.X); w.Put((float)s.Lies.Y); w.Put((byte)s.Hands); w.Put(s.Torch); Send(g, w); }
                 if (_time >= g.PeggedAt + 0.4) TellPegs(g);
                 if (d.Word() is { } word) { var w = new NetDataWriter(); w.Put((byte)Tells.Word); w.Put(word); Send(g, w); }
             }
@@ -132,7 +137,7 @@ public sealed partial class Host
     /// <summary>Tells everybody of the workshops and heaps within sight, when anything about them has changed.</summary>
     void LayOut()
     {
-        var all = Realm.Benches.Select(b => { var c = Callings.Of(b.Job)!; double lies = 0; for (int i = 0; i < c.Kit.Length; i++) lies += b.Gear.In[i] / c.Kit[i].N / c.Kit.Length; return new Thing(b.Job, (float)b.At.X, (float)b.At.Y, b.Gear.Ready ? 1 : (float)Math.Min(0.99, 0.12 + 0.3 * lies + 0.57 * b.Gear.Built / c.KitDays), 0, 0); })
+        var all = Realm.Benches.Select(b => { var c = Callings.Of(b.Job)!; double lies = 0; for (int i = 0; i < c.Kit.Length; i++) lies += b.Gear.In[i] / c.Kit[i].N / c.Kit.Length; return new Thing(b.Job, (float)b.At.X, (float)b.At.Y, b.Gear.Ready ? 1 : (float)Math.Min(0.99, 0.12 + 0.3 * lies + 0.57 * b.Gear.Built / c.KitDays), Thing.Lay(Realm.PieceOn(b, _time)), 0); })
             .Concat(Realm.Settlers.Select(Realm.HoldingOf).Where(h => h is { Strips.Count: > 0 }).Select(h => new Thing(Job.None, (float)h!.At.X, (float)h.At.Y, 0, h.Has(Ware.Grain), h.Has(Ware.Log))).Where(t => t.Grain + t.Logs > 0))
             // What somebody dropped lies there as a heap: a sack for so much of it, and one at least.
             .Concat(Realm.Spills.Select(s => new Thing(Job.None, (float)s.At.X, (float)s.At.Y, 0, 1 + (int)(s.Weight / 5), 0)))

@@ -37,6 +37,6 @@ public partial class OnlineMain
         for (int i = 0; i < 2; i++) { var home = _frame.Places[i].Centre; await Shoot($"7{i}-{_frame.Places[i].Name}-toward-the-mountains", home, 120, false, 14, (float)Math.Atan2(-(peak.X - home.X), peak.Y - home.Y)); }
         // Where one kind of country meets another.
         for (int i = 0; i < 3; i++) { var (one, two) = ((Biome)(i == 0 ? 0 : i), (Biome)(i == 0 ? 1 : i == 1 ? 4 : 0)); await Shoot($"8{i}-{one}-meets-{two}".ToLowerInvariant(), Middle(c => land.Kind[c] > Terrain.Brook && land.BiomeOf(c) == one && land.Trees[c] < 40 && LivingWorld.Sim.Land.Beside(c).Any(n => land.BiomeOf(n) == two), 20, 0.1), 160, false, 26); }
-        _rig.Cam.Fov = 40; await Shoot("90-the-whole-island", new Point(0, -600), 21000);
+        await Shoot("90-the-whole-island", new Point(0, -600), 32000);
     }
 }

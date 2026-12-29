@@ -48,7 +48,7 @@ public partial class OnlineDoor : CanvasLayer
         _open = Press(kept ? "Open the other shared land, as it was left" : "Open a new land (sixteen years are grown first, which takes a few minutes)", () => { if (Guarded()) { Wait(); Sharing.Start(Sharing.LandFile, null, _far.ButtonPressed); } }, all);
         all.AddChild(new HSeparator()); _says = Say("", 17, all); _says.Visible = false;
         if (new[] { Sharing.CopyOf(Behind.Seed), Sharing.LandFile }.Select(Host.NotesOf).Where(File.Exists).OrderByDescending(File.GetLastWriteTime).FirstOrDefault() is { } notes) Press("Read what players have noted down", () => { if (OS.ShellOpen(notes) != Error.Ok) Tell("The notes are in " + notes); }, all);
-        Press("Back", Back, all);
+        if (!Plain) Press("Back", Back, all); Say(OnlineMain.BuildStamp, 13, all);
     }
 
     void Tell(string text) { if (_says.Text == text) return; _says.Text = text; _says.Visible = text != ""; }
@@ -106,7 +106,9 @@ public partial class OnlineDoor : CanvasLayer
         if (Sharing.Open) { _waits = false; Go("127.0.0.1", Protocol.Port, Sharing.Password); return; }
         if (Sharing.Says != "") Tell(Sharing.Says + " You go in as soon as it is ready.");
     }
-    public override void _UnhandledInput(InputEvent e) { if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape }) { Back(); GetViewport().SetInputAsHandled(); } }
+    public override void _UnhandledInput(InputEvent e) { if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape }) { if (!Plain) Back(); GetViewport().SetInputAsHandled(); } }
+    /// <summary>The game was started plainly, as anybody starts it: then there is only the shared land, and no way from here into a land played alone.</summary>
+    public static bool Plain => OS.GetCmdlineUserArgs().Length == 0;
 }
 
 public partial class RealmMain
@@ -145,6 +147,10 @@ public partial class OnlineMain
         if (_toldOfRouter || r is not { Known: true }) return; _toldOfRouter = true; _hud.Flash(r.Says + (now != null ? $" They join at {now} with your password." : ""));
     }
 
+    /// <summary>When this game was built and which version it speaks, so that anybody can see whether the newest has arrived.</summary>
+    public static readonly string BuildStamp = BuiltOn();
+    static string BuiltOn() { string version = "version " + Protocol.Key.Split(' ')[1]; try { return $"Build of {System.IO.File.GetLastWriteTime(OS.GetExecutablePath()):d MMM HH:mm}, {version}"; } catch (Exception) { return version; } }
+
     /// <summary>What the player is known by at a server of their own.</summary>
     public static string SecretHere() { var args = OS.GetCmdlineUserArgs(); int at = Array.IndexOf(args, "--as"); return new KnownLands(Kept, at >= 0 && at + 1 < args.Length ? args[at + 1] : "first", "127.0.0.1", Protocol.Port).Here(); }
 
@@ -158,7 +164,7 @@ public partial class OnlineMain
     /// <summary>The button that leads home again. It asks once more if others would be sent away by it.</summary>
     void AddAway(Control root)
     {
-        _away = new Button { Text = "Back to your own land", FocusMode = Control.FocusModeEnum.None, Theme = _hud.Look }; root.AddChild(_away);
+        _away = new Button { Text = OnlineDoor.Plain ? "Leave this land" : "Back to your own land", FocusMode = Control.FocusModeEnum.None, Theme = _hud.Look }; root.AddChild(_away);
         _away.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomRight, Control.LayoutPresetMode.Minsize, 14); _away.GrowHorizontal = _away.GrowVertical = Control.GrowDirection.Begin;
         _away.OffsetTop -= 34; _away.OffsetBottom -= 34;       // above the line that says which key does what
         _copy = new Button { Text = "Copy the address for friends", FocusMode = Control.FocusModeEnum.None, Theme = _hud.Look, Visible = false }; root.AddChild(_copy);

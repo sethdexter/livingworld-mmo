@@ -48,20 +48,19 @@ public sealed partial class Realm
     const double FetchesAtMost = 0.35, WaterNoFarther = 3000, AtTheDoor = 30, OwnStream = 300;
 
     /// <summary>In the summer of a poor year the brooks stop running. Rivers do not.</summary>
-    public bool BrooksDry => Season == 1 && Weather < 0.85;
+    public bool BrooksDry(Point at) => Season == 1 && Sky.Kind(Options.Seed, at, Year) < Sky.Dry;
     /// <summary>How much of their water the wells give at this time of year: all of it, but for the summer of a poor year.</summary>
-    public double WellsStand => Season == 1 ? Math.Clamp(0.4 + 0.6 * (Weather - 0.72) / 0.28, 0.4, 1) : 1;
+    public double WellsStand(Point at) => Season == 1 ? Math.Clamp(0.4 + 0.6 * (Sky.Kind(Options.Seed, at, Year) - 0.72) / 0.28, 0.4, 1) : 1;
 
     static double Load(double far, double there) => 2 * far / Walk + there;
 
     void WaterDay()
     {
-        bool dry = BrooksDry; double stand = WellsStand;
-        if (dry && DayOfYear == World.DaysPerYear / 4) Tell("drought", "No rain for weeks. The brooks have stopped running, and the wells stand low.");
         var asked = new Dictionary<Structure, double>(); var fs = new List<Family>();
         foreach (var s in Places)
         {
-            if (!s.Living) continue; asked.Clear(); fs.Clear(); int wells = 0; foreach (var w in s.Works) if (w is { Plan: "well", Done: true }) wells++;
+            if (!s.Living) continue; bool dry = BrooksDry(s.Centre); double stand = WellsStand(s.Centre); if (dry && DayOfYear == World.DaysPerYear / 4) Tell("drought", $"No rain at {s.Name} for weeks. The brooks have stopped running, and the wells stand low.");
+            asked.Clear(); fs.Clear(); int wells = 0; foreach (var w in s.Works) if (w is { Plan: "well", Done: true }) wells++;
             if (!s.StreamsSeen) Streams(s);
             foreach (int i in s.Families)
             {

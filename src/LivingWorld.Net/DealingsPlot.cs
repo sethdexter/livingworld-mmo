@@ -29,6 +29,7 @@ sealed partial class Dealings
     void Till(double now)
     {
         // With nothing to do here, or no strength left for it, the land says so at once.
+        if (_realm.SkyAt(At, Protocol.HourOf(Now) + Part).Storm > 0.5) { _word = "Nobody can work the land in this storm. Wait until it has passed."; return; }
         if (_realm.AsksHere(Me, At) == null || Me.DayLeft(_realm.Day) < 0.01) { _word = _realm.TillHere(Me, At).Say; return; }
         Begin(_realm.GroundAt(Me, At).Strip is { Rough: > 0 } ? Busy.Clear : Busy.Till, now, SpellSeconds);
     }

@@ -77,7 +77,7 @@ public partial class Rig : Node3D
     /// <summary>Cut straight to a view.</summary>
     public void Jump(Vector3 to, float dist, float yaw, bool tactical)
     {
-        Goal = _target = to; GoalDist = Dist = dist; Yaw = yaw; Tactical = tactical; _pitch = tactical ? 78 : Pitch;
+        Goal = _target = to; GoalDist = Dist = dist; Yaw = yaw; Tactical = tactical; _pitch = tactical ? 78 : Pitch; Shoulder = false; _near = 0;
         Place();
     }
 
@@ -88,7 +88,15 @@ public partial class Rig : Node3D
     /// <summary>How far back the camera may go, and how far its goal may wander: least x, most x, least z, most z.</summary>
     public float MaxDist = 9000;
     public Vector4 Bounds = new(-6000, 9500, -15000, 6000);
-    public void Zoom(float factor) => GoalDist = Mathf.Clamp(GoalDist * factor, OnFoot ? 9 : 22, OnFoot ? 160 : MaxDist);
+    /// <summary>The view from behind the shoulder, which the wheel comes down to on foot once the angled view is at its nearest. A trial.</summary>
+    public bool Shoulder; float _near;
+    const float ShoulderBack = 2.8f;
+    public void Zoom(float factor)
+    {
+        if (Shoulder) { if (factor > 1) Shoulder = false; return; }
+        if (OnFoot && factor < 1 && GoalDist <= 9.01f) { Shoulder = true; return; }
+        GoalDist = Mathf.Clamp(GoalDist * factor, OnFoot ? 9 : 22, OnFoot ? 160 : MaxDist);
+    }
 
     public void Pan(Vector2 screen)
     {
@@ -112,8 +120,10 @@ public partial class Rig : Node3D
 
         float ease = 1 - Mathf.Exp(-8 * dt);
         _target = _target.Lerp(Goal, ease);
-        Dist = Mathf.Lerp(Dist, GoalDist, ease);
-        _pitch = Mathf.Lerp(_pitch, Tactical ? 78 : Pitch, ease);
+        if (!OnFoot) Shoulder = false;
+        Dist = Mathf.Lerp(Dist, Shoulder ? ShoulderBack : GoalDist, ease);
+        _pitch = Mathf.Lerp(_pitch, Shoulder ? 10 : Tactical ? 78 : Pitch, ease);
+        _near = Mathf.Lerp(_near, Shoulder ? 1 : 0, ease);
         Place();
     }
 
@@ -126,29 +136,47 @@ public partial class Rig : Node3D
         Lift = Rise.At(_target); var over = _target + new Vector3(0, Lift, 0);
         // Where a hillside would come between, it looks over that from higher up.
         float least = 0; for (int i = 1; i <= 12; i++) { float off = Dist * i / 12f; least = Mathf.Max(least, Mathf.Atan2(Rise.At(_target.X + Mathf.Sin(Yaw) * off, _target.Z + Mathf.Cos(Yaw) * off) + 1.5f - over.Y, off)); }
-        float pitch = Mathf.Clamp(Mathf.Max(Mathf.DegToRad(_pitch), least + 0.06f), 0, 1.45f); var back = new Vector3(Mathf.Sin(Yaw) * Mathf.Cos(pitch), Mathf.Sin(pitch), Mathf.Cos(Yaw) * Mathf.Cos(pitch)); Cam.Position = over + back * Dist;
+        float pitch = Mathf.Clamp(Mathf.Max(Mathf.DegToRad(_pitch), least + 0.06f), 0, 1.45f); var back = new Vector3(Mathf.Sin(Yaw) * Mathf.Cos(pitch), Mathf.Sin(pitch), Mathf.Cos(Yaw) * Mathf.Cos(pitch)); 
+        // Behind the shoulder the eye sits above and to the right of whoever is followed, and comes forward rather than look through a wall. Walls stand on the flat, so that is where it is looked for.
+        var eye = _target + (Vector3.Up * 0.5f + new Vector3(Mathf.Cos(Yaw), 0, -Mathf.Sin(Yaw)) * 0.55f) * _near; float dist = Dist;
+        if (_near > 0.5f && IsInsideTree())
+        {
+            var ray = PhysicsRayQueryParameters3D.Create(eye, eye + back * (Dist + 0.3f)); ray.CollisionMask = Kit.WallLayer;
+            if (GetWorld3D().DirectSpaceState.IntersectRay(ray) is { Count: > 0 } met) dist = Mathf.Max(0.3f, eye.DistanceTo((Vector3)met["position"]) - 0.3f);
+        }
+        Cam.Position = eye + new Vector3(0, Lift, 0) + back * dist;
         // Tilted low, it also looks up from what it follows, so that far mountains come into sight over it.
-        float up = Mathf.Max(0, 0.5f - pitch) * 0.55f, look = pitch - up; Cam.Basis = Basis.LookingAt(-new Vector3(Mathf.Sin(Yaw) * Mathf.Cos(look), Mathf.Sin(look), Mathf.Cos(Yaw) * Mathf.Cos(look)), Vector3.Up);
-        Cam.Near = Mathf.Max(0.5f, Dist * 0.08f);
+        float up = Mathf.Max(0, 0.5f - pitch) * 0.55f * (1 - _near), look = pitch - up; Cam.Basis = Basis.LookingAt(-new Vector3(Mathf.Sin(Yaw) * Mathf.Cos(look), Mathf.Sin(look), Mathf.Cos(Yaw) * Mathf.Cos(look)), Vector3.Up);
+        Cam.Fov = Mathf.Lerp(28, 58, _near);
+        Cam.Near = Mathf.Lerp(Mathf.Max(0.5f, Dist * 0.08f), 0.1f, _near);
         Cam.Far = Dist * 7 + 4000;
-        _env.FogDensity = 0.08f / Dist * Mathf.Lerp(0.3f, 1, Mathf.Clamp((pitch - 0.2f) / 0.35f, 0, 1));
+        _env.FogDensity = 0.08f / Mathf.Max(Dist, 40 * _near) * Mathf.Lerp(0.3f, 1, Mathf.Clamp((pitch - 0.2f) / 0.35f, 0, 1));
         _sun.DirectionalShadowMaxDistance = Mathf.Clamp(Dist * 2.6f, 120, 6000);
         _sun.ShadowEnabled = Dist < 3200;
         float box = Mathf.Clamp(Dist / 110f, 0.3f, 6);
-        _rain.Visible = Dist < 700;
+        _rain.Visible = Dist < 700 && _raining > 0.02f;
         _rain.Position = over + new Vector3(0, 26 * box, 0);
         _rain.Scale = Vector3.One * box;
         // Seen from close by, the same streaks would be as long as a person is tall: draw them finer and fewer.
         float close = Mathf.Clamp(Dist / 150f, 0, 1);
         _drop.Size = new Vector2(Mathf.Lerp(0.012f, 0.05f, close), Mathf.Lerp(0.3f, 1.5f, close));
-        _rain.AmountRatio = Mathf.Lerp(0.3f, 1, close);
+        _rain.AmountRatio = Mathf.Lerp(0.3f, 1, close) * Mathf.Min(1, _raining); _rain.Rotation = new Vector3(0, 0, _storm * 0.35f);
     }
 
     static readonly Color SkyDay = new(0.38f, 0.41f, 0.46f), SkyNight = new(0.02f, 0.026f, 0.045f), SkyDusk = new(0.3f, 0.24f, 0.3f);
     static readonly Color SunDay = new(0.95f, 0.93f, 0.9f), Moon = new(0.45f, 0.55f, 0.9f), SunLow = new(0.95f, 0.66f, 0.52f);
     static readonly Color AmbientDay = new(0.6f, 0.62f, 0.67f), AmbientNight = new(0.24f, 0.3f, 0.52f), AmbientNear = new(0.42f, 0.5f, 0.66f);
 
-    /// <summary>Sets the light for an hour of the day. It is always overcast, so days are grey and nights are blue. Whoever is on foot has eyes used to the dark.</summary>
+    float _raining = 1, _cloud = 1, _storm, _flash;
+    /// <summary>What the sky does, each from 0 to 1, and how bright a flash of lightning is just now. Until somebody says, it is overcast and rains.</summary>
+    public void Weathered(float raining, float cloud, float storm, float flash)
+    {
+        _raining = raining; _cloud = cloud; _storm = storm; _flash = flash;
+        ((StandardMaterial3D)_drop.Material).AlbedoColor = new Color(0.72f, 0.78f, 0.9f, 0.14f + 0.16f * storm);
+    }
+    static readonly Color SkyClear = new(0.42f, 0.56f, 0.74f), SunClear = new(1f, 0.93f, 0.78f), SkyStorm = new(0.13f, 0.15f, 0.19f);
+
+    /// <summary>Sets the light for an hour of the day. Under cloud days are grey and nights are blue; under a clear sky the sun is warm and throws hard shadows, and a storm darkens the day. Whoever is on foot has eyes used to the dark.</summary>
     public void SetTime(float hour)
     {
         hour %= 24;
@@ -164,5 +192,8 @@ public partial class Rig : Node3D
         float across = Mathf.Clamp((hour - 6) / 12f, 0, 1);
         float height = Mathf.Lerp(55, Mathf.Lerp(26, 64, Mathf.Sin(Mathf.Pi * across)), Day), side = Mathf.Lerp(35, Mathf.Lerp(-75, 75, across), Day);
         _sun.RotationDegrees = new Vector3(-height, side, 0);
+        float clear = (1 - _cloud) * Day; sky = sky.Lerp(SkyClear, clear).Lerp(SkyStorm, _storm * Day * 0.85f).Lerp(Colors.White, _flash * 0.6f);
+        _env.BackgroundColor = sky; _env.FogLightColor = sky.Lerp(SkyDay, clear * 0.7f); _sun.LightColor = _sun.LightColor.Lerp(SunClear, clear * 0.8f);
+        _sun.LightEnergy *= (1 + 0.55f * clear) * (1 - 0.6f * _storm * Day); _env.AmbientLightEnergy = _env.AmbientLightEnergy * (1 - 0.35f * _storm * Day) + 2.2f * _flash;
     }
 }

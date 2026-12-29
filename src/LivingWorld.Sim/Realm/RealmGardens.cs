@@ -93,7 +93,7 @@ public sealed partial class Realm
             if (Day - g.Worked > World.DaysPerYear || Day % 20 == f.Id % 20 && (!Diggable(s, g.At, g) || Map.Distance(HomeOf(f), g.At) > 260)) { LeaveGarden(f); continue; }
             if (DayOfYear == 0) g.Sown *= 0.25;          // what comes up again by itself
             g.Grown = Math.Min(1, g.Grown + 1 / 22.0); double kept = Day - g.Worked <= 6 ? 1 : 0.4;
-            double bears = g.Sown * Bears(Season) * g.Grown * SoilAt(g.At) * g.Heart * kept * (0.6 + 0.4 * Weather); g.Ripe = g.Ripe * 0.96 + bears; if (g.Size > 0) g.Heart = Math.Clamp(g.Heart - bears * GreensTake / g.Size + 0.0004, 0.3, 1.2);
+            double bears = g.Sown * Bears(Season) * g.Grown * SoilAt(g.At) * g.Heart * kept * (0.6 + 0.4 * Sky.Kind(Options.Seed, g.At, Year)); g.Ripe = g.Ripe * 0.96 + bears; if (g.Size > 0) g.Heart = Math.Clamp(g.Heart - bears * GreensTake / g.Size + 0.0004, 0.3, 1.2);
         }
     }
 }

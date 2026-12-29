@@ -38,7 +38,7 @@ public sealed partial class Realm
     /// <summary>What they could work towards, and how far they have come with each, seen from where they are.</summary>
     public List<Ambition> Ambitions(Settler who, Point at)
     {
-        var all = new List<Ambition>(); if (!_settlers.Contains(who)) return all; Roof(); Bread(); Trade(); Others(); Name(); Feared(); return all;
+        var all = new List<Ambition>(); if (!_settlers.Contains(who)) return all; Roof(); Bread(); Trade(); Others(); Name(); Feared(); Sleeps(); Unseen(); return all;
 
         // What they have done once stays done. What they only have can be lost again.
         bool Once(string id, bool now) { if (now) who.Done.Add(id); return who.Done.Contains(id); }
@@ -157,6 +157,29 @@ public sealed partial class Realm
             }));
         }
 
+        // Things to try, each ticked when it has really been done: lying down to sleep, and going unseen.
+        void Sleeps()
+        {
+            bool bed = _berths.Exists(b => b.Keeper == who) || who.Bed >= 0 || KinOf(who) is { } kin && Roofed(kin);
+            all.Add(new("rest", "A good sleep", "Sleep mends. In a bed it mends fast and all the way. On the bare ground it is poor, and makes nobody whole.", new Rung[]
+            {
+                new("Lain down to sleep", "Z lies you down where you stand, and Z again or a step gets you up. Everybody sees you lie there, and a thief may go through you.", who.Done.Contains("lain")),
+                new("A quarter of an hour asleep on the bare ground", $"Away from any bed of yours. Poor sleep: it mends {RoughMendsAnHour:0} an hour, never past {RestedWithoutABed * 100:0} of 100, and in winter only a fire keeps the frost off.", who.Done.Contains("rough")),
+                new("A bed to sleep in", "Ask anybody in a village who has a bed (F, then ask for a bed), or make one in a room of your own.", Once("bed", bed)),
+                new("A quarter of an hour asleep in a bed", $"Stand by your bed, or under the roof where you have one, and press Z. A bed mends {BedMendsAnHour:0} an hour, {BedMends} a day at most.", who.Done.Contains("abed")),
+            }));
+        }
+        void Unseen()
+        {
+            all.Add(new("unseen", "Going unseen", "People see what is in front of them and hear what is close. Whoever goes low and quiet gets where others do not. Nothing tells you that you were noticed: watch whether they turn.", new Rung[]
+            {
+                new("Gone low", "C goes low and slow, and C again stands up. You are heard from less far, and in the dark seen from less far. Mail and plate are heard whatever you do.", who.Done.Contains("low")),
+                new("At somebody's back, unnoticed", "Low, come within two steps of somebody from behind.", who.Done.Contains("crept")),
+                new("A hood up", "J, then make a hood of a length of cloth and put it up: from afar nobody knows your face.", Once("hood", who.Hooded)),
+                new("Something taken from a household, unseen", "It is theft, and whoever sees or hears it will say so. Their chest is under their roof: go low, at an hour when they sleep or are out, F at it.", who.Done.Contains("stole")),
+            }));
+        }
+
         void Feared()
         {
             var arms = who.Arms.OrderByDescending(a => a.Value).FirstOrDefault(); double skill = arms.Value > 0 ? arms.Value : Mastery.Least; int level = Mastery.Level(skill);
@@ -170,6 +193,9 @@ public sealed partial class Realm
             }));
         }
     }
+
+    /// <summary>Something they have really done, which a step on the way to something waits for. It stays done.</summary>
+    public void Did(Settler who, string step) { if (_settlers.Contains(who) && who.Done.Add(step)) who.Touch(); }
 
     /// <summary>Sets their heart on one of these, or on nothing in particular if it is the one they had.</summary>
     public void SetHeart(Settler who, string id) { who.HeartOn = who.HeartOn == id ? "" : id; who.Touch(); }
