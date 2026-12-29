@@ -31,6 +31,8 @@ public sealed class Chest
     /// <summary>What it is: a chest unless it was made as something else. Its name, how much it holds, and whether a ware goes in it.</summary>
     public Vessel Kind { get; init; }
     public string Name => Holder.Of(Kind).Name; public double Room => Holder.Of(Kind).Holds; public bool Shuts => Holder.Of(Kind).Shuts;
+    /// <summary>How many times longer food keeps in it than in a pack: longest in a barrel, least on an open shelf or in a basket.</summary>
+    public double Keeps => Kind == Vessel.Barrel ? 6 : Kind is Vessel.Basket or Vessel.Shelf ? 1.5 : 3;
     public bool Takes(Ware w) => Kind != Vessel.Barrel || (int)w <= (int)Ware.Cheese || w == Ware.Ale;
     /// <summary>Whoever else last forced its lock, and what making that good costs, until it is told as a wrong (<see cref="Realm.BrokeIn"/>).</summary>
     public Settler? HarmedBy { get; internal set; } public long Harm { get; internal set; }
@@ -266,13 +268,13 @@ public sealed partial class Realm
         }
     }
 
-    /// <summary>Food in a chest goes off as in any larder. And those the keeper owes do not wait for ever while coin lies in a box on their own ground.</summary>
+    /// <summary>Food put away goes off more slowly than food carried about (<see cref="Chest.Keeps"/>). And those the keeper owes do not wait for ever while coin lies in a box on their own ground.</summary>
     void ChestsDay()
     {
         if (_chests.Count == 0) return; ChestsInTheWay();
         foreach (var c in _chests)
         {
-            for (int w = 0; w <= (int)Ware.Cheese; w++) c.Books.Stock[w] *= (float)Callings.Lasts[w];
+            for (int w = 0; w <= (int)Ware.Cheese; w++) c.Books.Stock[w] *= (float)(1 - (1 - Callings.Lasts[w]) / c.Keeps);
             if (c.WordOn >= 0 && Day - c.WordOn > WordStays) { c.Word = ""; c.WordOn = -1; }
             if (c.Coins == 0 || SteadOf(c.Keeper) is not { } st) continue;
             // The village that holds what they built for the ground rent has the chest open before witnesses and counts out its due.

@@ -41,8 +41,8 @@ public class Chests
         Assert.InRange(c.Weight, Chest.Holds - 40, Chest.Holds + 1e-6); Assert.True(who.Has(Ware.Log) > 0, "the chest took everything"); who.Spend(Ware.Log, who.Has(Ware.Log)); Assert.False(r.BreakUp(who, mid));
         // Struck down beside it, everything on them falls. Nothing in it does.
         who.Take(Ware.Meat, 2); var spill = r.Fall(who, mid, Falls.Everything, true); Assert.NotNull(spill); Assert.Equal(2000, spill!.Coins); Assert.Equal(0, who.Coins); Assert.Equal(0, who.Has(Ware.Meat)); Assert.Equal(3000, c.Coins); Assert.Equal(20, c.Has(Ware.Bread)); Assert.Equal(all, r.CountCoins());
-        // Bread in it goes off as in any larder. Coin does not.
-        r.RunDays(4); Assert.InRange(c.Has(Ware.Bread), 1, 19); Assert.Equal(3000, c.Coins); Assert.Equal(-3000, r.MoveCoins(who, mid, -9999)); Assert.Equal(3000, who.Coins);
+        // Bread in it goes off, but more slowly than as much carried. Coin does not.
+        who.Take(Ware.Bread, 20); r.RunDays(4); Assert.InRange(c.Has(Ware.Bread), who.Has(Ware.Bread) + 3, 19); who.Spend(Ware.Bread, who.Has(Ware.Bread)); Assert.Equal(3000, c.Coins); Assert.Equal(-3000, r.MoveCoins(who, mid, -9999)); Assert.Equal(3000, who.Coins);
         // Emptied it comes apart again for all but one of its planks.
         for (int i = 0; i < 200 && Enum.GetValues<Ware>().Any(w => c.Has(w) > 0); i++) foreach (var w in Enum.GetValues<Ware>()) if (c.Has(w) > 0) { r.TakeOut(who, mid, w, 999); who.Spend(w, who.Has(w)); }
         Assert.True(r.BreakUp(who, mid)); Assert.Empty(r.Chests); Assert.Equal(Realm.PlanksForAChest - 1, who.Has(Ware.Plank));
