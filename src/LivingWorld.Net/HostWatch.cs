@@ -34,8 +34,16 @@ public sealed partial class Host
             g.Deals.Watched = wary; Stops(g);
         }
         StopsTravellers();
+        // Whoever a child has crept up on turns round and says what they think of it.
+        foreach (var prank in _now.Pranks ?? Array.Empty<Prank>())      // a land kept from before has none
+        {
+            if (_part < prank.At || (_part - prank.At) * _o.SecondsPerHour > 4 || Loose(prank.On) || Loose(prank.Child)) continue; int on = -1, child = -1; for (int i = 0; i < _now.Count; i++) if (_now.Walkers[i].Id == prank.On) on = i; else if (_now.Walkers[i].Id == prank.Child) child = i;
+            if (on < 0 || child < 0 || !_now.Walkers[on].At(_part, out var at, out _, out bool moving) || !_now.Walkers[child].At(_part, out var runs, out _, out _)) continue; if (!moving) _turned[prank.On] = runs;
+            if (_lastSpoke.TryGetValue(prank.On, out double last) && _time < last + 30) continue; _lastSpoke[prank.On] = _time; Says(prank.On, at, Scolds[(prank.On + (int)(prank.At * 97)) % Scolds.Length], 1);
+        }
         foreach (var gone in _watch.Where(x => _time > x.Value.Seen + Duel.LooksAway).Select(x => x.Key).ToList()) _watch.Remove(gone);
     }
+    static readonly string[] Scolds = { "Oi! Away with you!", "I'll tell your mother!", "You little devil!", "Haven't you any chores?", "Get off with you, I'm working!" };
     /// <summary>When each player was last asked for a pass, and by whom.</summary>
     readonly Dictionary<int, (double Since, int Guard, bool Curfew, bool Arms)> _stopped = new();
     /// <summary>
