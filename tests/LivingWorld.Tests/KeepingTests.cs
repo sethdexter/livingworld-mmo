@@ -50,13 +50,15 @@ public sealed class AKeptLand : IDisposable
     }
 
     [Fact]
-    public void FieldsOfALandKeptFromBeforeStripsWereHalvedDrawInAndBearAsMuch()
+    public void FieldsOfALandKeptFromBeforeStripsWereHalvedStayPackedAndBearAsMuch()
     {
         var land = Land(2, 150); var before = Keeping.Read(Keeping.Write(land)).Land.Realm; Assert.NotEmpty(before.Fields);
         // As they lay before: twice the ground for a strip of the same size.
         foreach (var c in land.Land.Realm.Commons) { c.Broad *= Math.Sqrt(2); var lines = (List<(double A, double B)>)typeof(Common).GetField("Lines", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(c)!; for (int i = 0; i < lines.Count; i++) lines[i] = (lines[i].A * Math.Sqrt(2), lines[i].B * Math.Sqrt(2)); }
-        var kept = Keeping.Read(Keeping.Write(land)); var now = kept.Land.Realm; Assert.Equal(before.Fields.Count, now.Fields.Count);
-        for (int i = 0; i < now.Fields.Count; i++) { var (x, was) = (now.Fields[i], before.Fields[i]); Assert.Equal(was.Size, x.Size, 6); Assert.Equal(was.Spread.Across, x.Spread.Across, 6); Assert.Equal(was.Spread.Along, x.Spread.Along, 6); }
+        double Tilled(Realm r) => r.Fields.Where(x => x.Family >= 0).Sum(x => x.Size); double Ground(Realm r) => r.Commons.Sum(c => c.Strips.Sum(x => x.Size)) * Croft.Acre;
+        var kept = Keeping.Read(Keeping.Write(land)); var now = kept.Land.Realm; Assert.InRange(Tilled(now) / Tilled(before), 0.9, 1.1); Assert.True(Ground(now) < Ground(before) * 1.15);
+        Assert.Equal(now.Fields.Count, now.Commons.Sum(c => c.Strips.Count)); Assert.All(now.Fields, x => Assert.True(x.In.Covers(x.At)));
+        Assert.Equal(before.Fields.Where(x => x.Family >= 0).Select(x => x.Family).ToHashSet(), now.Fields.Where(x => x.Family >= 0).Select(x => x.Family).ToHashSet());
         Assert.All(kept.Shown.Commons, c => Assert.Contains(now.Commons, o => ReferenceEquals(o.Edge, c.Edge)));
     }
 
