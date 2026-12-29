@@ -71,7 +71,7 @@ public static class Folk
     internal const int Again = 30;
 
     static uint Mixed(uint x) { x ^= x >> 16; x *= 0x7feb352d; x ^= x >> 15; x *= 0x846ca68b; x ^= x >> 16; return x; }
-    static bool Woman(int seed) => (Mixed((uint)seed) >> 9 & 1) != 0;
+    internal static bool Woman(int seed) => (Mixed((uint)seed) >> 9 & 1) != 0;
 
     /// <summary>What somebody wears, from what they do, as the game has it for the land's own people when nobody else is there.</summary>
     internal static Figure Of(Look look, Job job, int seed, bool fights = false)

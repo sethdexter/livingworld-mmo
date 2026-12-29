@@ -26,7 +26,7 @@ public sealed class HostOptions
     public bool FreeBuilding;
     /// <summary>Whether there are wolves and boar in the woods. A land that had none has them from the day it is opened with this.</summary>
     public bool Wolves, Travel;
-    /// <summary>Somebody new begins as a son or daughter of thirteen in a household of the land, with what it spares them, and not as a grown stranger with a purse.</summary>
+    /// <summary>Somebody new begins as a grown son in a household of the land, with what it spares them, and not as a grown stranger with a purse.</summary>
     public bool Kin;
     /// <summary>For trying things out and for pictures: somebody new comes as a grown stranger with a bow, arrows, mail, cloth and a dose, by the post of a guard who watches a road if there is one.</summary>
     public bool Outfit;

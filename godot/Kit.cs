@@ -651,7 +651,7 @@ public sealed class Kit
             string name = Pieces[placed.Piece].Name;
             if (!name.StartsWith("wall_") || !name.Contains("_door") || Mathf.Abs(placed.At.Y - spot.Y) > 0.5f) continue;
             var from = new Basis(Vector3.Up, placed.Turn).Inverse() * (spot - placed.At);      // as the door sees it: its +z is outdoors
-            if (from.Z < 0.3f && from.Z > -0.95f && Mathf.Abs(from.X) < (name.Contains("_wide") ? 1.6f : 1f)) return true;
+            if (from.Z < 0.3f && from.Z > -1.9f && Mathf.Abs(from.X) < (name.Contains("_wide") ? 1.6f : 1f)) return true;
         }
         return false;
     }

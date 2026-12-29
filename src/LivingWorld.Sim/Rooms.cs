@@ -152,7 +152,7 @@ public sealed class Rooms
         for (int i = 0; i < pieces.Count; i++)
         {
             var p = pieces[i]; bool thing = i >= shell; if (!thing && !p.Piece.StartsWith("fireplace") && !p.Piece.StartsWith("stairs") && !p.Piece.StartsWith("ladder")) continue;
-            if (thing && InDoorway(p.X, p.Y, p.Z, 0.95f, false)) continue;       // the view leaves out what would stand in a doorway (Kit.InDoorway)
+            if (thing && InDoorway(p.X, p.Y, p.Z, 1.9f, false)) continue;       // the view leaves out what would stand in a doorway (Kit.InDoorway)
             if (Ground(p)) foreach (var (x, z) in Bulk(p.Piece)) { var q = At(p, new Stand(x, 0, z, 0)); keep.Add((q.X, q.Z)); }
             if (Ground(p) && thing && p.Piece is ("barrel" or "crate" or "sack" or "back_bar" or "meat_rack")) held.Add((p.X, p.Z));
             if (!Uses.TryGetValue(p.Piece, out var uses)) continue;

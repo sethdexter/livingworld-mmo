@@ -39,6 +39,7 @@ public sealed partial class Host
             else if (_o.Camps) { who = Realm.Settle(NewcomersCoins); who.Take(Ware.Cloth, Realm.ClothForATent); who.Take(Ware.Log, Realm.PolesForATent); Realm.Hurt(who, 30); at = _camp is { } first ? new Point(first.X + 3, first.Y - 3) : (_camp = Camping(who)).Value; }
             else if (_o.Kin && Realm.SettleAsChild() is { } born) { who = born; at = Clear(Realm.HomeOf(Realm.KinOf(born)!)); }
             else { who = Realm.Settle(_o.Kin ? 0 : NewcomersCoins); at = Arrival(); }
+            Realm.GrowUp(who);
             // They wake where their body lies, which may not be where they lay down, and hear what befell it.
             if (who.LiesAt is { } lay) at = lay; woke = Realm.Wake(who); _abed.Remove(who);
             // Away long enough, they got up and lived on with their household: they are taken up where the day has them.

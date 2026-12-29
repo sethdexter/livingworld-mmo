@@ -3,6 +3,8 @@ namespace LivingWorld.Sim;
 public sealed partial class World
 {
     internal static readonly string[] First = { "Ada","Alric","Bess","Bran","Cate","Col","Dunstan","Edda","Edric","Elspeth","Garrick","Gwen","Hal","Hild","Ivo","Joan","Kit","Leof","Mabel","Maud","Ned","Nell","Osric","Perrin","Quill","Rafe","Rowan","Sib","Tam","Thea","Ulf","Wat","Wynn","Ysolt" };
+    /// <summary>Those of them a man goes by.</summary>
+    internal static readonly string[] Mens = { "Alric","Bran","Col","Dunstan","Edric","Garrick","Hal","Ivo","Kit","Leof","Ned","Osric","Perrin","Quill","Rafe","Rowan","Tam","Ulf","Wat" };
     internal static readonly string[] Last = { "Ashdown","Barrow","Blackmere","Brook","Carter","Coldwell","Crane","Dyer","Fenn","Fletcher","Garrow","Hale","Harrow","Holt","Kettle","Marsh","Miller","Mossley","Pike","Reed","Rook","Sedge","Slate","Stone","Tarn","Thatcher","Thorn","Underhill","Vane","Wick","Withy","Yarrow" };
     static readonly string[] TrollFirst = { "Grub","Hod","Murg","Olla","Brakka","Thud","Skarn","Ugga","Morr","Dreg","Holm","Krag","Yurt","Bogg","Marl","Grit" };
 

@@ -14,7 +14,7 @@ public sealed partial class Settler
 public sealed partial class Realm
 {
     /// <summary>The age somebody new begins at, and the age under which people may not strike or rob them, nor they people.</summary>
-    public const int BeginsAt = 13, ShieldedUnder = 14;
+    public const int BeginsAt = World.OfAge, ShieldedUnder = 14;
     public Soul? PersonOf(Settler who) => who.Soul >= 0 && who.Soul < Souls.Count ? Souls[who.Soul] : null;
     /// <summary>The household they are a son or daughter of, while it is still there.</summary>
     public Family? KinOf(Settler who) => PersonOf(who) is { Family: >= 0 } p && !Families[p.Family].Gone ? Families[p.Family] : null;
@@ -24,11 +24,11 @@ public sealed partial class Realm
     bool AtKin(Settler who, out Family kin) { kin = KinOf(who)!; return kin != null && (Roofed(kin) || Season != 3) && who.Stood is { } at && Map.Distance(at, HomeOf(kin)) < HomeWithin; }
 
     /// <summary>
-    /// Somebody new is a son or daughter of thirteen in a household that is already there: under a roof, in a living place, with a parent
+    /// Somebody new is a grown son in a household that is already there: under a roof, in a living place, with a parent
     /// old enough to have had them. What they begin with is what that household spares them. Null if no household can take one.
     /// </summary>
     public Settler? SettleAsChild() { if (BornInto() is not { } p) return null; var who = new Settler { Soul = p.Id }; _settlers.Add(who); Spared(who, Families[p.Family]); return who; }
-    /// <summary>The son or daughter of thirteen that somebody new is, in the household that can best take one.</summary>
+    /// <summary>The grown son that somebody new is, in the household that can best take one.</summary>
     Soul? BornInto()
     {
         Family? home = null; double least = double.MaxValue;
@@ -42,7 +42,15 @@ public sealed partial class Realm
         }
         if (home == null) return null;
         var parents = home.Members.Where(Parent).Select(k => Souls[k]).ToList(); var mother = parents.Find(m => m.Woman); var father = parents.Find(m => !m.Woman && (mother == null || mother.Spouse < 0 || mother.Spouse == m.Id));
-        string name = (mother ?? father)!.Name; var p = Born(name[(name.LastIndexOf(' ') + 1)..], BeginsAt, home, _rng.Chance(0.5)); p.Played = true; p.Mother = mother?.Id ?? -1; p.Father = father?.Id ?? -1; p.At = HomeOf(home); return p;
+        string name = (mother ?? father)!.Name; var p = Born(name[(name.LastIndexOf(' ') + 1)..], BeginsAt, home, false); ManNamed(p); p.Played = true; p.Mother = mother?.Id ?? -1; p.Father = father?.Id ?? -1; p.At = HomeOf(home); return p;
+    }
+    void ManNamed(Soul p) { if (!World.Mens.Contains(p.Name[..p.Name.IndexOf(' ')])) p.Name = World.Mens[_rng.Next(World.Mens.Length)] + p.Name[p.Name.IndexOf(' ')..]; }
+    /// <summary>Somebody begun as a child, before everybody new began grown, is a grown man from now on, and their parents old enough for it. Whoever lives on as their own child stays the age that child is.</summary>
+    public void GrowUp(Settler who)
+    {
+        if (who.Lives > 0 || PersonOf(who) is not { } p || p.Years(Day) >= BeginsAt) return;
+        p.Woman = false; ManNamed(p); p.BornDay = Day - BeginsAt * World.DaysPerYear; who.Touch();
+        foreach (int k in new[] { p.Mother, p.Father }) if (k >= 0) Souls[k].BornDay = Math.Min(Souls[k].BornDay, p.BornDay - World.OfAge * World.DaysPerYear);
     }
     void Spared(Settler who, Family home)
     {
