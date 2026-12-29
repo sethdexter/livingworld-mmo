@@ -54,7 +54,7 @@ public sealed class House
     List<int>? _today; int _todayOn;        // what the village's own builders put up on that day, in order: it is seen going up as the day goes
 
     /// <summary>What it is meant to be. Setting it says it stands so already; see <see cref="Redraw"/> for changing one that stands.</summary>
-    public Design Design { get => _design; set { _design = value; _timber = -1; _plan = null; _up = null; _old = null; _today = null; Version++; } }
+    public Design Design { get => _design; set { _design = value; _timber = -1; _plan = null; _up = null; _old = null; _today = null; _marked = null; Version++; } }
     /// <summary>True when nothing is left to do, furniture and all.</summary>
     public bool Complete => _up == null && _old == null;
     int _bedsWere = -1;             // the beds it had when it was last drawn again
@@ -106,8 +106,15 @@ public sealed class House
         return all;
     }
 
+    int[]? _marked; int _markedOn = -1;
+    /// <summary>Keeps what is marked now as the pieces of that day, so that none is put in its stead as they go up.</summary>
+    internal void Mark(int day) { if (Left(day).Count > 0) return; var plan = Plan; var left = Quota(1, true); int from = 0; _marked = left.Select(p => { while (_up![from] || plan[from] != p) from++; return from++; }).ToArray(); _markedOn = day; }
+    /// <summary>The pieces marked for a day that are not up yet, whether or not there are planks for them.</summary>
+    public List<Laid> Marked(int day) => Left(day) is { Count: > 0 } left ? left : Quota(1, true);
+    List<Laid> Left(int day) => _marked == null || _markedOn != day || _up == null || _old != null ? new() : _marked.Where(i => !_up[i]).Select(i => Plan[i]).ToList();
+
     /// <summary>A piece the drawing still wants is put up in its place by hand, its planks already counted.</summary>
-    internal bool PutUp(Laid piece, bool lived) { if (_up == null || _old != null) return false; var plan = Plan; int i = Array.FindIndex(plan, p => p == piece); while (i >= 0 && _up[i]) i = Array.FindIndex(plan, i + 1, p => p == piece); if (i < 0) return false; _up[i] = true; _begun = 0; Settle(lived); return true; }
+    internal bool PutUp(Laid piece, bool lived) { if (_up == null || _old != null) return false; var plan = Plan; int i = Array.FindIndex(plan, p => p == piece); while (i >= 0 && _up[i]) i = Array.FindIndex(plan, i + 1, p => p == piece); if (i < 0) return false; if (i == Array.IndexOf(_up, false)) _begun = 0; _up[i] = true; Settle(lived); return true; }
 
     /// <summary>The next piece goes up whole under somebody's own hands, if its planks are on the plot.</summary>
     internal bool PutUpNext(bool lived)

@@ -42,11 +42,11 @@ public class Home
                 {
                     if (r.Board(s.Id).FirstOrDefault(j => j.Kind == TaskKind.Build && j.Target < 0 && j.Client >= 0 && r.Families[j.Client].Home is { Complete: false } h && h.Quota().Count >= 2) is not { } job) continue;
                     var who = r.Settle(100); var house = r.Families[job.Client].Home!; var t = r.TakeJob(who, job); Assert.NotNull(t);
-                    int marked = r.PiecesToday(t!), stood = house.Standing().Count; Assert.Equal(house.Quota(1, true).Count, marked); long all = r.CountCoins();
+                    var given = r.PiecesWanted(t!).ToHashSet(); int marked = r.PiecesToday(t!), stood = house.Standing().Count; Assert.Equal(house.Quota(1, true).Count, marked); long all = r.CountCoins();
                     // Each time one of the pieces marked, aimed as on a house of one's own; the day counts with the last of them and not before.
                     for (int i = 1; i <= marked; i++)
                     {
-                        var next = r.PiecesWanted(t!)[^1]; string piece = Raising.InMenu(next.Piece); var spot = house.Pitch.On(next.X, next.Z); var from = house.Pitch.Door; int floor = Lots.FloorOf(next), needs = Lots.PartOf(piece)!.Planks; long had = who.Coins;
+                        var next = r.PiecesWanted(t!)[^1]; Assert.Subset(given, r.PiecesWanted(t!).ToHashSet()); string piece = Raising.InMenu(next.Piece); var spot = house.Pitch.On(next.X, next.Z); var from = house.Pitch.Door; int floor = Lots.FloorOf(next), needs = Lots.PartOf(piece)!.Planks; long had = who.Coins;
                         if (!r.CanPutUp(t!)) house.Planks = needs;      // with no timber for any of them the day would count as it stands
                         Assert.False(r.Work(t!, job.At).Moved, "the day counted with pieces still to put up"); Assert.False(r.PutUpFor(t!, piece, house.Pitch.On(next.X + 60, next.Z), floor, 0, from).Moved, "put up from far off");
                         Assert.False(r.PutUpFor(t!, "forge", spot, floor, 0, from).Moved, "a piece nobody marked went up"); int theirs = house.Planks;
@@ -61,6 +61,23 @@ public class Home
                 }
         }
         throw new Xunit.Sdk.XunitException("no house going up that wanted a day's building, in six lands");
+    }
+
+    [Fact]
+    public void AHouseFinishedBeforeTheJobIsThroughStillPaysTheDaysPutIn()
+    {
+        for (int seed = 1; seed <= 6; seed++)
+        {
+            var r = Grown(seed, 2 * World.DaysPerYear + 40);
+            for (int more = 0; more < 60; more++, r.StepDay())
+                foreach (var s in r.Places.Where(p => p.Living))
+                {
+                    if (r.Board(s.Id).FirstOrDefault(j => j.Kind == TaskKind.Build && j.Target < 0 && j.Client >= 0 && j.Count > 1 && r.Families[j.Client].Home is { Complete: false }) is not { } job) continue;
+                    var who = r.Settle(100); var t = r.TakeJob(who, job)!; var house = r.Families[job.Client].Home!; house.Planks = 0; for (int i = 0; i < 9 && t.Did == 0; i++) r.Work(t, job.At); Assert.Equal(1, t.Did); long had = who.Coins, all = r.CountCoins() - r.CoinsBrought;
+                    house.Planks = 9999; house.Build(999, true); Assert.True(house.Complete); r.StepDay(); Assert.Equal(JobState.Off, t.State); Assert.Equal(0, t.Held); Assert.Equal(had + job.Pay / job.Count, who.Coins); Assert.Equal(all, r.CountCoins() - r.CoinsBrought); return;
+                }
+        }
+        Assert.Fail("no such job on any board");
     }
 
     [Fact]
