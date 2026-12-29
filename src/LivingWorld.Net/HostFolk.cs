@@ -69,8 +69,9 @@ public sealed partial class Host
             if (!moving && _turned.TryGetValue(w.Id, out var look)) facing = Math.Atan2(look.Y - at.Y, look.X - at.X);
             ushort seed = SeedOf(w.Id); var figure = w.Look == Look.Carter && w.ByHorse ? Figure.HorseWagon : Folk.Of(w.Look, w.Job, seed, w.Fights); double through = 0; Does does;
             if (_part >= w.FallsAt) { does = Does.Fall; through = (_part - w.FallsAt) * _o.SecondsPerHour; }
+            else if (moving && w.RoundAt(_part) is { } round) does = round.Going switch { Going.Runs => Does.Run, Going.Creeps => Does.Creep, _ => Does.Walk };
             else if (moving) does = w.Look is not (Look.Troll or Look.TrollWarrior or Look.Carter) && (w.Fights || w.Speed / _o.SecondsPerHour > Hurries) ? Does.Run : Does.Walk;
-            else does = w.Fights && _part >= w.Stop ? Does.Fray : w.Works && Folk.WorkOf(figure, w.Job) is not Does.Stand and var work ? work : _part >= w.Stop || w.Path == null ? Folk.Of(w.PoseAt(_part)) : Does.Stand;
+            else does = w.Fights && _part >= w.Stop ? Does.Fray : w.WorksAt(_part) && Folk.WorkOf(figure, w.Job) is not Does.Stand and var work ? work : Folk.Of(w.PoseAt(_part));
             Put(w.Id, figure, seed, at, facing, does, through, w.Size > 0 ? w.Size : 1);
         }
         SeeWild(Put);

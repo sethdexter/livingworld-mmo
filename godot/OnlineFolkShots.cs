@@ -4,6 +4,7 @@ using LivingWorld.Sim;
 using System;
 using System.Linq;
 using System.Threading.Tasks;
+using Looks = LivingWorld.Net.Figure;
 namespace LivingWorld.View;
 
 // For looking at it without hands: the people of the land close up, oneself among them.
@@ -32,10 +33,28 @@ public partial class OnlineMain
         }
         _poseSky = null;
     }
+    /// <summary>For the pictures only: the middle of the nearest village, the same spot a few seconds apart, then a room with somebody at work in it; and how much of the time those in sight are on the move (client --folk --potter).</summary>
+    async Task Pottering(Func<double, Task> wait, Func<string, Task> shoot)
+    {
+        async Task Walk(Point to, double near, int most) { for (int i = 0; i < most && Map.Distance(to, MyPoint) > near; i++) { if (i % 8 == 0) { var way = Round(MyPoint, to); _me.Goal = Main.V(way.Count == 0 ? to : way[Math.Min(way.Count - 1, 2)]); } await wait(0.1); } _me.Goal = null; await wait(0.5); }
+        static bool Kid(Body b) => b.Is.Figure is Looks.Boy or Looks.Girl; static bool Goes(Body b) => b.Is.Does is Does.Walk or Does.Run or Does.Creep;
+        if (_frame!.Works.Where(w => w.Plan == "well").Select(w => w.Place.At).OrderBy(p => Map.Distance(p, MyPoint)).FirstOrDefault() is { X: not 0 } well) await Walk(well, 5, 900);
+        int kids = 0, ran = 0, grown = 0, went = 0; var did = new System.Collections.Generic.SortedDictionary<Does, int>();
+        for (int i = 0; i < 90; i++) { await wait(1); foreach (var b in _folkSeen.Values) if (b.Placed && !b.Is.Beast && !b.Is.Troll && b.Is.Does != Does.Sleep) { did.TryGetValue(b.Is.Does, out int so); did[b.Is.Does] = so + 1; if (Kid(b)) { kids++; if (Goes(b)) ran++; } else { grown++; if (Goes(b)) went++; } } }
+        GD.Print($"potter: {_frame.Hour}h, children on the move {100 * ran / Math.Max(1, kids)}% of the time, the grown {100 * went / Math.Max(1, grown)}%: {string.Join(", ", did.Select(d => $"{d.Key} {d.Value}"))}");
+        _hud.Visible = false; bool Under(Body b) => _frame!.Homes.Any(h => h.Livable && Map.Distance(h.Place.At, new Point(b.Shown.X, -b.Shown.Z)) < 4);
+        foreach (int stop in new[] { 2, 0, 1 })
+        {
+            // Where the most children are, where the most of the grown are at their work out of doors, and somebody at work in a house.
+            var all = _folkSeen.Values.Where(b => b.Placed && !b.Is.Beast && !b.Is.Troll && b.Is.Up < 0.3 && Under(b) == (stop == 2) && (stop == 0 ? Kid(b) : !Kid(b) && b.Is.Does is Does.Hammer or Does.Fork or Does.Chop or Does.Talk or Does.Serve or Does.Knead or Does.Cook or Does.Saw)).ToList(); GD.Print($"potter: stop {stop}, {all.Count} to picture"); if (all.Count == 0) continue;
+            var to = all.OrderByDescending(a => all.Count(o => o.Shown.DistanceTo(a.Shown) < 12) - a.Shown.DistanceTo(_me.Feet) * 0.03f).First().Shown; await Walk(new Point(to.X, -to.Z), stop == 2 ? 1.5 : 6, 500);
+            for (int k = 0; k < 3; k++) { await shoot($"potter-{stop}-{k}"); await wait(stop == 2 ? 6 : 2.5); }
+        }
+    }
     async Task AmongFolk(Func<double, Task> wait, Func<string, Task> snap)
     {
         async Task Shoot(string name) { RenderingServer.RenderLoopEnabled = true; for (int i = 0; i < 4; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); await snap(name); RenderingServer.RenderLoopEnabled = false; }
-        RenderingServer.RenderLoopEnabled = false; if (OS.GetCmdlineUserArgs().Contains("--ground")) { await OnGround(wait, Shoot); return; } _rig.Zoom(0.22f); await wait(1);
+        RenderingServer.RenderLoopEnabled = false; if (OS.GetCmdlineUserArgs().Contains("--ground")) { await OnGround(wait, Shoot); return; } if (OS.GetCmdlineUserArgs().Contains("--potter")) { await Pottering(wait, Shoot); return; } _rig.Zoom(0.22f); await wait(1);
         _me.Face(_me.Feet + new Vector3(Mathf.Sin(_rig.Yaw), 0, Mathf.Cos(_rig.Yaw)) * 4); await wait(1); await Shoot("0-oneself"); GD.Print($"folk: looks {_visit.Stands.Looks} seed {_visit.Stands.Seed}");
         _poseHood = true; await wait(1); await Shoot("0-hood-up"); _rig.Yaw += 1.4f; await wait(1); await Shoot("0-hood-from-the-side"); _poseHood = false; if (OS.GetCmdlineUserArgs().Contains("--only")) return;
         if (OS.GetCmdlineUserArgs().Contains("--armed")) { _visit.Do("arm"); await wait(1.2); await Shoot($"1-armed-{_visit.Stands.Arm}"); _visit.Do("arm"); await wait(1); }

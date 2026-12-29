@@ -47,6 +47,7 @@ public class Home
                     for (int i = 1; i <= marked; i++)
                     {
                         var next = r.PiecesWanted(t!)[^1]; string piece = Raising.InMenu(next.Piece); var spot = house.Pitch.On(next.X, next.Z); var from = house.Pitch.Door; int floor = Lots.FloorOf(next), needs = Lots.PartOf(piece)!.Planks; long had = who.Coins;
+                        if (!r.CanPutUp(t!)) house.Planks = needs;      // with no timber for any of them the day would count as it stands
                         Assert.False(r.Work(t!, job.At).Moved, "the day counted with pieces still to put up"); Assert.False(r.PutUpFor(t!, piece, house.Pitch.On(next.X + 60, next.Z), floor, 0, from).Moved, "put up from far off");
                         Assert.False(r.PutUpFor(t!, "forge", spot, floor, 0, from).Moved, "a piece nobody marked went up"); int theirs = house.Planks;
                         // Of their planks, or of the builder's own where they have none, which they then pay for.

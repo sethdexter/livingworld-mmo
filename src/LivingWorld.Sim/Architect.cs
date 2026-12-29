@@ -98,8 +98,8 @@ public static class Architect
     const double GapCosts = 5000;
     static bool Fits(in Design d, in Pitch on) => d.Left >= on.Left && d.Left + d.Wide <= on.Left + on.Wide && 2 + (d.Behind == Behind.Wing ? 2 : d.Behind == Behind.LeanTo ? 1 : 0) <= on.Deep;
 
-    /// <summary>How wide a front a household would like, in cells. Ground on a street is dear in walking, so most take little of it and build up.</summary>
-    public static int FrontFor(in Needs who) => FrontFor(who.People, who.Purse / 20_000.0 + World.Own(who.Seed, 3, 33));
+    /// <summary>How wide a front a household would like, in cells. Ground on a street is dear in walking, so most stop short of all of it and build up.</summary>
+    public static int FrontFor(in Needs who) => Math.Min(Widest, 1 + FrontFor(who.People, who.Purse / 20_000.0 + World.Own(who.Seed, 3, 33)));
     internal static int FrontFor(int people, double means) => Math.Clamp(2 + (people > 4 ? 1 : 0) + (int)(means * 0.75), 2, Widest);
 
     static int BackFor(in Design d) => 1 + (int)(Roll(d, 41) * Math.Min(d.Wide, 3));
