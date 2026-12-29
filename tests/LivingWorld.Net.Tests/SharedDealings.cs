@@ -434,7 +434,13 @@ public class SharedDealings
             }
             said.Add($"{seed}: hired {hired}, bought {bought}, spells {spells}, sold {sold}, {me.Coins} coins"); if (hired > 0 && spells > 0 && sold > 0) return;
 
-            void Knocks(int family) { var p = t.Do(d, "use"); if (p?.Title.StartsWith($"The {r.NameOf(r.Families[family])} family") == true) return; if (Find(p, k => k.Id == $"trade:{family}") is { Can: true } k) t.Do(d, k.Id); else if (Find(t.Do(d, "shop"), k => k.Id == $"trade:{family}") is { Can: true } bench) t.Do(d, bench.Id); } string State() => $"{me.Coins} {me.Weight} {me.DayLeft(r.Day):0.00} {r.Benches.Count}"; void Even() { t.Do(d, "even"); if (d.Write()?.Box is { } b) t.Do(d, $"shake:{b.Stamp}"); }
+            void Knocks(int family)
+            {
+                // Turned to the door they stand at, as anybody who walked up to it is: F answers only to what is before them.
+                if (r.Families[family] is var near && Realm.Roofed(near) && Map.Distance(near.Home!.Pitch.Door, d.At) < 1) Two.AtDoor(d, near.Home);
+                var p = t.Do(d, "use"); if (p?.Title.StartsWith($"The {r.NameOf(r.Families[family])} family") == true) return; if (Find(p, k => k.Id == $"trade:{family}") is { Can: true } k) t.Do(d, k.Id); else if (Find(t.Do(d, "shop"), k => k.Id == $"trade:{family}") is { Can: true } bench) t.Do(d, bench.Id);
+            }
+            string State() => $"{me.Coins} {me.Weight} {me.DayLeft(r.Day):0.00} {r.Benches.Count}"; void Even() { t.Do(d, "even"); if (d.Write()?.Box is { } b) t.Do(d, $"shake:{b.Stamp}"); }
         }
         Assert.Fail(string.Join("\n", said));
     }
