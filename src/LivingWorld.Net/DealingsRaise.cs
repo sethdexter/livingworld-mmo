@@ -39,14 +39,17 @@ sealed partial class Dealings
 
     void Raise(double now)
     {
-        if (!BySite(SiteReach)) return; var left = Left(); if (left.Count == 0) return; if (Lacks(left) is { } lacks) { _word = lacks; return; } _raises = null; Begin(Busy.Raise, now, PieceSeconds);
+        if (!BySite(SiteReach)) return; var left = Left(); if (left.Count == 0) return; if (Lacks(left) is { } lacks) { _word = lacks; return; } Begin(Busy.Raise, now, PieceSeconds);
     }
-    /// <summary>The day's building on somebody else's house that they are at, piece by piece.</summary>
-    Undertaking? _raises;
-    /// <summary>The hammering is done: the next piece marked for today on somebody's house is made, and is theirs to carry to its place.</summary>
-    void OneOfTheDay(double now)
+    /// <summary>
+    /// A piece the builder's hand sets on a house of the land that is going up: on the house of a job it goes where the drawing has it
+    /// marked. Null where no such house is, and the piece is for a house of the builder's own.
+    /// </summary>
+    public string? PutUpFor(string piece, Point spot, int floor, int turns)
     {
-        var t = _raises!; _raises = null; _word = _realm.MakePiece(t, At).Say;
+        bool Over(House h, double more) => h is { Complete: false, Household: >= 0 } && h.FellOn < 0 && h.Pitch.Covers(spot, more);
+        if (Mine().FirstOrDefault(t => _realm.PiecesToday(t) > 0 && Over(_realm.Families[t.Job.Client].Home!, 1.5)) is { } job) { var step = _realm.PutUpFor(job, piece, spot, floor, turns, At); if (step.Moved) Rebuilt = true; return step.Say; }
+        return _realm.Houses.Exists(h => Over(h, 0)) ? "This house is somebody's, going up. Take a day's work on it first." : null;
     }
     /// <summary>The next piece goes up. They go on to the one after it by themselves.</summary>
     void OnePiece(double now)

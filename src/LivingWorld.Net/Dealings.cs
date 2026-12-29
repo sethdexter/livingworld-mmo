@@ -94,15 +94,14 @@ sealed partial class Dealings
 
     enum Hand { Nothing, Site, Spill, Chest, Home, Bar, Lodge, Bunk, Evening, HouseDoor, Ruin, Player, Sleeper, Fire, Job, Shop, Stall, Person, Door, Herd, Ground, Water, Tree, Store, Beasts, Board }
 
-    /// <summary>The house going up that they have a day's building on and stand by, on any side of it and not only at its door: with a piece of it made, or with none made yet.</summary>
-    Undertaking? OnSite(bool made) => Mine().FirstOrDefault(t => t.Made == made && _realm.PieceWanted(t) != null && Map.Distance(t.Job.At, At) <= HireBoard.Near && _realm.Families[t.Job.Client].Home!.Pitch.Covers(At, 5));
-    string JobPrompt(Undertaking job) => _realm.PieceWanted(job) is { } wants ? !job.Made ? wants.Theirs < wants.Planks && Me.Has(Ware.Plank) < wants.Planks ? $"F  call it a day's building: no planks left here for the next piece ({wants.Name}, {wants.Planks})  ·  or bring your own" : $"B  make the next piece marked for today: {wants.Name}, {wants.Planks} of {(wants.Theirs >= wants.Planks ? "their" : "your own")} planks  ·  {_realm.PiecesToday(job)} to go"
-            : _realm.PieceSpot(job) is { } spot && Map.Distance(At, spot) > Realm.PieceReach ? $"Carry the piece to where it is marked  ·  {Map.Distance(At, spot):0} m" : "F  set the piece where it is marked" : "F  " + What(job.Job);
+    /// <summary>The house going up that they have a day's building on and stand by, on any side of it and not only at its door.</summary>
+    Undertaking? OnSite() => Mine().FirstOrDefault(t => _realm.PiecesToday(t) > 0 && Map.Distance(t.Job.At, At) <= HireBoard.Near && _realm.Families[t.Job.Client].Home!.Pitch.Covers(At, 5));
+    string JobPrompt(Undertaking job) => _realm.PiecesToday(job) is not (> 0 and var go) ? "F  " + What(job.Job) : !_realm.CanPutUp(job) ? "F  call it a day's building: no planks left here for what is marked  ·  or bring your own" : $"B  put up what is marked: {Raising.Named(_realm.PiecesWanted(job).Take(go))}  ·  {go} to go";
 
     (Hand What, int Id, Undertaking? Job, string Prompt) Look()
     {
         if (_realm.SpillAt(At, SpillReach) is { } lies) return (Hand.Spill, 0, null, lies.Of == Me ? "F  take up what is yours here" : lies.Free ? "F  take what lies here" : "F  take what lies here, which is not yours");
-        if ((Mine().FirstOrDefault(t => AtJob(t.Job) && Ready(t)) ?? OnSite(true)) is { } job) return (Hand.Job, 0, job, JobPrompt(job));
+        if (Mine().FirstOrDefault(t => AtJob(t.Job) && Ready(t)) is { } job) return (Hand.Job, 0, job, JobPrompt(job));
         // Their own chest before whoever and whatever is about; somebody else's only from close by, or if nobody is nearer.
         // A fireplace close by, anybody's, unless something of their own stands nearer: whoever comes may put wood in it.
         if (_realm.HearthAt(At, 1.6) is { } fireplace && Faces(fireplace.At) && new[] { _realm.ChestOf(Me, At)?.At, _realm.BedOf(Me, At)?.At, _realm.BarOf(Me, At)?.At }.All(p => p == null || Map.Distance(p.Value, At) > Map.Distance(fireplace.At, At))) return (Hand.Fire, 0, null, _realm.Burns(fireplace, Hour) ? "F  see to the fire on the hearth" : "F  look at the cold hearth");
@@ -147,7 +146,7 @@ sealed partial class Dealings
         if (ruin != null) return (Hand.Ruin, 0, null, "F  look over the ruin");
         if (_frames.HerdAt(At, 1.5, Now) is >= 0 and var beasts) return (Hand.Beasts, beasts, null, $"F  look over the {_realm.NameOf(_realm.Families[beasts])} family's animals");
         if (_realm.HoldingOf(Me) is { Beasts: > 0 } h2 && _realm.Pasture(h2.Place) is { } grass && Map.Distance(grass, At) < 25) return (Hand.Herd, 0, null, $"F  mind your {(h2.Beasts == 1 ? "beast" : $"{h2.Beasts} beasts")}  ·  L  your land and beasts");
-        if (OnSite(false) is { } site2) return (Hand.Job, 0, site2, JobPrompt(site2));
+        if (OnSite() is { } site2) return (Hand.Job, 0, site2, JobPrompt(site2));
         if (OnGround() is { } on) return (on.Works ? Hand.Ground : Hand.Nothing, 0, null, on.Prompt);
         if (_realm.HearthOf(Me, At) is { } own && Faces(own.At)) return (Hand.Home, 0, null, "F  see to your hearth");
         if (_realm.TentFor(Me, At) != null) return (Hand.Nothing, 0, null, _realm.TentOfTheirOwn(Me) != null ? "Z  lie down in your tent  ·  J  strike it" : "Z  lie down in your family's tent");
@@ -191,7 +190,7 @@ sealed partial class Dealings
         var trail = Trail(); var stand = Stand() ?? (_toLand == null && door == null ? Along() : null); string way = trail != null ? "Boar tracks" : stand is { } st ? st.Way : door != null ? _toSoul >= 0 ? _realm.Souls[_toSoul].Name : Abode(_realm.Families[_toDoor]) : _toLand != null ? "your strip" : _heading is { } t ? Ready(t) || t.Job.Kind is not (TaskKind.Bring or TaskKind.Tend) ? What(t.Job) : $"needs {Realm.Counted(t.Job.Count - t.Did, t.Job.What)}" : "";
         var look = _busy == Busy.None ? Look() : default; Beside = look.What == Hand.Person ? look.Id : -1;
         string purse = $"{Me.Coins:N0} coins  ·  {Me.Weight} of {Me.Limit} kg{(Me.DayLeft(_realm.Day) is < 0.995 and var left ? $"  ·  {left * 100:0}% of today's work left" : "")}{(Me.DaysHungry > 0 ? $"  ·  hungry, {Me.DaysHungry} {(Me.DaysHungry == 1 ? "day" : "days")}" : "")}{(Me.DaysDry > 0 ? Me.DaysDry == 1 ? "  ·  thirsty" : $"  ·  parched, {Me.DaysDry} days" : "")}{(Me.Health < 100 ? $"  ·  {(Me.Limps ? "badly hurt" : "hurt")}, {Me.Health} of 100" : "")}{(Me.Hooded ? "  ·  hood up" : "")}";
-        return new(_busy == Busy.Raise ? _raises is { } theirs ? $"Making the piece  ·  {_realm.PiecesToday(theirs)} to go today" : SitePrompt(true) ?? "" : _busy == Busy.Lie ? "You are asleep.  Z  get up" : _busy != Busy.None ? "" : look.Prompt, purse, way, trail ?? stand?.To ?? door ?? _toLand?.At ?? _heading?.Job.At ?? default, _busy, new((byte)Math.Min(255, Me.Has(Ware.Beast)), Me.HasHorse, Me.Riding, Me.Hitched, Me.ByHorse, Me.ByHand), (float)Math.Max(-0.9, Me.Swifter - _realm.Hampered(Me) - Slowed), InHand, Me.Limps || _realm.WoundLeft(Me) > 0, Me.Has(Stuff.Plank), Me.Has(Stuff.Block), Me.Hooded, _chalk, Pace, Me.ArmourLeft > 0 ? (byte)Me.Armour : (byte)0, Shows, (byte)Math.Min(255, Me.Arrows), (byte)Lost.Bits(Me.LostLimbs), _busy == Busy.Lie && Me.LiesAt is { } lies ? lies : default, Handling, Me.TorchLit);
+        return new(_busy == Busy.Raise ? SitePrompt(true) ?? "" : _busy == Busy.Lie ? "You are asleep.  Z  get up" : _busy != Busy.None ? "" : look.Prompt, purse, way, trail ?? stand?.To ?? door ?? _toLand?.At ?? _heading?.Job.At ?? default, _busy, new((byte)Math.Min(255, Me.Has(Ware.Beast)), Me.HasHorse, Me.Riding, Me.Hitched, Me.ByHorse, Me.ByHand), (float)Math.Max(-0.9, Me.Swifter - _realm.Hampered(Me) - Slowed), InHand, Me.Limps || _realm.WoundLeft(Me) > 0, Me.Has(Stuff.Plank), Me.Has(Stuff.Block), Me.Hooded, _chalk, Pace, Me.ArmourLeft > 0 ? (byte)Me.Armour : (byte)0, Shows, (byte)Math.Min(255, Me.Arrows), (byte)Lost.Bits(Me.LostLimbs), _busy == Busy.Lie && Me.LiesAt is { } lies ? lies : default, Handling, Me.TorchLit);
     }
 
     // ---- what takes a while ----
@@ -207,7 +206,7 @@ sealed partial class Dealings
         if (_busy == Busy.Lie) { _realm.Resting(Me, HourOfTheLand); if (Me.RestsFrom <= 0) { _busy = Busy.None; return; } if (Map.Distance(At, _busyAt) > Strays) { GetUp(); return; } }
         if (_busy == Busy.None) return; if (Map.Distance(At, _busyAt) > Strays) { _busy = Busy.None; return; } if (now < _busyUntil) return;
         var what = _busy; _busy = Busy.None;
-        if (what == Busy.Raise) { if (_raises != null) OneOfTheDay(now); else OnePiece(now); } else if (what == Busy.Split) OnePlank(now);
+        if (what == Busy.Raise) OnePiece(now); else if (what == Busy.Split) OnePlank(now);
         else if (what == Busy.Fell) return;       // they have stopped cutting
         else if (what is Busy.Till or Busy.Clear) OneSpell(now); else if (what == Busy.Mind) _word = _realm.Mind(Me, At).Say; else if (what == Busy.Craft) OneTurn(now);
         else _word = _realm.Seek(Me, what switch { Busy.Fish => Wild.Fish, Busy.Hunt => Wild.Game, _ => Wild.Greens }, At).Say;
@@ -448,12 +447,6 @@ sealed partial class Dealings
             case "use": if (_page != "") Open(""); else Use(now); return;
             case "hunt": if (!Track()) Begin(Busy.Hunt, now, SeekSeconds); return;
             case "split": Split(now); return;
-            // The builder's hand clicked on what is marked: the piece they have made is set there, or if they have none it is made.
-            case "makepiece" or "setpiece":
-                if ((Mine().FirstOrDefault(t => AtJob(t.Job) && _realm.PieceWanted(t) != null) ?? OnSite(true) ?? OnSite(false)) is not { } wanted) _word = what == "setpiece" ? "This house is somebody's, going up. Take the work on it first, and stand by it." : "Nothing is wanted of you here today.";
-                else if (wanted.Made) { if (what == "setpiece") Work(wanted); else _word = "You have one made. Set it where it is marked."; }
-                else if (_busy == Busy.None) { Begin(Busy.Raise, now, PieceSeconds); if (_busy == Busy.Raise) _raises = wanted; }
-                return;
             case "raise": Raise(now); return;
             case "gather": Begin(Busy.Gather, now, SeekSeconds); return;
             case "torch": if (_busy != Busy.Lie && !Bound) _word = _realm.Torch(Me, InHand); return;

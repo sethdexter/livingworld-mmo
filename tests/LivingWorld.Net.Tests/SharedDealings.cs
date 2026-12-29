@@ -64,7 +64,7 @@ public class SharedDealings
     }
 
     [Fact]
-    public void ADaysPiecesAreMadeAndSetFromAnySideOfTheHouse()
+    public void ADaysPiecesAreAimedByHandFromAnySideOfTheHouse()
     {
         for (int seed = 1; seed <= 6; seed++)
         {
@@ -73,13 +73,13 @@ public class SharedDealings
             {
                 if (r.Board(s.Id).FirstOrDefault(j => j.Kind == TaskKind.Build && j.Target < 0 && j.Client >= 0 && r.Families[j.Client].Home is { Complete: false } h && h.Quota().Count >= 2) is not { } job) continue;
                 var house = r.Families[job.Client].Home!; int stood = house.Standing().Count;
-                d.At = house.Pitch.Middle; t.Do(d, "setpiece"); Assert.Contains("Take the work", d.Word()); var task = r.TakeJob(d.Me, job)!; int marked = r.PiecesToday(task);
-                // Beside the place that is marked and looking away from the door, where no door can be meant.
+                var first = house.Quota(1, true)[0]; d.At = house.Pitch.Door; Assert.Contains("Take a day's work", d.PutUpFor(first.Piece, house.Pitch.On(first.X, first.Z), 0, 0)); var task = r.TakeJob(d.Me, job)!; int marked = r.PiecesToday(task);
+                // From behind the house and looking away from it, where no door can be meant.
+                d.At = house.Pitch.On(first.X, house.Pitch.Of(house.Pitch.Middle).Z - 4); d.Facing = house.Pitch.Place.Facing + Math.PI; d.Me.Take(Ware.Plank, 60); Assert.Null(d.PutUpFor("wall_timber", new(d.At.X + 40, d.At.Y), 0, 0));
                 for (int i = 1; i <= marked; i++)
                 {
-                    d.At = r.PieceSpot(task)!.Value; d.Facing = house.Pitch.Place.Facing + Math.PI; d.Me.Take(Ware.Plank, 20); t.Do(d, "close");
-                    t.Do(d, "setpiece"); t.Wait(d, 3); Assert.True(task.Made); Assert.StartsWith("F  set the piece", d.Stands().Prompt); Assert.Equal(stood + i - 1, house.Standing().Count);
-                    t.Do(d, "setpiece"); Assert.Equal(stood + i, house.Standing().Count);
+                    t.Do(d, "close"); var next = r.PiecesWanted(task)[0]; for (int turns = 0; turns < 8 && house.Standing().Count < stood + i; turns++) d.PutUpFor(Raising.InMenu(next.Piece), house.Pitch.On(next.X, next.Z), Lots.FloorOf(next), turns);
+                    Assert.Equal(stood + i, house.Standing().Count); Assert.Equal(marked - i, r.PiecesToday(task));
                 }
                 return;
             }
@@ -551,10 +551,10 @@ public class SharedDealings
     {
         var t = new Two(); var r = t.Realm; var c = r.Places.OrderByDescending(p => p.People).First().Centre; Point? spot = null; for (int i = 0; i < 600 && spot == null; i++) { var p = new Point(c.X + (9 + i * 0.25) * Math.Cos(i * 2.4), c.Y + (9 + i * 0.25) * Math.Sin(i * 2.4)); if (r.NoShop(t.A.Me, p) == null) spot = p; } t.A.At = spot!.Value;
         t.A.Me.Take(Ware.Plank, 10); t.A.Me.Take(Ware.Tool, 2); t.Do(t.A, "shop"); t.Do(t.A, $"beginshop:{(int)Job.Weaver}"); var x = r.ShopAt(t.A.Me, t.A.At)!; for (int d = 0; d < 20 && !x.Gear.Ready; d++) { while (r.WorkShop(t.A.Me, t.A.At).Done && !x.Gear.Ready) { } for (int h = 0; h < 24; h++) t.Turn(); } Assert.True(x.Gear.Ready);
-        t.A.Me.Take(Ware.Wool, 12); long all = r.CountCoins(); if (Find(t.A.Write(), _ => true) == null) t.Do(t.A, "shop"); t.A.Write(); t.Do(t.A, "layby"); t.Do(t.A, "benchtill:1000"); Assert.Equal(1000, x.Till); Assert.True(x.Has(Ware.Wool) >= 12);
+        t.A.Me.Take(Ware.Wool, 12); long all = r.CountCoins() - r.CoinsBrought; if (Find(t.A.Write(), _ => true) == null) t.Do(t.A, "shop"); t.A.Write(); t.Do(t.A, "layby"); t.Do(t.A, "benchtill:1000"); Assert.Equal(1000, x.Till); Assert.True(x.Has(Ware.Wool) >= 12);
         for (int i = 0; i < 6; i++) if (Find(t.A.Write(), k => (k.Id == "hands" || k.Id.StartsWith("seekhand:")) && !k.Id.EndsWith(":0") && k.Label != "Offer less") is { } more) { t.Do(t.A, more.Id); if (more.Id != "hands") continue; long till = x.Till; t.Agree(t.A, t.A.Write()!.Box!.Pledges.First(p => p.Id.StartsWith("benchhand.")).Id); Assert.True(x.Most > 0 && x.Till == till + x.Most); t.Do(t.A, "shop"); t.Do(t.A, "benchtillout"); t.Do(t.A, "benchtill:1000"); } Assert.True(x.Most > 0);
         t.Do(t.A, "benchtill:-500"); Assert.Equal(1000, x.Till);       // not a button of the page
-        int cloth = x.Has(Ware.Cloth); for (int h = 0; h < 72 && x.HandOn < 0; h++) t.Turn(); Assert.True(x.HandOn >= 0, x.Word); Assert.True(x.Has(Ware.Cloth) > cloth && x.Till < 1000); Assert.Equal(all, r.CountCoins());
+        int cloth = x.Has(Ware.Cloth); for (int h = 0; h < 72 && x.HandOn < 0; h++) t.Turn(); Assert.True(x.HandOn >= 0, x.Word); Assert.True(x.Has(Ware.Cloth) > cloth && x.Till < 1000); Assert.Equal(all, r.CountCoins() - r.CoinsBrought);       // a family new to the land may come in meanwhile, with money of its own
     }
 
     /// <summary>Whoever is wanted by name pays for it of their own accord to whoever they ask in the village, once, with their face bare; those they harmed have their loss back.</summary>

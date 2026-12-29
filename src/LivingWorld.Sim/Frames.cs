@@ -142,10 +142,12 @@ public readonly record struct Fire(Point At, int Family, float From, float Until
 /// <param name="Wanted">The pieces a day's building there would put up next, for whoever comes to lend a hand; null where nothing is wanted.</param>
 public readonly record struct Home(Plot Place, Design Design, Laid[]? Standing, int Version, bool Livable, int Today = 0, Laid[]? Wanted = null)
 {
-    /// <summary>The hours of the day between which a day's building goes up, piece after piece.</summary>
-    public const float BuildsFrom = 7, BuildsUntil = 17;
+    /// <summary>The hours of the day in which a day's building goes up, piece after piece, with the builders' midday rest between them.</summary>
+    public const double BuildsFrom = 9, Rests = 11.75, BuildsAgain = 13.25, BuildsUntil = 15.5;
+    /// <summary>The hour at which one of so many pieces of the day has gone up, counted from 0.</summary>
+    public static double GoesUpAt(int piece, int of) { double at = BuildsFrom + (piece + 1.0) * (Rests - BuildsFrom + BuildsUntil - BuildsAgain) / (of + 1); return at <= Rests ? at : at + BuildsAgain - Rests; }
     /// <summary>How many of today's pieces are not up yet at this hour of the day.</summary>
-    public int StillToGoUp(float hour) => Today <= 0 ? 0 : Today - (int)Math.Clamp((hour - BuildsFrom) / (BuildsUntil - BuildsFrom) * (Today + 1), 0, Today);
+    public int StillToGoUp(float hour) { int left = 0; while (left < Today && GoesUpAt(Today - 1 - left, Today) > hour) left++; return left; }
 }
 
 /// <summary>Everything visible in the world for one hour, copied out so the simulation can run ahead on another thread.</summary>

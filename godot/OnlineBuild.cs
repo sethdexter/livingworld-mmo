@@ -23,7 +23,7 @@ public partial class OnlineMain
         {
             var cell = ((int)Math.Floor(at.X), (int)Math.Floor(-at.Y)); if (_sites.TryGetValue(cell, out var known) && _time < known.At + 5) return known.Why; _toAsk = cell; return known.Why;
         };
-        _hud.AddChild(_buildPanel = new BuildPanel { Theme = _hud.Look, Visible = false }); _buildPanel.Made += () => _visit.Do("makepiece"); _buildPanel.Chosen += piece => { _built.Part = _built.Parts.Find(p => p.Piece == piece) ?? _built.Part; _built.Turns = 0; }; _buildPanel.Fill(_built.Parts); BeginRaise();
+        _hud.AddChild(_buildPanel = new BuildPanel { Theme = _hud.Look, Visible = false }); _buildPanel.Made += TakeMarked; _buildPanel.Chosen += piece => { _built.Part = _built.Parts.Find(p => p.Piece == piece) ?? _built.Part; _built.Turns = 0; }; _buildPanel.Fill(_built.Parts); BeginRaise();
     }
     void Answered(float x, float z, string why, float rent) { _sites[((int)Math.Floor(x), (int)Math.Floor(z))] = (why == "" ? null : why, _time, rent); _built?.AskAgain(); }
 
@@ -42,13 +42,15 @@ public partial class OnlineMain
         {
             if (_shots == null) { var mouse = GetViewport().GetMousePosition(); PointAt(_rig.Cam.ProjectRayOrigin(mouse), _rig.Cam.ProjectRayNormal(mouse)); }
             if (_toAsk is { } cell && _time >= _askedLast + 0.15) { _askedLast = _time; _toAsk = null; _visit.AskSite(_yard, cell.X + 0.5f, cell.Z + 0.5f); }
-            var part = _built.Part; var s = _visit.Stands; _buildPanel.Wanted(s.Prompt.StartsWith("B  make") ? "Make" + s.Prompt[7..] : null);
+            var part = _built.Part; var s = _visit.Stands; _buildPanel.Wanted(HasBuildingJob && Marked() is { } next ? $"Marked for today: {Lots.PartOf(LivingWorld.Sim.Raising.InMenu(next.Piece))?.Label.ToLowerInvariant()}. Take one in hand" : null);
             string takes = part == null ? "" : part.Piece == "camp_tent" ? $"A tent takes {Realm.ClothForATent} lengths of cloth or {Realm.ClothForATent} hides, and {Realm.PolesForATent} logs for its poles. R turns it. A right click strikes it." : part.Planks + part.Blocks == 0 ? $"{part.Label} takes nothing." : $"{part.Label} takes {(part.Planks > 0 ? $"{part.Planks} planks" : "")}{(part.Planks > 0 && part.Blocks > 0 ? " and " : "")}{(part.Blocks > 0 ? $"{part.Blocks} blocks" : "")}.";
+            if (_onSite != null && part != null) takes = part.Planks == 0 ? $"{part.Label}: what it takes lies by the house." : $"{part.Label} takes {part.Planks} planks: theirs if enough lie by the house, or your own, which they pay for.";
             bool tent = part?.Piece == "camp_tent";      // no part of any house, and no ground rent is asked for it
-            string said = tent ? $"{takes}\n{_built.Problem ?? ""}" : $"{takes} You carry {s.Planks} planks and {s.Blocks} dressed blocks.\n{(_yard == _visit.Who ? "" : "This goes on your friend's house. ")}Floor {_built.Floor}. {(_onSite != null ? "This house is going up for somebody. Click to put the brightest piece where it is marked." : _built.Problem ?? "")}{(_onSite == null && _built.Problem == null && _built.Floor == 0 && _built.Aimed is { } aim && _sites.TryGetValue(((int)Math.Floor(aim.X), (int)Math.Floor(aim.Z)), out var site) && site.Rent >= 0.05f ? $"The village wants {site.Rent:0.0} a day for this square." : "")}"; if (_plan == null && said != _buildSaid) _buildPanel.Say(_buildSaid = said);
+            string said = tent ? $"{takes}\n{_built.Problem ?? ""}" : $"{takes} You carry {s.Planks} planks and {s.Blocks} dressed blocks.\n{(_yard == _visit.Who ? "" : "This goes on your friend's house. ")}Floor {_built.Floor}. {(_onSite != null ? _fits ?? "It goes there. Click puts it up." : _built.Problem ?? "")}{(_onSite == null && _built.Problem == null && _built.Floor == 0 && _built.Aimed is { } aim && _sites.TryGetValue(((int)Math.Floor(aim.X), (int)Math.Floor(aim.Z)), out var site) && site.Rent >= 0.05f ? $"The village wants {site.Rent:0.0} a day for this square." : "")}"; if (_plan == null && said != _buildSaid) _buildPanel.Say(_buildSaid = said);
         }
         else _onSite = null;
-        _houses.Next(_onSite); _built.Aside = _onSite != null; Planning();
+        // What is marked glows as soon as a piece of the kind is in hand, so that the builder sees where to take it.
+        _houses.InHand(!_building ? null : _onSite?.Place.At ?? (HasBuildingJob ? Near()?.Place.At : null), _built.Part?.Piece, _onSite != null ? _shownAs : null, _fits == null); _built.Aside = _onSite != null; Planning();
         _built.Look(_me.Feet, delta);
     }
 
@@ -69,22 +71,29 @@ public partial class OnlineMain
         _building = _built.Building = on; _buildPanel.Visible = on; if (on) _visit.Do("close");
         if (on) _hud.Flash("Building. Click puts the piece up, right click takes one down, R turns it, PgUp and PgDn change the floor, Ctrl+Z takes back the last, B puts the hand down.");
     }
-    /// <summary>The house somebody has going up that the builder's hand is on, where pieces are marked: they go where its drawing has them, not on the builder's own grid.</summary>
-    Point? _onSite;
+    /// <summary>The house somebody has going up that the builder's hand is over, how the piece in hand would stand on it, and why it cannot. It is aimed on that house's own grid, by the rules of a house of one's own.</summary>
+    LivingWorld.Sim.Home? _onSite; Laid _shownAs; string? _fits;
     void PointAt(Vector3 from, Vector3 way)
     {
-        _built.Point(from, way, _me.Feet); _onSite = null; if (_plan != null) return; var on = _built.Pointed;
+        _built.Point(from, way, _me.Feet); _onSite = null; if (_plan != null || _built.Part is not { } part || _built.Pointed is not { } on) return; var spot = new Point(on.X, -on.Z);
         foreach (var h in _frame!.Homes)
         {
-            if (h.Wanted is not { Length: > 0 } wanted || Map.Distance(h.Place.At, MyPoint) > 40) continue; var plot = new Pitch(h.Place, 0, 0, 0);
-            // By any piece of it, or over one of the marked pieces, which may stand high above the ground that is behind it.
-            if (on is { } p && wanted.Concat(h.Standing ?? Array.Empty<Laid>()).Any(w => Map.Distance(plot.On(w.X, w.Z), new(p.X, -p.Z)) < 2.5) || wanted.Any(w => { var to = Rise.Up(Main.V(plot.On(w.X, w.Z), Built.HeightOf(0) + w.Y + 1)) - from; return to.Dot(way) > 0 && to.Cross(way).Length() < 1.4f; })) { _onSite = h.Place.At; return; }
+            if (h.Wanted is not { Length: > 0 } wanted || Map.Distance(h.Place.At, spot) > 14) continue; var plot = new Pitch(h.Place, 0, 0, 0); var standing = (h.Standing ?? Array.Empty<Laid>()).ToList();
+            if (!wanted.Concat(standing).Any(w => Map.Distance(plot.On(w.X, w.Z), spot) < 1.5)) continue;
+            (_shownAs, _, _fits) = LivingWorld.Sim.Raising.Aim(h.Place, standing, wanted, part, spot, _built.Floor, _built.Turns); _onSite = h; if (_fits == null && Map.Distance(spot, MyPoint) > Realm.PieceReach) _fits = "Too far away. Walk closer."; return;
         }
     }
+    /// <summary>Whether they have given their word on a day's building here. Somebody stepping up to them takes the prompt, but not the way they are shown.</summary>
+    bool HasBuildingJob => _visit.Stands.Prompt.StartsWith("B  put up") || _visit.Stands.Way == "put in a day's building" && Near() is { } h && Map.Distance(h.Place.At, _visit.Stands.To) < 16;
+    /// <summary>The nearest house that wants pieces, and the next of them.</summary>
+    LivingWorld.Sim.Home? Near() => _frame!.Homes.Where(h => h.Wanted is { Length: > 0 } && Map.Distance(h.Place.At, MyPoint) < 20).OrderBy(h => Map.Distance(h.Place.At, MyPoint)).Cast<LivingWorld.Sim.Home?>().FirstOrDefault();
+    Laid? Marked() => Near()?.Wanted![0];
+    /// <summary>Takes such a piece in hand, as if picked from the list, on the floor it is wanted on. Where it goes, and which way round, is the builder's to find.</summary>
+    void TakeMarked() { if (Marked() is not { } next) return; _buildPanel.Take(LivingWorld.Sim.Raising.InMenu(next.Piece)); _built.Floor = Lots.FloorOf(next); }
     void PutPiece()
     {
-        if (_onSite != null) { _visit.Do("setpiece"); return; }
-        if (_built.Part is not { } part || _built.Pointed is not { } spot) return; if (_built.Problem is { } why) { _hud.Flash(why); return; }
+        if (_onSite != null && _fits is { } not) { _hud.Flash(not); return; }
+        if (_built.Part is not { } part || _built.Pointed is not { } spot) return; if (_onSite == null && _built.Problem is { } why) { _hud.Flash(why); return; }
         _visit.PutUp(_yard, part.Piece, spot.X, spot.Z, _built.Floor, _built.Turns);
     }
 

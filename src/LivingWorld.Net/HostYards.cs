@@ -52,6 +52,7 @@ public sealed partial class Host
     {
         var part = Lots.PartOf(Yards.Names[w.Piece])!; var aim = yard.Lots.AimAt(part, w.X, w.Z, w.Floor, w.Turns); part = aim.Part; var at = new Point(aim.X, -aim.Z); var me = g.Deals.Me;
         if (Map.Distance(at, g.At) > Yards.Reach + Yards.Slack) return "Too far away. Walk closer.";
+        if (part.Piece != "cart" && g.Deals.PutUpFor(Yards.Names[w.Piece], new(w.X, -w.Z), w.Floor, w.Turns) is { } forThem) return forThem;
         // A chest, a bed and a hearth are the land's own things and no part of the building: each has its rules, and stands only on a floor of their own.
         // A cart is no part of a building: whoever puts one together has it by the shafts, and it goes with them.
         if (part.Piece == "cart") return me.HasCart ? "You have a cart already. L: your cart." : !_o.FreeBuilding && !me.PutUp(part) ? $"{part.Label} takes {part.Planks} planks, and you carry {me.Has(Stuff.Plank)}." : Realm.CartBuilt(me) ? $"You have a cart, by the shafts. It holds {Settler.ByHandOnTheCart} kg more. L sets it down." : "You have a cart. L: your cart.";

@@ -554,8 +554,13 @@ public sealed partial class RealmFrames
                     // A guard of a place afraid of strangers stands post where the road comes in, looking out along it.
                     var post = p.Acting == Job.Guard && p.Doing == Doing.Work ? r.PostOf(s, id) : null; var spot = post?.At ?? p.At; if (post != null) what = "Stands post on the road in";
                     var face = post?.Looks ?? Map.About(spot, 3, p.Seed + day); double reach = post != null ? 1.2 : p.Acting == Job.Farmer || p.Doing is Doing.Forage or Doing.CutWood ? 12 : 4; int n = 0;
-                    void About(double until) { while (at + 0.5 < until) { var to = Map.About(spot, reach, p.Seed + day * 31 + n); at += 0.2 + 0.3 * World.Own(p.Seed, day, 200 + n++); if (!r.Land.Wet(to)) Go(at, to, false, "", true, face); } }
-                    if (p.NapOn == day) quits += Realm.NapHours; Go(at + 0.3 + 0.5 * R(7), spot, false, what, true, face); About(Math.Min(quits, 10.5)); Midday(p, b, h, id, day, quits, spot, face, ref at); About(quits); at = Math.Max(at, quits); Home("Comes home");
+                    // Whoever builds goes to where the next of the day's pieces belongs, and it goes up while they are at it.
+                    var (raising, todays) = p.Acting == Job.Builder ? r.GoesUpToday(p.At) : default;
+                    void About(double until) { if (todays is { Count: > 0 }) { for (int k = 0; k < todays.Count; k++) { double from = LivingWorld.Sim.Home.GoesUpAt(k - 1, todays.Count); if (LivingWorld.Sim.Home.GoesUpAt(k, todays.Count) <= at || Math.Max(at, from) + 0.05 >= until) continue; Go(Math.Max(at + 0.02, from), r.Beside(raising!, todays[k], p.Id) ?? spot, false, "", true, raising!.Pitch.On(todays[k].X, todays[k].Z)); } return; } while (at + 0.5 < until) { var to = Map.About(spot, reach, p.Seed + day * 31 + n); at += 0.2 + 0.3 * World.Own(p.Seed, day, 200 + n++); if (!r.Land.Wet(to)) Go(at, to, false, "", true, face); } }
+                    if (p.NapOn == day) quits += Realm.NapHours; double sets = at + 0.3 + 0.5 * R(7);
+                    // They set out in time to be there when the first piece goes up.
+                    if (todays is { Count: > 0 }) sets = Math.Clamp(LivingWorld.Sim.Home.BuildsFrom - 1.3 * Map.Distance(home, spot) / Math.Max(500, b.Pace), Math.Min(at, 5.5), sets);
+                    Go(sets, spot, false, what, true, face); About(Math.Min(quits, todays is { Count: > 0 } ? LivingWorld.Sim.Home.Rests : 10.5)); Midday(p, b, h, id, day, quits, spot, face, ref at); About(quits); at = Math.Max(at, quits); Home("Comes home");
                 }
             }
             // A day nobody needs them at work is their own, and there is always something about the house.

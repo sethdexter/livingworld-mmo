@@ -133,6 +133,21 @@ public sealed partial class Realm
         }
     }
 
+    /// <summary>The house going up that somebody is at work by, and the pieces that went up on it in the day just lived through, in order.</summary>
+    internal (House? House, List<Laid>? Pieces) GoesUpToday(Point at)
+    {
+        foreach (var h in Houses) if (!h.Complete && Map.Distance(h.Pitch.Door, at) < 6) { var all = h.Standing(Day - 1, out int n); if (n > 0) return (h, all.GetRange(all.Count - n, n)); }
+        return default;
+    }
+    /// <summary>Where somebody stands to put a piece up: out of doors by the wall nearest to it. Null if there is no room on any side.</summary>
+    internal Point? Beside(House h, Laid piece, int who)
+    {
+        var plot = h.Pitch; double along = 1.2 * (Own(who, 5, 41) - 0.5); double x = piece.X, z = piece.Z;
+        foreach (var (_, q) in new[] { (x - plot.X0, plot.On(plot.X0 - 0.9, z + along)), (plot.X1 - x, plot.On(plot.X1 + 0.9, z + along)), (z - plot.Z0, plot.On(x + along, plot.Z0 - 0.9)), (plot.Z1 - z, plot.On(x + along, plot.Z1 + 0.9)) }.OrderBy(s => s.Item1))
+            if (!Land.Wet(q) && PlaceAt(q, 40) is var s && (s == null || s.Streets.Open(q) && !s.Streets.OnPlot(q, 0.3))) return q;
+        return null;
+    }
+
     /// <summary>What people call somebody who lives by the day, or null if they do not.</summary>
     public string? Byname(Soul p) => p.Asked < 0.12f || p.Calling is not (Job.None or Job.Forager) && p.Asked < 0.35f ? null : p.Known switch { Chore.Plough => "ploughman", Chore.Harvest => "harvest hand", Chore.Firewood => "wood carrier", Chore.Nurse => "nurse", Chore.Weed => "field hand", Chore.Herd => "herder", Chore.Build => "builder's hand", _ => (Callings.Of(p.KnownTrade)?.Name ?? "workshop") + "'s hand" };
 
