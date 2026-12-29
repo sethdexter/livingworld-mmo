@@ -28,7 +28,7 @@ public partial class Land
     (float X, float Y, float Size, float Turn, bool Pine, bool Small) OneTree(int x, int y, int c, int k, bool thick, float larger, ref uint h)
     {
         const int cell = LivingWorld.Sim.Land.Cell; const float corner = LivingWorld.Sim.Land.Corner; h = Pal.Hash(h + 977u * (uint)(k + 1)); bool small = thick && k % 3 == 2;
-        return (corner + (x + Pal.Unit(h)) * cell, corner + (y + Pal.Unit(h >> 9)) * cell, (small ? 0.35f + 0.35f * Pal.Unit(h >> 17) : 1.0f + 1.0f * Pal.Unit(h >> 17)) * larger, Pal.Unit(h >> 4) * Mathf.Tau, _map.Height[c] > 0.5f ? Pal.Unit(h >> 13) < 0.8f : Pal.Unit(h >> 13) < 0.25f, small);
+        return (corner + (x + Pal.Unit(h)) * cell, corner + (y + Pal.Unit(h >> 9)) * cell, (small ? 0.35f + 0.35f * Pal.Unit(h >> 17) : 1.0f + 1.0f * Pal.Unit(h >> 17)) * larger, Pal.Unit(h >> 4) * Mathf.Tau, Pal.Unit(h >> 13) < (_map.Island ? Mathf.Lerp(0.06f, 0.9f, Mathf.SmoothStep(120, 185, _map.Cold[c])) : _map.Height[c] > 0.5f ? 0.8f : 0.25f), small);
     }
 
     /// <summary>The nearest tree worth an axe that stands within reach of somebody's feet, and before them if it is said which way they face, or null. Undergrowth does not count.</summary>
@@ -41,7 +41,7 @@ public partial class Land
             int c = y * side + x, wood = _trees[c]; if (wood < 12 || _spent.TryGetValue(c, out int then) && then == wood) continue; uint h = Mix(x, y); int count = 9 + (int)(Mathf.Sqrt(wood / 255f) * 14);
             for (int k = 0; k < count; k++)
             {
-                var (px, py, size, turn, pine, small) = OneTree(x, y, c, k, true, 1, ref h); if (small || _felled.Contains((c, k))) continue; var at = new Vector3(px, 0, -py); float far = new Vector2(px - feet.X, -py - feet.Z).Length();
+                var (px, py, size, turn, pine, small) = OneTree(x, y, c, k, true, 1, ref h); if (small || _felled.Contains((c, k)) || Rise.Taken(px, -py) || _map.Island && Rise.Steepness(px, -py) > 0.8f) continue; var at = new Vector3(px, 0, -py); float far = new Vector2(px - feet.X, -py - feet.Z).Length();
                 if (far < least && (facing is not { } f || (px - feet.X) * Mathf.Cos(f) + (py + feet.Z) * Mathf.Sin(f) >= far * 0.36f)) { least = far; best = new(c, k, at, size, turn, pine); }
             }
         }

@@ -25,7 +25,7 @@ public partial class OnlineMain
         for (int i = 0; i < _torchLights.Count; i++)
         {
             var l = _torchLights[i]; l.Visible = i < n; if (i >= n) continue; var (at, id, _) = _torchesLit[i]; float t = (float)_time * 9 + (id & 1023) * 1.7f, flicker = 1 + 0.07f * Mathf.Sin(t) + 0.05f * Mathf.Sin(t * 2.3f);
-            l.Position = at; l.OmniRange = 16; l.LightEnergy = 7f * flicker * (1 - 0.85f * _rig.Day);
+            l.Position = Rise.Up(at); l.OmniRange = 16; l.LightEnergy = 7f * flicker * (1 - 0.85f * _rig.Day);
         }
         _torchesLit.Clear();
     }

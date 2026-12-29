@@ -29,7 +29,7 @@ public partial class Train : Node3D
         var everywhere = new Aabb(new Vector3(-40000, -50, -40000), new Vector3(80000, 300, 80000));
         MultiMesh Herd(string name) { var figure = Figures.Load(Figures.Jointed, name, 1f); _moves = figure.Moves; var m = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, Mesh = figure.Mesh, CustomAabb = everywhere }; AddChild(new MultiMeshInstance3D { Multimesh = m, MaterialOverride = figure.Material, CustomAabb = everywhere }); return m; }
         _cows = Herd("cow"); _oxen = Herd("ox"); _horse = Herd("horse"); _yard = new Yard(this);
-        AddChild(_heap = new MeshInstance3D { MaterialOverride = new ShaderMaterial { Shader = GD.Load<Shader>("res://solid.gdshader") }, Visible = false });
+        AddChild(_heap = new MeshInstance3D { MaterialOverride = new ShaderMaterial { Shader = GD.Load<Shader>("res://solid.gdshader") }, ExtraCullMargin = Rise.Most, Visible = false });
     }
 
     public void Go(float delta, Vector3 feet, Vector3 moved, int led, bool cart, bool horse, bool horseCart, bool ridden, float facing, bool byHand = false)

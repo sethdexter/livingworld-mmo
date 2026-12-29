@@ -23,8 +23,8 @@ public partial class OnlineMain
     void StrikeAt(Vector2 mouse)
     {
         if (_rig.Shoulder) { Strike(Keys.Along(_rig.Cam, mouse, _me.Feet) ?? _me.Facing); return; }      // from behind the shoulder a blow goes where they look
-        Vector3 from = _rig.Cam.ProjectRayOrigin(mouse), way = _rig.Cam.ProjectRayNormal(mouse), feet = _me.Feet; if (way.Y > -0.001f) { Strike(_me.Facing); return; }
-        var hit = from + way * ((feet.Y + 1 - from.Y) / way.Y); float dx = hit.X - feet.X, dz = hit.Z - feet.Z; Strike(dx * dx + dz * dz < 0.04f ? _me.Facing : Mathf.Atan2(-dz, dx));
+        Vector3 from = _rig.Cam.ProjectRayOrigin(mouse), way = _rig.Cam.ProjectRayNormal(mouse), feet = _me.Feet; if (Rise.Hit(from, way, feet.Y + 1) is not { } hit) { Strike(_me.Facing); return; }
+        float dx = hit.X - feet.X, dz = hit.Z - feet.Z; Strike(dx * dx + dz * dz < 0.04f ? _me.Facing : Mathf.Atan2(-dz, dx));
     }
     void Strike(double toward)
     {

@@ -156,7 +156,7 @@ public sealed class KitBatch
     public KitBatch(Node parent, Mesh mesh, float within = 16)
     {
         _mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, Mesh = mesh };
-        parent.AddChild(new MultiMeshInstance3D { Multimesh = _mm, ExtraCullMargin = within });
+        parent.AddChild(new MultiMeshInstance3D { Multimesh = _mm, ExtraCullMargin = within + Rise.Most });
     }
 
     public void Clear() => _count = 0;
