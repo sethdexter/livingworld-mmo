@@ -145,7 +145,7 @@ public partial class Crowd : Node3D
     const double TrollStride = 1.7, PorterStride = 1.2, WalkTurns = 2.2, RunTurns = 2.8;
 
     /// <summary>Someone drawn from outside the hour's frame: a troll that has left its ranks to go for the player, or one the player brought down.</summary>
-    public readonly record struct Extra(int Id, Look Look, Job Job, Vector3 At, float Facing, Clip Clip, float Phase, Clip Other = Clip.Idle, float OtherPhase = 0, float Mixed = 0, Arm? Arms = null, int Worn = -1, float Size = 1, bool Hooded = false, int Armour = 0, int Limbs = 0, bool Lit = false);
+    public readonly record struct Extra(int Id, Look Look, Job Job, Vector3 At, float Facing, Clip Clip, float Phase, Clip Other = Clip.Idle, float OtherPhase = 0, float Mixed = 0, Arm? Arms = null, int Worn = -1, float Size = 1, bool Hooded = false, int Armour = 0, int Limbs = 0, bool Lit = false, int Bench = -1);       // Bench: the bench of a passenger wagon they ride on
     /// <summary>What armour makes of the colours of the plain figures far off: quilted linen, grey rings, bright plates. Index 0 is nobody's.</summary>
     public static readonly Color[] Clad = { new(1, 1, 1), new(0.42f, 0.35f, 0.22f), new(0.2f, 0.22f, 0.25f), new(0.46f, 0.48f, 0.53f) };
     /// <summary>The number of a dress by its name, for <see cref="Extra.Worn"/>, and those of somebody's whole cart.</summary>
@@ -229,14 +229,16 @@ public partial class Crowd : Node3D
     /// <summary>Forgets the wagons that have gone out of sight.</summary>
     void Unhaul() { ulong now = Engine.GetProcessFrames(); foreach (var (id, h) in _hauled) if (h.Wagon.Seen + 2 < now) { _hauled.Remove(id); _benched.Remove(id); } _yard.Upload(); }
     readonly HashSet<long> _benched = new();
-    /// <summary>A passenger's place in the nearest passenger wagon within a few steps, where they sit and not where their feet are, and the way the wagon points. Null when none is near.</summary>
-    public (Vector3 At, float Facing)? BenchBy(Vector3 near, int bench)
+    /// <summary>Passenger wagons that stand unhitched, as the view has laid them out.</summary>
+    public readonly List<Hauled> Stood = new();
+    /// <summary>A bench of the nearest passenger wagon, driven or standing, where whoever sits there has their feet, down on the drawn hills, and the way the wagon points. Null when none is near.</summary>
+    public (Vector3 At, float Facing)? BenchBy(Vector3 near, int bench, float within = 60)
     {
-        (Hauled Wagon, Drawing Beast)? best = null; foreach (long id in _benched) if (_hauled.TryGetValue(id, out var h) && h.Wagon.Body.Origin.DistanceTo(near) < 16 && (best == null || h.Wagon.Body.Origin.DistanceTo(near) < best.Value.Wagon.Body.Origin.DistanceTo(near))) best = h;
-        return best is { } on ? BenchOf(on.Wagon, bench) : null;
+        // One that has just been hitched is for a moment there twice: then it is the one that goes.
+        Hauled? on = null; float least = within; void Try(Hauled h, float less) { var to = h.Body.Origin - near; to.Y = 0; float far = to.Length() + less; if (far < least) { least = far; on = h; } }
+        foreach (long id in _benched) if (_hauled.TryGetValue(id, out var h)) Try(h.Wagon, 0); foreach (var h in Stood) Try(h, 3);
+        var seats = Vehicle.Named("coach_open").Benches; return on == null || seats.Length == 0 ? null : (on.OnGround * on.Body * (seats[Mathf.Clamp(bench, 0, seats.Length - 1)] - new Vector3(0, 0.45f, 0)), on.Facing);
     }
-    /// <summary>The same for one wagon, standing or driven.</summary>
-    public static (Vector3 At, float Facing)? BenchOf(Hauled on, int bench) { var seats = Vehicle.Named("coach_open").Benches; return seats.Length == 0 ? null : (on.OnGround * on.Body * (seats[Mathf.Clamp(bench, 0, seats.Length - 1)] - new Vector3(0, 0.45f, 0)), on.Facing); }
 
     static Basis Stand(float facing, float scale)
     {
@@ -507,16 +509,20 @@ public partial class Crowd : Node3D
             Pick(dress, h, near, at.DistanceSquaredTo(eye)).Put(Stand(body.Facing, scale), at, TintOf(dress, h, near), Moving(Clip.Fall, 1, held));
         }
         if (extras != null)
-            foreach (var x in extras)
+        {
+            // The wagons first, so that whoever rides sits where theirs is drawn now and not where it was.
+            foreach (var x in extras) if (x.Worn >= Wagon) Haul(-1L - x.Id, x.Worn != Wagon, x.At, x.Facing, grow, dt, x.Worn == Coach);
+            foreach (var one in extras)
             {
+                if (one.Worn >= Wagon) continue; var x = one.Bench >= 0 && BenchBy(one.At, one.Bench) is { } on ? one with { At = on.At - Vector3.Up * Rise.At(on.At), Facing = on.Facing } : one;
                 uint h = Pal.Hash((uint)System.Math.Max(x.Id, 0));
-                if (x.Worn >= Wagon) { Haul(-1L - x.Id, x.Worn != Wagon, x.At, x.Facing, grow, dt, x.Worn == Coach); continue; }
                 var (dress, held) = Armed(x.Worn >= 0 ? (Dress)x.Worn : x.Arms is { } arm ? DressWith(arm, h) : DressOf(x.Look, x.Job, h, true), h); (dress, held, int armour) = Clothed(dress, held, x.Armour, h);
                 bool near = x.At.DistanceSquaredTo(eye) < within;
                 if (near) round++;
                 float scale = Drawn(dress, SizeOf(dress, h), near) * Grown(dress, grow) * x.Size;
                 Pick(dress, h, near, x.At.DistanceSquaredTo(eye), armour).Put(Stand(x.Facing, scale), x.At, armour > 0 && !near ? Clad[armour] : TintOf(dress, h, near), Moving(x.Clip, x.Phase, held, x.Other, x.OtherPhase, x.Mixed, x.Limbs, x.Lit), x.Hooded);
             }
+        }
         Unhaul(); foreach (var batch in _kinds) batch.Upload();
 
         // A crowd too big to draw round is drawn round only nearer by, and the reach comes back as it thins. The gap

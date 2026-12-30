@@ -67,6 +67,10 @@ public static class Folk
     /// oftener than villagers, a game could tell them apart by that.
     /// </summary>
     public static int Every(double metres) => metres <= 30 ? 1 : metres <= 80 ? 3 : 10;
+    /// <summary>How high whoever rides in a passenger wagon has their feet: the benches' height, less 0.45. The bench they are on is told in the centimetres above that.</summary>
+    internal const double RidesHigh = 1.0;
+    /// <summary>Which bench of a wagon somebody seen seated so high is on, or -1.</summary>
+    public static int BenchTold(float up) => (int)Math.Round((up - RidesHigh) * 100) is >= 0 and < 6 and var bench ? bench : -1;
     /// <summary>Whoever does nothing new is told of again after so many tenths, in case the last word was lost.</summary>
     internal const int Again = 30;
 

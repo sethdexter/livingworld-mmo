@@ -249,7 +249,11 @@ public sealed partial class Realm
         Rolls(c, f);
     }
     /// <summary>A day's stretch in a wagon: which one, the seat (0 drives), how far along its way it begins and ends, the hour it starts, and between which markets.</summary>
-    public readonly record struct Run(Coach C, int Seat, double From, double To, int Hour, int Left, int Toward, double Pace, int Day);      // Day: the day it is driven. The land reckons a day a little before anybody lives it.
+    public readonly record struct Run(Coach C, int Seat, double From, double To, int Hour, int Left, int Toward, double Pace, int Day)      // Day: the day it is driven. The land reckons a day a little before anybody lives it.
+    {
+        /// <summary>The hour it is where the day takes it.</summary>
+        public double In => Hour + (To - From) / Math.Max(1, Pace);
+    }
     readonly Dictionary<int, Run> _rode = new();
     /// <summary>The stretch somebody of the land drives or rides in a wagon today. Null if they do neither.</summary>
     public Run? RodeToday(int soul) => _rode.TryGetValue(soul, out var r) ? r : null;
@@ -285,6 +289,8 @@ public sealed partial class Realm
     public long SeatToday(Run run) => Seat(run.C, run.C.Metres);
     /// <summary>The seat somebody played has paid for and not yet used up.</summary>
     public Passage? SeatOf(Settler who) => _passages.Find(p => p.Who == who);
+    /// <summary>Which bench is theirs, from 0 at the front: those played fill from the back, each their own, and the land's people from the front.</summary>
+    public int BenchOf(Passage seat) => 5 - _passages.Where(p => p.Coach == seat.Coach && p.Leaves == seat.Leaves).TakeWhile(p => p != seat).Count() % 6;
     static void Takes(Coach c, Family f, long coins) { f.Coins += coins; f.Took += coins; c.TookToday += coins; c.Fares += coins; }
 
     /// <summary>A day on the road, until they are there or it is dark.</summary>
@@ -298,7 +304,8 @@ public sealed partial class Realm
         Busy(driver); Learn(driver, Job.Coachman); foreach (int i in c.Aboard) Busy(Souls[i]);
         Robbed(c, f); Tread.Walk(c.Path!, 0.12f * (float)(did / Math.Max(1, c.Metres)));
         if (c.Gone < c.Metres) { var at = TownPlan.Along(c.Path!, c.Gone); if (c.Owner == null) Benighted(f, at); foreach (int i in c.Aboard) if (Souls[i].Alive && Benighted(Families[Souls[i].Family], at) && Abroad(i) is { } rider) rider.BedDay = Day; driver.At = at; return; }
-        int from = c.At; Wade(c.Path!); WordWith(Families[driver.Family], c.Driver, from, c.To); c.At = c.To; c.To = -1; c.Came = Day; driver.At = c.Stand; Unloaded(c, f, from);
+        int from = c.At; Wade(c.Path!); WordWith(Families[driver.Family], c.Driver, from, c.To); c.At = c.To; c.To = -1; c.Came = Day; driver.At = c.Stand; if (c.Path!.Count > 1) c.Facing = Math.Atan2(c.Path[^1].Y - c.Path[^2].Y, c.Path[^1].X - c.Path[^2].X);      // it stands as it came in
+        Unloaded(c, f, from);
         foreach (var w in _wayfarers.ToArray()) if (w.Coach == c.Id) { w.Coach = -1; Arrives(w); }
     }
     void Busy(Soul p) { p.Taken = Day; p.Doing = Doing.Travel; p.Acting = p.Calling == Job.Coachman ? Job.Coachman : Job.None; p.AtHome = false; p.For = -1; }
