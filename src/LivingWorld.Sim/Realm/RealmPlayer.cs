@@ -20,15 +20,15 @@ public sealed partial class Settler
 /// <summary>One thing a family would sell to a settler, or buy from one, today: how many and for how much each.</summary>
 public readonly record struct Bargain(Ware What, bool Sells, int Count, int Price);
 
-/// <summary>Bring: goods to where they are wanted. Build: a day's work on something going up. Letter: to kin in another place. Tend: somebody sick. Clear: a road trolls are watching.</summary>
-public enum TaskKind { Bring, Build, Letter, Tend, Clear }
+/// <summary>Bring: goods to where they are wanted. Build: a day's work on something going up. Letter: to kin in another place. Tend: somebody sick. Clear: a road trolls are watching. Field and Craft: a day beside a household on its land or at its bench, a spell at a time.</summary>
+public enum TaskKind { Bring, Build, Letter, Tend, Clear, Field, Craft }
 /// <summary>Work somebody needs done, and what they will pay for all of it. <paramref name="Client"/> is a family, or -1 for the place itself.</summary>
 public sealed record RealmJob(TaskKind Kind, Profession Profession, int Place, int Client, Ware What, int Count, long Pay, Point At, int Target, int Days, string Text);
 
 /// <summary>A job somebody has taken on. The pay is set aside until it is done or given up.</summary>
 public sealed class Undertaking
 {
-    public required RealmJob Job { get; init; } public required Settler Who { get; init; } public required int Due { get; init; }
+    public required RealmJob Job { get; set; } public required Settler Who { get; init; } public required int Due { get; init; }
     public long Held { get; internal set; } public int Did { get; internal set; } public JobState State { get; internal set; } internal int WorkedDay = -1;
     /// <summary>The pieces of a house still to put up for today's building to count, once it is begun.</summary>
     public int Quota { get; internal set; } internal int QuotaDay = -1;
@@ -172,6 +172,10 @@ public sealed partial class Realm
             if (f.Home is { Complete: false, Planks: > 0 } half) { int days = Math.Clamp(half.Planks / 8, 1, 4); Add(new(TaskKind.Build, Profession.Infrastructure, s.Id, f.Id, Ware.Building, days, (long)(days * m.Price[(int)Ware.Building] * 0.9), half.Pitch.Door, -1, 6, $"{days} {(days == 1 ? "day" : "days")} of building on the house {name} are putting up."), f.Coins); }
             int cold = (int)((Season >= 2 ? 8 : 4) - f.Stock[(int)Ware.Log]); if (cold >= 3) Add(new(TaskKind.Bring, Profession.Resources, s.Id, f.Id, Ware.Log, cold, Fetched(Ware.Log, cold, 1 + f.Cold), door, -1, 5, $"{cold} logs for the hearth of {name}{(Season == 3 ? ", who are cold" : "")}."), f.Coins);
             double eats = Eats(f); if (Larder(f) < eats * 1.5) { int n = (int)Math.Ceiling(eats * 4 / Callings.Feeds[(int)Ware.Grain]); Add(new(TaskKind.Bring, Profession.Food, s.Id, f.Id, Ware.Grain, n, Fetched(Ware.Grain, n, 1 + f.Hunger + 0.5 * f.Short), door, -1, 3, $"{n} grain for {name}, whose larder is bare."), f.Coins); }
+            DayWork(f, s, ask, door, name, j => Add(j, f.Coins));
+            // The thing they have gone without the longest of what nobody here has to sell.
+            int none = -1; for (int w = 0; w < (int)Ware.Building; w++) if (!Callings.Service((Ware)w) && m.OnSale[w] < 1 && f.Due[w] - f.Stock[w] is >= 1 and var due && (none < 0 || due > f.Due[none] - f.Stock[none])) none = w;
+            if (none >= 0) { var w = (Ware)none; int n = (int)Math.Min(3, f.Due[none] - f.Stock[none]); Add(new(TaskKind.Bring, Profession.Transportation, s.Id, f.Id, w, n, Fetched(w, n, 1), door, -1, 8, $"{Counted(n, w)} for {name}, who have gone without. There {(n == 1 ? "is" : "are")} none to be had here."), f.Coins); }
             foreach (int k in f.Members)
             {
                 var p = Souls[k];
@@ -185,7 +189,7 @@ public sealed partial class Realm
         foreach (var clan in Clans) if (clan.Lurk is { } lair && Places[Nearest(lair.At).Market.Seat] == s) Add(new(TaskKind.Clear, Profession.Infrastructure, s.Id, -1, Ware.Tool, lair.Members.Count, (long)Math.Min(s.Treasury, Bounty(s, lair)), lair.At, clan.Id, 12, $"{lair.Members.Count} {They(clan)} hold the road {Map.Distance(lair.At, s.Centre) / 1000:0.0} km out. Drive them off."), s.Treasury);
         return all;
 
-        void Add(RealmJob j, long purse) { if (j.Pay > 0 && purse >= j.Pay + 100 && !_tasks.Exists(t => t.State == JobState.Open && t.Job.Kind == j.Kind && t.Job.Place == j.Place && t.Job.Client == j.Client && t.Job.Target == j.Target && t.Job.What == j.What)) all.Add(j); }
+        void Add(RealmJob j, long purse) { if (j.Pay > 0 && purse >= j.Pay + 100 && !(j.Kind == TaskKind.Bring && all.Exists(o => o.Kind == j.Kind && o.Client == j.Client && o.Target == j.Target && o.What == j.What)) && !_tasks.Exists(t => t.State == JobState.Open && t.Job.Kind == j.Kind && t.Job.Place == j.Place && t.Job.Client == j.Client && t.Job.Target == j.Target && t.Job.What == j.What)) all.Add(j); }
     }
     public static string Named(Ware w) => w switch { Ware.Log => "logs", Ware.Plank => "planks", Ware.Stone => "stones", Ware.Beast => "beasts", Ware.Hide => "hides", Ware.Pot => "pots", Ware.Tool => "tools", Ware.Herb => "bundles of herbs", Ware.Candle => "candles", _ => w.ToString().ToLowerInvariant() };
     /// <summary>So many of a ware, in words: one log, two logs.</summary>
@@ -209,7 +213,7 @@ public sealed partial class Realm
     /// <summary>Does what can be done for a job where the settler stands: hands over goods, puts in a day's work, delivers, tends. Trolls count as driven off once <see cref="Slay"/> or fear has emptied the place.</summary>
     public JobStep Work(Undertaking t, Point at)
     {
-        var j = t.Job; var who = t.Who; if (t.State != JobState.Open) return No("That job is over."); if (j.Kind != TaskKind.Clear && Map.Distance(at, j.At) > HireBoard.Near) return No("Not here.");
+        var j = t.Job; var who = t.Who; if (t.State != JobState.Open) return No("That job is over."); if (j.Kind is TaskKind.Field or TaskKind.Craft) return WorkBeside(t, at); if (j.Kind != TaskKind.Clear && Map.Distance(at, j.At) > HireBoard.Near) return No("Not here.");
         var client = j.Client >= 0 ? Families[j.Client] : null; var w = j.Target >= 0 && j.Kind is TaskKind.Bring or TaskKind.Build ? Works.Find(x => x.Id == j.Target) : null;
         switch (j.Kind)
         {
@@ -234,9 +238,13 @@ public sealed partial class Realm
             case TaskKind.Clear: if (Clans[j.Target].Lurk != null) return No("They are still there."); t.Did = j.Count; Soothe(Places[j.Place], 0.1); break;
         }
         if (t.Did < j.Count) { who.Touch(); return new(true, false, 0, 0, false, j.Kind == TaskKind.Build ? $"{j.Count - t.Did} more to go." : $"{j.Count - t.Did} more {Named(j.What)}."); }
-        long paid = t.Held; t.Held = 0; who.Pay(paid); t.State = JobState.Done; who.Career.Done++; Know(who, j.Client);
-        bool own = who.Career.Practises(j.Profession, Day); int xp = own ? 12 + (int)Math.Min(60, paid / 25) : 0; bool up = own && who.Career.Gain(j.Profession, xp); who.Touch(); return new(true, true, paid, xp, up, $"Done. {paid} coins.");
+        return Finish(t);
         static JobStep No(string say) => new(false, false, 0, 0, false, say);
+    }
+    JobStep Finish(Undertaking t)
+    {
+        var j = t.Job; var who = t.Who; long paid = t.Held; t.Held = 0; who.Pay(paid); t.State = JobState.Done; who.Career.Done++; Know(who, j.Client);
+        bool own = who.Career.Practises(j.Profession, Day); int xp = own ? 12 + (int)Math.Min(60, paid / 25) : 0; bool up = own && who.Career.Gain(j.Profession, xp); who.Touch(); return new(true, true, paid, xp, up, $"Done. {paid} coins.");
     }
     /// <summary>The pieces a day's building on this job still asks today, each put up by hand. None where the work is not on a house with its timber by it: there a day is a day.</summary>
     public int PiecesToday(Undertaking t) => t is { State: JobState.Open, Job: { Kind: TaskKind.Build, Target: < 0, Client: >= 0 } } && t.WorkedDay != Day && Families[t.Job.Client].Home is { Complete: false } h ? t.QuotaDay == Day ? Math.Min(t.Quota, h.Marked(Day).Count) : h.Marked(Day).Count : 0;

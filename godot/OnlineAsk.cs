@@ -40,6 +40,14 @@ public partial class OnlineMain
         return false;
     }
 
+    /// <summary>For pictures, on a server with --daywork: a day in the field of a household that asked for help, a spell at a time, until it is paid.</summary>
+    async Task DayWorking(Func<double, Task> wait, Func<string, Task> snap)
+    {
+        async Task Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await wait(0.05); }
+        await Till(() => _visit.Stands.Prompt.StartsWith("F  "), 20); string ask = _visit.Stands.Prompt, purse = _visit.Stands.Purse; await snap("1-their-field"); _visit.Do("use"); await Till(() => _visit.Stands.Doing != Busy.None, 5); await wait(1); var doing = _visit.Stands.Doing; await snap("2-at-work");
+        await Till(() => _told.Any(t => t.Contains("coins")), 90); await wait(1); await snap("3-paid"); GD.Print($"daywork: asked '{ask}', doing {doing}, purse '{purse}' then '{_visit.Stands.Purse}', told '{string.Join(" / ", _told)}'");
+    }
+
     /// <summary>
     /// For trying it without hands: by a well, where there is nothing to ask; beside somebody, who says what their neighbours want and shows the way to
     /// one of them; and at that door, where it is agreed. The server that is run for it puts the player there; what is done is done with the keys and buttons anybody has.
