@@ -48,7 +48,7 @@ public sealed partial class Host
             Realm.GrowUp(who); if (_o.Acclaimed)
             {
                 // Guarded: newcomers are tried until one leads a place that can pay somebody who stands still by them.
-                Realm.Acclaim(who); bool Hires(Soul p) => Realm.GuardPay(who, p.Id) is { } wage && Realm.LedBy(who)!.Treasury >= wage * Realm.GuardDays && _frames.Where(p.Id, _part, _now) is { } near && _frames.Where(p.Id, 0.3, _now) is { } then && Map.Distance(near.At, then.At) < 0.3;
+                Realm.Acclaim(who); bool Hires(Soul p) => Realm.CanName(who, p.Id) && Realm.GuardPay(who, p.Id) is { } wage && Realm.LedBy(who)!.Treasury >= wage * Realm.GuardDays && _frames.Where(p.Id, _part, _now) is { } near && _frames.Where(p.Id, 0.3, _now) is { } then && Map.Distance(near.At, then.At) < 0.3;
                 if (_o.Guarded) for (int i = 0; i < 40 && !Realm.Souls.Exists(Hires) && Realm.SettleAsChild() is { } next; i++) { who = next; Realm.GrowUp(who); Realm.Acclaim(who); }
                 foreach (var p in Realm.Souls) if ((_o.Guarded ? Hires(p) : Realm.CanAskToFollow(who, p.Id)) && _frames.Where(p.Id, _part, _now) is { } stands && (_o.Guarded || !stands.Indoors) && !_now.Counters.Any(c => Map.Distance(c.At, stands.At) < 5)) { at = _o.Guarded ? new(stands.At.X + 0.7, stands.At.Y) : Clear(stands.At); if (_o.Guarded) _log($"rule: {p.Name} could guard {Realm.LedBy(who)!.Name}"); break; }
                 if (_o.Helps && Realm.LedBy(who) is { } led) at = led.AtChest;
