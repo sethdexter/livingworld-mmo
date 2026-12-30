@@ -36,7 +36,7 @@ public sealed partial class Realm
     long TakesFrom(Settlement s, Soul who, long coins, List<int> saw, int hour)
     {
         coins = Math.Clamp(coins, 0, Math.Max(0, s.Treasury)); if (coins == 0) return 0; double harm = 0.05 + 0.4 * coins / s.Treasury; s.Treasury -= coins;
-        saw.Remove(who.Family); var t = new Taking { Day = Day, Who = who.Id, Coins = coins, Harm = harm }; s.Takings.RemoveAll(x => Day - x.Day > NewsStale); s.Takings.Add(t); if (saw.Count == 0) return coins;
+        saw.Remove(who.Family); var t = new Taking { Day = Day, Who = who.Id, Coins = coins, Harm = harm }; s.Takings.RemoveAll(x => Day - x.Day > NewsStale && (s.HeldFrom < 0 || x.Day < s.HeldFrom)); s.Takings.Add(t); if (saw.Count == 0) return coins;
         t.Told = new WorldEvent(Day, hour, "took", $"{who.Name} took {coins:N0}{(s.Market.InCoin ? "" : " worth of goods")} from the chest of {s.Name}."); Events.Add(t.Told); foreach (int f in saw) NewsTo(Families[f], t.Told); return coins;
     }
     /// <summary>A household hears that whoever leads helped themselves, and thinks the less of them.</summary>

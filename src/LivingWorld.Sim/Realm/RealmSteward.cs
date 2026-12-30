@@ -12,6 +12,8 @@ public sealed partial class Settlement
     public int Steward { get => _steward - 1; internal set => _steward = value + 1; }
     /// <summary>The day the leader was found to be away, or -1 while they are there, and what the chest held then.</summary>
     internal int HeldFrom { get => _heldFrom - 1; set => _heldFrom = value + 1; } internal long HeldChest;
+    /// <summary>How many of those days nobody faithful kept it.</summary>
+    internal int Unkept;
 }
 
 public sealed partial class Realm
@@ -28,7 +30,7 @@ public sealed partial class Realm
     /// <summary>The steward would rather lead the place themselves.</summary>
     bool Turns(Settlement s) => s.HeldFrom >= 0 && Day - s.HeldFrom >= StewardWaits && Keeping(s) is >= 0 and var k && !IsPlayed(k) && Souls[k] is var p && 0.5 * (p.Nature.Restless + 0.5 * Own(p.Seed, 0, 401) - 0.5 * p.Nature.Steady) - FeelingAbout(p, s.Leader) > 0.35;
     /// <summary>What it costs a leader in the eyes of the households that they are not there: nothing while somebody faithful keeps the place.</summary>
-    double Missed(Settlement s) => s.HeldFrom < 0 || !IsPlayed(s.Leader) || Keeping(s) >= 0 && !Turns(s) ? 0 : DriftADay * Math.Max(0, Day - s.HeldFrom - StewardWaits);
+    double Missed(Settlement s) => s.HeldFrom < 0 || !IsPlayed(s.Leader) || Keeping(s) >= 0 && !Turns(s) ? 0 : DriftADay * Math.Max(0, s.Unkept - StewardWaits);
 
     void StewardDay(Settlement s)
     {
@@ -37,7 +39,8 @@ public sealed partial class Realm
         // A villager who leads leaves the place to whoever they think most of.
         if (s.Steward < 0 && !IsPlayed(s.Leader) && (Day + s.Id) % 30 == 14 && Able(s).Where(p => p.Id != s.Leader && !p.Played && !IsPlayed(p.Id) && CanLead(s, p) && Agrees(p, s.Leader)).OrderByDescending(p => FeelingAbout(Souls[s.Leader], p.Id)).FirstOrDefault() is { } best) s.Steward = best.Id;
         if (!NotThere(s.Leader)) { s.HeldFrom = -1; return; }
-        if (s.HeldFrom < 0) { s.HeldFrom = Day; s.HeldChest = s.Treasury; if (Keeping(s) >= 0 && IsPlayed(s.Leader)) Tell("rule", $"{Souls[s.Steward].Name} keeps {s.Name} for {Souls[s.Leader].Name}, who is away."); }
+        if (s.HeldFrom < 0) { s.HeldFrom = Day; s.HeldChest = s.Treasury; s.Unkept = 0; if (Keeping(s) >= 0 && IsPlayed(s.Leader)) Tell("rule", $"{Souls[s.Steward].Name} keeps {s.Name} for {Souls[s.Leader].Name}, who is away."); }
+        if (Keeping(s) < 0 || Turns(s)) s.Unkept++;
         // They ask for more when the chest would not pay the guards for another week.
         if (Keeping(s) is >= 0 and var k && !IsPlayed(k) && Day % 7 == (MarketDay(s.Market) + 2) % 7 && s.HouseTax < TaxFelt && s.Treasury < GuardDays * GuardsOf(s).Sum(p => p.Pay))
         { s.HouseTax = Math.Round(Math.Min(TaxFelt, s.HouseTax + 0.02), 2); Tell("rule", $"{Souls[k].Name}, who keeps {s.Name}, asks {InAHundred(s.HouseTax)} of each household, to pay its guards."); }
@@ -60,7 +63,7 @@ public sealed partial class Realm
     /// <summary>The place somebody was named steward of, whether or not its leader is there just now.</summary>
     public Settlement? StewardOf(int soul) => soul < 0 ? null : Places.Find(s => s.Leader >= 0 && s.Steward == soul);
     /// <summary>Whether they lead the place this person lives in and could name them its steward.</summary>
-    public bool CanName(Settler who, int soul) => Leads(who) is { } s && soul >= 0 && soul != who.Soul && s.Steward != soul && CanLead(s, Souls[soul]);
+    public bool CanName(Settler who, int soul) => Leads(who) is { } s && soul >= 0 && soul < Souls.Count && soul != who.Soul && s.Steward != soul && CanLead(s, Souls[soul]);
     public string NameSteward(Settler who, int soul)
     {
         if (!CanName(who, soul)) return "They cannot keep it for you."; var s = Leads(who)!; var p = Souls[soul];

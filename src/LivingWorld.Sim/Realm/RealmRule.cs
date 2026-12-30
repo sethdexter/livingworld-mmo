@@ -61,7 +61,7 @@ public sealed partial class Realm
         if (s.Leader >= 0 && !CanLead(s, Souls[s.Leader])) { s.Follows.Clear(); Leads(s); }
         if ((Day + s.Id) % 10 == 3) { Follow(s); Leads(s); LeavesOverTax(s); Leads(s); }
         StewardDay(s);
-        if (s.Leader >= 0 && (Day + s.Id) % 30 == 13 && !IsPlayed(s.Leader)) SetsTax(s);
+        if (s.Leader >= 0 && (Day + s.Id) % 30 == 13 && !IsPlayed(s.Leader) && !NotThere(s.Leader)) SetsTax(s);
         if (Day % 7 == (MarketDay(s.Market) + 3) % 7) CollectsTax(s);
         if (s.Leader >= 0 && s.HouseTax > 0) SetsDownAChest(s); HelpsThemselves(s);
     }

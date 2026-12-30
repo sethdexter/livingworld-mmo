@@ -30,6 +30,8 @@ public sealed class HostOptions
     public bool Kin;
     /// <summary>For trying things out and for pictures: somebody new comes as a grown stranger with a bow, arrows, mail, cloth and a dose, by the post of a guard who watches a road if there is one.</summary>
     public bool Outfit;
+    /// <summary>For the pictures: newcomers have a horse, and stand by a herder on theirs.</summary>
+    public bool Horses;
     /// <summary>For the same: the first who comes is a grown stranger with finished workshops in a village and stuff for a piece at each, and the others stand by.</summary>
     public bool Benches;
     /// <summary>For pictures: the first village has a mint open, and whoever comes has a forge beside it and silver.</summary>
@@ -54,7 +56,7 @@ public sealed class HostOptions
     public bool Guarded;
     /// <summary>For pictures: the land has somebody who leads a village and is away, and whoever comes new stands by its chest while the steward looks to it.</summary>
     public bool Steward;
-    /// <summary>Whether death is for good. Off: what would have been a death is counted and they come round.</summary>
+    /// <summary>Whether death is for good: on in every land that is played, off in the tests. Off: what would have been a death is counted and they come round.</summary>
     public bool DeathIsFinal;
 }
 
@@ -69,7 +71,7 @@ public sealed partial class Host : IDisposable
     /// <summary>A player who is here now.</summary>
     sealed class Guest
     {
-        public required NetPeer Peer; public required int Id; public required Sealed Line; public bool Rode;
+        public required NetPeer Peer; /* How others last saw them, for the body they leave. */ public (Figure Figure, ushort Seed) Worn; public required int Id; public required Sealed Line; public bool Rode;
         /// <summary>Their line is gone, and there is nobody left to tell anything.</summary>
         public bool Gone;
         /// <summary>The open doors of the land's own buildings they were last told of.</summary>
@@ -133,7 +135,9 @@ public sealed partial class Host : IDisposable
             }
             if (_o.Roughs) for (int d = 0; d < 60 && (d == 0 || RoughTonight() == null); d++) for (int h = 0; h < 24; h++) _frames.Next();
             if (_o.Mint) Realm.OutfitMint();
-            _now = _frames.Next(); if (_o.Rules) for (int h = 0; h < 60 * 24 && !(_now.Hour == 9 && Realm.Places.Any(LedInSight)); h++) _now = _frames.Next();
+            if (_o.Horses) Realm.OutfitHorse();
+            _now = _frames.Next(); if (_o.Horses) for (int h = 0; h < 72 && !(_now.Hour is > 8 and < 14 && _now.Walkers.Any(w => w is { Rides: true, Works: true })); h++) _now = _frames.Next();
+            if (_o.Rules) for (int h = 0; h < 60 * 24 && !(_now.Hour == 9 && Realm.Places.Any(LedInSight)); h++) _now = _frames.Next();
             if (_o.Acclaimed) while (_now.Hour != 10) _now = _frames.Next();
             if (_o.Steward) LeavesASteward();
             if (_o.Helps && !_o.Acclaimed) for (int h = 0; h < 960 * 24 && !Realm.Places.Any(AtIt); h++) _now = _frames.Next();

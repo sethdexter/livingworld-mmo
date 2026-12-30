@@ -29,7 +29,7 @@ sealed partial class Dealings
         new(Faint("What you take is theft to whoever sees it, unless they began the fight.")),
         new("You can bind them with a length of cloth. It holds them a few minutes after they come round, and no longer.", new Knob($"tie:{id}", "Bind them", Me.Has(Ware.Cloth) > 0)),
         new("You can end it here.", new Knob($"finish:{id}", "Give the finishing blow", true)),
-        new(Faint("That is a killing, and is answered for as one if anybody sees. Death is not for good yet: they come round, and it is counted."))
+        new(Faint("That is a killing, and is answered for as one if anybody sees. It takes a few breaths, standing still over them."))
     });
     void StripDown(int id, bool purse)
     {

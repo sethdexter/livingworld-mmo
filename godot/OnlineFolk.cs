@@ -66,7 +66,8 @@ public partial class OnlineMain
         float Done(Clip c) => (float)Math.Clamp((b.Is.Through + since) / moves.Length(c), 0, 1); float Step(float stride) => (b.Phase = (b.Phase + went / stride) % 1);
         switch (b.Is.Does)
         {
-            case Does.Walk or Does.Run or Does.Climb when b.Is.Along.Riding: clip = Clip.Idle; phase = Loop(clip); break;
+            // In the saddle: with the horse's own steps, and hardly moving while it stands.
+            case Does.Stand or Does.Walk or Does.Run or Does.Climb or Does.Creep or Does.Sneak when b.Is.Along.Riding: clip = went > (b.Clip == Clip.RideTrot ? 4.4f : 5f) * delta ? Clip.RideTrot : Clip.Ride; phase = went > 0.2f * delta ? Step(clip == Clip.RideTrot ? Train.HorseTrots : Train.HorseStride) : b.Phase = (b.Phase + delta / 7) % 1; break;
             case Does.Walk or Does.Run when b.Is.Along.ByHand: clip = Clip.Push; phase = Step(Crowd.WalkStride * 0.7f); break;      // a cart by the shafts: short steps, leaning into it
             case Does.Walk when Crowd.Carries(worn, b.Is.Seed): clip = Clip.Carry; phase = Step(1.2f); break;
             case Does.Walk when b.Is.Limps && !troll: clip = Clip.Limp; phase = Step(Crowd.WalkStride * 0.8f); break;
@@ -95,7 +96,7 @@ public partial class OnlineMain
             default: (clip, phase) = WorkAt(b.Is.Does, _time + own * 7); break;
         }
         if (b.Is.Does is Does.Walk or Does.Run or Does.Creep or Does.Sneak && !b.Is.Along.Riding && worn < Crowd.Wagon) _land.Treads.Goes(ref b.Trail, b.Shown, _me.Feet, b.Is.Does == Does.Run ? Crowd.RunStride / 2 : b.Is.Does is Does.Creep or Does.Sneak ? 0.45f : Crowd.WalkStride / 2, troll ? b.Is.Size * 1.5f : 1); else b.Trail.Begun = false;
-        if (b.Is.Shows != Palm.Nothing && b.Is.Does < Does.Strike && b.Is.Does != Does.Sleep) (clip, phase) = (Clip.Serve, 0.5f);
+        if (b.Is.Shows != Palm.Nothing && !b.Is.Along.Riding && b.Is.Does < Does.Strike && b.Is.Does != Does.Sleep) (clip, phase) = (Clip.Serve, 0.5f);
         var bow = b.Is.Arm; float drawn = bow is Arm.Bow or Arm.Longbow ? Draws(b.Is.Id, b.Shown, b.Facing, b.Is.Does == Does.Strike, b.Is.Does == Does.Strike ? phase : 0, (float)Combat.Of(bow).Reach) : 0;
         var has = troll || worn >= Crowd.Wagon ? null : Things.Of(b.Is.Hold, bow, b.Is.Slung, b.Is.Shows, b.Is.Does, drawn, b.Is.Lit);
         if (clip != b.Clip) { b.Before = b.Clip; b.BeforePhase = b.LastPhase; b.Since = b.Fresh ? -9 : _time; b.Clip = clip; } b.LastPhase = phase; b.Fresh = false;

@@ -141,6 +141,12 @@ public sealed partial class Realm
     public const double CurfewAbove = 0.7; public static bool AfterDark(double hour) => hour >= 22 || hour < 5;
     /// <summary>Whether that guard would send them indoors just now: a very frightened place, at night, somebody not of it, not already dealt with tonight.</summary>
     /// <summary>For trying things out and for pictures, and given by a host only when it is started with --outfit: a bow and a long bow, arrows, mail, cloth for paper and a dose of poison.</summary>
+    /// <summary>For the pictures only: a fed horse for a newcomer, or, with nobody named, for a few households with a herder and none.</summary>
+    public void OutfitHorse(Settler? who = null)
+    {
+        if (who != null) { who.HasHorse = true; who.HorseFed = 1; who.HorseDry = 0; who.HorseDrank = true; who.Touch(); return; }
+        foreach (var f in Families.Where(f => f.Horses == 0 && f.Members.Exists(i => Souls[i] is { Alive: true } p && (p.Calling == Job.Herder || p.Acting == Job.Herder))).Take(6)) { f.Horses++; f.Fed = 1; }
+    }
     public void Outfit(Settler who) { who.Take(Ware.Log, 3); who.Gain(Arm.Bow); who.Gain(Arm.Dagger); who.Gain(Arm.Longbow); who.Arrows += 24; PutOn(who, Armour.Mail, 0); who.Take(Ware.Cloth, 3); who.Doses++; who.Touch(); }
 
     /// <summary>Whether this guard keeps the night watch these days and sleeps by day: two in five do, by turns of six days.</summary>
