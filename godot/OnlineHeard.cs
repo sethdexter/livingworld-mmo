@@ -27,8 +27,8 @@ public partial class OnlineMain
             bool known = _heard.TryGetValue(id, out var h); float went = known ? b.Shown.DistanceTo(h.At) : 0; h.Gone += went < 3 ? went : 0; bool fresh = known && h.Does != b.Is.Does; var along = b.Is.Along;
             if (h.Gone > (along.Horse || along.ByHorse ? 1.5f : b.Is.Troll ? 2 : 1.05f))
             {
-                h.Gone = 0; if (along.Horse || along.ByHorse) _sounds.Play(Noise.Hoof, 0.7f, far); else if (b.Is.Troll) _sounds.Play(Noise.Step, 1, far, 0.5f); else if (far < 15) _sounds.Play(Noise.Step, 0.3f, far * 2);
-                if ((along.Cart || b.Is.Figure is Looks.Wagon or Looks.HorseWagon) && GD.Randf() < 0.3f) _sounds.Play(Noise.Axle, 0.5f, far);
+                h.Gone = 0; if (along.Horse || along.ByHorse) _sounds.Play(Noise.Hoof, 0.7f, far); else if (b.Is.Troll) _sounds.Play(Noise.Step, 1, far, 0.5f); else if (far < 15 && b.Is.Does != Does.Sneak) _sounds.Play(Noise.Step, 0.3f, far * 2);
+                if ((along.Cart || b.Is.Figure is Looks.Wagon or Looks.HorseWagon or Looks.Coach) && GD.Randf() < 0.3f) _sounds.Play(Noise.Axle, 0.5f, far);
             }
             if (known && b.Is.Does < Does.Fray) Stroke(b.Is.Does, b.Clip, h.Phase, b.LastPhase, far, b.Is.Figure == Looks.Smith);
             // The player's own blows are heard already, by what the server says came of them.

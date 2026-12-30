@@ -74,7 +74,7 @@ public class SharedLand
         Assert.True(Until(host, both, () => Met(host, a, b), 40));
         // They may have arrived out of earshot of each other, so one walks up to the other.
         var from = a.At; var to = b.At; double all = Map.Distance(from, to); string? heard = null; b.Said += (who, text) => heard = $"{who}:{text}"; var t = System.Diagnostics.Stopwatch.StartNew();
-        Assert.True(Until(host, both, () => { a.Stand(Map.Between(from, to, Math.Min(1, t.Elapsed.TotalSeconds * 5 / Math.Max(all, 0.1))), 0, 1, Gait.Run); return Mate(host, b, a) is { } m && Map.Distance(new(m.X, m.Y), to) < 0.03; }));
+        Assert.True(Until(host, both, () => { a.Stand(Map.Between(from, to, Math.Min(1, t.Elapsed.TotalSeconds * 4 / Math.Max(all, 0.1))), 0, 1, Gait.Run); return Mate(host, b, a) is { } m && Map.Distance(new(m.X, m.Y), to) < 0.03; }));
         int number = Mate(host, b, a)!.Value.Id; a.Say("Well met."); Assert.True(Until(host, both, () => heard != null)); Assert.Equal($"{number}:Well met.", heard);
         a.Dispose(); Assert.True(Until(host, new[] { b }, () => !b.About.ContainsKey(number)));
     }

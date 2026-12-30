@@ -150,7 +150,7 @@ public partial class Crowd : Node3D
     public static readonly Color[] Clad = { new(1, 1, 1), new(0.42f, 0.35f, 0.22f), new(0.2f, 0.22f, 0.25f), new(0.46f, 0.48f, 0.53f) };
     /// <summary>The number of a dress by its name, for <see cref="Extra.Worn"/>, and those of somebody's whole cart.</summary>
     public static int WornOf(string dress) => (int)System.Enum.Parse<Dress>(dress);
-    public const int Wagon = 100, HorseWagon = 101;
+    public const int Wagon = 100, HorseWagon = 101, Coach = 102;
     /// <summary>Whether somebody dressed so has a load on the back, and so walks as one who carries.</summary>
     public static bool Carries(int worn, int id) => worn < Wagon && HeldBy((Dress)worn, Pal.Hash((uint)System.Math.Max(id, 0))) != 0;
 
@@ -217,9 +217,9 @@ public partial class Crowd : Node3D
     // ---- bodies ----
 
     /// <summary>A covered wagon on the road: the ox or the horse where the wagon is said to be, the wagon behind it, and the carter on the bench.</summary>
-    void Haul(long id, bool horse, Vector3 at, float facing, float grow, float delta)
+    void Haul(long id, bool horse, Vector3 at, float facing, float grow, float delta, bool benches = false)
     {
-        if (!_hauled.TryGetValue(id, out var h)) { _hauled[id] = h = (new Hauled(), new Drawing()); h.Beast.Way.Set(at, facing, 0); } var wagon = Vehicle.Named("wagon"); var was = h.Beast.Way.At; bool leaps = was.DistanceTo(at) > 12;
+        if (!_hauled.TryGetValue(id, out var h)) { _hauled[id] = h = (new Hauled(), new Drawing()); h.Beast.Way.Set(at, facing, 0); } var wagon = Vehicle.Named(benches ? "coach_open" : "wagon"); if (benches) _benched.Add(id); var was = h.Beast.Way.At; bool leaps = was.DistanceTo(at) > 12;
         h.Beast.Way.Facing = leaps ? facing : Mathf.LerpAngle(h.Beast.Way.Facing, facing, 1 - Mathf.Exp(-7 * delta)); h.Beast.Way.At = at; facing = h.Beast.Way.Facing; float went = leaps ? 0 : (at - was).Dot(Trailing.Way(facing));
         h.Wagon.Seen = Engine.GetProcessFrames(); h.Wagon.Go(wagon, at, facing, wagon.Pull); var kind = horse ? _horses : _oxen; uint coat = Pal.Hash((uint)id);
         kind.Put(Stand(facing, grow), at, Colors.White * (0.82f + 0.18f * Pal.Unit(coat)), h.Beast.Step(delta, went, _beastMoves, horse ? 1.7f : 1.35f, true));
@@ -227,7 +227,16 @@ public partial class Crowd : Node3D
         var seat = h.Wagon.Body * (wagon.Driver - new Vector3(0, 0.45f, 0)); _carters.Put(Stand(h.Wagon.Facing, grow), at + (seat - at) * grow, TintOf(Dress.Merchant, coat, true), Moving(Clip.Drive, (float)((Time.GetTicksMsec() / 3000.0 + Pal.Unit(coat)) % 1)));
     }
     /// <summary>Forgets the wagons that have gone out of sight.</summary>
-    void Unhaul() { ulong now = Engine.GetProcessFrames(); foreach (var (id, h) in _hauled) if (h.Wagon.Seen + 2 < now) _hauled.Remove(id); _yard.Upload(); }
+    void Unhaul() { ulong now = Engine.GetProcessFrames(); foreach (var (id, h) in _hauled) if (h.Wagon.Seen + 2 < now) { _hauled.Remove(id); _benched.Remove(id); } _yard.Upload(); }
+    readonly HashSet<long> _benched = new();
+    /// <summary>A passenger's place in the nearest passenger wagon within a few steps, where they sit and not where their feet are, and the way the wagon points. Null when none is near.</summary>
+    public (Vector3 At, float Facing)? BenchBy(Vector3 near, int bench)
+    {
+        (Hauled Wagon, Drawing Beast)? best = null; foreach (long id in _benched) if (_hauled.TryGetValue(id, out var h) && h.Wagon.Body.Origin.DistanceTo(near) < 16 && (best == null || h.Wagon.Body.Origin.DistanceTo(near) < best.Value.Wagon.Body.Origin.DistanceTo(near))) best = h;
+        return best is { } on ? BenchOf(on.Wagon, bench) : null;
+    }
+    /// <summary>The same for one wagon, standing or driven.</summary>
+    public static (Vector3 At, float Facing)? BenchOf(Hauled on, int bench) { var seats = Vehicle.Named("coach_open").Benches; return seats.Length == 0 ? null : (on.OnGround * on.Body * (seats[Mathf.Clamp(bench, 0, seats.Length - 1)] - new Vector3(0, 0.45f, 0)), on.Facing); }
 
     static Basis Stand(float facing, float scale)
     {
@@ -501,7 +510,7 @@ public partial class Crowd : Node3D
             foreach (var x in extras)
             {
                 uint h = Pal.Hash((uint)System.Math.Max(x.Id, 0));
-                if (x.Worn >= Wagon) { Haul(-1L - x.Id, x.Worn == HorseWagon, x.At, x.Facing, grow, dt); continue; }
+                if (x.Worn >= Wagon) { Haul(-1L - x.Id, x.Worn != Wagon, x.At, x.Facing, grow, dt, x.Worn == Coach); continue; }
                 var (dress, held) = Armed(x.Worn >= 0 ? (Dress)x.Worn : x.Arms is { } arm ? DressWith(arm, h) : DressOf(x.Look, x.Job, h, true), h); (dress, held, int armour) = Clothed(dress, held, x.Armour, h);
                 bool near = x.At.DistanceSquaredTo(eye) < within;
                 if (near) round++;

@@ -41,7 +41,7 @@ public static class SelfCheck
                 string? heard = null; b.Said += (_, text) => heard = text; var from = a.At; var to = b.At; double far = Math.Max(Map.Distance(from, to), 0.1), said = 0; var walk = Stopwatch.StartNew();
                 Step("one walks up to the other and is heard", Until(() =>
                 {
-                    double t = walk.Elapsed.TotalSeconds, part = Math.Min(1, t * 5 / far); a.Stand(Map.Between(from, to, part), 0, 1, part < 1 ? Gait.Run : Gait.Stand); if (part >= 1 && t > said + 1) { said = t; a.Say("Well met."); }
+                    double t = walk.Elapsed.TotalSeconds, part = Math.Min(1, t * 4 / far); a.Stand(Map.Between(from, to, part), 0, 1, part < 1 ? Gait.Run : Gait.Stand); if (part >= 1 && t > said + 1) { said = t; a.Say("Well met."); }
                     return heard == "Well met.";
                 }, 20 + far / 5, a, b), a.Gone ?? b.Gone ?? "nothing was heard");
                 key = a.ServerKey; left = to; year = open.Year; Note($"the way there and back takes {Math.Max(a.Ping, b.Ping)} ms");

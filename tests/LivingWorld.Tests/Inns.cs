@@ -290,6 +290,29 @@ public class Inns
     }
 
     [Fact]
+    public void APassengerWagonGoesWhenItIsPaidForAndIsSeenOnTheRoadWithItsDriver()
+    {
+        var frames = new RealmFrames(new Realm(new RealmOptions { Seed = 3, Island = true, Wolves = true, Coaches = true })); var r = frames.Realm;
+        frames.Skip(15 * World.DaysPerYear * 24, x => x.Day > 9 * World.DaysPerYear && x.CoachList.Any(c => !c.OnTheRoad && c.At == c.Home && x.CoachAt(c.Stand, 0.1) == c && x.CoachGoes(c).Any()));
+        var wagon = r.CoachList.FirstOrDefault(c => !c.OnTheRoad && c.At == c.Home && r.CoachAt(c.Stand, 0.1) == c && r.CoachGoes(c).Any()); Assert.True(wagon != null, "nobody in the land has a wagon on the road in fifteen years");
+        var goes = r.CoachGoes(wagon!).First(); var poor = r.Settle(0); Assert.Contains("coins", r.TakeSeat(poor, wagon!, goes.To, false));
+        var who = r.Settle(1_000_000); int runs = wagon!.Runs; Assert.Null(r.TakeSeat(who, wagon, goes.To, true)); Assert.Equal(1_000_000 - Math.Max(goes.Whole, goes.Seat), who.Coins); Assert.NotNull(r.TakeSeat(who, wagon, goes.To, false));
+        bool drove = false, paidFor = false; Settler? late = null; var stood = wagon.Stand; string where = "";
+        for (int h = 0; h < 4 * 24 && !(drove && wagon.At == goes.To); h++)
+        {
+            var f = frames.Next(); if (r.SeatOf(who) is { } seat && seat.Leaves == f.Day) paidFor = true;
+            if (f.Walkers.Any(w => w.Id == wagon.Driver && w.Coach == 1 && w.Look == Look.Carter && w.Path != null)) drove = true;
+            if (r.RodeToday(wagon.Driver) is { } due && due.Day == f.Day && f.Hour % 24 < due.Hour) Assert.DoesNotContain(f.Walkers, w => w.Id == wagon.Driver && w.Coach == 1);      // not on the bench before the hour: the wagon still stands unhitched
+            if (where == "" && r.RodeToday(wagon.Driver) is { } set) where = $"path starts {Map.Distance(wagon.Path![0], stood):0.0} m from where it stood, run day {set.Day} frame day {f.Day} hour {f.Hour}, from {set.From:0}";
+            if (late == null && r.RodeToday(wagon.Driver) is { } run && wagon.Left == f.Day && f.Hour % 24 < run.Hour) { late = r.Settle(100_000); Assert.Null(r.TakeSeatToday(late, run)); Assert.Equal(100_000 - r.SeatToday(run), late.Coins); Assert.Equal(f.Day, r.SeatOf(late)!.Leaves); }
+        }
+        // A land kept on the day of a run, with seats paid, comes back with its wagons and whoever has paid.
+        var third = r.Settle(1_000_000); if (r.CoachList.FirstOrDefault(c => r.CoachAt(c.Stand, 0.1) == c && r.CoachGoes(c).Any()) is { } idle) Assert.Null(r.TakeSeat(third, idle, r.CoachGoes(idle).First().To, false));
+        var back = Keeping.Read(Keeping.Write(new Kept { Land = frames, You = third })); Assert.Equal(r.CoachList.Count, back.Land.Realm.CoachList.Count); Assert.Equal(r.SeatOf(third)?.Paid, back.Land.Realm.SeatOf(back.You!)?.Paid); back.Land.Skip(48);
+        Assert.True(late != null && paidFor && drove && wagon.Runs > runs && (wagon.At == goes.To || wagon.OnTheRoad), $"paid run {paidFor}, driver seen driving {drove}, runs {runs} to {wagon.Runs}, at {wagon.At} for {goes.To}; {where}");
+    }
+
+    [Fact]
     public void NoVillageDigsItsWellsOnTopOfOneAnother()
     {
         var r = new Realm(new RealmOptions { Seed = 3 }); for (int d = 0; d < 14 * World.DaysPerYear; d++) r.StepDay(); int wells = 0;

@@ -8,8 +8,8 @@ enum Tells : byte { Welcome, Ground, Hour, Folk, Put, Heard, Stands, Page, Word,
 /// <summary>What a player's game tells the server. It may ask for anything; the server decides.</summary>
 enum Asks : byte { At, Say, Do, Strike, Guard, Hand, Note, Spring }
 
-/// <summary>How somebody is moving, for others to see.</summary>
-public enum Gait : byte { Stand, Walk, Run, Climb, Crouch }
+/// <summary>How somebody is moving, for others to see. Crouch is low, Sneak is quiet and upright, Creep is both at once.</summary>
+public enum Gait : byte { Stand, Walk, Run, Climb, Crouch, Sneak, Creep }
 
 /// <summary>What both ends agree on.</summary>
 public static class Protocol
@@ -30,15 +30,17 @@ public static class Protocol
     /// <summary>How far off somebody under a roof is told of: near enough to look in at the door or a window, or to be in the room with them.</summary>
     public const double SeesIndoors = 60;
     /// <summary>The fastest anybody goes on foot, in metres a second, as the game has it.</summary>
-    /// <summary>The share of their pace somebody keeps who goes low and slow.</summary>
-    public const double CrouchPace = 0.5;
-    public const double Fastest = 7.5;
+    /// <summary>The share of their pace somebody keeps who crouches, sneaks, or both.</summary>
+    public const double SlyPace = 0.5;
+    public const double Fastest = 4.2;
+    /// <summary>What a horse's or a cart's pace is reckoned from, in metres a second: a rider at full tilt goes this and as much again.</summary>
+    public const double RidesBy = 7.5;
     /// <summary>A walk as a part of a run: whoever has a cart with them goes no faster than they walk.</summary>
     public const double WalksOfARun = 0.56;
     /// <summary>Raise this when a message changes its meaning and not only its shape.</summary>
     /// <summary>The longest password a land can have, in letters.</summary>
     public const int PasswordAtMost = 64;
-    const int Version = 47;
+    const int Version = 49;
     /// <summary>How many of the last steps a player's game tells of each time.</summary>
     internal const int Steps = 6;
 
