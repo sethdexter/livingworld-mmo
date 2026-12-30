@@ -55,6 +55,8 @@ public partial class Player : CharacterBody3D
     public Tool Held;
     /// <summary>Hurt badly enough to limp: slower, and no running. And moving with care behind a raised shield.</summary>
     public bool Wounded, Slow;
+    /// <summary>Their health, from 0 to 1: a limp eases as it comes back.</summary>
+    public float Health = 1;
     /// <summary>They have a cart by the shafts and lean into it; with any cart they do not run.</summary>
     public bool Pulls, Carts;
     /// <summary>With the hood up.</summary>
@@ -359,7 +361,7 @@ public partial class Player : CharacterBody3D
         delta = Mathf.Min(delta, 0.25f);        // after a long hitch, walk on from here rather than leap
         run &= !Wounded && !Slow && !Carts;
         float speed = (Seat > 0 || Carts ? run ? RideRun : RideWalk : run ? RunSpeed : WalkSpeed) * (1 + Swifter);
-        if (Wounded) speed *= WoundedPace;
+        if (Wounded) speed *= Mathf.Lerp(WoundedPace, 1, Mathf.Clamp((Health * 100 - Sim.Combat.WakesWith) / (Sim.Combat.Limps - Sim.Combat.WakesWith), 0, 1));
         if (Slow) speed = Mathf.Min(speed, GuardSpeed);
         var sent = wish.LengthSquared() > 0.001f ? null : Goal;
         if (wish.LengthSquared() > 0.001f) Goal = null;

@@ -287,7 +287,7 @@ public sealed class Lots
     {
         ["gravestone"] = new(.5f, 1.033f, 0, .867f), ["grave_cross"] = new(.45f, .925f, 0, .875f),
         ["well"] = new(1.2f, 1), ["lantern_post"] = new(.15f, .37f, 0, .3f), ["signpost"] = new(.85f, .07f, .05f),
-        ["market_stall_red"] = new(1.84f, .875f, -.04f, .075f), ["market_stall_green"] = new(1.84f, .875f, -.04f, .075f),
+        ["market_stall_red"] = new(1.38f, .945f, 0, .105f), ["market_stall_green"] = new(1.38f, .945f, 0, .105f),
         ["cart"] = new(1.116f, 2.354f, 0, 1.001f), ["wagon_covered"] = new(1.246f, 3.342f, 0, 1.183f),
         ["boat_rowing"] = new(.8f, 2.05f, 0, .05f), ["notice_board"] = new(.9f, .2f), ["camp_tent"] = new(1.1f, 1.3f),
         ["table"] = new(.9f, .45f), ["bench"] = new(.8f, .18f), ["bed"] = new(.5f, 1.06f),

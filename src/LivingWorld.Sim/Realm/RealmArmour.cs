@@ -84,8 +84,8 @@ public sealed partial class Realm
         if (++who.BledNights >= RotsIn && who.LostLimbs < LimbsToLose) { who.LostLimbs++; who.Bleeds = false; who.BledNights = 0; who.Sore = Wound.Cut; who.Touch(); return; }
         if (who.Health <= 20) { Edge(who, "a wound that was left to bleed"); if (DeathIsFinal) return; } who.Weaken(20, 10);
     }
-    /// <summary>How much slower they go for what is on them and in them.</summary>
-    public double Hampered(Settler who) => Slows(who.Armour) + LimbSlows * who.LostLimbs + (who.Poisoned && who.PoisonedNights > 0 ? PoisonSlows : 0) + (WoundLeft(who) <= 0 ? 0 : who.Sore == Wound.Break && !who.Splinted || who.Sore == Wound.Arrow && who.Bleeds ? BreakSlows : WoundSlows);
+    /// <summary>How much slower they go for what is on them and in them. What a wound takes comes back with their health, though the wound itself lasts longer.</summary>
+    public double Hampered(Settler who) => Slows(who.Armour) + LimbSlows * who.LostLimbs + (who.Poisoned && who.PoisonedNights > 0 ? PoisonSlows : 0) + (WoundLeft(who) <= 0 ? 0 : (who.Sore == Wound.Break && !who.Splinted || who.Sore == Wound.Arrow && who.Bleeds ? BreakSlows : WoundSlows) * Math.Min(1, (100.0 - who.Health) / (100 - Combat.WakesWith)));
     /// <summary>What they can tell of their own body and what they wear.</summary>
     public string? BodyInWords(Settler who)
     {

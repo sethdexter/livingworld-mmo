@@ -100,6 +100,22 @@ public class SharedDealings
         Assert.Fail("no house going up that wanted a day's building, in six lands");
     }
 
+    /// <summary>Standing them a drink and asking is for innkeepers alone: on their page by their own inn, on nobody else's there, and not on the page about oneself.</summary>
+    [Fact]
+    public void OnlyAnInnkeeperIsStoodADrinkAndAsked()
+    {
+        var t = new Two(); var r = t.Realm; int keepers = 0, others = 0; bool Hear(Sheet? s) => Find(s, k => k.Id == "hear") != null;
+        for (int hour = 0; hour < 24 && (keepers == 0 || others == 0); hour++, t.Turn())
+            foreach (var w in t.A.Now.Walkers.Take(t.A.Now.Count).ToList())
+            {
+                if (!w.At(0.5, out var there, out _, out _)) continue; t.A.At = new(there.X - 1, there.Y); t.A.Facing = 0; if (r.CheerAt(t.A.Me, t.A.At) is not { Bar: null } inn) continue;
+                t.Do(t.A, "close"); if (Find(t.Do(t.A, "use"), k => k.Id.StartsWith("rob:")) is not { } who) continue; var p = r.Souls[int.Parse(who.Id.Split(':')[1])]; var page = t.A.Write();
+                if (p.Calling != Job.Innkeeper || p.Family != inn.Family) { Assert.False(Hear(page)); others++; continue; }
+                Assert.True(Hear(page)); keepers++; Assert.False(Hear(t.Do(t.A, "mine"))); t.Do(t.A, "close"); t.Do(t.A, "use"); long had = t.A.Me.Coins; Assert.Equal("What the keeper tells", t.Do(t.A, "hear")?.Title); Assert.True(t.A.Me.Coins < had);
+            }
+        Assert.True(keepers > 0 && others > 0, $"{keepers} innkeepers and {others} others");
+    }
+
     [Fact]
     public void WhoeverKeepsAStallCanBeSpokenToThereAndNobodyIsOnceTheyHaveGone()
     {
