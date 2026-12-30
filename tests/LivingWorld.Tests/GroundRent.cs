@@ -38,8 +38,8 @@ public class GroundRent
     [Fact]
     public void TheVillageIsPaidByTheDayForWhatStandsOnItsGround()
     {
-        var (r, s, who, cells) = WithRoom(5_000, 4); r.SetBuilt(who, cells); var st = r.SteadOf(who)!; who.Take(Ware.Bread, 30); long had = who.Coins, chest = s.Treasury; double asked = 0;
-        for (int d = 0; d < 20; d++) { r.StepDay(); asked += st.Rent; Assert.True(st.Rent > 0); }
+        var (r, s, who, cells) = WithRoom(5_000, 4); r.SetBuilt(who, cells); var st = r.SteadOf(who)!; who.Take(Ware.Bread, 30); long had = who.Coins, chest = s.Treasury; double asked = 0; int taxed = s.TaxedOn;
+        for (int d = 0; d < 20; d++) { r.StepDay(); asked += st.Rent; if (s.TaxedOn == r.Day - 1 || s.TaxedOn == r.Day && s.TaxCalls.Count > 0) asked += taxed == s.TaxedOn ? 0 : s.TaxCalls.Where(c => c.Family < 0).Sum(c => c.Paid); taxed = s.TaxedOn; Assert.True(st.Rent > 0); }
         Assert.InRange(had - who.Coins, (long)asked - 1, (long)asked + 1); Assert.True(st.Owes < 1); Assert.True(asked >= 2, $"{asked:0.00} in 20 days"); Assert.DoesNotContain("owe", r.WhyNotBuild(who, cells[0]) ?? ""); Assert.Equal(r.CoinsBrought, r.CountCoins());
         // Out beyond the houses the same building costs nothing.
         var far = Square(new(s.Centre.X + s.Streets.Reach + 200, s.Centre.Y), 4).ToArray(); r.SetBuilt(who, far); r.StepDay(); Assert.Equal(0, st.Rent, 9);

@@ -114,9 +114,9 @@ public sealed partial class Realm
             long paid = said switch { TaxSaid.Refuses => 0, TaxSaid.Hides => can / 3, _ => can }; f.Coins -= paid; s.Treasury += paid; var (at, faces) = TaxDoor(f); s.TaxCalls.Add(new() { Family = i, At = at, Faces = faces, Asked = asked, Paid = paid, Said = said });
             if (s.HouseTax > TaxFelt && f.Id != leads.Family) Moves(head, s.Leader, -0.5 * (s.HouseTax - TaxFelt));
         }
-        // Whoever plays and has built in the place is asked for what one grown person there would be. It goes with what they owe for the ground.
+        // Whoever plays and has built in the place is asked for what one grown person there would be. It comes out of what they carry, and what they do not carry is not found.
         long each = (long)Math.Round(s.HouseTax * 7 * comes / Math.Max(1, grown));
-        if (each > 0) foreach (var st in _steads) if (st.RentIn(s.Id) > 0 && st.Cells.Count > 0) { st.Owed[s.Id] = st.Owed.GetValueOrDefault(s.Id) + each; var c = st.Cells.First(); s.TaxCalls.Add(new() { At = new(c.X + 2, c.Y + 2), Faces = c, Asked = each, Paid = each }); }
+        if (each > 0) foreach (var st in _steads) if (st.RentIn(s.Id) > 0 && st.Cells.Count > 0) { long paid = Math.Clamp(st.Keeper.Coins, 0, each); if (paid > 0) { st.Keeper.Pay(-paid); st.Keeper.Touch(); s.Treasury += paid; } st.Word = $"{st.Word} {Souls[s.Leader].Name} asked {each:N0} of you in tax for {s.Name}, and {paid:N0} was paid.".Trim(); var c = st.Cells.First(); s.TaxCalls.Add(new() { At = new(c.X + 2, c.Y + 2), Faces = c, Asked = each, Paid = paid, Said = paid < each ? TaxSaid.Poor : TaxSaid.Pays }); }
         // From door to door, always on to the nearest.
         var from = HomeOf(Families[goes.Family]); for (int k = 0; k < s.TaxCalls.Count; k++) { int near = k; for (int j = k + 1; j < s.TaxCalls.Count; j++) if (Map.Distance(s.TaxCalls[j].At, from) < Map.Distance(s.TaxCalls[near].At, from)) near = j; (s.TaxCalls[k], s.TaxCalls[near]) = (s.TaxCalls[near], s.TaxCalls[k]); from = s.TaxCalls[k].At; }
     }
