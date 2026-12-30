@@ -93,7 +93,7 @@ sealed partial class Dealings
 
     // ---- what is at hand ----
 
-    enum Hand { Nothing, Coach, Doorway, Site, Marked, Spill, Chest, Home, Bar, Lodge, Bunk, Evening, HouseDoor, Ruin, Player, Sleeper, Fire, Job, Shop, Stall, Person, Door, Herd, Ground, Water, Tree, Store, Beasts, Board, TaxChest, Rest }
+    enum Hand { Nothing, Coach, Doorway, Site, Marked, Spill, Chest, Home, Bar, Lodge, Bunk, Evening, HouseDoor, Ruin, Player, Sleeper, Fire, Job, Shop, Stall, Person, Door, Herd, Ground, Water, Tree, Store, Beasts, Board, TaxChest, Rest, Rock }
 
     /// <summary>The house going up that they have a day's building on and stand by, on any side of it and not only at its door.</summary>
     Undertaking? OnSite() => Mine().FirstOrDefault(t => _realm.PiecesToday(t) > 0 && Map.Distance(t.Job.At, At) <= HireBoard.Near && _realm.Families[t.Job.Client].Home!.Pitch.Covers(At, 5));
@@ -161,6 +161,7 @@ sealed partial class Dealings
         if (OnGround() is { } on) return (on.Works ? Hand.Ground : Hand.Nothing, 0, null, on.Prompt);
         if (_realm.HearthOf(Me, At) is { } own && Faces(own.At)) return (Hand.Home, 0, null, "F  see to your hearth");
         if (_realm.TentFor(Me, At) != null) return (Hand.Nothing, 0, null, _realm.TentOfTheirOwn(Me) != null ? "Z  lie down in your tent  ·  J  strike it" : "Z  lie down in your family's tent");
+        if (_realm.RockAt(At) != null) return (Hand.Rock, 0, null, "F  break stone for a quarter of the day");
         if (AtWater()) return (Hand.Water, 0, null, "F  fish  ·  P  pick what grows");
         if (WoodBy()) return (Hand.Tree, 0, null, "H  hunt  ·  P  pick what grows" + (Me.Has(Ware.Log) > 0 ? "  ·  U  split logs into planks" : ""));
         return (Hand.Nothing, 0, null, "");
@@ -704,6 +705,7 @@ sealed partial class Dealings
             case Hand.Herd: Begin(Busy.Mind, now, SpellSeconds); break;
             case Hand.Ground: Till(now); break;
             case Hand.Water: Begin(Busy.Fish, now, SeekSeconds); break;
+            case Hand.Rock: _word = Bent(Does.Mine, () => _realm.Quarries(Me, At, Saw())); break;
             case Hand.Tree: _word = "There is nothing left here worth felling."; break;     // a tree is asked for by itself: see TreeDo
         }
     }

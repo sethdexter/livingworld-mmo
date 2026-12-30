@@ -269,6 +269,13 @@ public partial class Houses : Node3D
         return changed;
     }
 
+    /// <summary>True for a spot on the ground floor of a building.</summary>
+    public bool Roofs(Vector3 at)
+    {
+        for (int i = 0; i < _count; i++) { var d = at - _homes[i].Xf.Origin; if (d.X * d.X + d.Z * d.Z > _homes[i].Plan.Reach * _homes[i].Plan.Reach) continue; var local = _homes[i].Xf.AffineInverse() * at; if (_homes[i].Plan.Covers(local.X, local.Z, 0.05f)) return true; }
+        return false;
+    }
+
     /// <summary>Finds the house the player is in and lowers its walls, or raises them again behind the player. True while they move.</summary>
     bool Cutaway(float delta)
     {
