@@ -3,10 +3,17 @@ using LivingWorld.Sim;
 namespace LivingWorld.Net;
 
 /// <summary>What hangs on somebody for all to see: the weapons they have on them and not in their hand, and what they carry on the back: 0 nothing, 1 a satchel, 2 a full one, 3 a pack, 4 a full pack.</summary>
-public readonly record struct Slung(Arm Back, Arm Other, byte Bag, Marks Marks = Marks.None)
+public readonly record struct Slung(Arm Back, Arm Other, byte Bag, Marks Marks = Marks.None, Shouldered Load = Shouldered.Nothing)
 {
-    internal ushort Bits => (ushort)((int)Back | (int)Other << 4 | Bag << 8 | (int)Marks << 12);
-    internal static Slung Of(int bits) => new((Arm)(bits & 15), (Arm)(bits >> 4 & 15), (byte)(bits >> 8 & 15), (Marks)(bits >> 12 & 15));
+    internal ushort Bits => (ushort)((int)Back | (int)Other << 4 | Bag << 8 | ((int)Load & 1) << 11 | ((int)Marks & 3) << 12 | ((int)Load >> 1) << 14);      // the load takes the bits that the bag and the marks leave free
+    internal static Slung Of(int bits) => new((Arm)(bits & 15), (Arm)(bits >> 4 & 15), (byte)(bits >> 8 & 7), (Marks)(bits >> 12 & 3), (Shouldered)(bits >> 11 & 1 | (bits >> 14 & 3) << 1));
+    /// <summary>What of all somebody has lies over their shoulder: the heaviest of what goes in no bag. With a horse or a cart along it is on that.</summary>
+    public static Shouldered Over(Func<Ware, int> has, int blocks, bool drawn)
+    {
+        if (drawn) return Shouldered.Nothing; var (load, most) = (Shouldered.Nothing, 0.0); double stone = blocks * Labour.Weight[(int)Stuff.Block]; if (stone > 0) (load, most) = (Shouldered.Blocks, stone);
+        foreach (var w in Enum.GetValues<Ware>()) if (Bags.Shape(w).Of == 0 && has(w) * Settler.Heft(w) is var kg && kg > most) (load, most) = (As(w), kg); return load;
+    }
+    static Shouldered As(Ware w) => w switch { Ware.Plank => Shouldered.Planks, Ware.Log => Shouldered.Logs, Ware.Stone => Shouldered.Stone, _ => Shouldered.Sack };
     public static Slung Of(IEnumerable<Arm> bears, Arm inHand, bool pack, int weight, int onFoot)
     {
         var (back, other) = (Arm.None, Arm.None); foreach (var a in bears) if (a == inHand || a == Arm.None) continue; else if (back == Arm.None) back = a; else { other = a; break; }
@@ -14,13 +21,16 @@ public readonly record struct Slung(Arm Back, Arm Other, byte Bag, Marks Marks =
     }
     /// <summary>What one of the land has on them out of doors. They are people like the players: a satchel is on everybody grown, an axe on many, and whoever hauls or trades is laden.
     /// shortcut: read off their calling, since what a household owns is one store; read it off what they carry when each has things of their own.</summary>
-    internal static Slung Of(Figure figure, Job job, int seed, bool moving)
+    internal static Slung Of(Figure figure, Job job, int seed, bool moving, bool fromWork = false)
     {
         if (figure is Figure.Boy or Figure.Girl or Figure.Wagon or Figure.HorseWagon or >= Figure.Troll and not (Figure.Archer or Figure.Longbowman)) return default;
         bool hauls = moving && (job is Job.Merchant or Job.Grocer || Callings.Of(job) is { Loads: > 0 });
-        return new(Folk.Holds(figure) != Arm.Axe && seed % 2 == 0 ? Arm.Axe : seed % 4 == 1 ? Arm.Dagger : Arm.None, Arm.None, (byte)(job is Job.Merchant ? 4 : hauls ? 2 : 1));
+        return new(Folk.Holds(figure) != Arm.Axe && seed % 2 == 0 ? Arm.Axe : seed % 4 == 1 ? Arm.Dagger : Arm.None, Arm.None, (byte)(job is Job.Merchant ? 4 : hauls ? 2 : 1), Load: moving && fromWork && Callings.Of(job) is { Loads: >= 2, Makes: [var brings, ..] } ? As(brings.W) : Shouldered.Nothing);      // woodcutters come home under logs, quarrymen under stone
     }
 }
+
+/// <summary>What somebody carries on the shoulder for all to see.</summary>
+public enum Shouldered : byte { Nothing, Planks, Logs, Stone, Blocks, Sack }
 
 /// <summary>What somebody wears that tells what they are about: a robber's cloth over nose and mouth, the band on the arm of whoever is hired to guard.</summary>
 [Flags] public enum Marks : byte { None = 0, Cloth = 1, Band = 2 }
@@ -34,7 +44,8 @@ public sealed class Belongings
     public long Coins; public int Weight, Limit, OnFoot, Blocks, ArmourLeft, Arrows, Keys, Papers, Doses, Clothes; public bool HasPack, Loaded, HasHood, Hooded, Torch, Hurt; public Armour Armour; public Arm InHand;
     public readonly int[] Goods = new int[Callings.Wares]; public (Arm Arm, int Condition)[] Arms = Array.Empty<(Arm, int)>();
     public int Has(Ware w) => Goods[(int)w];
-    public Slung Slung => Slung.Of(Arms.Select(a => a.Arm), InHand, HasPack, Weight, OnFoot) with { Marks = Marks };
+    public Slung Slung => Slung.Of(Arms.Select(a => a.Arm), InHand, HasPack, Weight, OnFoot) with { Marks = Marks, Load = Load };
+    public Shouldered Load => Slung.Over(Has, Blocks, Loaded || Hauls);
     public Marks Marks;
     /// <summary>What F says by their own cart: the client opens the bag page at it, where the cart lies open beside the bags.</summary>
     public const string ByTheCart = "F  load or unload your cart";
