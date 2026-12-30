@@ -26,36 +26,36 @@ public enum Does : byte { Stand, Walk, Run, Climb, Chop, Mine, Hammer, Fork, Kne
 /// <param name="Hooded">Their hood is up.</param>
 /// <param name="Lit">They hold up a lit torch.</param>
 /// <param name="Through">Of a blow or a troll knocked down, the share that is done; of a stagger or a fall, seconds.</param>
-public readonly record struct Seen(int Id, Figure Figure, int Seed, float X, float Y, float Up, float Facing, Does Does, float Through, Along Along, float Size = 1, bool Hooded = false, byte Armour = 0, Palm Shows = Palm.Nothing, byte Limbs = 0, bool Limps = false, bool Lit = false)
+public readonly record struct Seen(int Id, Figure Figure, int Seed, float X, float Y, float Up, float Facing, Does Does, float Through, Along Along, float Size = 1, bool Hooded = false, byte Armour = 0, Palm Shows = Palm.Nothing, byte Limbs = 0, bool Limps = false, bool Lit = false, Slung Slung = default)
 {
     public bool Troll => Figure is Figure.Troll or Figure.TrollWarrior;
     public bool Beast => Figure is Figure.Wolf or Figure.Boar;
 }
 
 /// <summary>What goes over the line of one body at one moment, in whole numbers, so that it is easy to tell whether anything has changed.</summary>
-readonly record struct Glimpse(Figure Figure, ushort Seed, int X, int Y, short Up, byte Facing, Does Does, ushort Through, byte Led, byte Flags, byte Size = 100, bool Hooded = false, byte Armour = 0, Palm Shows = Palm.Nothing, byte Limbs = 0, bool Limps = false, bool Lit = false)
+readonly record struct Glimpse(Figure Figure, ushort Seed, int X, int Y, short Up, byte Facing, Does Does, ushort Through, byte Led, byte Flags, byte Size = 100, bool Hooded = false, byte Armour = 0, Palm Shows = Palm.Nothing, byte Limbs = 0, bool Limps = false, bool Lit = false, ushort Slung = 0)
 {
     /// <summary>Places are told to two centimetres.</summary>
     const double Fine = 50; const int Rises = 32, Goes = 64, Far = 128, More = 128;
     /// <summary>Told along with the figure.</summary>
     const int Hood = 128, Clad = 32, Shape = 31;     // five bits say the figure, two what armour is worn (0 none, 1 padded, 2 mail, 3 plate), one the hood
     public static int Whole(double metres) => (int)Math.Round(metres * Fine);
-    public static Glimpse Of(Figure figure, ushort seed, Point at, double up, double facing, Does does, double through = 0, Along along = default, double size = 1, bool hooded = false, int armour = 0, Palm shows = Palm.Nothing, int limbs = 0, bool limps = false, bool lit = false) =>
-        new(figure, seed, Whole(at.X), Whole(at.Y), Math.Abs(up) < 0.05 ? (short)0 : (short)Math.Clamp(up * 100, -30_000, 30_000), (byte)(int)Math.Round(facing / (2 * Math.PI) * 256), does, does < Does.Strike ? (ushort)0 : (ushort)Math.Clamp(through * 1000, 0, 5000), along.Led, along.Flags, (byte)Math.Clamp(Math.Round(size * 100), 10, 100), hooded && does != Does.Fall, (byte)(armour & 3), shows, (byte)(limbs & 3), limps, lit);     // it slips back when they fall
+    public static Glimpse Of(Figure figure, ushort seed, Point at, double up, double facing, Does does, double through = 0, Along along = default, double size = 1, bool hooded = false, int armour = 0, Palm shows = Palm.Nothing, int limbs = 0, bool limps = false, bool lit = false, Slung slung = default) =>
+        new(figure, seed, Whole(at.X), Whole(at.Y), Math.Abs(up) < 0.05 ? (short)0 : (short)Math.Clamp(up * 100, -30_000, 30_000), (byte)(int)Math.Round(facing / (2 * Math.PI) * 256), does, does < Does.Strike ? (ushort)0 : (ushort)Math.Clamp(through * 1000, 0, 5000), along.Led, along.Flags, (byte)Math.Clamp(Math.Round(size * 100), 10, 100), hooded && does != Does.Fall, (byte)(armour & 3), shows, (byte)(limbs & 3), limps, lit, slung.Bits);     // it slips back when they fall
 
     /// <summary>Those of whom it is told how large they are.</summary>
     static bool Sized(Figure f) => f is Figure.Troll or Figure.Wolf or Figure.Boar;
-    public const int Most = 18;
+    public const int Most = 20;
     public void Write(NetDataWriter to, int id, int x, int y)
     {
-        bool more = (int)Does > 31, far = Shows != Palm.Nothing || Limbs != 0 || Limps || Lit || more; to.Put((ushort)id); to.Put((byte)((int)Does & 31 | (Up != 0 ? Rises : 0) | (Led != 0 || Flags != 0 ? Goes : 0) | (far ? Far : 0))); to.Put((byte)((int)Figure | Armour * Clad | (Hooded ? Hood : 0))); to.Put(Seed); to.Put((short)(X - x)); to.Put((short)(Y - y)); to.Put(Facing); if (Sized(Figure)) to.Put(Size);
-        if (Does >= Does.Strike && !more) to.Put(Through); if (Up != 0) to.Put(Up); if (Led != 0 || Flags != 0) { to.Put(Led); to.Put(Flags); } if (far) to.Put((byte)((int)Shows & 3 | ((int)Shows & 4) << 4 | Limbs << 2 | (Limps ? 16 : 0) | (Lit ? 32 : 0) | (more ? More : 0)));     // two bits and the seventh what is held out, two what limbs are lost, one a limp, one a lit torch, and the eighth, the sixth bit of what they do
+        bool more = (int)Does > 31, far = Shows != Palm.Nothing || Limbs != 0 || Limps || Lit || more || Slung != 0; to.Put((ushort)id); to.Put((byte)((int)Does & 31 | (Up != 0 ? Rises : 0) | (Led != 0 || Flags != 0 ? Goes : 0) | (far ? Far : 0))); to.Put((byte)((int)Figure | Armour * Clad | (Hooded ? Hood : 0))); to.Put(Seed); to.Put((short)(X - x)); to.Put((short)(Y - y)); to.Put(Facing); if (Sized(Figure)) to.Put(Size);
+        if (Does >= Does.Strike && !more) to.Put(Through); if (Up != 0) to.Put(Up); if (Led != 0 || Flags != 0) { to.Put(Led); to.Put(Flags); } if (far) to.Put((byte)((int)Shows & 3 | ((int)Shows & 4) << 4 | Limbs << 2 | (Limps ? 16 : 0) | (Lit ? 32 : 0) | (more ? More : 0))); if (far) to.Put(Slung);     // two bits and the seventh what is held out, two what limbs are lost, one a limp, one a lit torch, and the eighth, the sixth bit of what they do; then what hangs on them
     }
     public static Seen Read(NetDataReader from, int x, int y)
     {
         int id = from.GetUShort(), what = from.GetByte(); var does = (Does)(what & 31); byte looks = from.GetByte(); var figure = (Figure)(looks & Shape); int seed = from.GetUShort(); int ex = x + from.GetShort(), ey = y + from.GetShort(); float facing = (float)(from.GetByte() / 256.0 * 2 * Math.PI), size = Sized(figure) ? from.GetByte() / 100f : 1;
         float through = does >= Does.Strike ? from.GetUShort() / 1000f : 0, up = (what & Rises) != 0 ? from.GetShort() / 100f : 0; var along = (what & Goes) != 0 ? Along.Of(from.GetByte(), from.GetByte()) : default; int more = (what & Far) != 0 ? from.GetByte() : 0; var shows = (Palm)(more & 3 | more >> 4 & 4); if ((more & More) != 0) does += 32;
-        return new(id, figure, seed, (float)(ex / Fine), (float)(ey / Fine), up, facing, does, through, along, size, (looks & Hood) != 0, (byte)(looks / Clad & 3), shows, (byte)(more >> 2 & 3), (more & 16) != 0, (more & 32) != 0);
+        return new(id, figure, seed, (float)(ex / Fine), (float)(ey / Fine), up, facing, does, through, along, size, (looks & Hood) != 0, (byte)(looks / Clad & 3), shows, (byte)(more >> 2 & 3), (more & 16) != 0, (more & 32) != 0, (what & Far) != 0 ? LivingWorld.Net.Slung.Of(from.GetUShort()) : default);
     }
 }
 

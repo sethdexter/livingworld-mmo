@@ -44,7 +44,7 @@ public partial class OnlineMain
     {
         if (_visit.Stands.Along.Riding) _trail.Begun = false; else _land.Treads.Goes(ref _trail, _me.Feet, _me.Feet, _crouch || _sneak || Crawling ? 0.45f : Crowd.WalkStride / 2);
         foreach (var (id, at) in _going) if (_time >= at) { if (_folkSeen.Remove(id, out var b)) b.Train?.QueueFree(); _going.Remove(id); }
-        _extras.Clear(); foreach (var b in _folkSeen.Values) if (b.Heard.Count > 0) Show(b, delta); if (_poseArmour > 0) InArmour(); Wilds(); BowsAndArrows(delta); Torches();
+        BareBacks(); _extras.Clear(); foreach (var b in _folkSeen.Values) if (b.Heard.Count > 0) Show(b, delta); if (_poseArmour > 0) InArmour(); Wilds(); BowsAndArrows(delta); HungUp(); Torches();
     }
 
     void Show(Body b, float delta)
@@ -93,6 +93,7 @@ public partial class OnlineMain
         }
         if (b.Is.Does is Does.Walk or Does.Run or Does.Creep or Does.Sneak && !b.Is.Along.Riding && worn < Crowd.Wagon) _land.Treads.Goes(ref b.Trail, b.Shown, _me.Feet, b.Is.Does == Does.Run ? Crowd.RunStride / 2 : b.Is.Does is Does.Creep or Does.Sneak ? 0.45f : Crowd.WalkStride / 2, troll ? b.Is.Size * 1.5f : 1); else b.Trail.Begun = false;
         if (b.Is.Shows != Palm.Nothing && b.Is.Does < Does.Strike && b.Is.Does != Does.Sleep) { clip = Clip.Serve; phase = 0.5f; ShowInHand(b.Is.Id, b.Is.Shows, b.Shown, b.Facing); }
+        ShowSlung(b.Is.Id, b.Is.Slung, b.Shown + new Vector3(0, b.Is.Along.Riding ? Saddle : 0, 0), b.Facing, b.Is.Does, b.Is.Size);
         if (b.Is.Figure is Looks.Archer or Looks.Longbowman) { var bow = Folk.Holds(b.Is.Figure); ShowBow(b.Is.Id, bow == Arm.Longbow, b.Shown, b.Facing, b.Is.Does == Does.Strike, b.Is.Does == Does.Strike ? phase : 0, (float)Combat.Of(bow).Reach); }
         if (clip != b.Clip) { b.Before = b.Clip; b.BeforePhase = b.LastPhase; b.Since = b.Fresh ? -9 : _time; b.Clip = clip; } b.LastPhase = phase; b.Fresh = false;
         b.Train = Follow(b.Train, delta, b.Shown, was, b.Is.Along, b.Facing); float mixed = b.Is.Does >= Does.Strike ? 0 : 1 - (float)(_time - b.Since) / Gives;

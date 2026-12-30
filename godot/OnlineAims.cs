@@ -22,7 +22,7 @@ public partial class OnlineMain
         if (a.Long.Length > 0 && RealmMain.NewStep(a.Long, ref _behind) is { } step) { _sounds.Play(Noise.Better, 1, pitch: step.Whole ? 0.8f : 1); _hud.Flash(step.Say); }
         _hud.SetProspects(a.Jobs.Select(j => (j.Id, j.What, j.Why, j.On && _aim == null)).ToList(), here, _aim, a.Foremost); if (_longOpen) _hud.Aims(a.Long, a.Heart);
     }
-    void LongRun(bool open) { if (open) { _visit.Do("close"); _hud.ClearFlash(); } _longOpen = open; _hud.Aims(open ? _visit.Aims.Long : null, _visit.Aims.Heart); }
+    void LongRun(bool open) { if (open) { OpenBag(false); _visit.Do("close"); _hud.ClearFlash(); } _longOpen = open; _hud.Aims(open ? _visit.Aims.Long : null, _visit.Aims.Heart); }
     void Picks(string id)
     {
         if (id == "longer") { LongRun(!_longOpen); return; }
@@ -40,7 +40,7 @@ public partial class OnlineMain
     async System.Threading.Tasks.Task Aimless(Func<double, System.Threading.Tasks.Task> wait, Func<string, System.Threading.Tasks.Task> snap)
     {
         async System.Threading.Tasks.Task Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await wait(0.05); }
-        await Till(() => _visit.Aims.Long.Length > 0, 20); await wait(1); await snap("1-worth-doing"); NextAim(); await wait(1); await snap("2-the-way"); LongRun(true); await wait(0.5); await snap("3-the-long-run"); Picks("heart:land"); await Till(() => _visit.Aims.Heart == "land", 8); await wait(0.5); await snap("4-one-picked"); LongRun(false); await wait(0.5); await snap("5-kept-in-sight");
+        await Till(() => _visit.Aims.Long.Length > 0, 20); await wait(1); _hud.Peek = true; await wait(0.3); await snap("1-worth-doing"); NextAim(); await wait(1); await snap("2-the-way"); LongRun(true); await wait(0.5); await snap("3-the-long-run"); Picks("heart:land"); await Till(() => _visit.Aims.Heart == "land", 8); await wait(0.5); await snap("4-one-picked"); LongRun(false); await wait(0.5); await snap("5-kept-in-sight");
         GD.Print($"aims: here {string.Join(" | ", _visit.Aims.Here.Select(p => p.What))}; long {string.Join(" | ", _visit.Aims.Long.Select(a => $"{a.What} {a.Steps} of {a.Rungs.Count}"))}; heart '{_visit.Aims.Heart}', toward '{_toward?.What}'");
     }
 }

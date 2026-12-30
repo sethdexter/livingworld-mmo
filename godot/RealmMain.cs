@@ -1123,15 +1123,15 @@ public partial class RealmHud : CanvasLayer
         StyleBoxFlat Box(Color bg, Color border, int margin)
         {
             var s = new StyleBoxFlat { BgColor = bg, BorderColor = border };
-            s.SetBorderWidthAll(1); s.SetCornerRadiusAll(3); s.SetContentMarginAll(margin);
+            s.SetCornerRadiusAll(2); s.SetContentMarginAll(margin);
             return s;
         }
         var edge = new Color(0.36f, 0.28f, 0.17f);
-        theme.SetStylebox("panel", "PanelContainer", Box(new Color(0.05f, 0.045f, 0.04f, 0.86f), edge, 12));
-        theme.SetStylebox("normal", "Button", Box(new Color(0.12f, 0.1f, 0.08f, 0.9f), edge, 6));
-        theme.SetStylebox("hover", "Button", Box(new Color(0.2f, 0.16f, 0.11f, 0.95f), new Color(0.6f, 0.46f, 0.26f), 6));
-        theme.SetStylebox("pressed", "Button", Box(new Color(0.38f, 0.27f, 0.13f, 0.95f), new Color(0.8f, 0.62f, 0.34f), 6));
-        theme.SetStylebox("focus", "Button", new StyleBoxEmpty());
+        theme.SetStylebox("panel", "PanelContainer", Box(new Color(0.05f, 0.045f, 0.04f, 0.8f), edge, 14));
+        theme.SetStylebox("normal", "Button", Box(new Color(1, 0.92f, 0.78f, 0.09f), edge, 6));
+        theme.SetStylebox("hover", "Button", Box(new Color(0.55f, 0.43f, 0.25f, 0.6f), edge, 6));
+        theme.SetStylebox("pressed", "Button", Box(new Color(0.6f, 0.46f, 0.26f, 0.8f), edge, 6));
+        theme.SetStylebox("focus", "Button", new StyleBoxEmpty()); theme.SetStylebox("disabled", "Button", Box(new Color(1, 0.92f, 0.78f, 0.03f), edge, 6)); theme.SetColor("font_disabled_color", "Button", new Color(0.6f, 0.55f, 0.46f, 0.6f)); theme.SetStylebox("panel", "TooltipPanel", Box(new Color(0.05f, 0.045f, 0.04f, 0.95f), edge, 6));
         theme.SetColor("font_color", "Button", Ink);
         theme.SetColor("font_hover_color", "Button", new Color(1, 0.93f, 0.8f));
         theme.SetColor("font_pressed_color", "Button", new Color(1, 0.93f, 0.8f));
@@ -1183,7 +1183,7 @@ public partial class RealmHud : CanvasLayer
         _wait.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterTop, Control.LayoutPresetMode.Minsize, 60);
         _flash = new Label { Visible = false, HorizontalAlignment = HorizontalAlignment.Center };
         _flash.AddThemeFontSizeOverride("font_size", 22);
-        root.AddChild(_flash);
+        Outlined(_flash); root.AddChild(_flash);
         _flash.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterTop, Control.LayoutPresetMode.Minsize, 110);
         _flash.GrowHorizontal = Control.GrowDirection.Both;
         _flash.AutowrapMode = TextServer.AutowrapMode.WordSmart; _flash.CustomMinimumSize = new Vector2(620, 0);

@@ -65,7 +65,7 @@ public sealed partial class Realm
         if (what == Wild.Game)
         {
             if (Land.Trees[Land.At(at)] < 40) return new(Ware.Meat, 0, "Game keeps to the woods."); if (!Combat.Weapons.Any(x => x.Arm != Arm.None && who.Owns(x.Arm))) return new(Ware.Meat, 0, "You have nothing to hunt with.");
-            var hunt = Got(Ware.Meat, _rng.Chance(Stalks * finds * (who.Owns(Arm.Spear) ? 1.4 : 1) * Knack(who, Job.Hunter)) ? MeatOfOne : 0, finds, "Something breaks away through the brush. You lose it.", "The tracks here are old. This wood is nearly hunted out."); if (hunt.Count > 0) who.Take(Ware.Hide, 1); return hunt;
+            var hunt = Got(Ware.Meat, _rng.Chance(Stalks * finds * (who.Owns(Arm.Spear) ? 1.4 : 1) * Knack(who, Job.Hunter)) ? MeatOfOne : 0, finds, "Something breaks away through the brush. You lose it.", "The tracks here are old. This wood is nearly hunted out."); if (hunt.Count > 0) Give(who, at, Ware.Hide, 1); return hunt;
         }
         var got = Got(Ware.Greens, Chanced(Pick * finds * (Season == 3 ? 0.4 : 1) * Knack(who, Job.Forager)), finds, "You find nothing fit to eat.", "Others have been over this ground before you."); if (got.Count > 0 && _rng.Chance(HerbsAPick * finds) && who.Take(Ware.Herb, 1) > 0) return got with { Say = got.Say + " And a bundle of herbs." }; return got;
 

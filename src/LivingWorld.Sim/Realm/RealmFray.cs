@@ -181,6 +181,6 @@ public sealed partial class Realm
     {
         if (!_settlers.Contains(who) || Forges(who, family).FirstOrDefault(x => x.Arm == arm) is not { Price: > 0 } x || who.Coins < x.Price) return false;
         var f = Families[family]; var (_, iron, wood, _) = Forged.First(q => q.Arm == arm); f.Stock[(int)Ware.Tool] -= iron; f.Stock[(int)Ware.Log] -= wood;
-        who.Pay(-x.Price); long got = Levy(Places[Places[f.Place].Market.Seat], x.Price); f.Coins += got; f.Took += got; who.Gain(arm); who.SetMark(arm, Made(f.Members.Select(i => Souls[i]).First(p => p.Calling == Job.Smith && !p.Sick), f, arm, who)); Know(who, family); return true;
+        who.Pay(-x.Price); long got = Levy(Places[Places[f.Place].Market.Seat], x.Price); f.Coins += got; f.Took += got; GiveArm(who, who.Stood ?? Places[f.Place].Centre, arm, Made(f.Members.Select(i => Souls[i]).First(p => p.Calling == Job.Smith && !p.Sick), f, arm, who)); Know(who, family); return true;
     }
 }

@@ -150,7 +150,7 @@ public sealed partial class Realm
             // A faulty batch comes to fewer. What they cannot carry lies by the bench.
             int all = Math.Max(1, (int)Math.Round(Math.Max(1, h.Count) * (1 - flaw))), took = who.Take(ware, all); if (all > took && ShopAt(who, at) is { } bench) bench.Stock[(int)ware] += all - took;
             return (h.Count > 1 ? $"You have made {Counted(all, ware)}." : $"You have made a {h.Name}.") + (took < all ? " What you cannot carry lies by the bench." : "") + shown + (learnt > 0 ? " Your hand is surer at this than it was." : ""); }
-        who.Gain(h.Makes); who.SetMark(h.Makes, new Mark { Arm = h.Makes, Maker = PersonOf(who)?.Name ?? "an unknown hand", Place = PlaceAt(at)?.Id ?? -1, Day = Day, Flaw = flaw, Owner = who });
+        GiveArm(who, at, h.Makes, new Mark { Arm = h.Makes, Maker = PersonOf(who)?.Name ?? "an unknown hand", Place = PlaceAt(at)?.Id ?? -1, Day = Day, Flaw = flaw, Owner = who });
         Blunts(who, 0.5); int level = who.Practise(h.Craft, Mastery.PerFind * 3 * times); who.Touch();
         return (h.Hot ? "It hisses in the trough. " : "") + $"You have made a {h.Name}." + shown + (level > 0 ? " Your hand is surer at this than it was." : "") + " Look it over to see what you make of it.";
     }

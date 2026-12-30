@@ -121,9 +121,9 @@ public sealed partial class Host
     }
     void Landed(Guest g, double harm, bool hard = false) => Tell(g, hard || harm > Combat.Of(g.Brawl.Arm).Harm * 1.35 ? Blow.LandsHard : Blow.Lands);
     /// <summary>The next thing they have to fight with, and after the last, nothing.</summary>
-    void NextArm(Guest g)
+    void NextArm(Guest g, int to = -1)
     {
-        var b = g.Brawl; if (b.Rooted(_time) || b.Fray.Swinging) return; int n = (int)b.Arm; do n = (n + 1) % Combat.Weapons.Length; while (!g.Deals.Me.Owns((Arm)n));
+        var b = g.Brawl; if (b.Rooted(_time) || b.Fray.Swinging) return; int n = (int)b.Arm; if (to >= 0) { if (to >= Combat.Weapons.Length || !g.Deals.Me.Owns((Arm)to)) return; n = to; } else do n = (n + 1) % Combat.Weapons.Length; while (!g.Deals.Me.Owns((Arm)n));
         b.Arm = (Arm)n; g.Deals.Say(b.Arm == Arm.None ? "Your hands are empty." : $"You take {Combat.Of(b.Arm).Name}. What it brings: {Combat.Of(b.Arm).Brings}.");
     }
 

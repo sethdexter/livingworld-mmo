@@ -67,7 +67,7 @@ public sealed partial class Host
             if (!w.At(_part, out var at, out double facing, out bool moving))
             {
                 // Out of sight under a roof they are still somewhere, at whatever they are doing: told to whoever is near enough to look in.
-                if (w.Inside(_part, 1 / (1.3 * _o.SecondsPerHour), out var nook, out bool crossing)) { ushort who = SeedOf(w.Id); var worn = Folk.Of(w.Look, w.Job, who, false); Lay(w.Id, Glimpse.Of(worn, who, nook.At, nook.Up, nook.Facing, crossing ? Does.Walk : nook.Works ? Folk.WorkOf(worn, w.Job) : Folk.Of(nook.Pose), size: w.Size > 0 ? w.Size : 1, armour: MailOf(worn)), nook.At, true); }
+                if (w.Inside(_part, 1 / (1.3 * _o.SecondsPerHour), out var nook, out bool crossing)) { ushort who = SeedOf(w.Id); var worn = Folk.Of(w.Look, w.Job, who, false); Lay(w.Id, Glimpse.Of(worn, who, nook.At, nook.Up, nook.Facing, crossing ? Does.Walk : nook.Works ? Folk.WorkOf(worn, w.Job) : Folk.Of(nook.Pose), size: w.Size > 0 ? w.Size : 1, armour: MailOf(worn), slung: nook.Pose == Pose.Sleeps ? default : Slung.Of(worn, w.Job, who, false)), nook.At, true); }
                 continue;
             }
             if (!moving && _turned.TryGetValue(w.Id, out var look)) facing = Math.Atan2(look.Y - at.Y, look.X - at.X);
@@ -79,7 +79,7 @@ public sealed partial class Host
             else if (moving && w.RoundAt(_part) is { } round) does = round.Going switch { Going.Runs => Does.Run, Going.Creeps => Does.Creep, _ => Does.Walk };
             else if (moving) does = w.Look is not (Look.Troll or Look.TrollWarrior or Look.Carter) && (w.Fights || w.Speed / _o.SecondsPerHour > Hurries) ? Does.Run : Does.Walk;
             else does = w.Fights && _part >= w.Stop ? Does.Fray : w.WorksAt(_part) && Folk.WorkOf(figure, w.Job) is not Does.Stand and var work ? work : Folk.Of(w.PoseAt(_part));
-            Put(w.Id, figure, seed, at, facing, does, through, w.Size > 0 ? w.Size : 1);
+            Lay(w.Id, Seen(w.Id, figure, seed, at, facing, does, through, w.Size > 0 ? w.Size : 1, does is Does.Fall or Does.Sleep ? default : Slung.Of(figure, w.Job, seed, moving)), at);
         }
         SeeWild(Put);
         // The dead lie as they fell, in what they wore. One who fell this hour is among the walkers still.
@@ -92,10 +92,11 @@ public sealed partial class Host
             // Whoever passes for a guard is seen in a guard's mail, whatever is under it.
             // Whoever lies down to sleep is seen where they lie: on the bed, if it is one, and on the ground along their tent, head inside.
             if (g.Deals.Doing == Busy.Lie && g.Deals.Me.LiesAt is { } lies) { bool canvas = g.Deals.Me.LiesInATent; Lay(g.Face, Glimpse.Of(worn, seed, lies, g.Up + (!canvas && Map.Distance(lies, g.At) > 0.05 ? BedHigh : 0), canvas ? g.Deals.Me.LiesFacing : g.Facing, Does.Sleep, 5, along, hooded: g.Deals.Me.Hooded, armour: g.Deals.Me.ArmourLeft > 0 ? (int)g.Deals.Me.Armour : 0, limbs: Lost.Bits(g.Deals.Me.LostLimbs)), lies); continue; }
-            Lay(g.Face, Glimpse.Of(worn, seed, g.At, g.Deals.Doing == Busy.Ride ? Dealings.BenchAt(g.At, 0, g.Deals.OnBench).Up : g.Up, g.Facing, does, through, along, hooded: g.Deals.Me.Hooded, armour: worn == Figure.Guard ? MailOf(worn) : g.Deals.Me.ArmourLeft > 0 ? (int)g.Deals.Me.Armour : 0, shows: g.Deals.Shows, limbs: Lost.Bits(g.Deals.Me.LostLimbs), limps: g.Deals.Me.Limps || Realm.WoundLeft(g.Deals.Me) > 0, lit: g.Deals.Me.TorchLit && HeldUp(does)), g.At);
+            Lay(g.Face, Glimpse.Of(worn, seed, g.At, g.Deals.Doing == Busy.Ride ? Dealings.BenchAt(g.At, 0, g.Deals.OnBench).Up : g.Up, g.Facing, does, through, along, hooded: g.Deals.Me.Hooded, armour: worn == Figure.Guard ? MailOf(worn) : g.Deals.Me.ArmourLeft > 0 ? (int)g.Deals.Me.Armour : 0, shows: g.Deals.Shows, limbs: Lost.Bits(g.Deals.Me.LostLimbs), limps: g.Deals.Me.Limps || Realm.WoundLeft(g.Deals.Me) > 0, lit: g.Deals.Me.TorchLit && HeldUp(does), slung: does == Does.Fall ? default : Slung.Of(g.Deals.Me.Bears, arm, g.Deals.Me.HasPack, g.Deals.Me.Weight, g.Deals.Me.OnFoot)), g.At);
         }
         SeeAsleep((key, g, at) => Lay(key, g, at));
-        void Put(long key, Figure figure, ushort seed, Point at, double facing, Does does, double through, double size) => Lay(key, Glimpse.Of(figure, seed, at, 0, facing, does, through, size: size, hooded: key is >= 0 and <= int.MaxValue && _hoods.Contains((int)key), armour: MailOf(figure), limps: Hurt(key), lit: key is >= 0 and <= int.MaxValue && _torches.Contains((int)key) && HeldUp(does)), at);
+        void Put(long key, Figure figure, ushort seed, Point at, double facing, Does does, double through, double size) => Lay(key, Seen(key, figure, seed, at, facing, does, through, size), at);
+        Glimpse Seen(long key, Figure figure, ushort seed, Point at, double facing, Does does, double through, double size, Slung slung = default) => Glimpse.Of(figure, seed, at, 0, facing, does, through, size: size, hooded: key is >= 0 and <= int.MaxValue && _hoods.Contains((int)key), armour: MailOf(figure), limps: Hurt(key), lit: key is >= 0 and <= int.MaxValue && _torches.Contains((int)key) && HeldUp(does), slung: slung);
         // One of the land who is badly hurt limps like a wounded player, so that a limp does not tell who is played.
         bool Hurt(long key) => key >= 0 && key < Realm.Souls.Count && Realm.Souls[(int)key] is { Alive: true, Clan: < 0, Health: < 0.55f };
         // A guard of the land wears mail (Realm.GuardArmourTakes), and it is seen on them as anybody's is.

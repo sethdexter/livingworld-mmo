@@ -34,6 +34,8 @@ public sealed class Visit : IDisposable
     public event Action<int, int, string>? Spoke;
 
     /// <summary>What the server last said of us: what F does here, our purse, the way to a job; and the page it has open for us, or null.</summary>
+    /// <summary>What they have on them. Null until it is told.</summary>
+    public Belongings? Bag { get; private set; }
     public Standing Stands { get; private set; } = new("", "", "", default, Busy.None, default, 0, Arm.None, false, 0, 0, false); public Sheet? Page { get; private set; }
     /// <summary>Workshops and heaps of the players' within sight.</summary>
     public Thing[] Things { get; private set; } = Array.Empty<Thing>();
@@ -184,6 +186,7 @@ public sealed class Visit : IDisposable
             case Tells.Things: var things = new Thing[from.GetByte()]; for (int i = 0; i < things.Length; i++) things[i] = new((Job)from.GetShort(), from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetInt(), from.GetInt(), (Own)from.GetByte()); Things = things; return;
             case Tells.Page: Page = Protocol.UnpackPage(from.GetRemainingBytesMemory()); Paged?.Invoke(Page); return;
             case Tells.Aims: Aims = Aims.Unpack(from.GetRemainingBytesMemory()); Aimed?.Invoke(); return;
+            case Tells.Bag: Bag = Belongings.Unpack(from); return;
             case Tells.Pegs: { var all = new Point[from.GetByte()][]; for (int i = 0; i < all.Length; i++) { all[i] = new Point[from.GetByte()]; for (int k = 0; k < all[i].Length; k++) all[i][k] = new(from.GetFloat(), from.GetFloat()); } Pegs = all; return; }
             case Tells.Body: Body = new(from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetFloat()); BodyTold?.Invoke(); return;
             case Tells.Blow: Felt?.Invoke((Blow)from.GetByte()); return;

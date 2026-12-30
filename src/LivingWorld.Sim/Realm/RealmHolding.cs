@@ -15,7 +15,7 @@ public sealed partial class Settler
     /// <summary>What their cart takes as it is drawn now, in kilograms.</summary>
     public int CartHolds => ByHand ? ByHandOnTheCart : OnTheCart;
     /// <summary>How many kilograms they can take along.</summary>
-    public int Limit => Labour.CarryLimit + (Hitched ? CartHolds : 0) + (HasHorse ? InTheBags : 0);
+    public int Limit => OnFoot + (Hitched ? CartHolds : 0) + (HasHorse ? InTheBags : 0);
 }
 
 /// <summary>
@@ -329,7 +329,7 @@ public sealed partial class Realm
             for (int w = 0; w <= (int)Ware.Cheese; w++) h.Books.Stock[w] *= (float)(Callings.Lasts[w] * Callings.Lasts[w]);
             if (!Places[h.Place].Living && Places.Where(s => s.Living).OrderBy(s => Map.Distance(s.Centre, h.At)).FirstOrDefault() is { } next) { h.Word = $"Nobody lives by your land any more. What you had there is looked after in {next.Name}."; h.Books.Place = next.Id; if (h.Strips.Count == 0) h.At = Near(next.Centre, next.Streets.Reach + 20, h.Books.Place); }
         }
-        foreach (var who in _settlers) if (who.Hitched && !who.ByHorse && !who.ByHand && _rng.Chance(1 / (OxYears * World.DaysPerYear))) { who.Hitched = false; who.Take(Ware.Meat, (int)MeatAHead); who.Touch(); }
+        foreach (var who in _settlers) if (who.Hitched && !who.ByHorse && !who.ByHand && _rng.Chance(1 / (OxYears * World.DaysPerYear))) { who.Hitched = false; Give(who, Ware.Meat, (int)MeatAHead); who.Touch(); }
         _holdings.RemoveAll(h => h.Empty);
     }
 }
