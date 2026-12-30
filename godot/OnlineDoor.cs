@@ -43,8 +43,8 @@ public partial class OnlineDoor : CanvasLayer
         var ask = new HBoxContainer(); all.AddChild(ask); ask.AddChild(new Label { Text = "Only those who know this password can come in:" }); _ours = Password("nobody is asked", Sharing.Password, ask); _ours.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         _far = new CheckBox { Text = FarOff, FocusMode = Control.FocusModeEnum.None }; all.AddChild(_far); _far.Toggled += on => _far.Text = on ? "Let friends in from the internet too: yes" : FarOff;
         Say($"The game then asks your router to let UDP port {Protocol.Port} through to this computer, and to shut it again when you leave. It needs a password. Anybody on the internet could knock there while your land is open.", 15, all);
-        // shortcut: only the three last played are listed, make it a page of its own when somebody keeps more.
-        foreach (string file in Sharing.Lands.Take(3)) _open.Add(Press(AsLeft(file), () => { if (Guarded()) { Wait(); Sharing.Start(file, _far.ButtonPressed); } }, all));
+        // shortcut: only the four last played are listed, make it a page of its own when somebody keeps more.
+        foreach (string file in Sharing.Lands.Take(4)) _open.Add(Press(AsLeft(file), () => { if (Guarded()) { Wait(); Sharing.Start(file, _far.ButtonPressed); } }, all));
         _open.Add(Press(NewLand, () => { if (Guarded()) { Wait(); Sharing.StartNew(_far.ButtonPressed); } }, all));
         all.AddChild(new HSeparator()); _says = Say("", 17, all); _says.Visible = false; if (Word is { } word) Tell(word);
         if (Sharing.Lands.Select(Host.NotesOf).Where(File.Exists).OrderByDescending(File.GetLastWriteTime).FirstOrDefault() is { } notes) Press("Read what players have noted down", () => { if (OS.ShellOpen(notes) != Error.Ok) Tell("The notes are in " + notes); }, all);
@@ -72,6 +72,8 @@ public partial class OnlineDoor : CanvasLayer
     }
 
     public override void _ExitTree() => _nearby?.Dispose();
+    /// <summary>The window is shut just as a land has opened: it is saved first.</summary>
+    public override void _Notification(int what) { if (what == NotificationWMCloseRequest) Sharing.Stop(); }
     /// <summary>The lands open in the same house, each with a button of its own.</summary>
     void List()
     {
