@@ -439,7 +439,7 @@ public partial class Land : Node3D
     Vector3 _plantedAt = new(1e9f, 0, 0);
     MultiMesh _oaks = null!, _pines = null!, _farOaks = null!, _farPines = null!;
     float _plantedFrom = -1;
-    MeshInstance3D _fields = null!, _bridges = null!, _wall = null!, _camps = null!, _beds = null!;
+    MeshInstance3D _fields = null!, _bridges = null!, _wall = null!, _camps = null!, _hides = null!, _beds = null!;
     Bed[]? _bedsShown;
     MultiMesh[] _beasts = Array.Empty<MultiMesh>();
     static readonly string[] BeastNames = { "sheep", "cow", "goat", "pig", "ox", "horse" };
@@ -512,7 +512,7 @@ public partial class Land : Node3D
             AddChild(new MultiMeshInstance3D { Multimesh = _beasts[i], MaterialOverride = figure.Material, CustomAabb = everywhere });
             _beastMoves = figure.Moves;
         }
-        AddChild(_camps = new MeshInstance3D { MaterialOverride = _solid, ExtraCullMargin = Rise.Most }); Shade();
+        AddChild(_camps = new MeshInstance3D { MaterialOverride = _solid, ExtraCullMargin = Rise.Most }); AddChild(_hides = new MeshInstance3D { MaterialOverride = _solid, ExtraCullMargin = Rise.Most }); Shade();
     }
 
     public string Dbg() => $"{_camps.Mesh?.GetAabb()} wall {_wall.Mesh?.GetAabb()} huts {(_campsShown.Length > 0 ? _campsShown[0].Huts.Length : -1)} centre {(_campsShown.Length > 0 ? _campsShown[0].Centre : default)} bridges {_bridges.Mesh?.GetAabb()} vis {_camps.IsVisibleInTree()}";
@@ -633,7 +633,12 @@ public partial class Land : Node3D
     }
 
     /// <summary>Where whoever is on foot stands, so that no trunk hides them. Null while nobody is.</summary>
-    public void Sees(Vector3? feet, float dist = 20) => _wooden.SetShaderParameter("sight", feet is { } f ? new Vector4(f.X, f.Y + 1.1f + Rise.At(f), f.Z, Mathf.Clamp(dist * 0.2f, 3.4f, 9f)) : default);
+    public void Sees(Vector3? feet, float dist = 20)
+    {
+        _wooden.SetShaderParameter("sight", feet is { } f ? new Vector4(f.X, f.Y + 1.1f + Rise.At(f), f.Z, Mathf.Clamp(dist * 0.2f, 3.4f, 9f)) : default);
+        // Nobody in a troll's hut is hidden from whoever is near enough to be told of them.
+        _hides.Visible = feet is not { } at || !Array.Exists(_campsShown, c => !c.Folk && Array.Exists(c.Huts, h => new Vector2((float)h.At.X - at.X, (float)-h.At.Y - at.Z).Length() < LivingWorld.Net.Protocol.SeesIndoors + 5));
+    }
     /// <summary>Call every frame with where the camera looks and from how far.</summary>
     Vector4 _clearing;
     public void Look(Vector3 goal, float dist, int season, bool afoot = false)
@@ -1079,18 +1084,24 @@ public partial class Land : Node3D
         if (!ReferenceEquals(_frame.Camps, _campsShown))
         {
             _campsShown = _frame.Camps;
-            var b = new MeshBuilder();
+            var b = new MeshBuilder(); var over = new MeshBuilder();
             var hide = new Color(0.27f, 0.21f, 0.15f);
             foreach (var camp in _campsShown)
             {
                 for (int k = 0; k < camp.Huts.Length && !camp.Folk; k++)
                 {
-                    uint h = Mix(camp.Id * 53 + k, 11);
-                    float wide = 3.2f + 1.4f * Pal.Unit(h), high = 4.2f + 1.6f * Pal.Unit(h >> 8);
-                    b.Xf = new Transform3D(new Basis(Vector3.Up, (float)camp.Huts[k].Facing + Pal.Unit(h >> 4)), Main.V(camp.Huts[k].At, 0));
-                    b.Lathe(Vector3.Zero, 6, hide.Mul(0.8f + 0.4f * Pal.Unit(h >> 12)), (wide, 0), (wide * 0.8f, high * 0.45f), (0.5f, high));
-                    for (int pole = 0; pole < 3; pole++)
-                        b.Box(new Vector3(Mathf.Cos(pole * 2.1f) * 0.3f, high + 0.5f, Mathf.Sin(pole * 2.1f) * 0.3f), new Vector3(0.14f, 1.6f, 0.14f), Pal.Bark);
+                    // Hides on poles round two thirds of a ring, open towards the fire. What covers the top is a shape of its own, taken off for whoever is near (see Sees).
+                    uint h = Mix(camp.Id * 53 + k, 11); const int Sides = 9; const float Wide = 3.9f, Wall = 2.3f; float high = 4.8f + 1.2f * Pal.Unit(h >> 8), top = 0.45f; var skin = hide.Mul(0.8f + 0.4f * Pal.Unit(h >> 12));
+                    b.Xf = over.Xf = new Transform3D(new Basis(Vector3.Up, (float)camp.Huts[k].Facing), Main.V(camp.Huts[k].At, 0));
+                    static Vector3 On(int s, float r, float y) { float a = Mathf.Tau * (s + 0.5f) / Sides; return new(r * Mathf.Cos(a), y, r * Mathf.Sin(a)); }
+                    for (int s = 0; s < Sides; s++)
+                    {
+                        var from = On(s, Wide, 0); var to = On(s, top, high + 0.5f); var side = On(s, 1, 0).Normalized().Cross(Vector3.Up) * 0.08f;
+                        b.Quad(from - side, from + side, to + side, to - side, Pal.Bark); b.Quad(from * 0.97f - Vector3.Up * 0.05f, from * 1.03f, to + On(s, 0.1f, 0), to - On(s, 0.1f, 0), Pal.Bark);
+                        if (s == Sides - 1) continue;       // the way in
+                        b.Quad(On(s, Wide, 0), On(s + 1, Wide, 0), On(s + 1, Wide * 0.8f, Wall), On(s, Wide * 0.8f, Wall), skin);
+                        over.Quad(On(s, Wide * 0.8f, Wall), On(s + 1, Wide * 0.8f, Wall), On(s + 1, top, high), On(s, top, high), skin.Mul(0.93f));
+                    }
                 }
                 // The fire they sit round, in the middle of the camp.
                 b.Xf = new Transform3D(Basis.Identity, Main.V(camp.Centre, 0));
@@ -1098,6 +1109,7 @@ public partial class Land : Node3D
                 b.Lathe(new Vector3(0, 0.3f, 0), 5, new Color(0.95f, 0.42f, 0.1f), (0.8f, 0), (0, 1.3f));
             }
             _camps.Mesh = _campsShown.Length > 0 ? b.Build() : null;
+            _hides.Mesh = over.Triangles > 0 ? over.Build() : null;
         }
         LifeProps(Size);
     }

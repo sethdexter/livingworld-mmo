@@ -72,6 +72,8 @@ public sealed partial class Host
     /// <summary>Whoever is killed among houses comes round at least this far off, and not at the feet of whoever did it.</summary>
     const double Aside = 120;
 
+    /// <summary>How near somebody has to come to a warrior asleep in its hut before it is up. Those who sit there awake are up as soon as those outside.</summary>
+    const double LairStirs = 7;
     readonly List<(int Id, Point At, double Facing)> _warriors = new(); readonly Dictionary<(Settler By, Settler To), double> _began = new();
     double _owed, _aboutAt, _chaseAt; int _spillDay = -1;
 
@@ -135,7 +137,7 @@ public sealed partial class Host
         if (_time >= _aboutAt + 0.1)
         {
             _aboutAt = _time; _warriors.Clear();
-            for (int i = 0; i < _now.Count; i++) { ref readonly var w = ref _now.Walkers[i]; if (w.Look != Look.TrollWarrior || _part >= w.FallsAt || !w.At(_part, out var p, out double f, out _)) continue; foreach (var g in _guests.Values) if (Map.Distance(p, g.At) < 60) { _warriors.Add((w.Id, p, f)); break; } }
+            for (int i = 0; i < _now.Count; i++) { ref readonly var w = ref _now.Walkers[i]; if (w.Look != Look.TrollWarrior || _part >= w.FallsAt) continue; double wakes = 60; if (!w.At(_part, out var p, out double f, out _)) { if (!w.Inside(_part, 1 / (1.3 * _o.SecondsPerHour), out var lair, out _)) continue; (p, f) = (lair.At, lair.Facing); if (lair.Pose == Pose.Sleeps) wakes = LairStirs; } foreach (var g in _guests.Values) if (Map.Distance(p, g.At) < wakes) { _warriors.Add((w.Id, p, f)); break; } }
         }
         Wilds(delta);
         if (_spillDay != Realm.Day) { if (_spillDay >= 0) Realm.FindSpills(); _spillDay = Realm.Day; }

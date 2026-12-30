@@ -205,7 +205,7 @@ public sealed partial class RealmFrames
                 float from = (float)Math.Clamp(when - hour, 0, 1); w.Nooks ??= new();
                 if (begun && Doorway(b.At) is { } door) { w.Nooks.Add(new Nook(from, door.Sill, Perch.Floor, 0, Pose.None, false, true)); Crosses(door.Roof, w.Nooks, from, door.Sill, Perch.Floor, place); }
                 else if (w.Nooks.Count > 0 && Doorway(b.At) is { } same) Crosses(same.Roof, w.Nooks, from, w.Nooks[^1].At, w.Nooks[^1].Up, place);
-                else w.Nooks.Add(place with { From = from });
+                else { if (begun && Realm.Souls[w.Id].Clan >= 0) w.Nooks.Add(new Nook(from, b.At, 0, b.Facing, Pose.None, false, true)); w.Nooks.Add(place with { From = from }); }
             }
         }
     }
@@ -352,7 +352,7 @@ public sealed partial class RealmFrames
             if (near == null)
             {
                 if (!_roused.Remove(c.Id)) continue; _cornered.Remove(c.Id);
-                for (int k = 0; k < c.Members.Count; k++) { int id = c.Members[k]; _stays.Remove(id); if (_ran.Remove(id) && _beings.TryGetValue(id, out var back)) back.Day.Enqueue(new Errand { Leaves = _hour + 1, To = c.Huts.Count == 0 ? c.Camp : c.Huts[k / 4 % c.Huts.Count].At, Inside = true }); }
+                for (int k = 0; k < c.Members.Count; k++) { int id = c.Members[k]; _stays.Remove(id); if (_ran.Remove(id) && _beings.TryGetValue(id, out var back)) back.Day.Enqueue(new Errand { Leaves = _hour + 1, To = LairOf(c, k), Inside = true }); }
                 continue;
             }
             if (far < Realm.CampCornered) _cornered.Add(c.Id); else _cornered.Remove(c.Id);
@@ -361,7 +361,7 @@ public sealed partial class RealmFrames
             for (int k = 0; k < c.Members.Count; k++)
             {
                 int id = c.Members[k]; var p = r.Souls[id]; if (p.Calling == Job.Warrior && p.Years(r.Day) >= 14 || c.Lurk?.Members.Contains(id) == true || !_beings.TryGetValue(id, out var b)) continue;
-                var hut = c.Huts.Count == 0 ? c.Camp : c.Huts[k / 4 % c.Huts.Count].At; b.Day.Clear();
+                var hut = LairOf(c, k); b.Day.Clear();
                 if (stand.Contains(id)) { _stays.Add(id); b.Day.Enqueue(new Errand { Leaves = _hour, To = r.Near(hut, 2.5, p.Seed), Inside = false }); }
                 else { _ran.Add(id); double a = away + (World.Own(p.Seed, r.Day, 77) - 0.5) * 1.6, off = 220 + 260 * World.Own(p.Seed, r.Day, 78); b.Day.Enqueue(new Errand { Leaves = _hour, To = new(c.Camp.X + off * Math.Cos(a), c.Camp.Y + off * Math.Sin(a)), Inside = false }); }
             }
@@ -371,7 +371,7 @@ public sealed partial class RealmFrames
     /// <summary>A troll's day: out after food, about the camp, or by the road they are watching.</summary>
     void TrollDay(Clan c, int number, int day)
     {
-        var p = Realm.Souls[c.Members[number]]; double R(int n) => World.Own(p.Seed, day, 60 + n); var hut = c.Huts.Count == 0 ? c.Camp : c.Huts[number / 4 % c.Huts.Count].At;
+        var p = Realm.Souls[c.Members[number]]; double R(int n) => World.Own(p.Seed, day, 60 + n); var hut = LairOf(c, number);
         if (!_beings.TryGetValue(p.Id, out var b)) _beings[p.Id] = b = new Being { At = p.Doing == Doing.Travel ? p.At : hut, Hidden = p.Doing != Doing.Travel }; else b.Day.Clear();
         b.Pace = 2100 + 500 * p.Nature.Brisk; double at = 6 + 4 * R(1);
         void Go(double leaves, Point to, bool inside, bool works = false) => b.Day.Enqueue(new Errand { Leaves = at = Math.Max(at, leaves), To = to, Inside = inside, Works = works });
