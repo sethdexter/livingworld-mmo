@@ -1,6 +1,7 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 namespace LivingWorld.View;
 
 /// <summary>A beast on the move: its legs go by the ground it covers, and it eases between standing and going.</summary>
@@ -32,7 +33,20 @@ public partial class Train : Node3D
         AddChild(_heap = new MeshInstance3D { MaterialOverride = new ShaderMaterial { Shader = GD.Load<Shader>("res://solid.gdshader") }, ExtraCullMargin = Rise.Most, Visible = false });
     }
 
-    public void Go(float delta, Vector3 feet, Vector3 moved, int led, bool cart, bool horse, bool horseCart, bool ridden, float facing, bool byHand = false)
+    static readonly (string Thing, float X, float Z, float Up, float Turned)[] Load = { ("grain", -0.3f, -0.7f, 0, 0.3f), ("bundle", 0.3f, -0.6f, 0, 1.2f), ("log", 0.45f, 0.2f, 0, 1.57f), ("log", 0.15f, 0.2f, 0, 1.62f), ("flour", -0.35f, 0.1f, 0, 2), ("grain", -0.3f, 0.7f, 0, 1.5f), ("log", 0.32f, 0.2f, 0.38f, 1.53f), ("bundle", -0.32f, 0.4f, 0.42f, 0.8f), ("flour", 0.05f, -0.75f, 0.42f, 0.4f) };
+    static readonly Dictionary<string, Mesh> _loads = new();
+    /// <summary>What lies on the bed of a cart that is so full, 0 to 3: sacks, bundles and logs, the more the fuller.</summary>
+    public static void Loaded(int full, Transform3D body, Action<Mesh, Transform3D> put)
+    {
+        const float Bed = 0.93f;
+        foreach (var l in Load.Take(full * 3))
+        {
+            if (!_loads.TryGetValue(l.Thing, out var mesh)) { _loads[l.Thing] = mesh = (Mesh)Things.Lying(l.Thing).Duplicate(); mesh.SurfaceSetMaterial(0, Things.Paint()); }
+            put(mesh, body * new Transform3D(new Basis(Vector3.Up, l.Turned).Scaled(Vector3.One * 1.8f), new Vector3(l.X, Bed + l.Up, l.Z)));
+        }
+    }
+
+    public void Go(float delta, Vector3 feet, Vector3 moved, int led, bool cart, bool horse, bool horseCart, bool ridden, float facing, bool byHand = false, int load = 0)
     {
         feet.Y = 0; bool afresh = !_set || feet.DistanceTo(_led) > 12; _set = true; _led = feet; if (afresh) _cart = null;
         // Each goes after the one before it: whoever leads, a horse, whatever is before the cart, the cart, and then the beasts two by two.
@@ -44,7 +58,7 @@ public partial class Train : Node3D
             var kind = Vehicle.Named("cart"); float pull = kind.Pull;
             if (byHand) pull = 2.85f;      // by the shafts there is nothing before the cart but whoever pulls it
             else { var beast = horseCart ? _nag : _ox; Comes(beast, 2.7f); if (horseCart) Show(_horse, horses++, beast, beast.Way.Went, HorseStride, true, 0); else Show(_oxen, oxen++, beast, beast.Way.Went, OxStride, true, 0); }
-            _cart ??= new Hauled(); _cart.Go(kind, last, lastFacing, pull); var on = _cart.OnGround; _cart.Draw(kind, (mesh, xf) => _yard.Put(mesh, on * xf)); last = _cart.Body.Origin; lastFacing = _cart.Facing;
+            _cart ??= new Hauled(); _cart.Go(kind, last, lastFacing, pull); var on = _cart.OnGround; _cart.Draw(kind, (mesh, xf) => _yard.Put(mesh, on * xf)); Loaded(load, _cart.Body, (mesh, xf) => _yard.Put(mesh, on * xf)); last = _cart.Body.Origin; lastFacing = _cart.Facing;
         }
         else _cart = null;
         while (_herd.Count < led) { _herd.Add(new Drawing()); var on = _herd.Count > 2 ? _herd[^3].Way : new Trailing { At = last, Facing = lastFacing }; _herd[^1].Way.Set(on.At, on.Facing, 2.4f); }

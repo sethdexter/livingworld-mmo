@@ -26,7 +26,7 @@ public partial class RealmMain
             foreach (var c in patch) _built.PutUp(new Planned("floor_plank", (float)c.X, (float)-c.Y)); _realm.SetBuilt(me, patch); me.Take(Ware.Plank, 40); me.Take(Ware.Cloth, 2); me.Take(Ware.Tool, 2); me.Take(Ware.Bread, 12); me.Take(Ware.Ale, 6); me.Take(Ware.Log, 8);
             // One of each in a row along the back of the floor, a metre apart, each made on its own day so that the day is long enough.
             var mid = patch[4]; int made = 0;
-            for (int k = 0; k < Holder.All.Length; k++)
+            for (int k = 0; k < Holder.Made; k++)
             {
                 var at = k == 0 ? patch[8] : k == 7 ? new Point(mid.X + 2.2, mid.Y - 0.5) : new Point(mid.X - 3.3 + 0.75 * k, mid.Y + 2.5 - (k % 2) * 1.1); while (me.DayLeft(_realm.Day) < 0.3) Take(_frames.Next());
                 string? why = _realm.WhyNoChest(me, at, (Vessel)k); var c = _realm.MakeChest(me, at, (Vessel)k); if (c != null) made++; Say(c != null, $"a {Holder.All[k].Name} made of {Holder.All[k].Costs}{(why != null ? ": " + why : "")}");

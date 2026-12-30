@@ -25,15 +25,15 @@ sealed partial class Dealings
     Sheet? ChestPage(int id)
     {
         if (AtHand() is not { } c || c.Id != id) return null; var lines = new List<Line>();
-        if (c.Keeper == Me) { ChestRows(lines, c); return new("Your chest", $"{Me.Coins:N0} coins on you.", lines.ToArray()); }
-        if (Shares(c)) { ChestRows(lines, c); return new("A friend's chest", $"They share it with you. {Me.Coins:N0} coins on you.", lines.ToArray()); }
+        if (c.Keeper == Me) { ChestRows(lines, c); return new($"Your {c.Name}", $"{Me.Coins:N0} coins on you.", lines.ToArray()); }
+        if (Shares(c)) { ChestRows(lines, c); return new($"A friend's {c.Name}", $"They share it with you. {Me.Coins:N0} coins on you.", lines.ToArray()); }
         bool shut = _realm.LockedOut(Me, c.Keeper, c.At), tool = Me.Has(Ware.Tool) >= 1, day = Me.DayLeft(_realm.Day) >= Realm.LockTakes - 0.01;
         if (c.Locked && !shut && _realm.HoldsKey(Me, c)) lines.Add(new("There is a lock on it, and you carry its key.", new Knob("chestrob:" + id, "Unlock it and take what is in it", true)));
         else lines.Add(c.Locked || shut ? new($"{(c.Locked ? "There is a lock on it" : "The door here is locked, and what is behind it does not go out by itself")}. To break it takes a quarter of the day, and the edge off a tool.{(!tool ? "\n" + Faint("You have no tool.") : !day ? "\n" + Faint("There is not enough of the day left.") : "")}", new Knob("chestrob:" + id, "Break it open and take what is in it", tool && day))
             : new("There is no lock on it.", new Knob("chestrob:" + id, "Take what is in it", true)));
         if ((c.Locked || shut) && !(c.Locked && !shut && _realm.HoldsKey(Me, c))) lines.Add(new("Or work the lock open quietly with a tool. It takes as long, it may not give, and it breaks nothing.", new Knob("chestpick:" + id, "Work the lock open", tool && day)));
         lines.Add(new(Faint(c.Locked || shut ? "It is breaking in and theft, if anybody sees it." : "It is theft, if anybody sees it.")));
-        return new("A chest", "It is not yours.", lines.ToArray());
+        return new($"A {c.Name}", "It is not yours.", lines.ToArray());
     }
 
     /// <summary>On the page about themselves: the chest they stand at, or what one would take here, and where theirs stand.</summary>
@@ -42,7 +42,7 @@ sealed partial class Dealings
         if (Me.ChestLostOn >= 0 && _realm.Day - Me.ChestLostOn is >= 0 and < 30) rows.Add(new($"[color=#c9a227]{Me.ChestLost}[/color]"));
         var here = _realm.ChestOf(Me, At); if (here != null) ChestRows(rows, here);
         // Anything else that holds goods: a few of them to a square, wherever there is room on a floor of their own.
-        var more = Enumerable.Range(1, Holder.All.Length - 1).Select(k => (Kind: k, Is: Holder.All[k], Why: _realm.WhyNoChest(Me, At, (Vessel)k))).Where(x => x.Why == null || !x.Why.Contains("wants a floor")).ToList();
+        var more = Enumerable.Range(1, Holder.Made - 1).Select(k => (Kind: k, Is: Holder.All[k], Why: _realm.WhyNoChest(Me, At, (Vessel)k))).Where(x => x.Why == null || !x.Why.Contains("wants a floor")).ToList();
         if (more.Count > 0) rows.Add(new("Other things hold goods too, each a quarter of the day to make. A barrel takes food and drink only. Only a chest or a trunk shuts, for coins, weapons and a lock.", more.Select(x => new Knob($"holdmake:{x.Kind}", $"{Large(x.Is.Name)}: {x.Is.Costs}, holds {x.Is.Holds:0} kg", x.Why == null)).ToArray()));
         if (here != null) return;
         string? why = _realm.WhyNoChest(Me, At); bool floor = why == null || !why.StartsWith("A chest wants") && !why.StartsWith("A chest stands") && !why.StartsWith("Something stands");
@@ -102,11 +102,11 @@ sealed partial class Dealings
             case "papertake": return _realm.LiftPaper(InUse(at) ?? _realm.ChestOf(Me, at), Me, N(1)) ? "You take the paper." : "It is not there any more.";
             case "keyput": return _realm.LayKey(InUse(at) ?? _realm.ChestOf(Me, at), Me, N(1)) ? "You lay the key in." : "It cannot go in there.";
             case "keytake": return _realm.LiftKey(InUse(at) ?? _realm.ChestOf(Me, at), Me, N(1)) ? "You take the key." : "It is not there any more.";
-            case "holdmake": if (N(1) < 1 || N(1) >= Holder.All.Length) return "There is no such thing."; var kind = (Vessel)N(1); return _realm.MakeChest(Me, at, kind) != null ? $"It is made, and stands where you stood." : _realm.WhyNoChest(Me, at, kind) ?? "It cannot be made here.";
+            case "holdmake": if (N(1) < 1 || N(1) >= Holder.Made) return "There is no such thing."; var kind = (Vessel)N(1); return _realm.MakeChest(Me, at, kind) != null ? $"It is made, and stands where you stood." : _realm.WhyNoChest(Me, at, kind) ?? "It cannot be made here.";
             case "chestmake": return _realm.MakeChest(Me, at) != null ? "It is made, and stands where you stood." : _realm.WhyNoChest(Me, at) ?? "It cannot be made here.";
             case "chestbreak": return _realm.BreakUp(Me, at) ? "You take it apart and keep the planks." : "It is not empty.";
             case "chestcoins": long moved = _realm.MoveCoins(InUse(at), Me, N(1) > 0 ? Me.Coins : -(InUse(at)?.Coins ?? 0)); return moved > 0 ? $"{moved:N0} coins into the chest." : moved < 0 ? $"{-moved:N0} coins out of it." : "There is nothing to move.";
-            case "chestin": int n = _realm.PutIn(InUse(at), Me, (Ware)N(1), 10_000); return n > 0 ? $"{Realm.Counted(n, (Ware)N(1))} into the chest." : "It will not hold any more.";
+            case "chestin": int n = _realm.PutIn(InUse(at), Me, (Ware)N(1), 10_000); return n > 0 ? $"{Realm.Counted(n, (Ware)N(1))} into the {InUse(at)?.Name}." : "It will not hold any more.";
             case "chestout": int m = _realm.TakeOut(InUse(at), Me, (Ware)N(1), 10_000); return m > 0 ? $"{Realm.Counted(m, (Ware)N(1))}." : "You cannot carry any more.";
             case "cheststow": return _realm.Stow(InUse(at), Me, (Arm)N(1)) ? "You lay it in the chest." : "It will not hold any more.";
             case "chestarm": return _realm.Unstow(InUse(at), Me, (Arm)N(1)) ? "You take it up again." : "You have one on you.";

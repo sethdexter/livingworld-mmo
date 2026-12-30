@@ -196,7 +196,7 @@ public sealed partial class Realm
         double was = who.HorseFed; who.HorseFed += 0.12 * ((wants > 0 ? has / (double)wants : 1) - who.HorseFed); who.HorseWord = has < wants ? who.HorseFed < 0.4 ? "Your horse is starving. It wants grain." : "There was not grain enough in your pack for your horse." : "";
         bool drank = who.HorseDrank || who.HorseAt is not { } stood || FreshWater(stood, StraysToDrink); who.HorseDrank = false; who.HorseDry = drank ? 0 : who.HorseDry + 1;
         if (who.HorseDry > 0) who.HorseWord = who.HorseDry == 1 ? "Your horse is thirsty. Lead it to a brook, a river or a well." : "Your horse is dying of thirst. It needs a brook, a river or a well today.";
-        if (_rng.Chance(1 / (HorseYears * World.DaysPerYear) + (who.HorseFed < 0.3 ? 0.15 * (0.3 - who.HorseFed) : 0) + (who.HorseDry > 2 ? 0.5 : 0))) { if (who.ByHorse) who.Hitched = who.ByHorse = false; who.HasHorse = who.Riding = false; HorsesDied++; who.HorseWord = who.HorseDry > 2 ? "Your horse has died of thirst." : was < 0.35 ? "Your horse has died of want." : "Your horse has died. It was old."; }
+        if (_rng.Chance(1 / (HorseYears * World.DaysPerYear) + (who.HorseFed < 0.3 ? 0.15 * (0.3 - who.HorseFed) : 0) + (who.HorseDry > 2 ? 0.5 : 0))) { if (who.ByHorse) { if (who.Stood is { } fell) StandCart(who, fell, 0); else who.Hitched = who.ByHorse = false; } who.HasHorse = who.Riding = false; HorsesDied++; who.HorseWord = who.HorseDry > 2 ? "Your horse has died of thirst." : was < 0.35 ? "Your horse has died of want." : "Your horse has died. It was old."; }
         who.Touch();
     }
 }
