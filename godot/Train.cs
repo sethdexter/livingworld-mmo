@@ -44,7 +44,7 @@ public partial class Train : Node3D
             var kind = Vehicle.Named("cart"); float pull = kind.Pull;
             if (byHand) pull = 2.85f;      // by the shafts there is nothing before the cart but whoever pulls it
             else { var beast = horseCart ? _nag : _ox; Comes(beast, 2.7f); if (horseCart) Show(_horse, horses++, beast, beast.Way.Went, HorseStride, true, 0); else Show(_oxen, oxen++, beast, beast.Way.Went, OxStride, true, 0); }
-            _cart ??= new Hauled(); _cart.Go(kind, last, lastFacing, pull); _cart.Draw(kind, _yard.Put); last = _cart.Body.Origin; lastFacing = _cart.Facing;
+            _cart ??= new Hauled(); _cart.Go(kind, last, lastFacing, pull); var on = _cart.OnGround; _cart.Draw(kind, (mesh, xf) => _yard.Put(mesh, on * xf)); last = _cart.Body.Origin; lastFacing = _cart.Facing;
         }
         else _cart = null;
         while (_herd.Count < led) { _herd.Add(new Drawing()); var on = _herd.Count > 2 ? _herd[^3].Way : new Trailing { At = last, Facing = lastFacing }; _herd[^1].Way.Set(on.At, on.Facing, 2.4f); }
