@@ -17,7 +17,7 @@ public partial class OnlineMain
     async Task Seeing(Func<double, Task> wait, Func<string, Task> snap, bool shows)
     {
         // Only the pictures are drawn: it needs --fixed-fps, and must go if the game gets GPU particles.
-        async Task Shoot(string name) { RenderingServer.RenderLoopEnabled = true; for (int i = 0; i < 4; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); await snap(name); RenderingServer.RenderLoopEnabled = false; }
+        async Task Shoot(string name) => await snap(name);
         // The server keeps the time of day, so whatever waits on it is counted on the wall clock and not in frames.
         async Task Real(double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (Time.GetTicksMsec() < end) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
         async Task<bool> Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); return so(); }

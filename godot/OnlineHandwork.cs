@@ -76,7 +76,7 @@ public partial class OnlineMain
     {
         async Task Real(double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (Time.GetTicksMsec() < end) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
         async Task<bool> Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); return so(); }
-        async Task Shoot(string name) { RenderingServer.RenderLoopEnabled = true; for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); await snap(name); RenderingServer.RenderLoopEnabled = false; }
+        async Task Shoot(string name) => await snap(name);
         async Task Go(Vector3 to)
         {
             for (int i = 0; i < 60 && new Vector2(to.X - _me.Feet.X, to.Z - _me.Feet.Z).Length() > 0.6f; i++) { var way = Round(MyPoint, new(to.X, -to.Z)); _me.Goal = way.Count < 2 ? to : Main.V(way[Math.Min(way.Count - 1, 3)]); await Real(0.4); }

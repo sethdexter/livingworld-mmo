@@ -1,6 +1,6 @@
 # Rules for work on this game
 
 - Owner's rule, 28 Dec 2026: "everything needs to be visible from now on as part of the implementation". A feature is not done until it shows on screen in the online game: the pose, the thing in the hand or on the map, for the player and for other players. Rules that show only as text or pages are unfinished and are reported as unfinished.
-- Prove it with a picture from the running online game before calling it done (start a host with `--host --seed 3 --forget`, then a client with `--online 127.0.0.1 --online-shots <dir> --<scenario>`; scenarios live in godot/Online*.cs).
+- Prove it with a picture from the running online game before calling it done: `tools/shots.sh <godot> <dir> --<scenario>` (about a minute; `YEARS=16` for a grown town). Scenarios live in godot/Online*.cs; drawing is off except while `snap` takes a picture, so do not switch it on yourself.
 - The game is multiplayer only: new work goes into src/LivingWorld.Net and godot/Online*.cs, not the play-alone view.
 - `enum Does` (src/LivingWorld.Net/Folk.cs) is sent in 5 bits and is full at 32 values. Any change to what is sent needs a new Protocol.Version.

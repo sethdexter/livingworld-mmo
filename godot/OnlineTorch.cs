@@ -33,7 +33,7 @@ public partial class OnlineMain
     /// <summary>For looking at it without hands: a torch lit in the dark, standing and walking, and whoever of the land goes about with one.</summary>
     async System.Threading.Tasks.Task ByTorchlight(Func<double, System.Threading.Tasks.Task> wait, Func<string, System.Threading.Tasks.Task> snap)
     {
-        async System.Threading.Tasks.Task Shoot(string name) { RenderingServer.RenderLoopEnabled = true; for (int i = 0; i < 4; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); await snap(name); RenderingServer.RenderLoopEnabled = false; }
+        async System.Threading.Tasks.Task Shoot(string name) => await snap(name);
         RenderingServer.RenderLoopEnabled = false; _rig.Zoom(0.4f); await wait(1); await Shoot("1-dark"); _visit.Do("torch"); await wait(1.5); GD.Print($"torch: lit {_visit.Stands.Torch}, told '{string.Join(" / ", _told)}'"); await Shoot("2-lit");
         _me.Goal = _me.Feet + new Vector3(7, 0, 5); await wait(1.3); await Shoot("3-walking"); _me.Goal = null; _rig.Zoom(2.5f);
         // Up to whoever has one, as long as it takes to meet somebody.

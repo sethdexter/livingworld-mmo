@@ -53,7 +53,7 @@ public partial class OnlineMain
     }
     async Task AmongFolk(Func<double, Task> wait, Func<string, Task> snap)
     {
-        async Task Shoot(string name) { RenderingServer.RenderLoopEnabled = true; for (int i = 0; i < 4; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); await snap(name); RenderingServer.RenderLoopEnabled = false; }
+        async Task Shoot(string name) => await snap(name);
         RenderingServer.RenderLoopEnabled = false; if (OS.GetCmdlineUserArgs().Contains("--ground")) { await OnGround(wait, Shoot); return; } if (OS.GetCmdlineUserArgs().Contains("--potter")) { await Pottering(wait, Shoot); return; } _rig.Zoom(0.22f); await wait(1);
         _me.Face(_me.Feet + new Vector3(Mathf.Sin(_rig.Yaw), 0, Mathf.Cos(_rig.Yaw)) * 4); await wait(1); await Shoot("0-oneself"); GD.Print($"folk: looks {_visit.Stands.Looks} seed {_visit.Stands.Seed}");
         _poseHood = true; await wait(1); await Shoot("0-hood-up"); _rig.Yaw += 1.4f; await wait(1); await Shoot("0-hood-from-the-side"); _poseHood = false; if (OS.GetCmdlineUserArgs().Contains("--only")) return;

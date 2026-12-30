@@ -121,7 +121,7 @@ public partial class OnlineMain
     async System.Threading.Tasks.Task Posing(Func<double, System.Threading.Tasks.Task> wait, Func<string, System.Threading.Tasks.Task> snap)
     {
         // Only the pictures are drawn: it needs --fixed-fps, and must go if the game gets GPU particles.
-        async System.Threading.Tasks.Task Shoot(string name) { RenderingServer.RenderLoopEnabled = true; for (int i = 0; i < 4; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); await snap(name); RenderingServer.RenderLoopEnabled = false; }
+        async System.Threading.Tasks.Task Shoot(string name) => await snap(name);
         RenderingServer.RenderLoopEnabled = false; _rig.Zoom(0.3f); _me.Face(_me.Feet + new Vector3(Mathf.Sin(_rig.Yaw), 0, Mathf.Cos(_rig.Yaw)) * 4);
         if (OS.GetCmdlineUserArgs().Contains("--paper")) { _visit.Say("/write I owe nothing"); await wait(1.2); await Shoot("8-paper-held-out"); await wait(5); await Shoot("9-paper-put-away"); return; }
         for (int worn = 1; worn <= 3; worn++) { _poseArmour = _me.Armour = worn; await wait(0.5); await Shoot($"0-armour-{worn}"); } _poseArmour = -1; _crouch = true; _me.Goal = _me.Feet + new Vector3(-12, 0, 8); await wait(5); await Shoot("1-going-low"); await wait(0.4); await Shoot("2-going-low");
