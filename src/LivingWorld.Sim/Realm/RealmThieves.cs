@@ -81,8 +81,8 @@ public sealed partial class Realm
                 if (!taken) { from.Coins -= coins; f.Coins += coins; from.Stock[ware] -= amount; f.Stock[ware] += amount; }
                 else
                 {
-                    Caught++; p.LastCaught = Day; p.CaughtStealing++; long fine = Math.Min(f.Coins, price); f.Coins -= fine; from.Coins += fine;
-                    if ((fine < price || p.CaughtStealing >= 3) && (Adults(f) > 1 || f.Members.Count == 1) && s.Living && here.Any(q => q != p && !Away(q))) { p.Owes = price; Jails(p, s, "theft"); }
+                    Caught++; p.LastCaught = Day; p.CaughtStealing++; long fine = Math.Min(Math.Max(0, f.Coins), price); f.Coins -= fine; from.Coins += fine;
+                    if ((fine < price || p.CaughtStealing >= 3) && (f.Members.TrueForAll(i => Souls[i].Years(Day) >= 14) || here.Any(q => q != p && q.Family == f.Id)) && s.Living && here.Any(q => q != p && !Away(q))) { p.Owes += price - fine; Jails(p, s, "theft"); }
                 }
                 _lifts.Add(new(Day, s.Id, p.Id, from.Id, mark, what, (Ware)ware, amount, coins, seer, taken));
                 string where = night ? $"at the {NameOf(from)} family's larder" : what == Lift.Stall ? $"at {Souls[mark].Name}'s stall" : $"with a hand in {Souls[mark].Name}'s purse";

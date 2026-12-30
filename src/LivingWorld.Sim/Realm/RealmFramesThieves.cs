@@ -24,7 +24,7 @@ public sealed partial class RealmFrames
         var r = Realm; _thievings = new();       // a new one each day: the server may still be showing the last of yesterday's
         foreach (var x in r.Lifts) if (x.Day == day)
         {
-            bool Free(int i) => _beings.TryGetValue(i, out var b) && b.Going == null && !b.Day.Any(e => e.Path != null || e.Coach > 0 || e.Fixed) && r.Souls[i] is { Alive: true, Played: false, Family: >= 0, Gang: < 0 } q && (q.Jail < 0 || i == x.Thief && q.JailedOn == day) && q.Doing != Doing.Travel && !r.OnHire(i) && r.TrodToday(i) == null && r.Abroad(i) == null;
+            bool Free(int i) => _beings.TryGetValue(i, out var b) && b.Going == null && !b.Day.Any(e => e.Path != null || e.Coach > 0 || e.Fixed || e.Fetches || e.By != Team.None) && r.Souls[i] is { Alive: true, Played: false, Family: >= 0, Gang: < 0 } q && (q.Jail < 0 || i == x.Thief && q.JailedOn == day) && q.Doing != Doing.Travel && !r.OnHire(i) && r.TrodToday(i) == null && r.Abroad(i) == null;
             if (!Free(x.Thief) || x.Mark >= 0 && !Free(x.Mark) || x.SeenBy >= 0 && !Free(x.SeenBy)) continue;
             var p = r.Souls[x.Thief]; var b = _beings[p.Id]; var s = r.Places[x.Place]; var home = r.HomeOf(r.Families[p.Family]); var robbed = r.Families[x.From];
             // Whoever has come in under a roof goes out again when the hour is out and not before: an hour's end lies between setting out and the deed.

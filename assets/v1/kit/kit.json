@@ -211,12 +211,12 @@
   "wall_timber_window": {
    "file": "wall_timber_window.gltf",
    "description": "Timber wall with a leaded window",
-   "triangles": 324
+   "triangles": 396
   },
   "wall_timber_door": {
    "file": "wall_timber_door.gltf",
    "description": "Timber wall with a doorway (add door_plank)",
-   "triangles": 252
+   "triangles": 380
   },
   "wall_stone": {
    "file": "wall_stone.gltf",
@@ -226,72 +226,72 @@
   "wall_stone_window": {
    "file": "wall_stone_window.gltf",
    "description": "Stone wall with a leaded window",
-   "triangles": 324
+   "triangles": 396
   },
   "wall_stone_door": {
    "file": "wall_stone_door.gltf",
    "description": "Stone wall with a doorway (add door_plank)",
-   "triangles": 252
+   "triangles": 380
   },
   "wall_timber_window_small": {
    "file": "wall_timber_window_small.gltf",
    "description": "Timber wall with a small high window",
-   "triangles": 324
+   "triangles": 396
   },
   "wall_timber_window_tall": {
    "file": "wall_timber_window_tall.gltf",
    "description": "Timber wall with a tall window",
-   "triangles": 352
+   "triangles": 456
   },
   "wall_timber_window_wide": {
    "file": "wall_timber_window_wide.gltf",
    "description": "Timber wall with a wide window (inn, shop, hall)",
-   "triangles": 332
+   "triangles": 460
   },
   "wall_timber_window_shuttered": {
    "file": "wall_timber_window_shuttered.gltf",
    "description": "Timber wall, leaded window with plank shutters on the +Z side",
-   "triangles": 412
+   "triangles": 620
   },
   "wall_stone_window_small": {
    "file": "wall_stone_window_small.gltf",
    "description": "Stone wall with a small high window",
-   "triangles": 324
+   "triangles": 396
   },
   "wall_stone_window_shuttered": {
    "file": "wall_stone_window_shuttered.gltf",
    "description": "Stone wall, leaded window with plank shutters on the +Z side",
-   "triangles": 412
+   "triangles": 620
   },
   "wall_timber_door_porch": {
    "file": "wall_timber_door_porch.gltf",
    "description": "Timber doorway with a thatched hood on posts on the +Z side (add door_plank)",
-   "triangles": 444
+   "triangles": 716
   },
   "wall_stone_door_porch": {
    "file": "wall_stone_door_porch.gltf",
    "description": "Stone doorway with a slate hood on posts on the +Z side (add door_plank)",
-   "triangles": 444
+   "triangles": 716
   },
   "wall_timber_door_wide": {
    "file": "wall_timber_door_wide.gltf",
    "description": "Timber wall with a wide doorway, 1.8 x 2.5 m, for barns and workshops (add two door_barn)",
-   "triangles": 264
+   "triangles": 400
   },
   "door_barn": {
    "file": "door_barn.gltf",
    "description": "Barn door leaf, 0.9 x 2.5 m, origin on the hinge; use two, the second turned 180 degrees",
-   "triangles": 108
+   "triangles": 456
   },
   "door_plank_studded": {
    "file": "door_plank_studded.gltf",
    "description": "Door leaf with iron bands, origin on the hinge",
-   "triangles": 108
+   "triangles": 500
   },
   "door_plank": {
    "file": "door_plank.gltf",
    "description": "Door leaf, origin on the hinge so it can swing",
-   "triangles": 68
+   "triangles": 460
   },
   "floor_plank": {
    "file": "floor_plank.gltf",
@@ -306,7 +306,7 @@
   "beam_oak": {
    "file": "beam_oak.gltf",
    "description": "Heavy beam along the outside of a wall at a storey line",
-   "triangles": 36
+   "triangles": 76
   },
   "stairs_plank": {
    "file": "stairs_plank.gltf",
@@ -356,22 +356,22 @@
   "wall_brick_window": {
    "file": "wall_brick_window.gltf",
    "description": "Brick wall with a leaded window",
-   "triangles": 324
+   "triangles": 396
   },
   "wall_brick_door": {
    "file": "wall_brick_door.gltf",
    "description": "Brick wall with a doorway (add door_plank)",
-   "triangles": 252
+   "triangles": 380
   },
   "wall_timber_shopfront_red": {
    "file": "wall_timber_shopfront_red.gltf",
    "description": "Shop front: serving hatch, counter and red striped awning",
-   "triangles": 498
+   "triangles": 738
   },
   "wall_timber_shopfront_green": {
    "file": "wall_timber_shopfront_green.gltf",
    "description": "Shop front: serving hatch, counter and green striped awning",
-   "triangles": 498
+   "triangles": 738
   },
   "fence_plank": {
    "file": "fence_plank.gltf",
@@ -436,7 +436,7 @@
   "gate_door_plank": {
    "file": "gate_door_plank.gltf",
    "description": "Gate leaf 1.2 x 3.6 m, origin on the hinge",
-   "triangles": 196
+   "triangles": 260
   },
   "town_tower_stone": {
    "file": "town_tower_stone.gltf",
@@ -501,12 +501,12 @@
   "dormer_slate": {
    "file": "dormer_slate.gltf",
    "description": "Slate roof slope cell with a gabled dormer window; use in place of one slope cell",
-   "triangles": 414
+   "triangles": 510
   },
   "dormer_thatch": {
    "file": "dormer_thatch.gltf",
    "description": "Thatch roof slope cell with a gabled dormer window; use in place of one slope cell",
-   "triangles": 414
+   "triangles": 510
   },
   "gable_timber_low": {
    "file": "gable_timber_low.gltf",
@@ -526,7 +526,7 @@
   "wall_timber_diagonal_window": {
    "file": "wall_timber_diagonal_window.gltf",
    "description": "45 degree timber wall with a window; placed like wall_timber_diagonal",
-   "triangles": 380
+   "triangles": 452
   },
   "wall_stone_diagonal": {
    "file": "wall_stone_diagonal.gltf",
@@ -536,12 +536,12 @@
   "wall_stone_diagonal_window": {
    "file": "wall_stone_diagonal_window.gltf",
    "description": "45 degree stone wall with a window; placed like wall_timber_diagonal",
-   "triangles": 380
+   "triangles": 452
   },
   "beam_oak_diagonal": {
    "file": "beam_oak_diagonal.gltf",
    "description": "Beam along a 45 degree wall at a storey line; placed like wall_timber_diagonal",
-   "triangles": 52
+   "triangles": 108
   },
   "gable_timber_diagonal": {
    "file": "gable_timber_diagonal.gltf",
@@ -571,7 +571,7 @@
   "bell_frame": {
    "file": "bell_frame.gltf",
    "description": "Open belfry frame with a bell, 2.2 m; stands on a tower floor under a spire",
-   "triangles": 296
+   "triangles": 528
   },
   "chimney_stone_tall": {
    "file": "chimney_stone_tall.gltf",
@@ -596,7 +596,7 @@
   "balcony_plank": {
    "file": "balcony_plank.gltf",
    "description": "Balcony one cell wide, 1.1 m out from the wall line on +Z, deck at y = 0; placed like a wall at an upper storey height in front of a door wall",
-   "triangles": 440
+   "triangles": 864
   },
   "partition_timber": {
    "file": "partition_timber.gltf",
@@ -606,12 +606,12 @@
   "partition_timber_door": {
    "file": "partition_timber_door.gltf",
    "description": "Indoor wall with an open doorway 0.9 m wide and 2.05 m high (hang door_plank in it if wanted)",
-   "triangles": 308
+   "triangles": 436
   },
   "partition_plank": {
    "file": "partition_plank.gltf",
    "description": "Thin indoor wall of planks, for barns, lofts and cheap rooms",
-   "triangles": 208
+   "triangles": 288
   },
   "fireplace_stone": {
    "file": "fireplace_stone.gltf",
@@ -621,7 +621,7 @@
   "ladder_plank": {
    "file": "ladder_plank.gltf",
    "description": "Ladder up one storey, placed at a cell centre; foot at local (-0.5, 0.35), leans towards -Z, top comes through floor_plank_hatch above",
-   "triangles": 292
+   "triangles": 484
   },
   "floor_plank_hatch": {
    "file": "floor_plank_hatch.gltf",
@@ -646,22 +646,22 @@
   "wall_blacktimber": {
    "file": "wall_blacktimber.gltf",
    "description": "Black oak frame with cream arched plaster panels; same size and placing as wall_timber",
-   "triangles": 532
+   "triangles": 828
   },
   "wall_blacktimber_window": {
    "file": "wall_blacktimber_window.gltf",
    "description": "Black oak and cream plaster wall with a tall leaded window",
-   "triangles": 548
+   "triangles": 868
   },
   "wall_blacktimber_door": {
    "file": "wall_blacktimber_door.gltf",
    "description": "Black oak and cream plaster wall with a doorway (add door_plank)",
-   "triangles": 440
+   "triangles": 784
   },
   "canopy_lead": {
    "file": "canopy_lead.gltf",
    "description": "Small lead hood over a door or window; placed like a wall at about y = 2.3, sticks out 0.75 m on +Z",
-   "triangles": 124
+   "triangles": 164
   },
   "lamp_bracket": {
    "file": "lamp_bracket.gltf",
@@ -676,12 +676,12 @@
   "walkway_covered_slate": {
    "file": "walkway_covered_slate.gltf",
    "description": "Covered walk along a wall: slate lean-to 2 m out on +Z on a carved post; placed like the wall at y = 0, people walk under it",
-   "triangles": 226
+   "triangles": 338
   },
   "walkway_raised_plank": {
    "file": "walkway_raised_plank.gltf",
    "description": "Raised plank walk with a rail on a post, 1.5 m out on +Z; placed at an upper storey line like balcony_plank, pieces join end to end",
-   "triangles": 422
+   "triangles": 798
   },
   "paving_flagstone": {
    "file": "paving_flagstone.gltf",
@@ -691,62 +691,62 @@
   "jetty_carved_teal": {
    "file": "jetty_carved_teal.gltf",
    "description": "Overhanging floor edge on carved brackets with a teal painted band; goes where beam_oak goes at a storey line, sticks out 0.56 m on +Z",
-   "triangles": 220
+   "triangles": 412
   },
   "jetty_carved_red": {
    "file": "jetty_carved_red.gltf",
    "description": "Overhanging floor edge on carved brackets with a red painted band; goes where beam_oak goes at a storey line, sticks out 0.56 m on +Z",
-   "triangles": 220
+   "triangles": 412
   },
   "jetty_carved_bluegrey": {
    "file": "jetty_carved_bluegrey.gltf",
    "description": "Overhanging floor edge on carved brackets with a bluegrey painted band; goes where beam_oak goes at a storey line, sticks out 0.56 m on +Z",
-   "triangles": 220
+   "triangles": 412
   },
   "wall_blacktimber_bay_teal": {
    "file": "wall_blacktimber_bay_teal.gltf",
    "description": "Black oak wall with a three-sided bay window on brackets under a lead roof, teal panel below; sticks out 0.55 m on +Z, upper storeys",
-   "triangles": 720
+   "triangles": 1152
   },
   "wall_blacktimber_bay_red": {
    "file": "wall_blacktimber_bay_red.gltf",
    "description": "Black oak wall with a three-sided bay window on brackets under a lead roof, red panel below; sticks out 0.55 m on +Z, upper storeys",
-   "triangles": 720
+   "triangles": 1152
   },
   "wall_blacktimber_bay_bluegrey": {
    "file": "wall_blacktimber_bay_bluegrey.gltf",
    "description": "Black oak wall with a three-sided bay window on brackets under a lead roof, bluegrey panel below; sticks out 0.55 m on +Z, upper storeys",
-   "triangles": 720
+   "triangles": 1152
   },
   "wall_shopfront_bow_teal": {
    "file": "wall_shopfront_bow_teal.gltf",
    "description": "Ground-floor shopfront: bowed window of small panes, teal paint, name board above; sticks out 0.5 m on +Z",
-   "triangles": 756
+   "triangles": 1156
   },
   "wall_shopfront_bow_red": {
    "file": "wall_shopfront_bow_red.gltf",
    "description": "Ground-floor shopfront: bowed window of small panes, red paint, name board above; sticks out 0.5 m on +Z",
-   "triangles": 756
+   "triangles": 1156
   },
   "wall_shopfront_bow_bluegrey": {
    "file": "wall_shopfront_bow_bluegrey.gltf",
    "description": "Ground-floor shopfront: bowed window of small panes, bluegrey paint, name board above; sticks out 0.5 m on +Z",
-   "triangles": 756
+   "triangles": 1156
   },
   "wall_shop_door_teal": {
    "file": "wall_shop_door_teal.gltf",
    "description": "Shop doorway with teal painted posts and name board to match wall_shopfront_bow_teal (add door_plank)",
-   "triangles": 520
+   "triangles": 840
   },
   "wall_shop_door_red": {
    "file": "wall_shop_door_red.gltf",
    "description": "Shop doorway with red painted posts and name board to match wall_shopfront_bow_red (add door_plank)",
-   "triangles": 520
+   "triangles": 840
   },
   "wall_shop_door_bluegrey": {
    "file": "wall_shop_door_bluegrey.gltf",
    "description": "Shop doorway with bluegrey painted posts and name board to match wall_shopfront_bow_bluegrey (add door_plank)",
-   "triangles": 520
+   "triangles": 840
   },
   "post_black_oak": {
    "file": "post_black_oak.gltf",
@@ -756,12 +756,12 @@
   "beam_black_oak": {
    "file": "beam_black_oak.gltf",
    "description": "beam_oak in black oak",
-   "triangles": 36
+   "triangles": 76
   },
   "gable_blacktimber": {
    "file": "gable_blacktimber.gltf",
    "description": "gable_timber in cream plaster and black oak",
-   "triangles": 340
+   "triangles": 524
   },
   "gable_blacktimber_block": {
    "file": "gable_blacktimber_block.gltf",
@@ -836,17 +836,17 @@
   "wall_stone_window_barred": {
    "file": "wall_stone_window_barred.gltf",
    "description": "Stone wall with a small barred opening, for a jail",
-   "triangles": 396
+   "triangles": 468
   },
   "partition_bars": {
    "file": "partition_bars.gltf",
    "description": "Iron bars between cells, indoor, placed like partition_timber",
-   "triangles": 732
+   "triangles": 812
   },
   "partition_bars_door": {
    "file": "partition_bars_door.gltf",
    "description": "Iron bars with a doorway 0.92 m wide (add door_bars), placed like partition_timber_door",
-   "triangles": 656
+   "triangles": 736
   },
   "door_bars": {
    "file": "door_bars.gltf",
@@ -858,12 +858,12 @@
   "hollow_tree_hovel": {
    "file": "prop_hollow_tree_hovel.gltf",
    "description": "Hovel inside a huge hollow tree, 9 m tall, door between the roots on +Z, two round glowing windows; a hermit, witch or outlaw home",
-   "triangles": 639
+   "triangles": 655
   },
   "troll_totem": {
    "file": "prop_troll_totem.gltf",
    "description": "Troll clan totem pole with a skull and hide banners, 4.9 m; marks a held bridge or camp",
-   "triangles": 218
+   "triangles": 298
   },
   "bone_pile": {
    "file": "prop_bone_pile.gltf",
@@ -873,12 +873,12 @@
   "prisoner_cage": {
    "file": "prop_prisoner_cage.gltf",
    "description": "Log cage for prisoners, 2.2 m cube, door on +Z",
-   "triangles": 429
+   "triangles": 769
   },
   "troll_cookfire": {
    "file": "prop_troll_cookfire.gltf",
    "description": "Troll cooking fire with a huge cauldron on a pole, 3 m wide",
-   "triangles": 408
+   "triangles": 552
   },
   "war_drum": {
    "file": "prop_war_drum.gltf",
@@ -893,12 +893,12 @@
   "loot_heap": {
    "file": "prop_loot_heap.gltf",
    "description": "Heap of stolen crates, sacks and a barrel with a captured banner",
-   "triangles": 228
+   "triangles": 1380
   },
   "trophy_rack": {
    "file": "prop_trophy_rack.gltf",
    "description": "Rack of captured shields, skulls and weapons, 3 m",
-   "triangles": 252
+   "triangles": 284
   },
   "coach_passenger": {
    "file": "prop_coach_passenger.gltf",
@@ -913,12 +913,12 @@
   "quay_section": {
    "file": "prop_quay_section.gltf",
    "description": "Stone quay block, 4 m by 4 m, top at y = 0 and 3 m deep, water side on +Z with a kerb and a mooring post",
-   "triangles": 40
+   "triangles": 56
   },
   "harbour_crane": {
    "file": "prop_harbour_crane.gltf",
    "description": "Treadwheel harbour crane, 6.6 m, jib out over +Z",
-   "triangles": 98
+   "triangles": 522
   },
   "mooring_post": {
    "file": "prop_mooring_post.gltf",
@@ -928,12 +928,12 @@
   "camp_tent": {
    "file": "prop_camp_tent.gltf",
    "description": "Traveller ridge tent with a bed inside, opening on +Z",
-   "triangles": 45
+   "triangles": 109
   },
   "campfire": {
    "file": "prop_campfire.gltf",
    "description": "Ring of stones with logs and a cooking pot on a spit",
-   "triangles": 222
+   "triangles": 398
   },
   "bedroll": {
    "file": "prop_bedroll.gltf",
@@ -943,7 +943,7 @@
   "milestone": {
    "file": "prop_milestone.gltf",
    "description": "Leaning roadside milestone",
-   "triangles": 24
+   "triangles": 72
   },
   "fence_rail": {
    "file": "prop_fence_rail.gltf",
@@ -963,27 +963,27 @@
   "wall_drystone": {
    "file": "prop_wall_drystone.gltf",
    "description": "Dry stone wall, 2 m long, 1 m high",
-   "triangles": 88
+   "triangles": 152
   },
   "wall_drystone_gap": {
    "file": "prop_wall_drystone_gap.gltf",
    "description": "Dry stone wall with a 0.9 m gap to walk through",
-   "triangles": 44
+   "triangles": 108
   },
   "gravestone": {
    "file": "prop_gravestone.gltf",
    "description": "Gravestone with a grave mound running towards +Z",
-   "triangles": 60
+   "triangles": 108
   },
   "grave_cross": {
    "file": "prop_grave_cross.gltf",
    "description": "Leaning wooden grave marker with a mound",
-   "triangles": 46
+   "triangles": 78
   },
   "hitching_post": {
    "file": "prop_hitching_post.gltf",
    "description": "Hitching rail for horses, 2 m",
-   "triangles": 44
+   "triangles": 76
   },
   "washing_line": {
    "file": "prop_washing_line.gltf",
@@ -993,7 +993,7 @@
   "chicken_coop": {
    "file": "prop_chicken_coop.gltf",
    "description": "Chicken coop on legs with a ramp",
-   "triangles": 70
+   "triangles": 806
   },
   "hedge": {
    "file": "prop_hedge.gltf",
@@ -1013,17 +1013,17 @@
   "troll_tent": {
    "file": "prop_troll_tent.gltf",
    "description": "Troll hide tent, about 4.8 m across, opening on +Z",
-   "triangles": 772
+   "triangles": 932
   },
   "troll_tent_low": {
    "file": "prop_troll_tent_low.gltf",
    "description": "Low broad troll shelter with a bowed ridgepole, about 5.8 m wide, opening on +Z",
-   "triangles": 770
+   "triangles": 914
   },
   "troll_tent_flap": {
    "file": "prop_troll_tent_flap.gltf",
    "description": "Troll hide tent with one side pulled out on a stake, opening on +Z",
-   "triangles": 748
+   "triangles": 908
   },
   "barrel": {
    "file": "prop_barrel.gltf",
@@ -1038,37 +1038,37 @@
   "cart": {
    "file": "prop_cart.gltf",
    "description": "Two-wheeled cart, shafts towards +Z (transport)",
-   "triangles": 328
+   "triangles": 840
   },
   "well": {
    "file": "prop_well.gltf",
    "description": "Stone well with a thatch cap (infrastructure)",
-   "triangles": 228
+   "triangles": 268
   },
   "signpost": {
    "file": "prop_signpost.gltf",
    "description": "Wooden signpost with two arms (information)",
-   "triangles": 92
+   "triangles": 164
   },
   "lantern_post": {
    "file": "prop_lantern_post.gltf",
    "description": "Lantern on a post; the lantern uses the glowing window material",
-   "triangles": 96
+   "triangles": 160
   },
   "table": {
    "file": "prop_table.gltf",
    "description": "Table (hospitality, food)",
-   "triangles": 136
+   "triangles": 352
   },
   "bench": {
    "file": "prop_bench.gltf",
    "description": "Bench",
-   "triangles": 60
+   "triangles": 144
   },
   "bed": {
    "file": "prop_bed.gltf",
    "description": "Bed with linen (hospitality, medical)",
-   "triangles": 176
+   "triangles": 372
   },
   "hay_bale": {
    "file": "prop_hay_bale.gltf",
@@ -1088,17 +1088,17 @@
   "sawmill_frame": {
    "file": "prop_sawmill_frame.gltf",
    "description": "Sawmill bed with a log on its carriage under an upright frame saw, 5 m along X (carpenter, resources)",
-   "triangles": 860
+   "triangles": 1468
   },
   "mine_entrance": {
    "file": "prop_mine_entrance.gltf",
    "description": "Mine adit in a rock mound, timbered opening facing +Z with a cart track; about 9 m across (resources)",
-   "triangles": 996
+   "triangles": 1060
   },
   "ore_cart": {
    "file": "prop_ore_cart.gltf",
    "description": "Mine cart heaped with ore, 1.5 m, runs along Z",
-   "triangles": 632
+   "triangles": 1048
   },
   "mine_support": {
    "file": "prop_mine_support.gltf",
@@ -1108,7 +1108,7 @@
   "quarry_hoist": {
    "file": "prop_quarry_hoist.gltf",
    "description": "Sheerlegs hoist 5.2 m tall leaning over +Z with a windlass and a hanging stone block (mason, resources)",
-   "triangles": 960
+   "triangles": 1068
   },
   "footbridge_plank": {
    "file": "prop_footbridge_plank.gltf",
@@ -1123,7 +1123,7 @@
   "cupboard": {
    "file": "prop_cupboard.gltf",
    "description": "Tall crooked cupboard, doors on +Z",
-   "triangles": 220
+   "triangles": 992
   },
   "candle_table": {
    "file": "prop_candle_table.gltf",
@@ -1163,12 +1163,12 @@
   "plank_stack": {
    "file": "prop_plank_stack.gltf",
    "description": "Stack of sawn planks, 2 x 1 m, 0.4 m high",
-   "triangles": 576
+   "triangles": 1024
   },
   "block_stack": {
    "file": "prop_block_stack.gltf",
    "description": "Five dressed stone blocks",
-   "triangles": 60
+   "triangles": 140
   },
   "ore_lump": {
    "file": "prop_ore_lump.gltf",
@@ -1223,12 +1223,12 @@
   "jetty_section": {
    "file": "prop_jetty_section.gltf",
    "description": "4 m of plank jetty along Z, 2 m wide, deck at y = 1.0, posts reach 1.5 m below the origin (coast)",
-   "triangles": 736
+   "triangles": 1472
   },
   "fish_rack": {
    "file": "prop_fish_rack.gltf",
    "description": "Fish drying rack (coast)",
-   "triangles": 280
+   "triangles": 288
   },
   "driftwood": {
    "file": "prop_driftwood.gltf",
@@ -1238,17 +1238,17 @@
   "tool_sword": {
    "file": "prop_tool_sword.gltf",
    "description": "Sword; origin at the grip, blade along +Z",
-   "triangles": 44
+   "triangles": 52
   },
   "tool_maul": {
    "file": "prop_tool_maul.gltf",
    "description": "Two-handed maul; origin at the grip, head towards +Z",
-   "triangles": 40
+   "triangles": 56
   },
   "tool_saw": {
    "file": "prop_tool_saw.gltf",
    "description": "Hand saw; origin at the grip, blade along +Z",
-   "triangles": 32
+   "triangles": 40
   },
   "shield_round": {
    "file": "prop_shield_round.gltf",
@@ -1283,7 +1283,7 @@
   "beehive_skep": {
    "file": "prop_beehive_skep.gltf",
    "description": "Straw beehive on a stand",
-   "triangles": 84
+   "triangles": 116
   },
   "scarecrow": {
    "file": "prop_scarecrow.gltf",
@@ -1313,7 +1313,7 @@
   "boardwalk_section": {
    "file": "prop_boardwalk_section.gltf",
    "description": "4 m of plank walk along Z over wet ground, 1.4 m wide, deck at y = 0.35",
-   "triangles": 566
+   "triangles": 1246
   },
   "toadstool_giant": {
    "file": "prop_toadstool_giant.gltf",
@@ -1333,12 +1333,12 @@
   "gibbet_cage": {
    "file": "prop_gibbet_cage.gltf",
    "description": "Roadside gibbet with an empty iron cage, 4.2 m",
-   "triangles": 524
+   "triangles": 452
   },
   "hearth_cauldron": {
    "file": "prop_hearth_cauldron.gltf",
    "description": "Cooking fire in a stone ring with an iron cauldron on a tripod (cook); the fire glows",
-   "triangles": 312
+   "triangles": 420
   },
   "spit_roast": {
    "file": "prop_spit_roast.gltf",
@@ -1348,37 +1348,37 @@
   "bread_oven": {
    "file": "prop_bread_oven.gltf",
    "description": "Brick bread oven on a stone base with a flue (baker)",
-   "triangles": 300
+   "triangles": 220
   },
   "butcher_block": {
    "file": "prop_butcher_block.gltf",
    "description": "Chopping block with cleaver and a joint (butcher)",
-   "triangles": 79
+   "triangles": 95
   },
   "meat_rack": {
    "file": "prop_meat_rack.gltf",
    "description": "Rack of hanging hams (butcher, larder)",
-   "triangles": 356
+   "triangles": 532
   },
   "tailor_table": {
    "file": "prop_tailor_table.gltf",
    "description": "Cutting table with cloth bolts and shears (tailor, clothier)",
-   "triangles": 312
+   "triangles": 568
   },
   "mannequin": {
    "file": "prop_mannequin.gltf",
    "description": "Dress stand with a half-made coat (tailor)",
-   "triangles": 130
+   "triangles": 178
   },
   "cloth_shelf": {
    "file": "prop_cloth_shelf.gltf",
    "description": "Shelves of folded cloth (clothier)",
-   "triangles": 456
+   "triangles": 980
   },
   "tanning_frame": {
    "file": "prop_tanning_frame.gltf",
    "description": "Hide stretched on a leaning frame (leatherworker)",
-   "triangles": 234
+   "triangles": 250
   },
   "tanning_vat": {
    "file": "prop_tanning_vat.gltf",
@@ -1388,62 +1388,62 @@
   "healer_cot": {
    "file": "prop_healer_cot.gltf",
    "description": "Sick bed with blanket, head towards -Z (healer)",
-   "triangles": 260
+   "triangles": 480
   },
   "apothecary_shelf": {
    "file": "prop_apothecary_shelf.gltf",
    "description": "Shelves of bottles and jars (healer)",
-   "triangles": 648
+   "triangles": 1240
   },
   "mortar_table": {
    "file": "prop_mortar_table.gltf",
    "description": "Small table with mortar, pestle and herbs (healer)",
-   "triangles": 183
+   "triangles": 367
   },
   "writing_desk": {
    "file": "prop_writing_desk.gltf",
    "description": "Sloped writing desk with parchment, inkpot and stool (scribe, lawyer); sit on the +Z side",
-   "triangles": 176
+   "triangles": 476
   },
   "bookshelf": {
    "file": "prop_bookshelf.gltf",
    "description": "Bookshelf (scribe, lawyer)",
-   "triangles": 720
+   "triangles": 1440
   },
   "bar_counter": {
    "file": "prop_bar_counter.gltf",
    "description": "Bar counter 3 m with two kegs behind; serve from the -Z side (innkeeper)",
-   "triangles": 418
+   "triangles": 1898
   },
   "brewing_vat": {
    "file": "prop_brewing_vat.gltf",
    "description": "Brewing copper over a firebox (brewer)",
-   "triangles": 276
+   "triangles": 272
   },
   "bar_run": {
    "file": "prop_bar_run.gltf",
    "description": "Built-in bar, 2 m along X with a dark top and a foot rail; guests on +Z, serve from -Z; runs join end to end",
-   "triangles": 486
+   "triangles": 898
   },
   "bar_flap": {
    "file": "prop_bar_flap.gltf",
    "description": "Lift-up flap closing the end of a bar, 1.4 m along X",
-   "triangles": 108
+   "triangles": 244
   },
   "bar_canopy": {
    "file": "prop_bar_canopy.gltf",
    "description": "Posts and a beam over 4 m of bar, with two lit lanterns and mugs on hooks; placed like the middle of the bar",
-   "triangles": 410
+   "triangles": 466
   },
   "bar_canopy_short": {
    "file": "prop_bar_canopy_short.gltf",
    "description": "Posts and a beam over 2 m of bar, with one lit lantern and mugs on hooks",
-   "triangles": 258
+   "triangles": 314
   },
   "back_bar": {
    "file": "prop_back_bar.gltf",
    "description": "Wall behind a bar, 2 m along X with its back on -Z: two tapped casks lying on a stillage under shelves of mugs, jugs and bottles",
-   "triangles": 1266
+   "triangles": 2150
   },
   "stool": {
    "file": "prop_stool.gltf",
@@ -1473,47 +1473,47 @@
   "stone_pile": {
    "file": "prop_stone_pile.gltf",
    "description": "Pile of cut stone blocks",
-   "triangles": 120
+   "triangles": 264
   },
   "sawhorse": {
    "file": "prop_sawhorse.gltf",
    "description": "Carpenter's sawhorse with a log on it",
-   "triangles": 176
+   "triangles": 280
   },
   "workbench": {
    "file": "prop_workbench.gltf",
    "description": "Carpenter's workbench with a vise",
-   "triangles": 216
+   "triangles": 596
   },
   "mason_bench": {
    "file": "prop_mason_bench.gltf",
    "description": "Mason's bench with blocks being dressed",
-   "triangles": 152
+   "triangles": 416
   },
   "anvil": {
    "file": "prop_anvil.gltf",
    "description": "Anvil on a stump (smithing)",
-   "triangles": 74
+   "triangles": 66
   },
   "forge": {
    "file": "prop_forge.gltf",
    "description": "Stone forge; the coals use the glowing window material",
-   "triangles": 380
+   "triangles": 332
   },
   "loom": {
    "file": "prop_loom.gltf",
    "description": "Weaver's loom (textiles)",
-   "triangles": 220
+   "triangles": 364
   },
   "herb_rack": {
    "file": "prop_herb_rack.gltf",
    "description": "Drying rack with herbs (medical)",
-   "triangles": 236
+   "triangles": 284
   },
   "notice_board": {
    "file": "prop_notice_board.gltf",
    "description": "Notice board with pinned notices (information, communication)",
-   "triangles": 216
+   "triangles": 508
   },
   "market_scales": {
    "file": "prop_market_scales.gltf",
@@ -1528,37 +1528,37 @@
   "boat_rowing": {
    "file": "prop_boat_rowing.gltf",
    "description": "Rowing boat, about 4 m, bow towards +Z",
-   "triangles": 332
+   "triangles": 364
   },
   "tool_axe": {
    "file": "prop_tool_axe.gltf",
    "description": "Axe; origin at the grip, handle along +Z",
-   "triangles": 32
+   "triangles": 56
   },
   "tool_pickaxe": {
    "file": "prop_tool_pickaxe.gltf",
    "description": "Pickaxe; origin at the grip, handle along +Z",
-   "triangles": 40
+   "triangles": 56
   },
   "tool_hammer": {
    "file": "prop_tool_hammer.gltf",
    "description": "Hammer; origin at the grip, handle along +Z",
-   "triangles": 24
+   "triangles": 40
   },
   "lane_arch_planted": {
    "file": "prop_lane_arch_planted.gltf",
    "description": "Stone arch over a 4 m lane with greenery on it; spans local X, piers at x = 2.0 to 2.35 either side, 3.8 m clear in the middle",
-   "triangles": 864
+   "triangles": 544
   },
   "goods_fruit": {
    "file": "prop_goods_fruit.gltf",
    "description": "Apples, onions and cabbages in tilted crates, faces +Z",
-   "triangles": 1460
+   "triangles": 1720
   },
   "goods_cloth": {
    "file": "prop_goods_cloth.gltf",
    "description": "Bolts of cloth on a chest",
-   "triangles": 332
+   "triangles": 944
   },
   "goods_pots": {
    "file": "prop_goods_pots.gltf",
@@ -1568,12 +1568,12 @@
   "goods_books": {
    "file": "prop_goods_books.gltf",
    "description": "Table of old books",
-   "triangles": 294
+   "triangles": 542
   },
   "goods_cages": {
    "file": "prop_goods_cages.gltf",
    "description": "Caged birds, stacked",
-   "triangles": 1220
+   "triangles": 1164
   },
   "coach_open": {
    "file": "prop_coach_open.gltf",
@@ -1608,27 +1608,27 @@
   "trunk_travel": {
    "file": "prop_trunk_travel.gltf",
    "description": "Traveller's trunk, 0.9 m",
-   "triangles": 140
+   "triangles": 132
   },
   "coach_stop": {
    "file": "prop_coach_stop.gltf",
    "description": "Coach stop: post with a painted wheel, lantern and a bench facing +Z",
-   "triangles": 196
+   "triangles": 352
   },
   "fire_open": {
    "file": "prop_fire_open.gltf",
    "description": "Burning campfire in a ring of stones, 1.4 m across; flames use their own glowing material",
-   "triangles": 351
+   "triangles": 495
   },
   "fire_embers": {
    "file": "prop_fire_embers.gltf",
    "description": "The same fire burnt down to embers",
-   "triangles": 291
+   "triangles": 435
   },
   "fire_cooking": {
    "file": "prop_fire_cooking.gltf",
    "description": "Low fire under a pot hung from three poles",
-   "triangles": 629
+   "triangles": 765
   },
   "log_seat": {
    "file": "prop_log_seat.gltf",
@@ -1663,22 +1663,22 @@
   "firewood_stack": {
    "file": "prop_firewood_stack.gltf",
    "description": "Split firewood between posts",
-   "triangles": 440
+   "triangles": 536
   },
   "washtub": {
    "file": "prop_washtub.gltf",
    "description": "Washtub with a board and wet linen",
-   "triangles": 139
+   "triangles": 163
   },
   "stall_divider": {
    "file": "prop_stall_divider.gltf",
    "description": "Rail between two beasts in a shed: 2 m along Z, high end at the back (-Z)",
-   "triangles": 128
+   "triangles": 160
   },
   "manger_hay": {
    "file": "prop_manger_hay.gltf",
    "description": "Manger with hay, 2 m along X, back to a wall on -Z",
-   "triangles": 264
+   "triangles": 440
   },
   "straw_bedding": {
    "file": "prop_straw_bedding.gltf",
@@ -1698,12 +1698,12 @@
   "dung_barrow": {
    "file": "prop_dung_barrow.gltf",
    "description": "Barrow of dung, pushed towards +Z",
-   "triangles": 296
+   "triangles": 512
   },
   "milk_churn": {
    "file": "prop_milk_churn.gltf",
    "description": "Butter churn",
-   "triangles": 138
+   "triangles": 154
   },
   "milking_stool": {
    "file": "prop_milking_stool.gltf",
@@ -1723,32 +1723,32 @@
   "tool_dungfork": {
    "file": "prop_tool_dungfork.gltf",
    "description": "Dung fork, origin at the grip",
-   "triangles": 88
+   "triangles": 104
   },
   "tool_sickle": {
    "file": "prop_tool_sickle.gltf",
    "description": "Sickle, origin at the grip",
-   "triangles": 44
+   "triangles": 60
   },
   "tool_scythe": {
    "file": "prop_tool_scythe.gltf",
    "description": "Scythe, origin at the grip",
-   "triangles": 76
+   "triangles": 92
   },
   "tool_flail": {
    "file": "prop_tool_flail.gltf",
    "description": "Threshing flail, origin at the grip",
-   "triangles": 60
+   "triangles": 100
   },
   "stocks": {
    "file": "prop_stocks.gltf",
    "description": "Stocks with a seat behind (-Z); the locked person faces +Z",
-   "triangles": 228
+   "triangles": 324
   },
   "wanted_board": {
    "file": "prop_wanted_board.gltf",
    "description": "Roofed board with three wanted notices facing +Z",
-   "triangles": 174
+   "triangles": 386
   },
   "shackles_wall": {
    "file": "prop_shackles_wall.gltf",
@@ -1768,7 +1768,7 @@
   "lookout_tree": {
    "file": "prop_lookout_tree.gltf",
    "description": "Bare tree with a lookout platform 3.17 m up and pegs to climb on +Z",
-   "triangles": 1144
+   "triangles": 1960
   },
   "roadblock_logs": {
    "file": "prop_roadblock_logs.gltf",
@@ -1778,7 +1778,7 @@
   "stash_hidden": {
    "file": "prop_stash_hidden.gltf",
    "description": "Stolen goods half hidden under branches",
-   "triangles": 236
+   "triangles": 552
   },
   "tool_cudgel": {
    "file": "prop_tool_cudgel.gltf",

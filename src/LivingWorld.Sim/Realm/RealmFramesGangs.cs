@@ -111,7 +111,7 @@ public sealed partial class RealmFrames
     bool LedIn(Soul p, Settlement s, int n, int day, double? now = null, Point? caught = null)
     {
         var r = Realm; if (_takesInOn != day) { _takesInOn = day; _takesIn.Clear(); }
-        int by = s.Families.SelectMany(i => r.Families[i].Members).Where(i => r.Souls[i] is { Alive: true, Played: false, Sick: false } o && o.Grown(day) && !r.Away(o) && !r.OnHire(i) && r.TrodToday(i) == null && o.Doing != Doing.Travel && !_takesIn.Contains(i) && _beings.ContainsKey(i))
+        int by = s.Families.SelectMany(i => r.Families[i].Members).Where(i => r.Souls[i] is { Alive: true, Played: false, Sick: false } o && o.Grown(day) && !r.Away(o) && !r.OnHire(i) && r.TrodToday(i) == null && o.Doing != Doing.Travel && !_takesIn.Contains(i) && _beings.TryGetValue(i, out var own_) && !own_.Day.Any(e => e.Fixed && e.Leaves >= (caught != null ? now : 0)))
             .OrderBy(i => r.Souls[i].Calling == Job.Guard ? 0 : 1).ThenBy(i => r.NightWatch(r.Souls[i], day)).ThenByDescending(i => r.Souls[i].Nature.Restless).FirstOrDefault(-1); if (by < 0) return false; _takesIn.Add(by);
         var jail = r.JailOf(s); var end = jail != null ? CellFor(s, n, true)!.Value.At : r.Near(s.Centre, 5, 77 + s.Id + n * 13);
         // From where they are, if that is not too far for a morning. Those who were brought from farther off come in by the way into the place.

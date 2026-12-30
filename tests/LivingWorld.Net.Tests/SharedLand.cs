@@ -143,7 +143,7 @@ public class SharedLand
     [Fact]
     public void AHouseholdBarsItsDoorByNight()
     {
-        using var host = new Host(new HostOptions { Port = 0, Seed = 2, Years = 3, SecondsPerHour = 600, Kin = true, Opens = 11 }); using var a = new Visit("127.0.0.1", host.Port); var one = new[] { a }; Assert.True(Until(host, one, () => a.Now != null && a.Stands.Purse != "", 60)); var r = host.Realm; var me = r.Settlers[0];
+        using var host = new Host(new HostOptions { Port = 0, Seed = 3, Years = 3, SecondsPerHour = 600, Kin = true, Opens = 11 }); using var a = new Visit("127.0.0.1", host.Port); var one = new[] { a }; Assert.True(Until(host, one, () => a.Now != null && a.Stands.Purse != "", 60)); var r = host.Realm; var me = r.Settlers[0];
         object Of(string name) => typeof(Host).GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(host)!; var walls = (HouseWalls)Of("_houses"); var pace = (HostOptions)Of("_o");
         int i = r.Houses.FindIndex(h => h is { Stage: House.Finished, Household: >= 0 } && a.Now!.Homes[r.Houses.IndexOf(h)].Standing == null && r.KinOf(me)!.Id != h.Household && r.Families[h.Household] is { Gone: false }), own = r.Houses.IndexOf(r.KinOf(me)!.Home!); walls.Open.Add(i); walls.Open.Add(own);
         pace.SecondsPerHour = 0.2; Assert.True(Until(host, one, () => a.Now!.Hour == 23, 60)); pace.SecondsPerHour = 600; Until(host, one, () => false, 1.5); Assert.DoesNotContain(i, walls.Open);
