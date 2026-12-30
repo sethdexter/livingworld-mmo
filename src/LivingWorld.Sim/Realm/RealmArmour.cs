@@ -79,7 +79,7 @@ public sealed partial class Realm
     /// <summary>A night with a wound still open: it takes strength, and unhelped it kills.</summary>
     void Bleed(Settler who)
     {
-        if (WoundLeft(who) <= 0) { who.Sore = Wound.None; who.Bleeds = false; who.BledNights = 0; return; } if (!who.Bleeds) return;
+        if (WoundLeft(who) <= 0) { who.Sore = Wound.None; who.Bleeds = false; who.BledNights = 0; return; } if (!who.Bleeds || who.Lodges) return;      // nobody bleeds to death while they are away
         // Left that long, the limb is lost and the bleeding ends with it.
         if (++who.BledNights >= RotsIn && who.LostLimbs < LimbsToLose) { who.LostLimbs++; who.Bleeds = false; who.BledNights = 0; who.Sore = Wound.Cut; who.Touch(); return; }
         if (who.Health <= 20) { Edge(who, "a wound that was left to bleed"); if (DeathIsFinal) return; } who.Weaken(20, 10);

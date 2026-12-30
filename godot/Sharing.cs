@@ -60,7 +60,7 @@ public static class Sharing
     {
         // One that was called off while it grew goes on to the end of that, and saves it. The next waits for it, and finds the land there.
         if (Runs && !_stop!.IsCancellationRequested) return; var before = _runs; var stop = _stop = new(); _open = false; _says = "";
-        var o = new HostOptions { Island = true, Years = 16, Wolves = true, Travel = true, Kin = true, File = file, Seed = seed, Password = Password };
+        var o = new HostOptions { Island = true, Years = 16, Wolves = true, Travel = true, Kin = true, DeathIsFinal = true, File = file, Seed = seed, Password = Password };
         _runs = Task.Run(() =>
         {
             try { before?.Wait(); } catch (AggregateException) { }       // said already

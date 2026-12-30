@@ -213,10 +213,25 @@ public class SharedBuilding
         a.Do("alight"); Assert.True(Until(host, all, () => a.Stands.Doing == Busy.None)); Assert.True(Until(host, all, () => Map.Distance(ann_(), wagon.Stand) > 1.5));
         Point ann_() => (Point)SharedFights.Guest(host, a).GetType().GetField("At")!.GetValue(SharedFights.Guest(host, a))!;
     }
+    /// <summary>The owner of a wagon takes people and goods up, drives them to another market and lets go. Another player sees them on the box, with the wagon and whoever rides.</summary>
+    [Fact]
+    public void AnOwnerDrivesTheirOwnWagonAndIsSeenOnTheBox()
+    {
+        using var host = new Host(new HostOptions { Port = 0, Years = 6, Seed = 3, Island = true, Travel = true, Company = true }); using var a = new Visit("127.0.0.1", host.Port); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b };
+        Assert.True(Until(host, both, () => a.Now != null && b.Now != null && a.Stands.Purse != "", 60)); var r = host.Realm; var ann = r.Settlers[a.Who]; var c = r.CoachesOf(ann).Single(); long till = c.Till;
+        Place(host, a, new(c.Stand.X + 1, c.Stand.Y + 1), c.Stand); Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("your wagon"), 10), a.Stands.Prompt);
+        a.Do("use"); Assert.True(Until(host, both, () => a.Page?.Title == "Your wagon")); var o = r.Offers(c).OrderByDescending(x => x.Riders.Count).First(); Assert.True(o.Riders.Count > 0);
+        // Those who wait are here for the test's sake; in the land they are called and walk over.
+        string go = $"wg.go:{o.To}"; Assert.Contains(a.Page!.Lines, l => l.Knobs.Any(k => k.Id == go && k.Can)); a.Do(go); Assert.True(Until(host, both, () => a.Stands.Doing == Busy.Drive)); Assert.Same(ann, c.Held); Assert.Equal(o.To, c.Bound); Assert.Equal(6, a.Stands.Bench);
+        Assert.True(Until(host, both, () => b.About.Values.Any(p => p.Figure == Figure.Coach && p.Does == Does.Seated) && b.About.Values.Any(p => p.Does == Does.Seated && Folk.BenchTold(p.Up) == 6)), "the other player does not see them drive"); Assert.DoesNotContain(a.About.Values, p => p.Figure == Figure.Coach && Map.Distance(new(p.X, p.Y), c.Stand) < 1);
+        // It goes where they go, and comes to an end by the other market.
+        var was = c.Stand; Place(host, a, new(was.X + 3, was.Y), new(was.X + 9, was.Y)); Assert.True(Until(host, both, () => Map.Distance(c.Stand, was) > 2)); var there = r.Places[o.To].Centre; Place(host, a, there, new(there.X + 9, there.Y)); Assert.True(Until(host, both, () => c.At == o.To && c.Bound == null)); Assert.True(c.Till >= till);
+        a.Do("alight"); Assert.True(Until(host, both, () => a.Stands.Doing == Busy.None && c.Held == null)); Assert.True(Until(host, both, () => a.Things.Any(t => t.Own == Own.Wagon && Map.Distance(new(t.X, t.Y), c.Stand) < 0.5)), "it does not stand where they left it");
+    }
     [Fact]
     public void ABenchIsToldInTheHeightOfWhoeverSitsOnIt()
     {
-        for (int i = 0; i < 6; i++) Assert.Equal(i, Folk.BenchTold((short)(Dealings.BenchAt(default, 0, i).Up * 100) / 100f)); Assert.Equal(-1, Folk.BenchTold(0)); Assert.Equal(-1, Folk.BenchTold(0.25f)); Assert.Equal(-1, Folk.BenchTold(3));
+        for (int i = 0; i < 7; i++) Assert.Equal(i, Folk.BenchTold((short)(Dealings.BenchAt(default, 0, i).Up * 100) / 100f)); Assert.Equal(-1, Folk.BenchTold(0)); Assert.Equal(-1, Folk.BenchTold(0.25f)); Assert.Equal(-1, Folk.BenchTold(3));
     }
 
     [Fact]

@@ -1,7 +1,7 @@
 namespace LivingWorld.Sim;
 
 // Struck down is not dead. Whoever goes down carries a wound for some days, and going down again with the wound still on them is how a life
-// would end without anybody choosing it. Death is not for good yet: what would have been one is counted, so that it can be looked at first.
+// would end without anybody choosing it. Death is for good where the land is opened so; elsewhere what would have been one is counted.
 
 public sealed partial class Settler
 {
@@ -20,7 +20,9 @@ public sealed partial class Settler
     /// <summary>The player they have asked to marry them, until that one asks them too.</summary>
     public Settler? Asked { get; internal set; }
     public string DeathWord { get; internal set; } = "";
-    internal void Afresh() { Poisoned = false; PoisonedNights = 0; PassesFor = 0; DressedAs = Job.None; Crafts.Clear(); Arms.Clear(); WoundedUntil = 0; WoundCare = 0; Sore = LivingWorld.Sim.Wound.None; LostLimbs = 0; BledNights = 0; Armour = Armour.None; ArmourLeft = 0; Arrows = 0; Bleeds = Splinted = false; DaysHungry = 0; Fed = 2; ComeRound(); Mends(100); }
+    /// <summary>Which of their children they have named to live on as, counted from one so that a land kept from before has none.</summary>
+    public int Chosen { get; internal set; }
+    internal void Afresh() { Poisoned = false; PoisonedNights = 0; PassesFor = 0; DressedAs = Job.None; Crafts.Clear(); Arms.Clear(); Array.Clear(_practice); Doses = 0; HasHood = false; TorchLit = false; Riding = false; Bed = -1; BedCosts = 0; _dealings.Clear(); WordKept.Clear(); WordBroken.Clear(); Slain.Clear(); WolvesFor.Clear(); BoarKilled = WolvesKilled = TrollsKilled = 0; Liftings = Pickings = Forgings = Findings = 0; Done.Clear(); HeartOn = ""; Asked = null; Chosen = 0; Verdict = null; Piece = null; Dress(Look + 1, false); WoundedUntil = 0; WoundCare = 0; Sore = LivingWorld.Sim.Wound.None; LostLimbs = 0; BledNights = 0; Armour = Armour.None; ArmourLeft = 0; Arrows = 0; Bleeds = Splinted = false; DaysHungry = 0; Fed = 2; ComeRound(); Mends(100); }
 }
 
 public sealed partial class Realm
@@ -37,15 +39,15 @@ public sealed partial class Realm
     /// <summary>Every death there would have been if death were for good: the day, who, and of what. Kept so that it can be looked at before it is switched on.</summary>
     public IReadOnlyList<string> WouldHaveDied => _wouldHaveDied ??= new();
     /// <summary>Somebody played has come to where a villager would have died of this.</summary>
-    /// <summary>Whether death is for good. Off until the count of deaths that would have been has been looked at.</summary>
+    /// <summary>Whether death is for good.</summary>
     public bool DeathIsFinal;
-    internal void Edge(Settler who, string of) { if (DeathIsFinal && PersonOf(who) != null) { Dies(who, of); return; } who.NearDeaths++; NearDeaths++; (_wouldHaveDied ??= new()).Add($"Year {Day / World.DaysPerYear + 1}, day {Day % World.DaysPerYear + 1}: {PersonOf(who)?.Name ?? "somebody"}, of {of}"); who.Touch(); }
+    public void Edge(Settler who, string of) { if (DeathIsFinal) { Dies(who, of); return; } who.NearDeaths++; NearDeaths++; (_wouldHaveDied ??= new()).Add($"Year {Day / World.DaysPerYear + 1}, day {Day % World.DaysPerYear + 1}: {PersonOf(who)?.Name ?? "somebody"}, of {of}"); who.Touch(); }
 
     public int WoundLeft(Settler who) => Math.Max(0, who.WoundedUntil - Day);
     /// <summary>They are struck down, by whatever it was. True if a wound was still on them.</summary>
     public bool GoesDown(Settler who, string by, Wound kind = Wound.None) { bool again = WoundLeft(who) > 0; if (again) Edge(who, $"{by}, with a wound still on them"); if (again && DeathIsFinal) return true; who.WoundedUntil = Day + WoundDays; who.WoundCare = 0; Wounds(who, kind); who.Touch(); return again; }
     /// <summary>The finishing blow, counted.</summary>
-    public void Finish(Settler who) { who.Finished++; Finishings++; Edge(who, "a finishing blow"); who.NearDeaths--; NearDeaths--; }
+    public void Finish(Settler who) { who.Finished++; Finishings++; Edge(who, "a finishing blow"); if (!DeathIsFinal) { who.NearDeaths--; NearDeaths--; } }
     /// <summary>Herbs bound on a wound take a day off it, up to <see cref="CareSaves"/> days.</summary>
     // shortcut: a will is a name kept with whoever made it, and names another player; make it a paper that can be stolen, burned or forged once papers exist, and let it name a villager or a guild once those can keep such things.
     /// <summary>They name somebody in their will, or nobody.</summary>
@@ -85,10 +87,13 @@ public sealed partial class Realm
         foreach (var x in _hearths) if (x.Keeper == from) { x.Keeper = to; n++; }
         foreach (var x in _chests) if (x.Keeper == from && (x.Kind != Vessel.Cart || !to.HasCart)) { x.Keeper = to; if (x.Kind == Vessel.Cart) (from.HasCart, to.HasCart) = (false, true); n++; }
         foreach (var x in _holdings) if (x.Keeper == from) { x.Keeper = to; n++; }
+        foreach (var x in _coaches) if (x.Owner == from) { x.Owner = to; n++; }
         foreach (var x in _steads) if (x.Keeper == from) { x.Keeper = to; n++; }
         foreach (var x in _bars) if (x.Keeper == from) { x.Keeper = to; n++; }
         foreach (var x in _hostels) if (x.Keeper == from) { x.Keeper = to; n++; }
+        if (from.HasHorse && !to.HasHorse) { to.HasHorse = true; to.HorseFed = from.HorseFed; to.HorseAt = from.HorseAt; from.HasHorse = from.Riding = false; n++; }
         foreach (var x in OwnTents) if (x.Keeper == from && TentOfTheirOwn(to) == null) { x.Keeper = to; n++; }
+        foreach (var x in _coaches) if (x.Owner == from) { x.Owner = to; n++; }
         foreach (var x in Works) if (x.Keeper == from) { x.Keeper = to; n++; }
         foreach (int k in from.Keys.ToArray()) if (from.DropKey(k)) to.TakeKey(k); foreach (var p in from.Papers.ToArray()) if (from.DropPaper(p)) to.TakePaper(p);
         from.Heir = null; from.Touch(); to.Touch(); return n;
@@ -101,16 +106,51 @@ public sealed partial class Realm
     // shortcut: with no will and no child, what they kept stands empty under nobody's name, to be broken into like any forsaken thing; give it to spouse and kin, and the land back to the village, once households can keep such things.
     public void Dies(Settler who, string of)
     {
-        if (PersonOf(who) is not { } p) return; var at = who.Stood ?? HomeOf(Families[p.Family]); var child = LivesOnAs(who); var heir = HeirOf(who);
-        Fall(who, at, Falls.Everything, false); (_wouldHaveDied ??= new()).Add($"Year {Day / World.DaysPerYear + 1}, day {Day % World.DaysPerYear + 1}: {p.Name} died of {of}");
-        who.Soul = -1; p.Played = false; Die(p, "of " + of); bool willed = heir != null; if (heir == null && child == null) { heir = new Settler(); _settlers.Add(heir); } if (heir != null) PassOn(who, heir); who.Heir = null; who.Lives++; who.Afresh();
-        var next = child ?? BornInto(); if (next == null) { who.Reborn = at; who.DeathWord = $"{p.Name} is dead, of {of}. No household can take you in now, so you walk on as a stranger."; return; }
-        next.Played = true; who.Soul = next.Id; who.Reborn = HomeOf(Families[next.Family]); Stands(who, who.Reborn.Value);
-        who.DeathWord = $"{p.Name} is dead, of {of}. " + (child != null ? $"You live on as {next.Name}, {(next.Woman ? "her" : "his")} {(next.Woman ? "daughter" : "son")}, who is {next.Years(Day)}." : $"You begin again as {next.Name}, a man of {next.Years(Day)} in {Places[Families[next.Family].Place].Name}, with nothing.") + (willed ? " What you kept went to whoever your will named." : child == null ? " What you kept stands empty." : " What you kept is theirs.");
+        // Somebody who came as a grown stranger is no person of the land, and has nobody to live on as.
+        var p = PersonOf(who); string name = p?.Name ?? "The stranger you were"; var at = who.LiesAt ?? who.Stood ?? (p != null ? HomeOf(Families[p.Family]) : Places[0].Centre); var child = LivesOnAs(who); var heir = HeirOf(who); LeavesAll(who);
+        Fall(who, at, Falls.Everything, false); (_wouldHaveDied ??= new()).Add($"Year {Day / World.DaysPerYear + 1}, day {Day % World.DaysPerYear + 1}: {name} died of {of}");
+        who.Soul = -1; if (p != null) { p.Played = false; Die(p, "of " + of); } bool willed = heir != null; if (heir == null && child == null) { heir = new Settler { Lodges = true }; _settlers.Add(heir); } int left = heir != null ? PassOn(who, heir) : 0; if (!willed && child == null && left == 0) _settlers.Remove(heir!); Owing(who, willed ? heir : null, child != null); who.Heir = null; who.Lives++; who.Afresh(); who.LiesAt = null; who.LiesAtHome = who.LiesInATent = false; who.RestsFrom = 0;
+        var next = child ?? BornInto(); if (next == null) { who.Reborn = at; who.DeathWord = $"{name} is dead, of {of}. No household can take you in now, so you walk on as a stranger."; return; }
+        next.Played = true; who.Soul = next.Id; who.Reborn = HomeOf(Families[next.Family]); Stands(who, who.Reborn.Value); who.Stood = who.Reborn; foreach (var (job, skill) in next.Skills) who.Crafts[job] = skill;
+        // Whoever was away when it happened lies asleep in the new life's bed until they are back.
+        if (who.Lodges) { who.LiesAt = who.Reborn; who.LiesAtHome = true; who.LeftOn = Day; }
+        who.DeathWord = $"{name} is dead, of {of}. " + (child != null ? $"You live on as {next.Name}, {(next.Woman ? "her" : "his")} {(next.Woman ? "daughter" : "son")}, who is {next.Years(Day)}." : $"You begin again as {next.Name}, a man of {next.Years(Day)} in {Places[Families[next.Family].Place].Name}, with nothing.") + (willed ? " What you kept went to whoever your will named." : child == null ? left > 0 ? " What you kept stands empty." : "" : " What you kept is theirs.");
         who.Touch();
     }
-    /// <summary>Whom they would live on as if they died today: their eldest living son or daughter of eight or more. Nobody, and they would begin again in somebody's household.</summary>
-    public Soul? LivesOnAs(Settler who) => PersonOf(who) is { } p ? Souls.Where(c => c.Alive && (c.Mother == p.Id || c.Father == p.Id) && c.Years(Day) >= 8 && !_settlers.Exists(s => s != who && s.Soul == c.Id)).OrderBy(c => c.BornDay).FirstOrDefault() : null;
+    /// <summary>What ends with a life: their band, guild, march, hired guards and errands, and what the law had against them.</summary>
+    void LeavesAll(Settler who)
+    {
+        LeavesBand(who); LeaveGuild(who); foreach (int id in who.Hired.ToArray()) SendsHome(who, id); foreach (var m in _musters.ToArray()) if (m.With.Contains(who)) GoAlong(who, m, false);
+        foreach (var t in _tasks) if (t.Who == who) GiveUp(t); _wrongs.RemoveAll(c => c.By == who);
+    }
+    /// <summary>What they owed goes with what they left. With nobody to have it the lender keeps the pledge.</summary>
+    void Owing(Settler who, Settler? heir, bool child)
+    {
+        foreach (var l in _loans.Where(l => l.Who == who).ToList()) if (heir != null) l.Who = heir; else if (!child) { Families[l.Family].Stock[(int)l.Pledge] += l.Count; _loans.Remove(l); }
+    }
+    /// <summary>The age from which a child can be lived on as, and the days one taken in must be raised before they count as one's own.</summary>
+    public const int LivesOnFrom = 8, RaisedFor = 2 * World.DaysPerYear;
+    /// <summary>Theirs by birth, or taken in by them.</summary>
+    public bool ChildOf(Settler who, Soul c) => PersonOf(who) is { } p && (c.Mother == p.Id || c.Father == p.Id || c.RaisedBy == p.Id + 1);
+    /// <summary>Why they cannot take this child in, or null. It takes a child under fourteen with no living parent, and a grown person with a roof and enough to eat.</summary>
+    public string? WhyNotAdopt(Settler who, Soul c)
+    {
+        if (PersonOf(who) is not { } p || KinOf(who) is not { } home) return "You have no household to take them into."; if (ChildOf(who, c)) return "They are yours.";
+        if (!c.Alive || c.Clan >= 0 || c.Played || c.Family < 0 || c.Years(Day) >= ShieldedUnder || _settlers.Exists(s => s.Soul == c.Id)) return "They are nobody's to take in.";
+        if (p.Years(Day) < World.OfAge) return $"Nobody takes in a child before {World.OfAge}."; if (c.RaisedBy > 0 && Souls[c.RaisedBy - 1].Alive || c.Mother >= 0 && Souls[c.Mother].Alive || c.Father >= 0 && Souls[c.Father].Alive) return "They have somebody of their own.";
+        return !Roofed(home) ? "Your household has no roof for them." : home.Hunger > 0.15 ? "Your household has not enough to eat for one more." : home.Members.Count >= 9 && home.Id != c.Family ? "Your household has no room for one more." : null;
+    }
+    /// <summary>They take a child with no parents into their household, to be raised as their own.</summary>
+    public string Adopt(Settler who, Soul c)
+    {
+        if (WhyNotAdopt(who, c) is { } no) return no; var p = PersonOf(who)!; var home = KinOf(who)!; var from = Families[c.Family]; c.RaisedBy = p.Id + 1; c.RaisedOn = Day; c.Service = c.ServiceFrom = c.ServiceDay = -1;
+        if (from != home) { from.Members.Remove(c.Id); home.Members.Add(c.Id); c.Family = home.Id; Orphans(from); }
+        who.Touch(); return $"{c.Name} comes home with you. Raise them for two years, and they are a child you can live on as.";
+    }
+    /// <summary>They name which of their children they would live on as.</summary>
+    public bool Names(Settler who, Soul c) { if (!c.Alive || !ChildOf(who, c)) return false; who.Chosen = c.Id + 1; who.Touch(); return true; }
+    /// <summary>Whom they would live on as if they died today: the child they named, or else their eldest living son or daughter, of eight or more. Nobody, and they would begin again in somebody's household.</summary>
+    public Soul? LivesOnAs(Settler who) => PersonOf(who) is { } p ? Souls.Where(c => c.Alive && (c.Mother == p.Id || c.Father == p.Id || c.RaisedBy == p.Id + 1 && Day - c.RaisedOn >= RaisedFor) && c.Years(Day) >= LivesOnFrom && !_settlers.Exists(s => s != who && s.Soul == c.Id)).OrderBy(c => c.Id + 1 == who.Chosen ? 0 : 1).ThenBy(c => c.BornDay).FirstOrDefault() : null;
     void Tend(Settler who)
     {
         who.Bleeds = false; who.BledNights = 0; who.Poisoned = false; who.PoisonedNights = 0; if (who.Sore == Wound.Break && !who.Splinted && WoundLeft(who) > 0 && who.Spend(Ware.Plank, 1)) { who.Splinted = true; who.WoundedUntil = Math.Max(Day + 1, who.WoundedUntil - SplintSaves); }

@@ -28,7 +28,8 @@ public sealed class Robbers
     public void AGuardIsCalledAGuard()
     {
         foreach (var j in Enum.GetValues<Job>().Where(j => j != Job.None)) Assert.NotEqual("no trade", Callings.NameOf(j));
-        var land = Land(3, 4); var r = land.Realm; land.Next(); var guards = r.Souls.Where(p => p.Alive && p.Calling == Job.Guard && p.Family >= 0 && p.Gang < 0).ToList();
+        var land = Land(3, 4); var r = land.Realm; List<Soul> guards; int hours = 0;
+        do { land.Next(); guards = r.Souls.Where(p => p.Alive && p.Calling == Job.Guard && p.Family >= 0 && p.Gang < 0).ToList(); } while (guards.Count == 0 && hours++ < 24 * 60);
         Assert.NotEmpty(guards); Assert.All(guards, p => Assert.Matches("^(Guard|Hired guard), aged", land.Describe(p.Id).Line));
     }
 

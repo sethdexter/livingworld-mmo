@@ -219,13 +219,14 @@ public partial class Crowd : Node3D
     // ---- bodies ----
 
     /// <summary>A covered wagon on the road: the ox or the horse where the wagon is said to be, the wagon behind it, and the carter on the bench.</summary>
-    void Haul(long id, bool horse, Vector3 at, float facing, float grow, float delta, bool benches = false)
+    void Haul(long id, bool horse, Vector3 at, float facing, float grow, float delta, bool benches = false, bool carter = true)
     {
         if (!_hauled.TryGetValue(id, out var h)) { _hauled[id] = h = (new Hauled(), new Drawing()); h.Beast.Way.Set(at, facing, 0); } var wagon = Vehicle.Named(benches ? "coach_open" : "wagon"); if (benches) _benched.Add(id); var was = h.Beast.Way.At; bool leaps = was.DistanceTo(at) > 12;
         h.Beast.Way.Facing = leaps ? facing : Mathf.LerpAngle(h.Beast.Way.Facing, facing, 1 - Mathf.Exp(-7 * delta)); h.Beast.Way.At = at; facing = h.Beast.Way.Facing; float went = leaps ? 0 : (at - was).Dot(Trailing.Way(facing));
         h.Wagon.Seen = Engine.GetProcessFrames(); h.Wagon.Go(wagon, at, facing, wagon.Pull); var kind = horse ? _horses : _oxen; uint coat = Pal.Hash((uint)id);
         kind.Put(Stand(facing, grow), at, Colors.White * (0.82f + 0.18f * Pal.Unit(coat)), h.Beast.Step(delta, went, _beastMoves, horse ? 1.7f : 1.35f, true));
         h.Wagon.Draw(wagon, (mesh, xf) => _yard.Put(mesh, h.Wagon.OnGround * new Transform3D(xf.Basis.Scaled(Vector3.One * grow), at + (xf.Origin - at) * grow)));
+        if (!carter) return;       // somebody who is seen for themselves has the reins
         var seat = h.Wagon.Body * (wagon.Driver - new Vector3(0, 0.45f, 0)); _carters.Put(Stand(h.Wagon.Facing, grow), at + (seat - at) * grow, TintOf(Dress.Merchant, coat, true), Moving(Clip.Drive, (float)((Time.GetTicksMsec() / 3000.0 + Pal.Unit(coat)) % 1)));
     }
     /// <summary>Forgets the wagons that have gone out of sight.</summary>
@@ -239,7 +240,7 @@ public partial class Crowd : Node3D
         // One that has just been hitched is for a moment there twice: then it is the one that goes.
         Hauled? on = null; float least = within; void Try(Hauled h, float less) { var to = h.Body.Origin - near; to.Y = 0; float far = to.Length() + less; if (far < least) { least = far; on = h; } }
         foreach (long id in _benched) if (_hauled.TryGetValue(id, out var h)) Try(h.Wagon, 0); foreach (var h in Stood) Try(h, 3);
-        var seats = Vehicle.Named("coach_open").Benches; return on == null || seats.Length == 0 ? null : (on.OnGround * on.Body * (seats[Mathf.Clamp(bench, 0, seats.Length - 1)] - new Vector3(0, 0.45f, 0)), on.Facing);
+        var seats = Vehicle.Named("coach_open").Benches; return on == null || seats.Length == 0 ? null : (on.OnGround * on.Body * ((bench >= seats.Length ? Vehicle.Named("coach_open").Driver : seats[Mathf.Max(bench, 0)]) - new Vector3(0, 0.45f, 0)), on.Facing);
     }
 
     static Basis Stand(float facing, float scale)
@@ -513,7 +514,7 @@ public partial class Crowd : Node3D
         if (extras != null)
         {
             // The wagons first, so that whoever rides sits where theirs is drawn now and not where it was.
-            foreach (var x in extras) if (x.Worn >= Wagon) Haul(-1L - x.Id, x.Worn != Wagon, x.At, x.Facing, grow, dt, x.Worn == Coach);
+            foreach (var x in extras) if (x.Worn >= Wagon) Haul(-1L - x.Id, x.Worn != Wagon, x.At, x.Facing, grow, dt, x.Worn == Coach, !x.Bare);
             foreach (var one in extras)
             {
                 if (one.Worn >= Wagon) continue; var x = one.Bench >= 0 && BenchBy(one.At, one.Bench) is { } on ? one with { At = on.At - Vector3.Up * Rise.At(on.At), Facing = on.Facing } : one;

@@ -408,7 +408,7 @@ public partial class Player : CharacterBody3D
         if (went < 0.2f * delta && wish.LengthSquared() > 0.01f) _pace *= 0.5f;       // against a wall there is no way to keep
         if (aim is { } faces) _facing = Mathf.LerpAngle(_facing, faces, 1 - Mathf.Exp(-18 * delta));
         else if (going && wish.LengthSquared() > 0.01f) _facing = Mathf.LerpAngle(_facing, Mathf.Atan2(-wish.Z, wish.X), 1 - Mathf.Exp(-14 * delta));
-        Animate(delta, going && Seat <= 0 ? run ? Clip.Run : Pulls ? Clip.Push : Wounded ? Clip.Limp : Burdened ? Clip.Carry : Clip.Walk : Clip.Idle, went);
+        Animate(delta, Seat > 0 ? going && run ? Clip.RideTrot : Clip.Ride : going ? run ? Clip.Run : Pulls ? Clip.Push : Wounded ? Clip.Limp : Burdened ? Clip.Carry : Clip.Walk : Clip.Idle, went);
     }
 
     /// <summary>Carries the body's movement on by one frame: the work in hand if there is any, or else standing, walking or running.</summary>
@@ -440,6 +440,8 @@ public partial class Player : CharacterBody3D
             Clip.Limp => (_phase + went / (Crowd.WalkStride * 0.8f)) % 1,
             Clip.Push => (_phase + went / (Crowd.WalkStride * 0.7f)) % 1,        // short steps, leaning into the shafts
             Clip.Climb => (_phase + went / ClimbStride + 1) % 1,        // hand over hand with the rungs, and back the same way coming down
+            Clip.Ride => (_phase + (went > 0.2f * delta ? went / Train.HorseStride : delta / 7)) % 1,       // with the horse's own steps, and hardly at all while it stands
+            Clip.RideTrot => (_phase + went / Train.HorseTrots) % 1,
             Clip.Idle => (_phase + delta / _moves.Length(Clip.Idle)) % 1,
             _ => _workPhase,
         };

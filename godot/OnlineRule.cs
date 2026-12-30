@@ -27,19 +27,25 @@ public partial class OnlineMain
         }
         if ((_visit.Stands.Holds == Hold.StaffLeader))
         {
-            await wait(1); await snap("5-leading-the-village"); var tried = new HashSet<int>(); bool asked = false, told = false;
-            for (int i = 0; i < 24 && !(asked && told); i++)
+            await wait(1); await snap("5-leading-the-village"); var tried = new HashSet<int>(); bool asked = false, told = false, hired = false;
+            for (int i = 0; i < 24 && !(hired && (asked && told || OS.GetCmdlineUserArgs().Contains("--guarded"))); i++)
             {
                 if (_visit.About.Values.Where(q => !tried.Contains(q.Id) && !q.Beast && !q.Troll && q.Figure is not (LivingWorld.Net.Figure.Girl or LivingWorld.Net.Figure.Boy) && q.Does != Does.Sleep).OrderBy(q => Map.Distance(new(q.X, q.Y), MyPoint)).Cast<Seen?>().FirstOrDefault() is not { } who) { Note("nobody about"); await wait(3); continue; }
                 tried.Add(who.Id); await Go(() => _visit.About.TryGetValue(who.Id, out var q) ? q : null, 1.4f); if (!await Till(() => _visit.Stands.Prompt.Contains("speak to"), 2)) { Note($"out of reach, {who.Does}"); continue; } _visit.Do("use"); if (!await Till(() => _visit.Page != null, 4)) continue;
                 Knob? Has(string id) => _visit.Page?.Lines.SelectMany(l => l.Knobs).Where(k => k.Can && k.Id.StartsWith(id)).Cast<Knob?>().LastOrDefault();
                 if (!asked && Has("follow") is { } follow) { asked = true; Note("may ask"); await snap("6-asking-them-to-follow"); _visit.Do(follow.Id); await wait(1.5); Note("asked"); await snap("7-what-they-say"); }
+                if (!hired && Has("guardhire") is { } hire) { hired = true; await snap("11-asking-them-to-guard"); _visit.Do(hire.Id); await wait(1.5); Note("hired"); await snap("11-a-guard-who-answers-to-you"); }
                 if (!told && Has("tax") is { } more) { told = true; Note("may order"); _visit.Do(more.Id.Replace(":1:", ":0:")); await wait(1.5); Note("ordered"); await snap("8-setting-the-tax"); }
                 _visit.Do("close"); await wait(0.5);
             }
             return;
         }
         if (OS.GetCmdlineUserArgs().Contains("--helps")) { _rig.Zoom(0.8f); await Till(() => _visit.About.Values.Any(q => q.Shows is Palm.Coins or Palm.Goods), 60); await Go(() => _visit.About.Values.Where(q => q.Shows is Palm.Coins or Palm.Goods).Cast<Seen?>().FirstOrDefault(), 2.4f); await wait(0.5); await snap("10-a-leader-helps-themselves"); return; }
+        if (OS.GetCmdlineUserArgs().Contains("--guarded"))
+        {
+            Seen? Bag() => _visit.About.Values.Where(q => q.Shows is Palm.Coins or Palm.Goods).Cast<Seen?>().FirstOrDefault(); bool With() => Bag() is { } b && _visit.About.Values.Any(q => q.Figure is LivingWorld.Net.Figure.Guard or LivingWorld.Net.Figure.Militia && Map.Distance(new(q.X, q.Y), new(b.X, b.Y)) < 2);
+            for (int i = 0, still = 0; i < 100 && still < 3; i++) { if (still == 0) await Go(Bag, 3.5f); await wait(1); still = With() ? still + 1 : 0; } Note(With() ? "a guard beside them" : "no guard beside them"); GD.PrintErr("rule: " + string.Join(" ", _visit.About.Values.Where(q => Map.Distance(new(q.X, q.Y), MyPoint) < 25).Select(q => $"{q.Figure} {q.Does}"))); await snap("12-a-guard-goes-with-them"); return;
+        }
         Seen? Gatherer() => _visit.About.Values.Where(q => q.Shows is Palm.Coins or Palm.Goods && !q.Leads).Cast<Seen?>().FirstOrDefault();
         if (await Till(() => Gatherer() != null, 60)) { var g = Gatherer()!.Value.Id; await Go(() => _visit.About.TryGetValue(g, out var q) ? q : null, 3); for (int i = 0; i < 2; i++) { heard = ""; for (int k = 0; k < 120 && heard == ""; k++) { await Go(() => _visit.About.TryGetValue(g, out var q) ? q : null, 3.5f); await wait(0.5); } await wait(0.4); await snap($"{i + 1}-the-tax-is-asked-for"); await wait(3.2); Note($"at a door: {heard}"); await snap($"{i + 1}-what-they-answer"); } }
         else Note("nobody gathers here");
