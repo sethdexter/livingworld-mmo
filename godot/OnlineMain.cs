@@ -238,13 +238,14 @@ public partial class OnlineMain : Node3D
             if (!_gear.TryGetValue(piece, out var batch)) _gear[piece] = batch = new KitBatch(this, _houses.Kit.Pieces[piece].Mesh);
             // A tent somebody pitched stands as a family's does (Land.Props): on the ground, opening the way it was turned.
             if (t.Own == Own.Tent) { batch.Put(new Transform3D(new Basis(Vector3.Up, Mathf.DegToRad(t.Grain) + Mathf.Pi / 2), at), 1, 2 + 32, Kit.AllBuilt, 2); continue; }
-            batch.Put(new Transform3D(Basis.Identity, at), 0.5f, 1, t.Built >= 1 ? Kit.AllBuilt : t.Built, 1);
+            // The things of a home stand as they were turned.
+            batch.Put(new Transform3D(t.Own != Own.None ? new Basis(Vector3.Up, Mathf.DegToRad(t.Grain)) : Basis.Identity, at), 0.5f, 1, t.Built >= 1 ? Kit.AllBuilt : t.Built, 1);
             if (t.Craft != Job.None && HearthOf(t.Craft) is { } hearth && _houses.Kit.Pieces.FindIndex(p => p.Name == hearth) is >= 0 and var h) { if (!_gear.TryGetValue(h, out var fires)) _gear[h] = fires = new KitBatch(this, _houses.Kit.Pieces[h].Mesh); fires.Put(new Transform3D(Basis.Identity, at + Behind), 0.5f, 1, t.Built >= 1 ? Kit.AllBuilt : t.Built, 1); }
         }
         while (teams < _teams.Count) { _teams[teams].Train.QueueFree(); _teams.RemoveAt(teams); } while (heaps < _heaps.Count) _heaps[heaps++].Heap(null); foreach (var batch in _gear.Values) batch.Upload(); _wagons?.Upload(); LayPieces();
         var lit = _laid.Where(t => t.Own == Own.Fire || t.Own == Own.Hearth && t.Logs > 0).Take(6).ToList();       // a hearth burns while there are logs in it        // light from the fires in sight
         while (_fireLights.Count < lit.Count) { var l = new OmniLight3D { OmniRange = 9, LightColor = new Color(1f, 0.58f, 0.26f), OmniAttenuation = 1.3f, LightEnergy = 2.2f, ShadowEnabled = false }; AddChild(l); _fireLights.Add(l); }
-        for (int i = 0; i < _fireLights.Count; i++) { _fireLights[i].Visible = i < lit.Count; if (i < lit.Count) _fireLights[i].Position = Rise.Up(new Vector3(lit[i].X, 0.9f, -lit[i].Y)); }
+        for (int i = 0; i < _fireLights.Count; i++) { _fireLights[i].Visible = i < lit.Count; if (i < lit.Count) { float turn = Mathf.DegToRad(lit[i].Grain); _fireLights[i].Position = Rise.Up(new Vector3(lit[i].X, 0.9f, -lit[i].Y) - (lit[i].Own == Own.Hearth ? new Vector3(Mathf.Sin(turn), 0, Mathf.Cos(turn)) * 1.2f : Vector3.Zero)); } }
     }
 
     readonly List<Node3D> _lies = new();

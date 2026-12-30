@@ -4,6 +4,8 @@ namespace LivingWorld.Sim;
 public sealed class Bar
 {
     public required int Id { get; init; } public required Settler Keeper { get; set; } public required Point At { get; init; }
+    /// <summary>How it was turned when it was put up, in the degrees of the building kit.</summary>
+    public int Turn { get; init; }
     /// <summary>Days of work put into building it so far.</summary>
     public double Done { get; internal set; }
     public bool Ready => Done >= Realm.BarDays - 0.01;
@@ -75,11 +77,12 @@ public sealed partial class Realm
     public int AleBy(Bar b) => _chests.Where(c => c.Keeper == b.Keeper && Map.Distance(c.At, b.At) < LogsWithin).Sum(c => c.Has(Ware.Ale));
 
     /// <summary>Why they cannot build a bar where they stand, in words for them, or null if they can.</summary>
-    public string? WhyNoBar(Settler who, Point at, bool brought = false)
+    public string? WhyNoBar(Settler who, Point at, bool brought = false, int? turn = null)
     {
         if (!_settlers.Contains(who)) return "";
         if (OwnSquare(who, at) is not { } on) return "A bar wants a floor of your own under it. Build something here first (B).";
-        if (Furnished(on)) return "Something stands here already.";
+        if (InDoorway(who, turn == null ? on : at, "bar_counter", turn) is { } why) return why;
+        if (turn == null && Furnished(on)) return "Something stands here already.";
         if (PlaceAt(on) is not { } s || s.Market.Seat != s.Id) return "People go for an evening's cheer where the market is held. Nobody would come out here for it.";
         if (!brought && who.Has(Ware.Tool) < 1) return "You need a tool to build one.";
         if (!brought && (who.Has(Ware.Plank) < PlanksForABar || who.Has(Ware.Pot) < PotsForABar)) return $"A bar takes {PlanksForABar} planks, and {PotsForABar} pots to drink from.";
@@ -87,10 +90,10 @@ public sealed partial class Realm
         return null;
     }
     /// <summary>Lays out a bar where they stand and puts the rest of their day into it. It wants days of work before anything is served over it.</summary>
-    public Bar? MakeBar(Settler who, Point at, bool brought = false)
+    public Bar? MakeBar(Settler who, Point at, bool brought = false, int? turn = null)
     {
-        if (WhyNoBar(who, at, brought) != null || OwnSquare(who, at) is not { } on || !brought && !who.Spend(Ware.Plank, PlanksForABar)) return null; if (!brought) who.Spend(Ware.Pot, PotsForABar);
-        var b = new Bar { Id = _homeIds++, Keeper = who, At = on }; _bars.Add(b); b.Done = Math.Min(BarDays, Strength(who, 1)); who.Touch(); return b;
+        if (WhyNoBar(who, at, brought, turn) != null || OwnSquare(who, at) is not { } on || !brought && !who.Spend(Ware.Plank, PlanksForABar)) return null; if (!brought) who.Spend(Ware.Pot, PotsForABar);
+        var b = new Bar { Id = _homeIds++, Keeper = who, At = turn == null ? on : at, Turn = turn ?? 0 }; _bars.Add(b); b.Done = Math.Min(BarDays, Strength(who, 1)); who.Touch(); return b;
     }
     /// <summary>Puts what is left of their day into the bar they stand at. Returns the days of work it still wants.</summary>
     public double WorkOnBar(Settler who, Point at) { if (BarOf(who, at) is not { } b) return 0; if (!b.Ready) b.Done = Math.Min(BarDays, b.Done + Strength(who, 1)); who.Touch(); return Math.Max(0, BarDays - b.Done); }

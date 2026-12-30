@@ -60,23 +60,23 @@ public sealed partial class Host
     static string Still(Yard yard, Lot lot, in Laid piece) { return $"{Lots.PartOf(piece.Piece)!.Label}: {Lacking(yard, lot, piece).Said} still to bring."; }
 
     /// <summary>Why one of the things of a home may not stand there, whatever it is made of.</summary>
-    string? WhyNot(Own own, Settler keeper, Point at) => own switch { Own.Hearth => Realm.WhyNoHearth(keeper, at, true), Own.Bed => Realm.WhyNoBed(keeper, at, true), Own.Bar => Realm.WhyNoBar(keeper, at, true), _ => Realm.WhyNoChest(keeper, at, Thing.Holds(own) ?? Vessel.Chest, true) };
+    string? WhyNot(Own own, Settler keeper, Point at, int turn) => own switch { Own.Hearth => Realm.WhyNoHearth(keeper, at, true, turn), Own.Bed => Realm.WhyNoBed(keeper, at, true, turn), Own.Bar => Realm.WhyNoBar(keeper, at, true, turn), _ => Realm.WhyNoChest(keeper, at, Thing.Holds(own) ?? Vessel.Chest, true, turn) };
 
     /// <summary>Puts a piece up once all it takes lies there, and says what there is to say of it. Null while something is still lacking.</summary>
     string? Finish(Yard yard, Lot lot, Laid piece)
     {
         if (!Lacking(yard, lot, piece).None || Coming(yard, lot, piece) > 0) return null; var aim = AimOf(yard, lot, piece); var keeper = Realm.Settlers[yard.Keeper]; var at = new Point(aim.X, -aim.Z);
-        if (Homely(piece.Piece) == Own.Hearth) { if (Realm.WhyNoHearth(keeper, at, true) is { } not) return not; Realm.MakeHearth(keeper, at, true); Unmark(yard, lot, piece); _yards.Version++; _marksAt = 0; return "The hearth is laid."; }
+        if (Homely(piece.Piece) == Own.Hearth) { if (Realm.WhyNoHearth(keeper, at, true, piece.Turn) is { } not) return not; Realm.MakeHearth(keeper, at, true, piece.Turn); Unmark(yard, lot, piece); _yards.Version++; _marksAt = 0; return "The hearth is laid."; }
         int by = yard.By.GetValueOrDefault((lot.X, lot.Z, piece), yard.Keeper);
         if (piece.Piece == "cart") { var whose = Realm.Settlers[by]; if (whose.HasCart) return "It is all there, but whoever marked it out has a cart already."; Realm.CartBuilt(whose); Realm.StandCart(whose, at, piece.Turn * Math.PI / 180); Unmark(yard, lot, piece); _yards.Version++; _marksAt = 0; return "The cart stands. F by it opens it."; }
         if (Homely(piece.Piece) is not Own.None and var own)
         {
-            if (WhyNot(own, keeper, at) is { } not) return not; var of = yard.Brought.GetValueOrDefault((lot.X, lot.Z, piece)).Of;
-            if (own == Own.Bed) Realm.MakeBed(keeper, at, of); else if (own == Own.Bar) Realm.MakeBar(keeper, at, true); else Realm.MakeChest(keeper, at, Thing.Holds(own) ?? Vessel.Chest, true);
+            if (WhyNot(own, keeper, at, piece.Turn) is { } not) return not; var of = yard.Brought.GetValueOrDefault((lot.X, lot.Z, piece)).Of;
+            if (own == Own.Bed) Realm.MakeBed(keeper, at, of, piece.Turn); else if (own == Own.Bar) Realm.MakeBar(keeper, at, true, piece.Turn); else Realm.MakeChest(keeper, at, Thing.Holds(own) ?? Vessel.Chest, true, piece.Turn);
             Unmark(yard, lot, piece); _yards.Version++; _marksAt = 0; return own == Own.Bar ? "The bar is laid out. Some days of work are still to do." : $"{aim.Part.Label} is up.";
         }
         if (_guests.Values.Any(o => Yards.Through(aim, o.At, o.Up))) return "All of it is there. Stand clear, and it goes up.";
-        if ((yard.Lots.Refusal(aim) ?? Realm.WhyNotBuild(keeper, at)) is { } why) return why;
+        if ((yard.Lots.Refusal(aim) ?? Realm.InTheWay(aim) ?? Realm.WhyNotBuild(keeper, at)) is { } why) return why;
         Unmark(yard, lot, piece);
         if (aim.Lot == null) { var fresh = new Lot { X = lot.X, Z = lot.Z }; yard.Lots.All.Add(fresh); aim = aim with { Lot = fresh }; }
         _marksAt = 0; return PutsUp(yard, aim, by, true) ?? $"{aim.Part.Label} is up.";

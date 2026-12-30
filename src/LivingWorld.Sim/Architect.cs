@@ -190,7 +190,7 @@ public static class Architect
         float left = d.Left * Cell, right = left + d.Wide * Cell;
         float X(int c) => left + c * Cell + 1;
         float Z(int r) => Front - r * Cell - 1;
-        void Put(string piece, float x, float z, int floor, int turns = 0) => lots.Put(lots.AimAt(Lots.PartOf(piece)!, x, z, floor, turns), true);
+        bool Put(string piece, float x, float z, int floor, int turns = 0) => lots.Put(lots.AimAt(Lots.PartOf(piece)!, x, z, floor, turns), true, true);
         bool fine = d.Comfort > 0;
         int door = DoorAt(d), backFrom = BackFrom(d), deep = d.Behind == Behind.Wing ? 2 : d.Behind == Behind.LeanTo ? 1 : 0;
         float backLeft = left + backFrom * Cell, backEnd = Back - deep * Cell;
@@ -284,10 +284,10 @@ public static class Architect
         shell = lots.Count;
 
         // The table stands in the front corner by the hearth. The cell inside the door is left clear.
-        Put("table", right - 1, Middle + 0.75f, 0); Put("bench", right - 1, Middle + 0.1f, 0); if (fine) Put("bench", right - 1, Middle + 1.5f, 0);
+        Put("table", right - 1, Middle + 1, 0); Put("bench", right - 1, Middle + 0.25f, 0); if (fine) Put("bench", right - 1, Middle + 1.75f, 0);
         var cells = BedCells(d); int next = 0;
-        for (int i = 0; i < d.Beds && next < cells.Count; i++) { var (c, r, s) = cells[next++]; Put("bed", X(c) + (r == 1 ? 0.25f : 0), Z(r), s, r % 2 == 0 ? 4 : 0); }
-        if (BenchFor(d.Trade) is { } bench && next < cells.Count) { var (c, r, s) = cells[^1]; Put(bench, X(c), Z(r) - 0.25f, s); }
+        for (int i = 0; i < d.Beds && next < cells.Count;) { var (c, r, s) = cells[next++]; float x = X(c) + (r == 1 ? 0.25f : 0); int t = r % 2 == 0 ? 4 : 0; if (new (float, float, int)[] { (0, 0, t), (0.4f, 0, 2), (-0.4f, 0, 2), (0, 0.4f, 2), (0, -0.4f, 2) }.Any(k => Put("bed", x + k.Item1, Z(r) + k.Item2, s, k.Item3))) i++; }       // clear of the door, or turned along the wall
+        if (BenchFor(d.Trade) is { } bench && next < cells.Count) for (int k = cells.Count - 1; k >= next; k--) { var (c, r, s) = cells[k]; if (Put(bench, X(c), Z(r) - 0.25f, s)) break; }
         if (d.Storeys > 1 && door != 0) { Put("barrel", left + 0.5f, Middle + 0.5f, 0); Put("sack", left + 0.5f, Middle + 1.25f, 0); if (fine) Put("crate", left + 1.25f, Middle + 1.5f, 0); }
         if (SignFor(d.Sign) is { } sign) Put(sign, X(1 - door), Front + Out, 0);        // beside the door, clear of a porch
         // The first piece staked out a lot of its own, wherever it fell; a house is measured from the middle of its plot.
