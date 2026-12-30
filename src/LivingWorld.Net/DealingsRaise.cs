@@ -49,7 +49,7 @@ sealed partial class Dealings
     {
         bool Over(House h, double more) => h is { Complete: false, Household: >= 0 } && h.FellOn < 0 && h.Pitch.Covers(spot, more);
         if (Mine().FirstOrDefault(t => _realm.PiecesToday(t) > 0 && Over(_realm.Families[t.Job.Client].Home!, 1.5)) is { } job) { var step = _realm.PutUpFor(job, piece, spot, floor, turns, At); if (step.Moved) Rebuilt = true; return step.Say; }
-        return _realm.Houses.Exists(h => Over(h, 0)) ? "This house is somebody's, going up. Take a day's work on it first." : null;
+        return _realm.Houses.Exists(h => Over(h, 1.5)) ? "This house is somebody's, going up. Take a day's work on it first." : null;
     }
     /// <summary>The next piece goes up. They go on to the one after it by themselves.</summary>
     void OnePiece(double now)
