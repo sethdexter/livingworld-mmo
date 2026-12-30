@@ -94,7 +94,7 @@ public partial class Crowd : Node3D
         : dress is Dress.Townsman or Dress.Townswoman or Dress.Boy or Dress.Girl ? (dress, held, armour & 3)
         : (Plainly(h), dress switch { Dress.Woodcutter => (int)Tool.Axe, Dress.Miner => (int)Tool.Pick, Dress.Builder or Dress.Smith => (int)Tool.Hammer, _ => held }, armour & 3);
     static readonly Dictionary<(string Set, string Name), Figure> Made = new();
-    static Figure Painted(string set, string name) => Made.TryGetValue((set, name), out var f) ? f : Made[(set, name)] = Figures.Load(set, name, ClothGain, false, name.StartsWith("towns", System.StringComparison.Ordinal) || name == "courier" ? InHand : System.Array.Empty<(string, string, Tool)>());
+    static Figure Painted(string set, string name) => Made.TryGetValue((set, name), out var f) ? f : Made[(set, name)] = Figures.Load(set, name, ClothGain, false, name.StartsWith("towns", System.StringComparison.Ordinal) || name.StartsWith("courier", System.StringComparison.Ordinal) ? InHand : System.Array.Empty<(string, string, Tool)>());
     /// <summary>The very figure, colour and size that everybody else sees somebody in, for whoever is played to see themselves in it too.</summary>
     public static (Figure Figure, Color Tint, float Scale) Self(int worn, int seed, bool holds, int armour)
     {
@@ -223,7 +223,7 @@ public partial class Crowd : Node3D
         h.Beast.Way.Facing = leaps ? facing : Mathf.LerpAngle(h.Beast.Way.Facing, facing, 1 - Mathf.Exp(-7 * delta)); h.Beast.Way.At = at; facing = h.Beast.Way.Facing; float went = leaps ? 0 : (at - was).Dot(Trailing.Way(facing));
         h.Wagon.Seen = Engine.GetProcessFrames(); h.Wagon.Go(wagon, at, facing, wagon.Pull); var kind = horse ? _horses : _oxen; uint coat = Pal.Hash((uint)id);
         kind.Put(Stand(facing, grow), at, Colors.White * (0.82f + 0.18f * Pal.Unit(coat)), h.Beast.Step(delta, went, _beastMoves, horse ? 1.7f : 1.35f, true));
-        h.Wagon.Draw(wagon, (mesh, xf) => _yard.Put(mesh, new Transform3D(xf.Basis.Scaled(Vector3.One * grow), at + (xf.Origin - at) * grow)));
+        h.Wagon.Draw(wagon, (mesh, xf) => _yard.Put(mesh, h.Wagon.OnGround * new Transform3D(xf.Basis.Scaled(Vector3.One * grow), at + (xf.Origin - at) * grow)));
         var seat = h.Wagon.Body * (wagon.Driver - new Vector3(0, 0.45f, 0)); _carters.Put(Stand(h.Wagon.Facing, grow), at + (seat - at) * grow, TintOf(Dress.Merchant, coat, true), Moving(Clip.Drive, (float)((Time.GetTicksMsec() / 3000.0 + Pal.Unit(coat)) % 1)));
     }
     /// <summary>Forgets the wagons that have gone out of sight.</summary>

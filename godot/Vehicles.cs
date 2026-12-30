@@ -61,6 +61,8 @@ public sealed class Hauled
 {
     Trailing _front, _rear; bool _set; public float Went => _front.Went; public ulong Seen; public float Facing => _rear.Facing;
     public Transform3D Body { get; private set; }
+    /// <summary>Sets what is reckoned on the flat down on the drawn hills, leaning with the ground from end to end. Vehicles keep the art's own materials, which know nothing of the hills.</summary>
+    public Transform3D OnGround { get; private set; } = Transform3D.Identity;
 
     public void Go(Vehicle v, Vector3 puller, float facing, float pull)
     {
@@ -70,6 +72,8 @@ public sealed class Hauled
         // A little sway, by how far it has gone and not by the clock, so that it stands still when it stands.
         float gone = _rear.Gone, roll = 0.011f * Mathf.Sin(gone * 1.9f) + 0.007f * Mathf.Sin(gone * 4.3f), pitch = 0.008f * Mathf.Sin(gone * 2.7f + 1);
         var turn = new Basis(Vector3.Up, _rear.Facing + Mathf.Pi / 2); Body = new Transform3D(turn * new Basis(Vector3.Back, roll) * new Basis(Vector3.Right, pitch), _rear.At - Trailing.Way(_rear.Facing) * v.Rear);
+        var way = Trailing.Way(_rear.Facing); float fore = Rise.At(Body.Origin + way), hind = Rise.At(Body.Origin - way); var lean = way * (fore - hind) / 2;
+        OnGround = new Transform3D(new Vector3(1, lean.X, 0), Vector3.Up, new Vector3(0, lean.Z, 1), new Vector3(0, (fore + hind) / 2 - lean.Dot(Body.Origin), 0));
     }
 
     public void Draw(Vehicle v, Action<Mesh, Transform3D> put)
