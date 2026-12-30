@@ -154,12 +154,12 @@ sealed class Yards
     public static void Write(BinaryWriter to, int yard, bool may, Lot lot, bool gone, Func<Laid, DoorIs>? door = null)
     {
         to.Write(yard); to.Write(may); to.Write(lot.X); to.Write(lot.Z); to.Write((ushort)(gone ? 0 : lot.Pieces.Count)); if (gone) return;
-        foreach (var p in lot.Pieces) { to.Write((ushort)Numbers[p.Piece]); to.Write((short)MathF.Round(p.X * 4)); to.Write(p.Y); to.Write((short)MathF.Round(p.Z * 4)); to.Write((byte)(p.Turn / 45 | (door != null && IsDoor(p) ? (int)door(p) : 0) << 4)); to.Write((byte)Lots.FloorOf(p)); }
+        foreach (var p in lot.Pieces) { to.Write((ushort)Numbers[p.Piece]); to.Write(p.X); to.Write(p.Y); to.Write(p.Z); to.Write((byte)(p.Turn / 45 | (door != null && IsDoor(p) ? (int)door(p) : 0) << 4)); to.Write((byte)Lots.FloorOf(p)); }
     }
     public static (int Yard, bool May, Lot Lot, List<(Laid Piece, DoorIs Is)> Doors) Read(BinaryReader from)
     {
         int yard = from.ReadInt32(); bool may = from.ReadBoolean(); var lot = new Lot { X = from.ReadInt32(), Z = from.ReadInt32() }; int n = from.ReadUInt16(); var doors = new List<(Laid, DoorIs)>();
-        for (int i = 0; i < n; i++) { string name = Names[from.ReadUInt16()]; float x = from.ReadInt16() / 4f, y = from.ReadSingle(), z = from.ReadInt16() / 4f; int turn = from.ReadByte(); lot.Pieces.Add(new Laid(name, x, y, z, (turn & 7) * 45, from.ReadByte(), true)); if (turn >> 4 != 0) doors.Add((lot.Pieces[^1], (DoorIs)(turn >> 4))); }
+        for (int i = 0; i < n; i++) { string name = Names[from.ReadUInt16()]; float x = from.ReadSingle(), y = from.ReadSingle(), z = from.ReadSingle(); int turn = from.ReadByte(); lot.Pieces.Add(new Laid(name, x, y, z, (turn & 7) * 45, from.ReadByte(), true)); if (turn >> 4 != 0) doors.Add((lot.Pieces[^1], (DoorIs)(turn >> 4))); }
         return (yard, may, lot, doors);
     }
 

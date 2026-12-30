@@ -46,7 +46,7 @@ public sealed partial class Host
         var plan = HousePlan.All[w.Piece]; var (x, z) = plan.MiddleAt(w.X, w.Z); if (Map.Distance(new(x, -z), g.At) > Yards.Reach + 6) return "Too far away. Walk closer."; var chalk = new Chalk((byte)(w.Piece + 1), yard.Keeper, x, z, (byte)(w.Turns % 4)); var keeper = Realm.Settlers[yard.Keeper];
         // Where they had one marked out and nothing brought for it yet, this takes its place.
         foreach (var p in g.Deals.Marked.Pieces) if (_yards.Find(g.Deals.Marked.Yard) is { } old && MarkAt(old, Aimed(old, p)) is { } was && !old.Brought.ContainsKey((was.Lot.X, was.Lot.Z, was.Piece))) RubOut(g, old, was.Lot, was.Piece);
-        foreach (var p in chalk.Pieces) { var aim = Aimed(yard, p); if ((yard.Lots.Refusal(aim) ?? Realm.WhyNotBuild(keeper, new(aim.X, -aim.Z))) is { } no) return no; }
+        foreach (var p in chalk.Pieces) { var aim = Aimed(yard, p); if ((yard.Lots.Refusal(aim) ?? Realm.InTheWay(aim) ?? Realm.WhyNotBuild(keeper, new(aim.X, -aim.Z))) is { } no) return no; }
         // Every piece of it is marked out for all to see, and anybody may bring to it.
         if (!_o.FreeBuilding && yard.Marks.Count + chalk.Pieces.Count() <= MostMarks) foreach (var p in chalk.Pieces) { var aim = Aimed(yard, p); if (yard.Planned.Refusal(aim) == null) Mark(g, yard, aim); }
         g.Deals.Marked = chalk; return Realm.WouldBeInTheWay(keeper, chalk.Pieces.Where(p => p.Floor == 0 && p.Piece.StartsWith("floor")).Select(p => new Point(p.X, -p.Z)).ToArray());
@@ -62,15 +62,15 @@ public sealed partial class Host
         if (part.Piece == "cart" && me.HasCart) return "You have a cart already. I: your cart.";
         if (part.Piece == "cart" && (_o.FreeBuilding || me.CanPutUp(part))) { if (!_o.FreeBuilding) me.PutUp(part); return Realm.CartBuilt(me) ? $"You have a cart, by the shafts. It holds {Settler.ByHandOnTheCart} kg more. I sets it down." : "You have a cart. I: your cart."; }
         // What is marked out here already is what they mean: they lay down what they have for it.
-        var own = Homely(part.Piece); if ((MarkAt(yard, aim) ?? (own != Own.None ? MarkAt(yard, aim with { X = w.X, Z = w.Z }) : null)) is { } there) return Bring(g, yard, there.Lot, there.Piece) ?? Still(yard, there.Lot, there.Piece);
+        var own = Homely(part.Piece); if (MarkAt(yard, aim) is { } there) return Bring(g, yard, there.Lot, there.Piece) ?? Still(yard, there.Lot, there.Piece);
         if (own != Own.None)
         {
-            if (aim.Floor > 0) return "That stands on the ground floor."; if (own == Own.Tent || part.Planks + part.Blocks + part.Many == 0 || me.CanPutUp(part) || own == Own.Bed && me.Has(Stuff.Plank) >= part.Planks && me.Has(Ware.Hide) >= part.Many) return g.Deals.Furnish(own, new(w.X, -w.Z), aim.Turn);
-            // Nobody has to have all of it at once. It is marked out on the very spot, for a square of the floor has room for one.
-            aim = aim with { X = w.X, Z = w.Z }; if ((WhyNot(own, Realm.Settlers[yard.Keeper], new(w.X, -w.Z)) ?? plan.Refusal(aim)) is { } no) return no; if (own != Own.Hearth && part.Planks > 0 && me.Has(Ware.Tool) < 1) return "You need a tool to make one.";
+            if (aim.Floor > 0) return "That stands on the ground floor."; if (own == Own.Tent && plan.Refusal(aim) is { } pitch) return pitch; if (own == Own.Tent || part.Planks + part.Blocks + part.Many == 0 || me.CanPutUp(part) || own == Own.Bed && me.Has(Stuff.Plank) >= part.Planks && me.Has(Ware.Hide) >= part.Many) return g.Deals.Furnish(own, own == Own.Tent ? new(w.X, -w.Z) : at, aim.Turn);
+            // Nobody has to have all of it at once. It is marked out on the very spot.
+            if ((WhyNot(own, Realm.Settlers[yard.Keeper], at, aim.Turn) ?? plan.Refusal(aim)) is { } no) return no; if (own != Own.Hearth && part.Planks > 0 && me.Has(Ware.Tool) < 1) return "You need a tool to make one.";
             var laid = Mark(g, yard, aim); return Bring(g, yard, laid.Lot, laid.Piece) ?? $"Marked out. {Still(yard, laid.Lot, laid.Piece)} Anybody may bring some.";
         }
-        if (plan.Refusal(aim) is { } refusal) return refusal;
+        if ((plan.Refusal(aim) ?? Realm.InTheWay(aim)) is { } refusal) return refusal;
         if (Realm.WhyNotBuild(Realm.Settlers[yard.Keeper], at) is { } why) return why;
         if (yard.Lots.Count >= Yards.MostPieces) return "You have as much standing as one person can keep up.";
         if (!_o.FreeBuilding && !me.CanPutUp(part))
@@ -129,7 +129,7 @@ public sealed partial class Host
     }
     void Built(Yard yard, Lot lot) { _yards.Changed(lot); _yards.Version++; _yardsAt = 0; TellLand(yard); }
     /// <summary>Tells the land which squares somebody has built on, and between which of them there are walls and doors, what has a roof over it, and how much timber weathers in it. What cost nothing does not weather.</summary>
-    void TellLand(Yard yard) => Realm.SetBuilt(Realm.Settlers[yard.Keeper], Yards.Ground(yard), Lots.Shut(yard.Lots.All), Realm.DoorsIn(yard.Lots.All), Realm.RoofsIn(yard.Lots.All), _o.FreeBuilding ? 0 : Realm.TimberIn(yard.Lots.All));
+    void TellLand(Yard yard) => Realm.SetBuilt(Realm.Settlers[yard.Keeper], Yards.Ground(yard), Lots.Shut(yard.Lots.All), Realm.DoorsIn(yard.Lots.All), Realm.RoofsIn(yard.Lots.All), _o.FreeBuilding ? 0 : Realm.TimberIn(yard.Lots.All), yard.Lots);
 
     // ---- shut in ----
 

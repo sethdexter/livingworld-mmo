@@ -236,7 +236,7 @@ public class BuildingByHand
     {
         var lots = new Lots();
         Put(lots, "floor_plank", -7, 13);
-        Put(lots, "wall_brick_door", -7, 14.2f);
+        Put(lots, "wall_brick", -7, 14.2f);
         Put(lots, "bed", -7.3f, 13.4f, turns: 3);
         Put(lots, "roof_thatch_slope_end_l", 61, -9, floor: 2, turns: 1);
         var back = Lots.Load(lots.Save());
@@ -247,7 +247,7 @@ public class BuildingByHand
             Assert.Equal(lots.All[i].Pieces, back.All[i].Pieces);
         }
         // A piece from a kit this game no longer has is dropped, not fatal.
-        var odd = Lots.Load(lots.Save().Replace("wall_brick_door", "wall_of_cheese"));
+        var odd = Lots.Load(lots.Save().Replace("wall_brick", "wall_of_cheese"));
         Assert.Equal(lots.Count - 1, odd.Count);
         Assert.Empty(Lots.Load("{}").All);
         // A file that is damaged but still well formed loads as far as it can; one cut short says so.
@@ -581,7 +581,7 @@ public class BuildingByHand
         Assert.Equal((outer.X, outer.Y, outer.Z, outer.Turn), (hearth.X, hearth.Y, hearth.Z, hearth.Turn));
         Assert.NotNull(lots.Refusal(lots.AimAt(Part("fireplace_stone"), 1, 1.8f, 0, 0)));
         // An inside wall goes on the line between two floored cells, and nothing else can share that line.
-        var inner = Put(lots, "partition_timber_door", 2.1f, 1);
+        var inner = Put(lots, "partition_timber", 2.1f, 1);
         Assert.Equal((2f, 0f, 1f), (inner.X, inner.Y, inner.Z));
         Assert.NotNull(lots.Refusal(lots.AimAt(Part("partition_plank"), 1.9f, 1, 0, 0)));
         Assert.NotNull(lots.Refusal(lots.AimAt(Part("wall_timber"), 2.1f, 1, 0, 0)));
@@ -608,5 +608,15 @@ public class BuildingByHand
         Assert.All(Lots.Parts.Where(p => p.Role != Role.Roof), p => Assert.True(p.Rise < 0 && p.Corner == RoofCorner.None && p.Climbs == 0));
         Assert.All(Lots.Parts.Where(p => p.Lift != 0), p => Assert.Equal(Role.Ledge, p.Role));
         Assert.All(Lots.Parts.Where(p => p.Mirror != null), p => Assert.Equal(Role.Gable, p.Role));
+    }
+
+    /// <summary>What the build menu says a thing of a home takes is what the land takes for it.</summary>
+    [Fact]
+    public void ThePartsListAgreesWithTheLandOnWhatFurnitureTakes()
+    {
+        var bar = Lots.PartOf("bar_counter")!; Assert.Equal((Realm.PlanksForABar, Realm.PotsForABar, Ware.Pot), (bar.Planks, bar.Many, bar.Of));
+        var bed = Lots.PartOf("bed")!; Assert.Equal((Realm.PlanksForABed, Realm.ClothForABed, Ware.Cloth), (bed.Planks, bed.Many, bed.Of));
+        foreach (var h in Holder.All) if (h.Piece != "") { var p = Lots.PartOf(h.Piece)!; Assert.Equal((h.Planks, h.Cloth), (p.Planks, p.Many)); }
+        Assert.Equal(Realm.PlanksForACart, Lots.PartOf("cart")!.Planks); var fire = Lots.PartOf("fireplace_stone")!; Assert.Equal((Realm.PlanksForAHearth, Realm.BlocksForAHearth), (fire.Planks, fire.Blocks));
     }
 }

@@ -8,6 +8,8 @@ sealed partial class Dealings
     public HouseWalls? Houses;
     /// <summary>Whether a player's door opens to them where they stand, locked or not; and what is done when a door has moved.</summary>
     public Func<Door, bool>? DoorOpens; public Action Swung = () => { };
+    /// <summary>A household's door has been opened by hand, and who minds is the host's (HostIntruders.cs).</summary>
+    public Action<int> Barged = _ => { };
     /// <summary>The hours in which a household that is at home keeps its door barred from within.</summary>
     public static bool BarredHours(int hour) => hour is >= 22 or < 5;
     internal const double InTheWay = 0.6;
@@ -34,7 +36,7 @@ sealed partial class Dealings
     void SwingDoorway(int key)
     {
         if (Doorway() is not { } d || d.Key != key) return; if (Barred(key, d.Household)) { Open("barred:" + key); return; }
-        if (!Houses!.Open.Remove(key)) Houses.Open.Add(key); else if (InDoorway(d.At)) { Houses.Open.Add(key); _word = "Somebody is standing in the doorway."; return; } Swung();
+        if (!Houses!.Open.Remove(key)) Houses.Open.Add(key); else if (InDoorway(d.At)) { Houses.Open.Add(key); _word = "Somebody is standing in the doorway."; return; } Swung(); if (d.Household >= 0 && Houses.Open.Contains(key)) Barged(d.Household);
     }
     /// <summary>Knocks at the household's door they stand at, whoever else stands near.</summary>
     void Knock(double now)
@@ -62,6 +64,6 @@ sealed partial class Dealings
     void ForceDoorway(int key)
     {
         if (Doorway() is not { Household: >= 0 } d || d.Key != key || !Barred(key, d.Household)) { _word = "That has changed."; return; }
-        var saw = Saw(); if (_realm.ForceIn(Me, d.Household, At, saw) is not { } deed) { _word = "You cannot force it now."; return; } Houses!.Open.Add(key); Swung(); Open(""); _word = $"The bar gives, and the door stands open. {deed.Say}";
+        var saw = Saw(); if (_realm.ForceIn(Me, d.Household, At, saw) is not { } deed) { _word = "You cannot force it now."; return; } Houses!.Open.Add(key); Swung(); Barged(d.Household); Open(""); _word = $"The bar gives, and the door stands open. {deed.Say}";
     }
 }

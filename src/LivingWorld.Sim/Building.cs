@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 namespace LivingWorld.Sim;
@@ -213,7 +214,7 @@ public sealed class Lots
         new("signpost", "Signpost", "Street", Fit.Loose, Role.Thing, Planks: 2),
         new("market_stall_red", "Stall, red", "Street", Fit.Loose, Role.Thing, Planks: 8),
         new("market_stall_green", "Stall, green", "Street", Fit.Loose, Role.Thing, Planks: 8),
-        new("cart", "Cart", "Street", Fit.Loose, Role.Thing, Planks: 8),
+        new("cart", "Cart", "Street", Fit.Loose, Role.Thing, Planks: 10),
         new("wagon_covered", "Covered wagon", "Street", Fit.Loose, Role.Thing, Planks: 14),
         new("boat_rowing", "Rowing boat", "Street", Fit.Loose, Role.Thing, Planks: 10),
         new("notice_board", "Notice board", "Street", Fit.Loose, Role.Thing, Planks: 3),
@@ -254,7 +255,7 @@ public sealed class Lots
         new("tailor_table", "Cutting table", "Work", Fit.Loose, Role.Thing, Planks: 4),
         new("brewing_vat", "Brewing vat", "Work", Fit.Loose, Role.Thing, Planks: 6),
         new("tanning_vat", "Tanning vat", "Work", Fit.Loose, Role.Thing, Planks: 5),
-        new("bar_counter", "Bar", "Work", Fit.Loose, Role.Thing, Planks: 6, Of: Ware.Pot, Many: Realm.PotsForABar),
+        new("bar_counter", "Bar", "Work", Fit.Loose, Role.Thing, Planks: 14, Of: Ware.Pot, Many: 8),      // as an innkeeper's kit (Callings); written out, for the two must not wait on each other as the game starts
         new("writing_desk", "Writing desk", "Work", Fit.Loose, Role.Thing, Planks: 4),
         new("candle_table", "Candle table", "Work", Fit.Loose, Role.Thing, Planks: 3),
         new("chest_ironbound", "Ironbound chest", "Work", Fit.Loose, Role.Thing, Planks: 4),
@@ -280,6 +281,122 @@ public sealed class Lots
     /// <summary>Goes up by one whenever anything is added or taken away anywhere.</summary>
     [JsonIgnore] public int Version { get; private set; }
     readonly List<(Lot Lot, Laid Piece)> _lately = new();
+
+    // Half sizes in the kit's local x and z, and the centre where the mesh is off its origin.
+    static readonly Dictionary<string, Foot> Feet = new()
+    {
+        ["gravestone"] = new(.5f, 1.033f, 0, .867f), ["grave_cross"] = new(.45f, .925f, 0, .875f),
+        ["well"] = new(1.2f, 1), ["lantern_post"] = new(.15f, .37f, 0, .3f), ["signpost"] = new(.85f, .07f, .05f),
+        ["market_stall_red"] = new(1.84f, .875f, -.04f, .075f), ["market_stall_green"] = new(1.84f, .875f, -.04f, .075f),
+        ["cart"] = new(1.116f, 2.354f, 0, 1.001f), ["wagon_covered"] = new(1.246f, 3.342f, 0, 1.183f),
+        ["boat_rowing"] = new(.8f, 2.05f, 0, .05f), ["notice_board"] = new(.9f, .2f), ["camp_tent"] = new(1.1f, 1.3f),
+        ["table"] = new(.9f, .45f), ["bench"] = new(.8f, .18f), ["bed"] = new(.5f, 1.06f),
+        ["barrel"] = new(.38f, .38f), ["crate"] = new(.35f, .35f), ["sack"] = new(.3f, .25f),
+        ["cupboard"] = new(.553f, .275f, .055f, -.005f), ["trunk_travel"] = new(.47f, .305f, 0, .005f),
+        ["pack_basket"] = new(.29f, .29f, 0, -.27f), ["cloth_shelf"] = new(.8f, .2f), ["hay_bale"] = new(.6f, .35f),
+        ["sawhorse"] = new(.85f, .3f, -.05f), ["workbench"] = new(.9f, .45f), ["mason_bench"] = new(.85f, .4f),
+        ["anvil"] = new(.4f, .26f, .1f), ["forge"] = new(.85f, .6f), ["bread_oven"] = new(.9f, .9f),
+        ["loom"] = new(.7f, .4f), ["herb_rack"] = new(.6f, .05f), ["butcher_block"] = new(.428f, .439f, .022f),
+        ["tailor_table"] = new(1, .45f), ["brewing_vat"] = new(.82f, .78f), ["tanning_vat"] = new(.952f, .906f),
+        ["bar_counter"] = new(1.55f, .925f, 0, -.425f), ["writing_desk"] = new(.55f, .671f, 0, .321f),
+        ["candle_table"] = new(.32f, .32f), ["chest_ironbound"] = new(.47f, .32f, 0, .01f),
+        ["market_scales"] = new(.68f, .2f), ["log_pile"] = new(1, .584f), ["stone_pile"] = new(.35f, .62f),
+        ["plank_stack"] = new(1, .49f, 0, -.01f), ["block_stack"] = new(.77f, .22f, .15f),
+        ["ore_lump"] = new(.544f, .42f, .07f, .131f), ["fireplace_stone"] = new(.85f, .5f, 0, -.6f),
+    };
+
+    static Vector2 Facing(int turn)
+    {
+        var (s, c) = MathF.SinCos(turn * (MathF.PI / 180));
+        return new(s, c);
+    }
+    static Vector2 Right(Vector2 face) => new(face.Y, -face.X);
+    readonly record struct Foot(float Width, float Depth, float X = 0, float Z = 0)
+    {
+        public Vector2 Centre(Vector2 face) => X * Right(face) + Z * face;
+        public float Reach(Vector2 face, Vector2 axis) => Width * Math.Abs(Vector2.Dot(Right(face), axis)) + Depth * Math.Abs(Vector2.Dot(face, axis));
+    }
+
+    /// <summary>A piece set down a hand's breadth into a wall is shoved clear of it, by half a metre at most.</summary>
+    (float X, float Z) OutOfWalls(Foot foot, Vector2 spot, int floor, int turn)
+    {
+        var face = Facing(turn); var first = spot;
+        for (int i = 0; i < 3; i++)
+        {
+            bool moved = false;
+            foreach (var lot in All) if (Math.Abs(lot.X - spot.X) < Lot.Reach + 6 && Math.Abs(lot.Z - spot.Y) < Lot.Reach + 6) foreach (var p in lot.Pieces)
+            {
+                var gap = spot - new Vector2(lot.X + p.X, lot.Z + p.Z); if (gap.LengthSquared() > 25 || FloorOf(p) != floor || PartOf(p.Piece) is not { Role: Role.Wall } wall) continue;
+                bool diagonal = wall.Fit == Fit.Diagonal; int across = p.Turn + (diagonal ? 45 : 0); if (!Overlap(foot, turn, new(diagonal ? MathF.Sqrt(2) : 1, .1f), across, gap.X, gap.Y)) continue;
+                var normal = Facing(across); float off = Vector2.Dot(gap + foot.Centre(face), normal); if (off < 0) { normal = -normal; off = -off; }
+                spot += normal * (.1002f + foot.Reach(face, normal) - off); moved = true;
+            }
+            if (!moved) break;
+        }
+        return Vector2.DistanceSquared(first, spot) > .25f ? (first.X, first.Y) : (spot.X, spot.Y);
+    }
+
+    // Look for a place already flush first. A deep piece can end up well beyond the snapping distance.
+    (float X, float Z, int Turn) AgainstWall(Foot foot, Vector2 spot, int floor, int extra)
+    {
+        const float Near = .75f, HalfWall = .1f;
+        var walls = new List<(Vector2 At, int Turn, float Half)>();
+        foreach (var lot in All)
+        {
+            if (Math.Abs(lot.X - spot.X) > Lot.Reach + 6 || Math.Abs(lot.Z - spot.Y) > Lot.Reach + 6) continue;
+            foreach (var p in lot.Pieces)
+            {
+                var at = new Vector2(lot.X + p.X, lot.Z + p.Z);
+                if (Vector2.DistanceSquared(at, spot) > 36 || FloorOf(p) != floor || PartOf(p.Piece) is not { Role: Role.Wall } wall) continue;
+                bool diagonal = wall.Fit == Fit.Diagonal;
+                walls.Add((at, p.Turn + (diagonal ? 45 : 0), diagonal ? MathF.Sqrt(2) : 1));
+            }
+        }
+        static float Quarter(float x) => MathF.Round(x * 4) / 4;
+        Vector2 free = new(Quarter(spot.X), Quarter(spot.Y));
+        if (walls.Count == 0) return (free.X, free.Y, extra);
+
+        // A square piece can fit the same corner either way. Use the same wall to break ties on both hands.
+        (Vector2 Place, int Turn) Snap(Vector2 from)
+        {
+            Vector2 best = free;
+            int turn = extra;
+            float nearest = float.MaxValue;
+            foreach (var (at, angle, half) in walls)
+            {
+                var normal = Facing(angle);
+                float away = Vector2.Dot(from - at, normal);
+                int facing = (angle + (away > .0001f ? 0 : 180) + extra + 360) % 360;
+                if (away <= .0001f) normal = -normal;
+                var side = Right(normal);
+                var face = Facing(facing);
+                float Flush(Vector2 axis) => HalfWall + foot.Reach(face, axis) - Vector2.Dot(foot.Centre(face), axis);
+                float along = Vector2.Dot(from - at, side);
+                var back = at + normal * Flush(normal);
+                var place = back + side * Quarter(along);
+                bool close = Math.Abs(away) <= Near && Math.Abs(along) <= half + .0001f;
+                if (!close && Math.Abs(Math.Abs(away) - Flush(normal)) > .001f) continue;
+                if (Math.Abs(along) <= half + .126f && Vector2.DistanceSquared(place, from) < .000001f) return (from, facing);
+                foreach (var (other, across, length) in walls)
+                {
+                    if ((angle - across) % 180 == 0 || Vector2.DistanceSquared(at, other) > 4.01f) continue;
+                    var n = Facing(across);
+                    float off = Vector2.Dot(from - other, n);
+                    if (off <= .0001f) n = -n;
+                    var corner = back + side * ((Flush(n) - Vector2.Dot(back - other, n)) / Vector2.Dot(side, n));
+                    if (Vector2.DistanceSquared(corner, from) < .000001f) return (from, facing);
+                    if (close && Math.Abs(off) <= Near && Math.Abs(Vector2.Dot(from - other, Right(n))) <= length + .0001f)
+                        place = corner;
+                }
+                if (close && Math.Abs(away) < nearest) { nearest = Math.Abs(away); best = place; turn = facing; }
+            }
+            return (best, turn);
+        }
+        var aim = Snap(spot);
+        if (aim.Place == free) aim = Snap(free);
+        var settled = Snap(aim.Place);
+        return (settled.Place.X, settled.Place.Y, settled.Turn);
+    }
 
     // ---- where a piece goes ----
 
@@ -337,6 +454,7 @@ public sealed class Lots
             default:
                 px = MathF.Round(x * 4) / 4; pz = MathF.Round(z * 4) / 4;
                 turn = turns * 45;
+                if (Feet.TryGetValue(part.Piece, out var foot)) { (px, pz, turn) = AgainstWall(foot, new(x, z), floor, turn); (px, pz) = OutOfWalls(foot, new(px, pz), floor, turn); }
                 break;
         }
 
@@ -516,21 +634,51 @@ public sealed class Lots
         return best;
     }
 
-    /// <summary>How far from the middle of a doorway nothing loose may stand.</summary>
-    public const float WayClear = 0.95f;
+    // Two rectangles can miss along either piece's axes, even when their world bounds overlap.
+    static bool Overlap(Foot a, int turn, Foot b, int other, float dx, float dz, float give = 0)
+    {
+        var u = Facing(turn); var v = Facing(other);
+        var gap = new Vector2(dx, dz) + a.Centre(u) - b.Centre(v);
+        bool Meets(Vector2 axis) => Math.Abs(Vector2.Dot(gap, axis)) + give + .0001f < a.Reach(u, axis) + b.Reach(v, axis);
+        return Meets(u) && Meets(Right(u)) && Meets(v) && Meets(Right(v));
+    }
+
+    public const float WayClear = 1.2f;
     public static bool Doorway(string piece) => piece.Contains("_door") && !piece.StartsWith("door_");
+    public static bool InWay(string piece, int turn, float dx, float dz, string door, int across)
+    {
+        float half = door.EndsWith("_wide") ? .9f : door.StartsWith("partition_") ? .45f : .5f;
+        return Overlap(Feet.GetValueOrDefault(piece), turn, new(half, door.StartsWith("partition_") ? .7f : WayClear), across, dx, dz);
+    }
+
+    internal static string? Obstacle(string piece, int turn, float dx, float dz, string other, int across, bool putting, bool snug = false)
+    {
+        if (!Feet.TryGetValue(piece, out var foot)) return null;
+        if (Feet.TryGetValue(other, out var there))
+            return Overlap(foot, turn, there, across, dx, dz, .05f) ? "Something stands there already." : null;
+        if (PartOf(other) is not { Role: Role.Wall } wall) return null;
+        if (Doorway(other) && InWay(piece, turn, dx, dz, other, across))
+            return putting ? "That would stand in a doorway. The way in is kept clear." : "Something stands where the way in would be. Move it first.";
+        if (snug) return null; bool diagonal = wall.Fit == Fit.Diagonal;
+        return Overlap(foot, turn, new(diagonal ? MathF.Sqrt(2) : 1, .1f), across + (diagonal ? 45 : 0), dx, dz)
+            ? "That would put a wall through something." : null;
+    }
+
+
+    /// <param name="snug">True for what villagers draw up for their small rooms: a bed may touch the wall at its head and its foot.</param>
     /// <summary>Why a piece cannot go where it is aimed, in words for the builder, or null if it can.</summary>
-    public string? Refusal(in Aim aim)
+    public string? Refusal(in Aim aim, bool snug = false)
     {
         foreach (var lot in All)
         {
-            if (Math.Abs(aim.X - lot.X) > Lot.Reach + Cell || Math.Abs(aim.Z - lot.Z) > Lot.Reach + Cell) continue;
+            if (Math.Abs(aim.X - lot.X) > Lot.Reach + 10 || Math.Abs(aim.Z - lot.Z) > Lot.Reach + 10) continue;
             foreach (var p in lot.Pieces)
             {
-                // Nothing loose is set down in a doorway or on the step either side of it, and no doorway is made where something stands.
-                if (Math.Abs(p.Y - aim.Y) < 0.1f && (aim.Part.Role == Role.Thing && Doorway(p.Piece) || Doorway(aim.Part.Piece) && PartOf(p.Piece) is { Role: Role.Thing }))
-                { float dx = lot.X + p.X - aim.X, dz = lot.Z + p.Z - aim.Z; if (dx * dx + dz * dz < WayClear * WayClear) return aim.Part.Role == Role.Thing ? "That would stand in a doorway. The way in is kept clear." : "Something stands where the way in would be. Move it first."; }
-                if (Math.Abs(lot.X + p.X - aim.X) > 0.1f || Math.Abs(lot.Z + p.Z - aim.Z) > 0.1f || Math.Abs(p.Y - aim.Y) > 0.1f) continue;
+                float dx = aim.X - (lot.X + p.X), dz = aim.Z - (lot.Z + p.Z);
+                if (Math.Abs(dx) > 10 || Math.Abs(dz) > 10 || Math.Abs(p.Y - aim.Y) > 0.1f) continue;
+                if (aim.Part.Role == Role.Thing && Obstacle(aim.Part.Piece, aim.Turn, dx, dz, p.Piece, p.Turn, true, snug) is { } no) return no;
+                if (aim.Part.Role == Role.Wall && Obstacle(p.Piece, p.Turn, -dx, -dz, aim.Part.Piece, aim.Turn, false) is { } why) return why;
+                if (Math.Abs(dx) > 0.1f || Math.Abs(dz) > 0.1f) continue;
                 if (PartOf(p.Piece) is not { } there) continue;
                 bool same = there.Role == aim.Part.Role && aim.Part.Role switch
                 {
@@ -548,9 +696,9 @@ public sealed class Lots
 
     /// <summary>Puts a piece where it is aimed. False if something is in the way.</summary>
     /// <param name="paid">Whether its planks and blocks were paid for, which is what decides if they come back when it is taken down.</param>
-    public bool Put(in Aim aim, bool paid = false)
+    public bool Put(in Aim aim, bool paid = false, bool snug = false)
     {
-        if (Refusal(aim) != null) return false;
+        if (Refusal(aim, snug) != null) return false;
         // The lot is looked up afresh if the one the aim was worked out with has been taken down since.
         var lot = aim.Lot != null && All.Contains(aim.Lot) ? aim.Lot : LotFor(aim.X, aim.Z);
         if (lot == null)

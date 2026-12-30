@@ -3,6 +3,7 @@ namespace LivingWorld.Sim;
 /// <summary>What a played person has built by hand: the middles of the 2 m squares it stands on.</summary>
 public sealed partial class Stead
 {
+    internal Lots? Building;    // while the host has the pieces, including wide and inside doors
     public required Settler Keeper { get; set; } public readonly List<Point> Cells = new();
     /// <summary>
     /// Where walls stand at ground level, if whoever built has said: each pair is the middles of two squares side by side with a wall between
@@ -44,9 +45,10 @@ public sealed partial class Realm
     /// And, if the caller knows, the planks in all of it (<see cref="TimberIn"/>): then it weathers like anybody's house and wants planks
     /// now and then. Never said, it does not weather; left out later, the timber stays as it was last said.
     /// </summary>
-    public void SetBuilt(Settler who, Point[] cells, (Point A, Point B)[]? shut = null, (Point A, Point B)[]? doors = null, Point[]? roofed = null, int? timber = null)
+    public void SetBuilt(Settler who, Point[] cells, (Point A, Point B)[]? shut = null, (Point A, Point B)[]? doors = null, Point[]? roofed = null, int? timber = null, Lots? building = null)
     {
         var st = _steads.Find(x => x.Keeper == who); if (st == null) { if (cells.Length == 0) return; _steads.Add(st = new Stead { Keeper = who }); }
+        st.Building = building;
         SetTimber(st, timber);
         var over = roofed?.Select(Stead.Square).Distinct().OrderBy(p => p.X).ThenBy(p => p.Y).ToList();
         if (st.RoofSaid != (over != null) || over != null && !st.Covered.SequenceEqual(over)) { st.RoofSaid = over != null; st.Covered.Clear(); if (over != null) st.Covered.AddRange(over); who.Touch(); }

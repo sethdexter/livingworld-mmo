@@ -29,6 +29,8 @@ public readonly record struct Holder(string Name, string Piece, int Planks, int 
 public sealed partial class Chest
 {
     public required int Id { get; init; } public required Settler Keeper { get; set; } public required Point At { get; init; }
+    /// <summary>How it was turned when it was put up, in the degrees of the building kit.</summary>
+    public int Turn { get; init; }
     /// <summary>The day after which it was last gone through while its keeper was away, plus one.</summary>
     public int RifledOn;
     /// <summary>What it is: a chest unless it was made as something else. Its name, how much it holds, and whether a ware goes in it.</summary>
@@ -88,14 +90,35 @@ public sealed partial class Realm
         return null;
     }
 
+    /// <summary>Why a thing of a home may not stand on that very spot: before a door on either side of it, or, if somebody has aimed and turned it, in a wall or in something else.</summary>
+    string? InDoorway(Settler who, Point at, string piece, int? turn)
+    {
+        if (SteadOf(who) is { } st) foreach (var d in st.Doors)
+            if (Lots.InWay(piece, turn ?? 0, (float)(at.X - d.Middle.X), (float)(d.Middle.Y - at.Y), "wall_timber_door", d.A.X == d.B.X ? 0 : 90)) return "That would stand in a doorway. The way in is kept clear.";
+        if (turn is not { } t) return null; var aim = new Aim(Lots.PartOf(piece)!, null, (float)at.X, 0, (float)-at.Y, t); return SteadOf(who)?.Building?.Refusal(aim) ?? InTheWay(aim);
+    }
+
+    /// <summary>What of the things of anybody's home stands where a piece is to go.</summary>
+    public string? InTheWay(Aim aim)
+    {
+        if (aim.Floor != 0 || aim.Part.Role is not (Role.Thing or Role.Wall) && aim.Part.Piece != "fireplace_stone") return null; bool wall = aim.Part.Role == Role.Wall;
+        string? At(Point at, string piece, int turn) => Map.Distance(at, new(aim.X, -aim.Z)) > 6 || wall && piece == "fireplace_stone" ? null : Lots.Obstacle(piece, turn, (float)at.X - aim.X, (float)-at.Y - aim.Z, aim.Part.Piece, aim.Turn, false);
+        foreach (var c in _chests) if (c.Kind != Vessel.Cart && At(c.At, Holder.Of(c.Kind).Piece, c.Turn) is { } chest) return chest;
+        foreach (var b in _berths) if (At(b.At, "bed", b.Turn) is { } bed) return bed;
+        foreach (var b in _bars) if (At(b.At, "bar_counter", b.Turn) is { } bar) return bar;
+        foreach (var h in _hearths) if (At(h.At, "fireplace_stone", h.Turn) is { } hearth) return hearth;
+        return null;
+    }
+
     /// <summary>Why they cannot make a chest where they stand, in words for them, or null if they can.</summary>
-    public string? WhyNoChest(Settler who, Point at, Vessel kind = Vessel.Chest, bool brought = false)
+    public string? WhyNoChest(Settler who, Point at, Vessel kind = Vessel.Chest, bool brought = false, int? turn = null)
     {
         if (!_settlers.Contains(who) || kind == Vessel.Cart) return ""; var h = Holder.Of(kind); string a = $"A {h.Name}";
         if (OwnSquare(who, at) is not { } on) return $"{a} wants a floor of your own under it. Build something here first (B).";
+        if (InDoorway(who, kind == Vessel.Chest && turn == null ? on : at, h.Piece, turn) is { } why) return why;
         // A chest has a square to itself. The smaller things stand wherever there is room for them, several to a square.
-        if (kind == Vessel.Chest ? _chests.Exists(c => Map.Distance(c.At, on) < 1.5) : _chests.Exists(c => Map.Distance(c.At, at) < Apart)) return (kind == Vessel.Chest ? "A chest stands" : "Something stands") + " here already.";
-        if (kind == Vessel.Chest && Furnished(on)) return "Something stands here already.";
+        if (turn != null) { } else if (kind == Vessel.Chest ? _chests.Exists(c => Map.Distance(c.At, on) < 1.5) : _chests.Exists(c => Map.Distance(c.At, at) < Apart)) return (kind == Vessel.Chest ? "A chest stands" : "Something stands") + " here already.";
+        if (turn == null && kind == Vessel.Chest && Furnished(on)) return "Something stands here already.";
         if (!brought && h.Planks > 0 && who.Has(Ware.Tool) < 1) return "You need a tool to make one.";
         if (!brought && who.Has(Ware.Plank) < h.Planks) return $"{a} takes {h.Planks} planks.";
         if (!brought && who.Has(Ware.Cloth) < h.Cloth) return $"{a} takes {h.Cloth} cloth.";
@@ -105,11 +128,11 @@ public sealed partial class Realm
     /// <summary>How near each other two things that hold goods may stand.</summary>
     const double Apart = 0.8;
     /// <summary>Makes a chest of their planks, with their tool, on the square of their own they stand on: or another thing that holds goods, where they stand on it.</summary>
-    public Chest? MakeChest(Settler who, Point at, Vessel kind = Vessel.Chest, bool brought = false)
+    public Chest? MakeChest(Settler who, Point at, Vessel kind = Vessel.Chest, bool brought = false, int? turn = null)
     {
         var h = Holder.Of(kind);
-        if (WhyNoChest(who, at, kind, brought) != null || OwnSquare(who, at) is not { } on || Strength(who, ChestTakes) <= 0 || !brought && (!who.Spend(Ware.Plank, h.Planks) || !who.Spend(Ware.Cloth, h.Cloth))) return null;
-        if (!brought && h.Planks > 0) Blunts(who, 0.1); var c = new Chest { Id = _chestIds++, Keeper = who, At = kind == Vessel.Chest ? on : at, Kind = kind }; _chests.Add(c); who.Touch(); return c;
+        if (WhyNoChest(who, at, kind, brought, turn) != null || OwnSquare(who, at) is not { } on || Strength(who, ChestTakes) <= 0 || !brought && (!who.Spend(Ware.Plank, h.Planks) || !who.Spend(Ware.Cloth, h.Cloth))) return null;
+        if (!brought && h.Planks > 0) Blunts(who, 0.1); var c = new Chest { Id = _chestIds++, Keeper = who, At = kind == Vessel.Chest && turn == null ? on : at, Turn = turn ?? 0, Kind = kind }; _chests.Add(c); who.Touch(); return c;
     }
     /// <summary>Takes an empty chest apart again. One plank is lost to the sawing.</summary>
     public bool BreakUp(Settler who, Point at, Vessel? kind = null)

@@ -22,7 +22,7 @@ public class Homes
             foreach (var p in plan)
             {
                 var part = Lots.PartOf(p.Piece); Assert.NotNull(part);
-                Assert.True(lots.Put(new Aim(part!, null, p.X, p.Y, p.Z, p.Turn, p.Floor ?? 0)), $"{d}: {p}");
+                Assert.True(lots.Put(new Aim(part!, null, p.X, p.Y, p.Z, p.Turn, p.Floor ?? 0), snug: true), $"{d}: {p}");
                 Assert.True(Math.Abs(p.X) <= 4.01 && Math.Abs(p.Z) <= 4.01, $"{d}: {p} is off the plot");
                 Assert.True(p.X >= on.Left * 2 - 0.01 && p.X <= (on.Left + on.Wide) * 2 + 0.01 && p.Z >= 4 - 2 * on.Deep - 0.01, $"{d}: {p} is on a neighbour's ground, off {on}");
             }

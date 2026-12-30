@@ -157,7 +157,7 @@ public class SharedBuilding
         a.PutUp(a.Who, "bed", x + 9, z + 1, 0, 0); a.Do("mine"); Assert.True(Until(host, both, () => Can("bedmake"))); Assert.Empty(host.Realm.OwnBeds); a.Do("bedmake"); Assert.True(Until(host, both, () => Seen(a, Own.Bed) && Seen(b, Own.Bed) && Can("bedbreak"))); Assert.Equal(0, ann.Has(Ware.Cloth));
         a.PutUp(a.Who, "fireplace_stone", x + 3, z + 1, 0, 0); Assert.True(Until(host, both, () => Seen(b, Own.Hearth))); Assert.Equal(0, ann.Has(Stuff.Block)); Assert.True(Pieces(b, 2)); a.Do("mine"); Assert.True(Until(host, both, () => a.Page == null && a.Stands.Prompt.Contains("your bed")));
         // Anybody's wood burns in it: Bob steps up to Ann's hearth and puts a log of his own in, and both see it burn.
-        bob.Take(Ware.Log, 2 - bob.Has(Ware.Log)); Assert.DoesNotContain(a.Things, t => t.Own == Own.Hearth && t.Logs > 0); Place(host, b, new(x + 3, -(z + 2.2)), new(x + 3, -(z + 1))); Assert.True(Until(host, both, () => b.Stands.Prompt.Contains("cold hearth")), b.Stands.Prompt); b.Do("use");
+        bob.Take(Ware.Log, 2 - bob.Has(Ware.Log)); Assert.DoesNotContain(a.Things, t => t.Own == Own.Hearth && t.Logs > 0); var hearth = host.Realm.Hearths.Single().At; Place(host, b, new(hearth.X, hearth.Y - 1.2), hearth); Assert.True(Until(host, both, () => b.Stands.Prompt.Contains("cold hearth")), b.Stands.Prompt); b.Do("use");
         Assert.True(Until(host, both, () => b.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id == "hearthfeed:1" && k.Can)) == true), b.Page?.Title); b.Do("hearthfeed:1");
         Assert.True(Until(host, both, () => a.Things.Any(t => t.Own == Own.Hearth && t.Logs == 1) && bob.Has(Ware.Log) == 1 && b.Stands.Prompt.Contains("fire on the hearth"))); b.Do("close"); Place(host, b, new(x + 3, -(z + 4)));
         b.TakeDown(a.Who, x + 1, z + 1, 0, "bed"); b.TakeDown(b.Who, x + 1, z + 1, 0, "bed"); Until(host, both, () => false, 0.6); Assert.Single(host.Realm.OwnBeds);
@@ -442,10 +442,26 @@ public class SharedBuilding
         Leave(Stuff.Log, 0); Leave(Stuff.Plank, 0); ann.Spend(Ware.Cloth, ann.Has(Ware.Cloth)); if (ann.Has(Ware.Tool) < 1) ann.Take(Ware.Tool, 1); Place(host, a, new(x + 5, -(z + 1) + 3)); int marks = a.Marks.Length; ann.Take(Stuff.Plank, Lots.PartOf("floor_plank")!.Planks); a.PutUp(a.Who, "floor_plank", x + 5, z + 1, 0, 0); Assert.True(Until(host, both, () => Pieces(a, 1)));
         ann.Take(Stuff.Plank, 1); a.PutUp(a.Who, "bed", x + 5, z + 1, 0, 0); Assert.True(Until(host, both, () => a.Marks.Length == marks + 1)); Assert.Equal(0, ann.Has(Stuff.Plank)); ann.Take(Stuff.Plank, 3); ann.Take(Ware.Hide, 1); a.PutUp(a.Who, "bed", x + 5, z + 1, 0, 0);
         Assert.True(Until(host, both, () => host.Realm.OwnBeds.Any(k => k.Keeper == ann && k.Hide)), a.Stands.Prompt); Assert.True(Until(host, both, () => a.Marks.Length == marks));
-        ann.Take(Stuff.Plank, 3); a.PutUp(a.Who, "cart", x + 5, z - 3, 0, 0); Assert.True(Until(host, both, () => a.Marks.Length == marks + 1)); Assert.False(ann.HasCart); ann.Take(Stuff.Plank, 5); a.PutUp(a.Who, "cart", x + 5, z - 3, 0, 0); Assert.True(Until(host, both, () => ann.HasCart && host.Realm.CartOf(ann) != null));
+        ann.Take(Stuff.Plank, 3); a.PutUp(a.Who, "cart", x + 5, z - 5, 0, 0); Assert.True(Until(host, both, () => a.Marks.Length == marks + 1)); Assert.False(ann.HasCart); ann.Take(Stuff.Plank, 7); a.PutUp(a.Who, "cart", x + 5, z - 5, 0, 0); Assert.True(Until(host, both, () => ann.HasCart && host.Realm.CartOf(ann) != null));
         // One plank for the house.
         Leave(Stuff.Log, 0); Leave(Stuff.Plank, 0); var plan = HousePlan.All[0]; var free = Enumerable.Range(1, 8).Select(k => new Point(x + 1, -(z + 1) + 6 * k)).ToList(); int had = a.Marks.Length;
         foreach (var at in free) { Place(host, a, at); a.MarkOut(a.Who, plan, (float)at.X, (float)-at.Y, 0); if (Until(host, both, () => a.Marks.Length > had, 1)) break; } Assert.True(a.Marks.Length > had, "no room for the house");
         int lay = Heap(); ann.Take(Stuff.Plank, 1); Assert.True(Until(host, both, () => a.Stands.Prompt.StartsWith("F  go on with")), a.Stands.Prompt); a.Do("use"); Assert.True(Until(host, both, () => ann.Has(Stuff.Plank) == 0, 5)); Assert.True(Until(host, both, () => Heap() == lay + 1));
+    }
+
+    /// <summary>Furniture sits flush against the wall it is aimed at, stands as it was turned, never in something else, and never before a door on either side.</summary>
+    [Fact]
+    public void FurnitureStandsWhereItIsAimedAndNeverBeforeADoor()
+    {
+        var lots = new Lots(); void Put(string piece, float x, float z, int turns = 0) => Assert.True(lots.Put(lots.AimAt(Lots.PartOf(piece)!, x, z, 0, turns), false)); string? No(string piece, float x, float z, int turns = 0) => lots.Refusal(lots.AimAt(Lots.PartOf(piece)!, x, z, 0, turns));
+        for (int i = 0; i < 3; i++) for (int k = 0; k < 3; k++) Put("floor_plank", 1 + 2 * i, 1 + 2 * k); Put("wall_timber", 1, 0); Put("wall_timber_door", 3, 0); Put("wall_timber", 5, 0); Put("wall_timber", 0, 1);
+        var aim = lots.AimAt(Lots.PartOf("table")!, 1.2f, 0.5f, 0, 0); Assert.Equal(0.55f, aim.Z, 3); Assert.Null(lots.Refusal(aim)); var again = lots.AimAt(aim.Part, aim.X, aim.Z, 0, 0); Assert.Equal((aim.X, aim.Z, aim.Turn), (again.X, again.Z, again.Turn));
+        Assert.Contains("doorway", No("barrel", 3, 0.8f)); Assert.Contains("doorway", No("barrel", 3, -0.8f)); Assert.Null(No("barrel", 3, 3)); Put("table", 1.2f, 0.5f); Assert.NotNull(No("bench", 1.2f, 0.6f)); Assert.Null(No("table", 5, 0.5f));
+
+        var (host, a, b, both, ann, bob, x, z) = Site(); using var h = host; using var p = a; using var q = b; void Has(Stuff w, int n) { ann.Spend(w, ann.Has(w)); ann.Take(w, n); } int up = 0; void Up(string piece, float px, float pz) { Has(Stuff.Plank, 8); a.PutUp(a.Who, piece, px, pz, 0, 0); up++; Assert.True(Until(host, both, () => Pieces(b, up)), piece); }
+        for (int i = 0; i < 2; i++) for (int k = 0; k < 2; k++) Up("floor_plank", x + 1 + 2 * i, z + 1 + 2 * k); Up("wall_timber_door", x + 1, z); Up("wall_timber", x + 3, z); ann.Take(Ware.Tool, 1); ann.Take(Ware.Cloth, 1); Place(host, a, new(x + 2, -(z + 3.6)));
+        var told = new List<string>(); a.Told += told.Add; Has(Stuff.Plank, 4); a.PutUp(a.Who, "chest_ironbound", x + 1, z + 0.7f, 0, 0); Assert.True(Until(host, both, () => told.Any(t => t.Contains("doorway"))), string.Join(" / ", told)); Assert.Empty(host.Realm.Chests.Where(c => c.Keeper == ann));
+        a.PutUp(a.Who, "bed", x + 3, z + 0.6f, 0, 2); Assert.True(Until(host, both, () => host.Realm.OwnBeds.Any(k => k.Keeper == ann)), string.Join(" / ", told)); var bed = host.Realm.OwnBeds.First(k => k.Keeper == ann); Assert.Equal(90, bed.Turn % 180); Assert.Equal(z + 0.6, -bed.At.Y, 2);
+        Assert.True(Until(host, both, () => b.Things.Any(t => t.Own == Own.Bed && t.Grain == bed.Turn && Math.Abs(t.Y - bed.At.Y) < 0.01))); Has(Stuff.Plank, 4); told.Clear(); a.PutUp(a.Who, "chest_ironbound", x + 3, z + 0.8f, 0, 0); Assert.True(Until(host, both, () => told.Any(t => t.Contains("stands there")))); 
     }
 }
