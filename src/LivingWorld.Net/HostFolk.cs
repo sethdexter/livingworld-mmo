@@ -93,6 +93,8 @@ public sealed partial class Host
             else if (moving) does = w.Look is not (Look.Troll or Look.TrollWarrior or Look.Carter) && (w.Fights || w.Speed / _o.SecondsPerHour > Hurries) ? Does.Run : Does.Walk;
             else does = w.Fights && _part >= w.Stop ? Does.Fray : w.WorksAt(_part) && Folk.WorkOf(figure, w.Job) is not Does.Stand and var work ? work : Folk.Of(w.PoseAt(_part));
             var shares = moving || stares || does is Does.Fall or Does.Fray ? Does.Stand : AtShared(w.Id, does); if (shares != Does.Stand) does = shares;
+            // Whoever fell indoors lies on the floor there.
+            if (does == Does.Fall && w.Nooks is { Count: 1 } on) { Lay(w.Id, Glimpse.Of(figure, seed, at, on[0].Up, facing, does, through, size: w.Size > 0 ? w.Size : 1, armour: MailOf(figure)), at, true); continue; }
             if (stares && does != Does.Fall) does = Does.Talk;      // they have dropped what they were at, and are calling out
             // Whoever has the household's cart has it as a player has theirs, and nothing else in hand or on the shoulder. What a wagon on the road has aboard is told the same way.
             if (w.HaulAt(_part) is { } haul && does is Does.Walk or Does.Run or Does.Stand) { Lay(w.Id, Seen(w.Id, figure, seed, at, facing, does, 0, w.Size > 0 ? w.Size : 1, along: new Along(0, haul.By == Team.Horse, false, true, haul.By == Team.Horse, haul.By == Team.Hand, Along.Heaped(haul.Kg))), at); continue; }
