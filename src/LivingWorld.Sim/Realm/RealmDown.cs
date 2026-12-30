@@ -22,7 +22,7 @@ public sealed partial class Settler
     public string DeathWord { get; internal set; } = "";
     /// <summary>Which of their children they have named to live on as, counted from one so that a land kept from before has none.</summary>
     public int Chosen { get; internal set; }
-    internal void Afresh() { Poisoned = false; PoisonedNights = 0; PassesFor = 0; DressedAs = Job.None; Crafts.Clear(); Arms.Clear(); Array.Clear(_practice); Doses = 0; HasHood = false; TorchLit = false; Riding = false; Bed = -1; BedCosts = 0; _dealings.Clear(); WordKept.Clear(); WordBroken.Clear(); Slain.Clear(); WolvesFor.Clear(); BoarKilled = WolvesKilled = TrollsKilled = 0; Liftings = Pickings = Forgings = Findings = 0; Done.Clear(); HeartOn = ""; Asked = null; Chosen = 0; Verdict = null; Piece = null; Dress(Look + 1, false); WoundedUntil = 0; WoundCare = 0; Sore = LivingWorld.Sim.Wound.None; LostLimbs = 0; BledNights = 0; Armour = Armour.None; ArmourLeft = 0; Arrows = 0; Bleeds = Splinted = false; DaysHungry = 0; Fed = 2; ComeRound(); Mends(100); }
+    internal void Afresh() { Poisoned = false; PoisonedNights = 0; PassesFor = 0; DressedAs = Job.None; Crafts.Clear(); Arms.Clear(); _packed = null; Array.Clear(_practice); Doses = 0; HasHood = false; TorchLit = false; Riding = false; Bed = -1; BedCosts = 0; _dealings.Clear(); WordKept.Clear(); WordBroken.Clear(); Slain.Clear(); WolvesFor.Clear(); BoarKilled = WolvesKilled = TrollsKilled = 0; Liftings = Pickings = Forgings = Findings = 0; Done.Clear(); HeartOn = ""; Asked = null; Chosen = 0; Verdict = null; Piece = null; Dress(Look + 1, false); WoundedUntil = 0; WoundCare = 0; Sore = LivingWorld.Sim.Wound.None; LostLimbs = 0; BledNights = 0; Armour = Armour.None; ArmourLeft = 0; Arrows = 0; Bleeds = Splinted = false; DaysHungry = 0; Fed = 2; ComeRound(); Mends(100); }
 }
 
 public sealed partial class Realm
@@ -91,7 +91,7 @@ public sealed partial class Realm
         foreach (var x in _steads) if (x.Keeper == from) { x.Keeper = to; n++; }
         foreach (var x in _bars) if (x.Keeper == from) { x.Keeper = to; n++; }
         foreach (var x in _hostels) if (x.Keeper == from) { x.Keeper = to; n++; }
-        if (from.HasHorse && !to.HasHorse) { to.HasHorse = true; to.HorseFed = from.HorseFed; to.HorseAt = from.HorseAt; from.HasHorse = from.Riding = false; n++; }
+        if (from.HasHorse && !to.HasHorse) { to.HasHorse = true; to.Wear(Slings.Saddlebags, from.On.HasFlag(Slings.Saddlebags)); to.HorseFed = from.HorseFed; to.HorseAt = from.HorseAt; from.HasHorse = from.Riding = false; n++; }
         foreach (var x in OwnTents) if (x.Keeper == from && TentOfTheirOwn(to) == null) { x.Keeper = to; n++; }
         foreach (var x in _coaches) if (x.Owner == from) { x.Owner = to; n++; }
         foreach (var x in Works) if (x.Keeper == from) { x.Keeper = to; n++; }

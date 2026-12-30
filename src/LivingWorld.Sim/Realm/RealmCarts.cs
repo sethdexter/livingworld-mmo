@@ -5,17 +5,17 @@ public static partial class Bags
     /// <summary>What of all somebody has with a cart they keep on their body, by ware: what goes in a bag, the small first, as far as there is room and strength for it. The rest is on the cart.</summary>
     /// <param name="room">How many kilograms their body can still take beside what never leaves it.</param>
     /// <param name="stowed">How many of each their owner has put on the cart themselves.</param>
-    public static int[] OnTheBody(Func<Ware, int> all, bool pack, bool squares, double room, int[]? stowed = null)
+    public static int[] OnTheBody(Func<Ware, int> all, Slings on, bool squares, double room, int[]? stowed = null)
     {
         int has(Ware w) => Math.Max(0, all(w) - (stowed != null && (int)w < stowed.Length ? stowed[(int)w] : 0));
-        var keep = new int[Callings.Wares]; keep[(int)Ware.Beast] = has(Ware.Beast);
+        var keep = new int[Kinds]; keep[(int)Ware.Beast] = has(Ware.Beast); foreach (var g in AllGear) keep[(int)g] = all(g);      // weapons and armour in the bags stay there
         for (int k = BigFirst.Length - 1; k >= 0; k--)
         {
-            var w = BigFirst[k]; double each = Settler.Heft(w); int n = Math.Min(has(w), each <= 0 ? int.MaxValue : (int)Math.Max(0, room / each)), of = Shape(w).Of;
-            for (; n > 0 && squares; n -= 1 + (n - 1) % of) { keep[(int)w] = n; Lay(x => keep[(int)x], pack, out int over); if (over == 0) break; }
+            var w = BigFirst[k]; if (IsGear(w)) continue; double each = Settler.Heft(w); int n = Math.Min(has(w), each <= 0 ? int.MaxValue : (int)Math.Max(0, room / each)), of = Shape(w).Of;
+            for (; n > 0 && squares; n -= 1 + (n - 1) % of) { keep[(int)w] = n; Lay(x => keep[(int)x], on, out int over); if (over == 0) break; }
             keep[(int)w] = Math.Max(0, n); room -= keep[(int)w] * each;
         }
-        return keep;
+        return keep[..Callings.Wares];
     }
 }
 
@@ -25,7 +25,7 @@ public sealed partial class Settler
     internal int[]? Stowed;
     /// <summary>With a cart along: how many of each ware they have on their own body, the rest being on the cart.</summary>
     public int[] OnBody() => OnBody(Stowed);
-    internal int[] OnBody(int[]? stowed) => Bags.OnTheBody(Has, HasPack, Measured && !HasHorse, OnFoot + (HasHorse ? InTheBags : 0) - (Weight - Enum.GetValues<Ware>().Sum(w => Has(w) * Heft(w)) - Has(Stuff.Block) * Labour.Weight[(int)Stuff.Block]), stowed);
+    internal int[] OnBody(int[]? stowed) => Bags.OnTheBody(InBag, On, Measured, OnFoot + BySaddle - (Weight - Enum.GetValues<Ware>().Sum(w => Has(w) * Heft(w)) - Has(Stuff.Block) * Labour.Weight[(int)Stuff.Block]), stowed);
     /// <summary>About how many kilograms are on the cart they have along: all that goes in no bag, and what is more than a body carries.</summary>
     public int Hauls => !Hitched ? 0 : Math.Max(Weight - OnFoot, (int)Enum.GetValues<Ware>().Where(w => Bags.Shape(w).Of == 0).Sum(w => Has(w) * Heft(w)) + Has(Stuff.Block) * Labour.Weight[(int)Stuff.Block]);
 }
@@ -92,7 +92,7 @@ public sealed partial class Realm
         if (!who.HasCart || CartOf(who) != null) return; who.Hitched = who.ByHand = who.ByHorse = false;
         var c = new Chest { Id = _chestIds++, Keeper = who, At = at, Kind = Vessel.Cart, Facing = facing }; _chests.Add(c); who.Touch(); var stowed = who.Stowed; who.Stowed = null; if (who.Weight <= who.Limit && who.Fits && stowed == null) return;
         c.Blocks = who.Has(Stuff.Block); if (c.Blocks > 0) who.Spend(Stuff.Block, c.Blocks); double goods = Enum.GetValues<Ware>().Sum(w => who.Has(w) * Settler.Heft(w));
-        var keep = Bags.OnTheBody(who.Has, who.HasPack, who.Squares, who.Limit - (who.Weight - goods), stowed);
+        var keep = Bags.OnTheBody(who.InBag, who.On, who.Squares, who.Limit - (who.Weight - goods), stowed);
         foreach (var w in Enum.GetValues<Ware>()) if (who.Has(w) - keep[(int)w] is > 0 and var n && who.Spend(w, n)) c.Books.Stock[(int)w] += n;
     }
     /// <summary>Moves goods from their body to the cart they have along, or back if the number is below nought. Returns how many moved.</summary>

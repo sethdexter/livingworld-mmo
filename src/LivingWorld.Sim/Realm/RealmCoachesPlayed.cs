@@ -81,11 +81,11 @@ public sealed partial class Realm
     public string HorseIn(Settler who, Coach c)
     {
         if (c.Owner != who || !who.HasHorse || who.Hitched || who.Riding) return "You have no horse free to put to it."; var f = c.Books!; if (f.Horses >= 2) return "Two are as many as it takes."; if (DriverOut(c)) return "It is out.";
-        if (who.Weight > who.Limit - Settler.InTheBags) return "You carry too much without its saddlebags."; f.Fed = (f.Fed * f.Horses + who.HorseFed) / (f.Horses + 1); f.Horses++; who.HasHorse = false; who.Touch(); return "It stands to the wagon now, and eats from the wagon's sack.";
+        if (who.Weight > who.Limit - who.BySaddle) return "You carry too much without its saddlebags."; f.Fed = (f.Fed * f.Horses + who.HorseFed) / (f.Horses + 1); f.Horses++; who.HasHorse = false; who.Touch(); return "It stands to the wagon now, and eats from the wagon's sack.";
     }
     public string HorseOut(Settler who, Coach c, Point at)
     {
-        if (c.Owner != who || c.Books!.Horses < 1 || who.HasHorse || c.Held != null || DriverOut(c)) return "Not now."; c.Books.Horses--; who.HasHorse = true; who.Riding = false; who.HorseFed = c.Books.Fed; who.HorseWord = ""; who.HorseDry = 0; who.HorseDrank = true; who.HorseAt = at; who.Touch(); return "You take it by the halter.";
+        if (c.Owner != who || c.Books!.Horses < 1 || who.HasHorse || c.Held != null || DriverOut(c)) return "Not now."; c.Books.Horses--; who.HasHorse = true; who.Wear(Slings.Saddlebags, true); who.Riding = false; who.HorseFed = c.Books.Fed; who.HorseWord = ""; who.HorseDry = 0; who.HorseDrank = true; who.HorseAt = at; who.Touch(); return "You take it by the halter.";
     }
     /// <summary>Corn into the wagon's sack, or, with less than nothing, out of it.</summary>
     public void MoveCorn(Settler who, Coach c, int n)

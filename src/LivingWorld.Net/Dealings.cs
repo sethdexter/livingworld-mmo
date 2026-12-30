@@ -9,15 +9,15 @@ public sealed record Sheet(string Title, string Note, Line[] Lines, Box? Box = n
 /// <summary>What a player is in the middle of. It takes a while, and walking off gives it up.</summary>
 public enum Busy : byte { None, Fell, Fish, Hunt, Gather, Till, Clear, Mind, Craft, Raise, Split, Sit, Lie, Ride, Drive, Knock }
 /// <summary>What goes along with somebody on the road, for everybody to see: beasts on a rope, a horse led or ridden, a cart and what draws it.</summary>
-public readonly record struct Along(byte Led, bool Horse, bool Riding, bool Cart, bool ByHorse, bool ByHand = false, byte Load = 0)
+public readonly record struct Along(byte Led, bool Horse, bool Riding, bool Cart, bool ByHorse, bool ByHand = false, byte Load = 0, bool Bare = false)
 {
-    internal byte Flags => (byte)((Horse ? 1 : 0) | (Riding ? 2 : 0) | (Cart ? 4 : 0) | (ByHorse ? 8 : 0) | (ByHand ? 16 : 0) | (Load & 3) << 5);
-    internal static Along Of(byte led, byte flags) => new(led, (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0, (flags & 8) != 0, (flags & 16) != 0, (byte)(flags >> 5 & 3));
+    internal byte Flags => (byte)((Horse ? 1 : 0) | (Riding ? 2 : 0) | (Cart ? 4 : 0) | (ByHorse ? 8 : 0) | (ByHand ? 16 : 0) | (Load & 3) << 5 | (Bare ? 128 : 0));
+    internal static Along Of(byte led, byte flags) => new(led, (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0, (flags & 8) != 0, (flags & 16) != 0, (byte)(flags >> 5 & 3), (flags & 128) != 0);
     /// <summary>How full a cart looks with so many kilograms on it: empty, a little, half, full.</summary>
     public static byte Heaped(int kilograms) => (byte)(kilograms < 5 ? 0 : kilograms < 80 ? 1 : kilograms < 200 ? 2 : 3);
 }
 /// <summary>What a player has made for a home of their own: things of the land, and no pieces of the building they stand in.</summary>
-public enum Own : byte { None, Chest, Bed, Hearth, Bar, Door, Fire, Ashes, Barrel, Crate, Sack, Cupboard, Trunk, Basket, Shelf, Tent, Dug, Scales, Wagon, Lying, Cart }      // a new kind of vessel goes in before Tent, with a new Protocol.Version
+public enum Own : byte { None, Chest, Bed, Hearth, Bar, Door, Fire, Ashes, Barrel, Crate, Sack, Cupboard, Trunk, Basket, Shelf, Tent, Dug, Scales, Wagon, Lying, Cart, Pouch, Satchel, Pack, Saddlebags }      // a new kind of vessel goes in before Tent, with a new Protocol.Version
 /// <summary>Something of a player's that stands on the ground: the gear of a workshop as far as it is built, or, with no craft, a heap of grain and logs, or something of their home.</summary>
 public readonly record struct Thing(Job Craft, float X, float Y, float Built, int Grain, int Logs, Own Own = Own.None)
 {
@@ -26,10 +26,10 @@ public readonly record struct Thing(Job Craft, float X, float Y, float Built, in
     /// <summary>The same, read again. Null where no piece lies.</summary>
     public (Handwork Of, float Done, bool InFire, float Heat)? Lies => Craft == Job.None || (Grain & 255) is 0 || (Grain & 255) > Realm.Handworks.Length ? null : (Realm.Handworks[(Grain & 255) - 1], (Grain >> 8 & 127) / 100f, (Grain & 1 << 15) != 0, (Grain >> 16 & 15) / 15f);
     /// <summary>The kit's pieces for the things of a home, by <see cref="Own"/>.</summary>
-    public static readonly string[] Kit = new[] { "", "chest_ironbound", "bed", "fireplace_stone", "bar_counter", "", "fire_open", "campfire" }.Concat(Holder.All.Take(Holder.Made).Skip(1).Select(h => h.Piece)).Append("camp_tent").Append("dung_heap_small").Append("market_scales").Append("").Append("sack").Append("").ToArray();
+    public static readonly string[] Kit = new[] { "", "chest_ironbound", "bed", "fireplace_stone", "bar_counter", "", "fire_open", "campfire" }.Concat(Holder.All.Take(Holder.Made).Skip(1).Select(h => h.Piece)).Append("camp_tent").Append("dung_heap_small").Append("market_scales").Append("").Append("sack").Append("").Concat(Enumerable.Repeat("", 4)).ToArray();
     /// <summary>How a thing that holds goods is told of: a chest as ever, the others after everything else, in the order of <see cref="Vessel"/>.</summary>
     public static Vessel? Holds(Own own) => own == LivingWorld.Net.Own.Chest ? Vessel.Chest : own is >= LivingWorld.Net.Own.Barrel and < LivingWorld.Net.Own.Tent ? (Vessel)(own - LivingWorld.Net.Own.Barrel + 1) : null;
-    public static Own Of(Vessel kind) => kind == Vessel.Chest ? LivingWorld.Net.Own.Chest : kind == Vessel.Cart ? LivingWorld.Net.Own.Cart : (Own)((int)LivingWorld.Net.Own.Barrel + (int)kind - 1);
+    public static Own Of(Vessel kind) => kind == Vessel.Chest ? LivingWorld.Net.Own.Chest : kind >= Vessel.Cart ? LivingWorld.Net.Own.Cart + (kind - Vessel.Cart) : (Own)((int)LivingWorld.Net.Own.Barrel + (int)kind - 1);
 }
 /// <summary>How things stand with a player: what F would do here, their purse and pack, the way to a job, and what they are busy with.</summary>
 public sealed record Standing(string Prompt, string Purse, string Way, Point To, Busy Doing, Along Along, float Swifter, Arm Arm, bool Limps, int Planks, int Blocks, bool Hooded, Chalk Chalk = default, float Pace = 0, byte Armour = 0, Palm Shows = Palm.Nothing, byte Arrows = 0, byte Limbs = 0, Point Lies = default, Does Hands = Does.Stand, bool Torch = false, Figure Looks = Figure.Townsman, int Seed = 0, Hold Holds = Hold.None, byte Bench = 0, Slumber Sleep = default, float LiesUp = 0, float LiesFacing = 0);
@@ -55,7 +55,6 @@ sealed partial class Dealings
     /// <summary>A step back is no reason for a page to close.</summary>
     const double Slack = 2;
     // Asked of the land itself: what is drawn may be some days old, and nobody should cut at what is no longer there.
-    const int WoodToFell = 12;
 
     readonly RealmFrames _frames; readonly Realm _realm; public readonly Settler Me;
     /// <summary>Where they are now, and the hour that is on for everybody. Set before each call.</summary>
@@ -100,7 +99,7 @@ sealed partial class Dealings
     Undertaking? OnSite() => Mine().FirstOrDefault(t => _realm.PiecesToday(t) > 0 && Map.Distance(t.Job.At, At) <= HireBoard.Near && _realm.Families[t.Job.Client].Home!.Pitch.Covers(At, 5));
     string JobPrompt(Undertaking job) => _realm.PiecesToday(job) is not (> 0 and var go) ? "F  " + What(job.Job) : !_realm.CanPutUp(job) ? "F  call it a day's building: no planks left here for what is marked  ·  or bring your own" : $"B  put up what is marked: {Raising.Named(_realm.PiecesWanted(job).Take(go))}  ·  {go} to go";
 
-    (Hand What, int Id, Undertaking? Job, string Prompt) Look()
+    (Hand What, int Id, Undertaking? Job, string Prompt) LookAbout()
     {
         if (_realm.SpillAt(At, SpillReach) is { } lies) return (Hand.Spill, 0, null, lies.Of == Me ? "F  take up what is yours here" : lies.Free ? "F  take what lies here" : "F  take what lies here, which is not yours");
         // Whoever stands at an outline with something for it means to lay it down.
@@ -163,7 +162,7 @@ sealed partial class Dealings
         if (_realm.HearthOf(Me, At) is { } own && Faces(own.At)) return (Hand.Home, 0, null, "F  see to your hearth");
         if (_realm.TentFor(Me, At) != null) return (Hand.Nothing, 0, null, _realm.TentOfTheirOwn(Me) != null ? "Z  lie down in your tent  ·  J  strike it" : "Z  lie down in your family's tent");
         if (AtWater()) return (Hand.Water, 0, null, "F  fish  ·  P  pick what grows");
-        if (Sim.Land.At(At) is >= 0 and var c2 && _realm.Land.Trees[c2] >= WoodToFell) return (Hand.Tree, 0, null, "F  fell a tree  ·  H  hunt  ·  P  pick what grows" + (Me.Has(Ware.Log) > 0 ? "  ·  U  split logs into planks" : ""));
+        if (WoodBy()) return (Hand.Tree, 0, null, "H  hunt  ·  P  pick what grows" + (Me.Has(Ware.Log) > 0 ? "  ·  U  split logs into planks" : ""));
         return (Hand.Nothing, 0, null, "");
     }
     IEnumerable<Undertaking> Mine() => _realm.Tasks.Where(t => t.Who == Me && t.State == JobState.Open);
@@ -204,15 +203,18 @@ sealed partial class Dealings
         var trail = Trail(); var stand = Stand() ?? (_toLand == null && door == null ? Along() : null); string way = trail != null ? "Boar tracks" : stand is { } st ? st.Way : door != null ? _toSoul >= 0 ? _realm.Souls[_toSoul].Name : Abode(_realm.Families[_toDoor]) : _toLand != null ? "your strip" : _heading is { } t ? Ready(t) || t.Job.Kind is not (TaskKind.Bring or TaskKind.Tend) ? What(t.Job) : $"needs {Realm.Counted(t.Job.Count - t.Did, t.Job.What)}" : "";
         var look = _busy == Busy.None || Perched ? Look() : default; if (Perched && !FromASeat(look.What)) look = (Hand.Nothing, 0, null, _perch!.Value.Kind == Rests.Bar ? "" : "F  get up"); Beside = look.What == Hand.Person ? look.Id : -1;
         _realm.SortPurse(Me, At); string purse = InKind($"{Me.Coins:N0} coins") + $"  ·  {Me.Weight} of {Me.Limit} kg{(Me.DayLeft(_realm.Day) is < 0.995 and var left ? $"  ·  {left * 100:0}% of today's work left" : "")}{(Me.DaysHungry > 0 ? $"  ·  hungry, {Me.DaysHungry} {(Me.DaysHungry == 1 ? "day" : "days")}" : "")}{(Me.DaysDry > 0 ? Me.DaysDry == 1 ? "  ·  thirsty" : $"  ·  parched, {Me.DaysDry} days" : "")}{(Me.Health < 100 ? $"  ·  {(Me.Limps ? "badly hurt" : "hurt")}, {Me.Health} of 100" : "")}{(Me.Hooded ? "  ·  hood up" : "")}";
-        return new(_busy == Busy.Raise ? SitePrompt(true) ?? "" : _busy == Busy.Lie ? "You are asleep.  Z  get up" : _busy == Busy.Ride ? "You ride in the wagon. A step gets you down." : _busy == Busy.Drive ? _realm.CoachList.FirstOrDefault(c => c.Held == Me)?.Bound is { } bound ? $"F  see to the wagon  ·  bound for {_realm.Places[bound].Name}" : "F  see to the wagon, or get down" : _busy != Busy.None && !Perched ? "" : look.Prompt, purse, way, trail ?? stand?.To ?? door ?? _toLand?.At ?? _heading?.Job.At ?? default, _busy, new((byte)Math.Min(255, Me.Has(Ware.Beast)), Me.HasHorse, Me.Riding, Me.Hitched, Me.ByHorse, Me.ByHand, LivingWorld.Net.Along.Heaped(Me.Hauls)), (float)Math.Max(-0.9, (_busy == Busy.Drive && _drives != null ? _realm.DrivesAt(_drives) - 1 : Me.Swifter) - _realm.Hampered(Me) - Slowed), InHand, Me.Limps || _realm.WoundLeft(Me) > 0, Me.Has(Stuff.Plank), Me.Has(Stuff.Block), Me.Hooded, _chalk, Pace, Me.ArmourLeft > 0 ? (byte)Me.Armour : (byte)0, Shows, (byte)Math.Min(255, Me.Arrows), (byte)Lost.Bits(Me.LostLimbs), Body?.At ?? default, Handling, Me.TorchLit, Bench: _busy == Busy.Ride ? (byte)OnBench : _busy == Busy.Drive ? OnTheBox : (byte)0, Sleep: _busy == Busy.Lie ? _realm.Sleeping(Me, HourOfTheLand) : default, LiesUp: (float)(Body?.Up ?? 0), LiesFacing: (float)(Body?.Facing ?? 0));
+        return new(_busy == Busy.Raise ? SitePrompt(true) ?? "" : _busy == Busy.Lie ? "You are asleep.  Z  get up" : _busy == Busy.Ride ? "You ride in the wagon. A step gets you down." : _busy == Busy.Drive ? _realm.CoachList.FirstOrDefault(c => c.Held == Me)?.Bound is { } bound ? $"F  see to the wagon  ·  bound for {_realm.Places[bound].Name}" : "F  see to the wagon, or get down" : _busy != Busy.None && !Perched ? "" : look.Prompt, purse, way, trail ?? stand?.To ?? door ?? _toLand?.At ?? _heading?.Job.At ?? default, _busy, new((byte)Math.Min(255, Me.Has(Ware.Beast)), Me.HasHorse, Me.Riding, Me.Hitched, Me.ByHorse, Me.ByHand, LivingWorld.Net.Along.Heaped(Me.Hauls), Me.HasHorse && !Me.On.HasFlag(Slings.Saddlebags)), (float)Math.Max(-0.9, (_busy == Busy.Drive && _drives != null ? _realm.DrivesAt(_drives) - 1 : Me.Swifter) - _realm.Hampered(Me) - Slowed), InHand, Me.Limps || _realm.WoundLeft(Me) > 0, Me.Has(Stuff.Plank), Me.Has(Stuff.Block), Me.Hooded, _chalk, Pace, Me.ArmourLeft > 0 ? (byte)Me.Armour : (byte)0, Shows, (byte)Math.Min(255, Me.Arrows), (byte)Lost.Bits(Me.LostLimbs), Body?.At ?? default, Handling, Me.TorchLit, Bench: _busy == Busy.Ride ? (byte)OnBench : _busy == Busy.Drive ? OnTheBox : (byte)0, Sleep: _busy == Busy.Lie ? _realm.Sleeping(Me, HourOfTheLand) : default, LiesUp: (float)(Body?.Up ?? 0), LiesFacing: (float)(Body?.Facing ?? 0));
     }
 
     // ---- what takes a while ----
 
+    /// <summary>How much of their stamina what they are at takes in a second: heavy work empties them in forty seconds. Out of breath, the work waits until some of it is back.</summary>
+    public double Effort => _busy switch { Busy.Fell or Busy.Till or Busy.Clear or Busy.Raise or Busy.Split => 1 / 40.0, Busy.Craft => 1 / 60.0, Busy.Fish or Busy.Hunt or Busy.Gather or Busy.Mind => 1 / 120.0, _ => 0 };
+    public bool Puffed;
     void Begin(Busy what, double now, double takes) { if (_busy != Busy.None) return; _beside = null; _page = ""; _busy = what; _busyUntil = now + takes; _busyAt = At; _word = what switch { Busy.Fish => "You wait over the water." + _realm.WarnRight(Me, At, Right.Fish), Busy.Hunt => "You go quietly, and look for tracks." + _realm.WarnRight(Me, At, Right.Game), Busy.Gather => "You look through what grows here.", Busy.Split => "You split your logs into planks. Walk off to stop.", _ => "" }; }
     public void Goes(double now)
     {
-        _clock = now; if (now >= _drankAt + 1) { _drankAt = now; Drink(); March(); Alarmed(); Creeps(); }
+        if (Puffed && Effort > 0) { _busyUntil += now - _clock; if (_busy != Busy.Fell) _word = "You stop for breath."; } _clock = now; if (now >= _drankAt + 1) { _drankAt = now; Drink(); March(); Alarmed(); Creeps(); }
         if (_day != Now.Day) { if (_day >= 0) Woken(); _day = Now.Day; }
         if (Me.CheeredOn != _cheered) { if (_cheered != int.MinValue && Me.CheeredOn == _realm.Day) { if (_busy == Busy.None) { _page = ""; Settles(ToRest(3, Rests.Seat) ?? new Perch(Rests.Bar, At, Up, (float)Facing), now); } _drinks = _busy == Busy.Sit; } _cheered = Me.CheeredOn; }
         if (_busy != Busy.Sit) { _drinks = false; _perch = null; } if (_busy == Busy.None) _beside = null;

@@ -13,8 +13,9 @@ public partial class RealmHud
     /// <param name="Use">What it is for: what a double click does, or dropping it on oneself.</param>
     /// <param name="Across">Sends it from the bags to the cart, or from the cart to the bags.</param>
     /// <param name="Lay">Lays it on the ground.</param>
+    /// <param name="Stow">Puts it into the bags off the body, where it is worn.</param>
     /// <param name="Open">It lies in the chest that is open, and not on the player or their cart.</param>
-    sealed record Held(Texture2D? Pic, string Name, int Count, Vector2 Size, Ware? What = null, Packed? In = null, int Slot = -1, string Use = "", Func<int, string>? Across = null, Func<int, string>? Lay = null, bool Open = false) { public Vector2I Grab; }
+    sealed record Held(Texture2D? Pic, string Name, int Count, Vector2 Size, Ware? What = null, Packed? In = null, int Slot = -1, string Use = "", Func<int, string>? Across = null, Func<int, string>? Lay = null, bool Open = false, string Stow = "") { public Vector2I Grab; }
     Held? _held; PopupMenu? _menu;
 
     List<Packed>? _wished; readonly Dictionary<int, int> _onCart = new(); const string Kept = "user://bags.txt";
@@ -40,7 +41,7 @@ public partial class RealmHud
             else if (m.ButtonIndex == MouseButton.Left && m.CtrlPressed && it.Across != null) { b.AcceptEvent(); Command?.Invoke(it.Across(it.Count)); }
             else if (m.ButtonIndex == MouseButton.Left && m.DoubleClick && it.Use != "") { b.AcceptEvent(); Command?.Invoke(it.Use); }
         };
-        if (it.Across == null && it.Lay == null && it.Use == "" && it.In == null) return;
+        if (it.Across == null && it.Lay == null && it.Use == "" && it.In == null && it.Stow == "") return;
         _drags[b] = at =>
         {
             _held = Input.IsKeyPressed(Godot.Key.Shift) && it.Count > 1 ? it with { Count = 1, In = null } : it; _held.Grab = new Vector2I((int)(at.X / Sq), (int)(at.Y / Sq));
@@ -61,13 +62,13 @@ public partial class RealmHud
     {
         List<Packed>? Would(Held h, Vector2 at, out Rect2I on)
         {
-            on = default; if (h.What is not { } w || Bags.Shape(w) is not { Of: > 0 } s || h.In == null && h.Across == null) return null; bool mine = h.In != null; if (!mine && h.Slot < 0) return null;
+            on = default; if (h.What is not { } w || Bags.Shape(w) is not { Of: > 0 } s || h.In == null && h.Across == null && h.Stow == "") return null; bool mine = h.In != null; if (!mine && h.Slot < 0 && h.Stow == "") return null;
             int x = Math.Clamp((int)(at.X / Sq) - (mine ? h.Grab.X : 0), 0, Math.Max(0, grid.Wide - s.W)), y = Math.Clamp((int)(at.Y / Sq) - (mine ? h.Grab.Y : 0), 0, Math.Max(0, grid.High - s.H)); on = new(x, y, s.W, s.H); if (s.W > grid.Wide || s.H > grid.High) return null;
             var to = new Packed((Bag)bag, x, y, s.W, s.H, w, mine ? h.In!.Value.Count : Math.Min(h.Count, s.Of)); var all = new List<Packed> { to }; all.AddRange(laid.Where(p => p != h.In));
-            if (mine && !Bags.Lay(b.Has, b.HasPack, out _, all).Any(p => p.Bag == to.Bag && p.X == x && p.Y == y && p.What == w)) return null; return all;      // it would not all go in again
+            if ((mine || h.Stow != "") && !Bags.Lay(k => b.InBag(k) + (h.Stow != "" && k == w ? 1 : 0), b.On, out _, all).Any(p => p.Bag == to.Bag && p.X == x && p.Y == y && p.What == w)) return null; return all;      // it would not all go in again
         }
         // Coins and weapons out of a chest go to the purse and the hand, wherever in the bags they are let go of.
-        Takes(grid, (h, at) => { if (h.Open && h.What == null) return true; bool may = Would(h, at, out var on) != null; grid.Mark(on, may); return may; }, (h, at) => { if (h.Open && h.What == null) { Command?.Invoke(h.Across!(1)); return; } if (Would(h, at, out _) is not { } all) return; Wished = all; if (h.In != null) Again(); else Command?.Invoke(h.Across!(h.Count)); });
+        Takes(grid, (h, at) => { if (h.Open && h.What == null) return true; bool may = Would(h, at, out var on) != null; grid.Mark(on, may); return may; }, (h, at) => { if (h.Open && h.What == null) { Command?.Invoke(h.Across!(1)); return; } if (Would(h, at, out _) is not { } all) return; Wished = all; if (h.In != null) Again(); else Command?.Invoke(h.Stow != "" ? h.Stow : h.Across!(h.Count)); });
     }
     /// <summary>What the squares of a cart or a chest take: anything out of the bags, or a heap of its own put elsewhere in it.</summary>
     /// <param name="lie">Where each heap lies now, and <paramref name="put"/> where the player has put them.</param>

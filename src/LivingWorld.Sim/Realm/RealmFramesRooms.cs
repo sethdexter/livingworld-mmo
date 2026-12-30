@@ -85,7 +85,10 @@ public sealed partial class RealmFrames
                 if (f.Gone || Realm.Roofed(f) != (pass == 0)) continue; var at = r.HomeOf(f);
                 if (!_roofs.TryGetValue(at, out var roof))
                 {
-                    if (pass == 0) { var d = f.Home!.Design; if (!_drawn.TryGetValue(d, out var rooms)) _drawn[d] = rooms = Rooms.Of(Architect.Draw(d, out int shell), shell); roof = new Roof { Place = f.Home.Pitch.Place, Rooms = rooms }; }
+                    if (pass == 0) { var d = f.Home!.Design; if (!_drawn.TryGetValue(d, out var rooms)) _drawn[d] = rooms = Rooms.Of(Architect.Draw(d, out int shell), shell);
+                        // While it is altered they live among what stands, the walls that are to come down with the rest.
+                        if (!f.Home.Complete && Rooms.Of(f.Home.Within(out int now), now) is { Floor.Length: > 0 } stands) { stands.Door ??= rooms.Door; rooms = stands; }
+                        roof = new Roof { Place = f.Home.Pitch.Place, Rooms = rooms }; }
                     else roof = new Roof { Place = new(at, f.Tent.Facing, 0) };
                     _roofs[at] = roof;
                     // The patch of floor farthest from the hearth: the corner nobody stands in until the house is full.
@@ -145,12 +148,20 @@ public sealed partial class RealmFrames
     {
         if (!_roofsKnown) Roofs(); if (!_roofs.TryGetValue(at, out var o)) o = UnderRoof(at); return o?.Rooms.Door is { } d ? (o, Rooms.On(o.Place, d).At) : null;
     }
-    /// <summary>The way from one spot to another as it is walked: out by the door of the one and in by the door of the other, and not through the walls.</summary>
-    List<Point>? Walks(Point from, bool inside, Point to, bool into)
+    /// <summary>The same for what is still going up: whoever works inside goes in where the door will be.</summary>
+    (Roof Roof, Point Sill)? Site(Point at)
     {
-        var a = inside ? Doorway(from) : null; var b = into ? Doorway(to) : null; if (a == null && b == null) return Realm.Way(from, to); if (a?.Roof == b?.Roof) return null;      // no going out for what is under the same roof
-        static Point Step((Roof Roof, Point Sill) x) { double turn = x.Roof.Rooms.Door!.Value.Face * Math.PI / 180; var d = x.Roof.Rooms.Door.Value; return Rooms.On(x.Roof.Place, new Stand(d.X + (float)Math.Sin(turn) * 1.2f, 0, d.Z + (float)Math.Cos(turn) * 1.2f, 0)).At; }
-        var way = Realm.Way(a is { } p ? Step(p) : from, b is { } q ? Step(q) : to); if (a != null) way.Insert(0, a.Value.Sill); if (b != null) way.Add(b.Value.Sill); return way;
+        foreach (var w in Realm.Works) if (w is { Done: false, Standing: > 0 } && Map.Distance(w.Place.At, at) < 12 && Rooms.OfPlan(w.Plan) is { Door: { } d } rooms && rooms.Covers(w.Place, at)) return (new Roof { Place = w.Place, Rooms = rooms }, Rooms.On(w.Place, d).At);
+        return null;
+    }
+    /// <summary>The step before a doorway.</summary>
+    static Point OutsideOf((Roof Roof, Point Sill) x) { double turn = x.Roof.Rooms.Door!.Value.Face * Math.PI / 180; var d = x.Roof.Rooms.Door.Value; return Rooms.On(x.Roof.Place, new Stand(d.X + (float)Math.Sin(turn) * 1.2f, 0, d.Z + (float)Math.Cos(turn) * 1.2f, 0)).At; }
+    /// <summary>The way from one spot to another as it is walked: out by the door of the one and in by the door of the other, and not through the walls.</summary>
+    List<Point>? Walks(Point from, bool inside, Point to, out bool shut)
+    {
+        var a = inside ? Doorway(from) : null; var b = Doorway(to); shut = false; if (a == null) a = Site(from); if (b == null) b = Site(to); if (a == null && b == null) return Realm.Skirt(Realm.Way(from, to), out shut); if (a?.Roof.Place == b?.Roof.Place) return null;      // no going out for what is under the same roof
+        static Point Step((Roof Roof, Point Sill) x) => OutsideOf(x);
+        var way = Realm.Skirt(Realm.Way(a is { } p ? Step(p) : from, b is { } q ? Step(q) : to), out shut); if (a != null) way.Insert(0, a.Value.Sill); if (b != null) way.Add(b.Value.Sill); return way;
     }
     /// <summary>The part of an hour a metre indoors takes: none where nobody has said how long an hour is seen.</summary>
     double PerMetre => HourSeconds > 0 ? 1 / (1.3 * HourSeconds) : 0;
