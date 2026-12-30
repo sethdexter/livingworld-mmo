@@ -208,10 +208,13 @@ sealed partial class Dealings
 
     // ---- what takes a while ----
 
+    /// <summary>How much of their stamina what they are at takes in a second: heavy work empties them in forty seconds. Out of breath, the work waits until some of it is back.</summary>
+    public double Effort => _busy switch { Busy.Fell or Busy.Till or Busy.Clear or Busy.Raise or Busy.Split => 1 / 40.0, Busy.Craft => 1 / 60.0, Busy.Fish or Busy.Hunt or Busy.Gather or Busy.Mind => 1 / 120.0, _ => 0 };
+    public bool Puffed;
     void Begin(Busy what, double now, double takes) { if (_busy != Busy.None) return; _beside = null; _page = ""; _busy = what; _busyUntil = now + takes; _busyAt = At; _word = what switch { Busy.Fish => "You wait over the water." + _realm.WarnRight(Me, At, Right.Fish), Busy.Hunt => "You go quietly, and look for tracks." + _realm.WarnRight(Me, At, Right.Game), Busy.Gather => "You look through what grows here.", Busy.Split => "You split your logs into planks. Walk off to stop.", _ => "" }; }
     public void Goes(double now)
     {
-        _clock = now; if (now >= _drankAt + 1) { _drankAt = now; Drink(); March(); Alarmed(); Creeps(); }
+        if (Puffed && Effort > 0) { _busyUntil += now - _clock; if (_busy != Busy.Fell) _word = "You stop for breath."; } _clock = now; if (now >= _drankAt + 1) { _drankAt = now; Drink(); March(); Alarmed(); Creeps(); }
         if (_day != Now.Day) { if (_day >= 0) Woken(); _day = Now.Day; }
         if (Me.CheeredOn != _cheered) { if (_cheered != int.MinValue && Me.CheeredOn == _realm.Day) { if (_busy == Busy.None) { _page = ""; Settles(ToRest(3, Rests.Seat) ?? new Perch(Rests.Bar, At, Up, (float)Facing), now); } _drinks = _busy == Busy.Sit; } _cheered = Me.CheeredOn; }
         if (_busy != Busy.Sit) { _drinks = false; _perch = null; } if (_busy == Busy.None) _beside = null;

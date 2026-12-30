@@ -81,11 +81,11 @@ public static class Combat
     /// A spring out of the way, for whoever fights with their breath in mind (<see cref="Fray.Winds"/>): how long it lasts, for how much of that
     /// nothing touches them, how fast it carries them, and the breath it takes out of a chestful of 1.
     /// </summary>
-    public const double SpringSeconds = 0.38, SpringClear = 0.3, SpringPace = 8, SpringBreath = 0.3;
+    public const double SpringSeconds = 0.38, SpringClear = 0.3, SpringPace = 8, SpringBreath = 0.4;
     /// <summary>How far beyond a club's reach a spring may already have carried somebody for it still to have been that club they sprang from.</summary>
     public const double SpringNear = 1.8;
-    /// <summary>The breath a blow takes for each second it lasts, what comes back in a second, and how long after an effort it starts to.</summary>
-    public const double BlowBreath = 0.16, BreathBack = 0.5, BreathAfter = 0.35;
+    /// <summary>The breath a blow takes for each second it lasts, what comes back in a second, how long after an effort it starts to, and how much of it wears them out for longer (<see cref="Wind"/>).</summary>
+    public const double BlowBreath = 0.26, BreathBack = 0.3, Wears = 0.4, BreathAfter = 0.35;
     /// <summary>How long an opening lasts after a club has been slipped, and how much harder a blow into it lands.</summary>
     public const double OpeningSeconds = 1.5, OpeningHarm = 1.7;
 }
@@ -279,7 +279,7 @@ public sealed class Fray
     /// <summary>What running leaves them. They never have more breath than this.</summary>
     public readonly Wind Wind = new();
     /// <summary>A moment of running, or of not running.</summary>
-    public void Runs(bool runs, double seconds) { Wind.Runs(runs, seconds, _who.DaysHungry > 0 ? 0.6 : 1); Breath = Math.Min(Breath, Wind.Left); }
+    public void Runs(bool runs, double seconds, double effort = 0) { Wind.Runs(runs, seconds, _who.DaysHungry > 0 ? 0.6 : 1, effort); Breath = Math.Min(Breath, Wind.Left); }
     double _spring = -1, _springs, _restIn, _opening; Arm _arm;
     /// <summary>True while they are springing out of the way, and which way, as an angle on the map.</summary>
     public bool Springing => _spring >= 0;
@@ -292,7 +292,7 @@ public sealed class Fray
     public bool Spring(double toward)
     {
         if (!Winds || _spring >= 0 || _winded > 0 || _who.Health <= 0 || _who.Limps && Breath < 0.6 || Breath < Combat.SpringBreath || _swing >= 0 && _landed && SwingPart < 0.8) return false;
-        _swing = -1; _spring = 0; _springs = toward; Breath -= Combat.SpringBreath; _restIn = Combat.BreathAfter; return true;
+        _swing = -1; _spring = 0; _springs = toward; Breath -= Combat.SpringBreath; Wind.Takes(Combat.SpringBreath * Combat.Wears); _restIn = Combat.BreathAfter; return true;
     }
     /// <summary>
     /// A blow that this fight knows nothing of, another player's or a villager's, comes down where they stood. True if they have just sprung from
@@ -306,7 +306,7 @@ public sealed class Fray
     public double Opened() { double by = _opening > 0 ? Combat.OpeningHarm : 1; _opening = 0; return by; }
     /// <summary>What a blow with this takes out of them.</summary>
     /// <summary>Something other than a blow or a spring takes their breath, and none comes back for a moment.</summary>
-    public void Tire(double breath) { Breath = Math.Max(0, Breath - breath); _restIn = Combat.BreathAfter; }
+    public void Tire(double breath) { Breath = Math.Max(0, Breath - breath); Wind.Takes(breath * Combat.Wears); _restIn = Combat.BreathAfter; }
     public double Costs(Arm arm) => Combat.BlowBreath * Combat.Of(arm).Seconds * Mastery.Breath(_who.ArmSkill(arm));
     void Breathe(double seconds)
     {
@@ -322,7 +322,7 @@ public sealed class Fray
         if (Winds)
         {
             // Out of breath nobody can lift it. What is left is enough for one more blow, and then there is none.
-            _arm = arm; if (_spring >= 0 || Breath < Costs(arm) * 0.5) return false; Breath = Math.Max(0, Breath - Costs(arm)); _restIn = Combat.BreathAfter;
+            _arm = arm; if (_spring >= 0 || Breath < Costs(arm) * 0.5) return false; Tire(Costs(arm));
             double skill = _who.ArmSkill(arm); with = with with { Harm = (int)Math.Round(with.Harm * Mastery.Harm(skill)), Seconds = with.Seconds * Mastery.Pace(skill) };
         }
         // A dull edge bites less, and every blow dulls it.

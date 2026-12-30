@@ -256,6 +256,18 @@ public sealed partial class Realm
         if (!a) path.Reverse(); return path;
     }
 
+    /// <summary>The same way, clear of the walls of whatever stands along it. <paramref name="shut"/> if some of it is walled in on all sides, and then it is as it was there.</summary>
+    public List<Point> Skirt(List<Point> way) => Skirt(way, out _);
+    public List<Point> Skirt(List<Point> way, out bool shut) { shut = false; if (way.Count > 1) foreach (var s in Places) if (Passes(way, s)) way = s.Streets.Skirt(way, ref shut); return way; }
+    /// <summary>How far to one side of a way there is room to walk, among whatever stands along it.</summary>
+    public double Room(List<Point> way, double across) { foreach (var s in Places) if (Passes(way, s)) across = s.Streets.Room(way, across); return across; }
+    /// <summary>A spot out of doors for one that fell within somebody's walls.</summary>
+    public Point Outside(Point p, double within) { foreach (var s in Places) if (Map.Distance(p, s.Centre) < s.Streets.Reach + 60) p = s.Streets.Outside(p, within); return p; }
+    static bool Passes(List<Point> way, Settlement s)
+    {
+        double near = s.Streets.Reach + 60; for (int i = 1; i < way.Count; i++) { Point a = way[i - 1], b = way[i]; double l = Math.Pow(Map.Distance(a, b), 2), k = l < 1e-9 ? 0 : Math.Clamp(((s.Centre.X - a.X) * (b.X - a.X) + (s.Centre.Y - a.Y) * (b.Y - a.Y)) / l, 0, 1); if (Map.Distance(Map.Between(a, b, k), s.Centre) < near) return true; }
+        return false;
+    }
     /// <summary>The way a family comes in from beyond the hills: by the nearest edge, and by a road if there is one.</summary>
     List<Point>? RoadIn(Settlement s)
     {
