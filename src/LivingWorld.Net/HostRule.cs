@@ -12,7 +12,7 @@ public sealed partial class Host
     bool Gathering(Settlement s) => s.Collector >= 0 && s.TaxedOn == _now.Day && s.TaxCalls.Count > 0;
 
     /// <summary>For pictures: the tax is being gathered, and whoever leads is out of doors near where it begins.</summary>
-    bool LedInSight(Settlement s) => Gathering(s) && s.TaxCalls.Count > 5 && s.Collector != s.Leader && _frames.Where(s.Leader, 0, _now) is { Indoors: false } at && Map.Distance(at.At, s.TaxCalls[0].At) < 30;
+    bool LedInSight(Settlement s) => Gathering(s) && s.TaxCalls.Count > 5 && s.Collector != s.Leader && _frames.Where(s.Leader, 0, _now) is { Indoors: false } at && Map.Distance(at.At, s.TaxCalls[0].At) < 60;
 
     /// <summary>At each door the tax is asked for aloud, and whoever is at home answers. Once a second.</summary>
     void AsksForTax()
