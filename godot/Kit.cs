@@ -515,7 +515,7 @@ public sealed class Kit
                     var placed = new Placed(kit.PieceId(q.GetProperty("prop").GetString()!),
                         new Vector3(q.GetProperty("x").GetSingle(), q.GetProperty("y").GetSingle(), q.GetProperty("z").GetSingle()),
                         Mathf.DegToRad(q.GetProperty("rot_y").GetSingle()), KitStage.Roof, q.GetProperty("storey").GetInt32());
-                    if (kit.InDoorway(placed.At, pieces)) continue;      // nothing is left standing where people come in
+                    if (kit.InDoorway(placed, pieces)) continue;      // nothing is left standing where people come in
                     furnish.Add(placed);
                     whole.Add(kit.Pieces[placed.Piece].Shape, new Transform3D(new Basis(Vector3.Up, placed.Turn), placed.At));
                 }
@@ -646,12 +646,15 @@ public sealed class Kit
     /// <summary>
     /// True if a spot is just inside one of a plan's doors, on that door's storey: the first step of the way in. Furniture there would shut the door as surely as a wall.
     /// </summary>
-    bool InDoorway(Vector3 spot, List<Placed> pieces)
+    bool InDoorway(Placed thing, List<Placed> pieces)
     {
         foreach (var placed in pieces)
         {
             string name = Pieces[placed.Piece].Name;
-            if (!name.StartsWith("wall_") || !name.Contains("_door") || Mathf.Abs(placed.At.Y - spot.Y) > 0.5f) continue;
+            var spot = thing.At;
+            if (!Lots.Doorway(name) || Mathf.Abs(placed.At.Y - spot.Y) > 0.5f) continue;
+            if (Lots.InWay(Pieces[thing.Piece].Name, Mathf.RoundToInt(Mathf.RadToDeg(thing.Turn)), spot.X - placed.At.X, spot.Z - placed.At.Z, name, Mathf.RoundToInt(Mathf.RadToDeg(placed.Turn)))) return true;
+            if (!name.StartsWith("wall_")) continue;
             var from = new Basis(Vector3.Up, placed.Turn).Inverse() * (spot - placed.At);      // as the door sees it: its +z is outdoors
             if (from.Z < 0.3f && from.Z > -1.9f && Mathf.Abs(from.X) < (name.Contains("_wide") ? 1.6f : 1f)) return true;
         }
