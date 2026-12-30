@@ -58,6 +58,16 @@ public class SharedLand
     }
 
     [Fact]
+    public void WhereAPlayerWalksTheGroundWearsAndWhereTheyArePutItDoesNot()
+    {
+        using var host = Land(); using var a = new Visit("127.0.0.1", host.Port); var one = new[] { a }; Assert.True(Until(host, one, () => a.Now != null, 40)); var field = SharedFights.Field(host); SharedFights.Place(host, a, field); Until(host, one, () => false, 0.5);
+        var (half, end) = (new Point(field.X + 5, field.Y), new Point(field.X + 10, field.Y)); double Worn() => host.Realm.Tread.At(half); double before = Worn(), t = 0; Assert.True(before < 0.5);
+        Until(host, one, () => { t += 0.03; a.Stand(Map.Between(field, end, Math.Min(t / 2, 1)), 0, 0, Gait.Walk); return false; }, 3);
+        double once = Worn(); Assert.InRange(once - before, 0.005, 0.06);
+        SharedFights.Place(host, a, new(field.X + 40, field.Y)); Until(host, one, () => false, 0.5); SharedFights.Place(host, a, field); Until(host, one, () => false, 0.5); Assert.Equal(once, Worn(), 4);
+    }
+
+    [Fact]
     public void TwoPlayersSeeEachOtherWalkAndHearEachOther()
     {
         using var host = Land(); using var a = new Visit("127.0.0.1", host.Port); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b };
