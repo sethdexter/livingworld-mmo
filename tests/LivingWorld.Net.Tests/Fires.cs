@@ -11,7 +11,7 @@ public class Fires
     public void AFireIsLitFedAndSatByAndBurnsOnlyItsLogs()
     {
         using var host = SharedLand.Land(); using var a = new Visit("127.0.0.1", host.Port);
-        Assert.True(SharedLand.Until(host, new[] { a }, () => a.Now != null && a.Stands.Purse.StartsWith("500 coins"), 40), a.Gone);
+        Assert.True(SharedLand.Until(host, new[] { a }, () => a.Now != null && a.Stands.Purse.StartsWith("500 "), 40), a.Gone);
         var me = host.Realm.Settlers[0]; me.Take(Ware.Log, 3);
         a.Do("mine"); Assert.True(SharedLand.Until(host, new[] { a }, () => a.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id == "firelight" && k.Can)) == true, 10), "no fire offered: " + a.Page?.Title);
         a.Do("firelight"); Assert.True(SharedLand.Until(host, new[] { a }, () => host.Realm.Campfires.Count == 1 && a.Things.Any(t => t.Own == Own.Fire) && a.Page?.Title == "A fire", 10), $"fires {host.Realm.Campfires.Count}, page {a.Page?.Title}");

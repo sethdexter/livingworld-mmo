@@ -8,6 +8,8 @@ sealed partial class Dealings
     public HouseWalls? Houses;
     /// <summary>Whether a player's door opens to them where they stand, locked or not; and what is done when a door has moved.</summary>
     public Func<Door, bool>? DoorOpens; public Action Swung = () => { };
+    /// <summary>A household's door has been opened by hand, and who minds is the host's (HostIntruders.cs).</summary>
+    public Action<int> Barged = _ => { };
     /// <summary>The hours in which a household that is at home keeps its door barred from within.</summary>
     public static bool BarredHours(int hour) => hour is >= 22 or < 5;
     internal const double InTheWay = 0.6;
@@ -34,14 +36,25 @@ sealed partial class Dealings
     void SwingDoorway(int key)
     {
         if (Doorway() is not { } d || d.Key != key) return; if (Barred(key, d.Household)) { Open("barred:" + key); return; }
-        if (!Houses!.Open.Remove(key)) Houses.Open.Add(key); else if (InDoorway(d.At)) { Houses.Open.Add(key); _word = "Somebody is standing in the doorway."; return; } Swung();
+        if (!Houses!.Open.Remove(key)) Houses.Open.Add(key); else if (InDoorway(d.At)) { Houses.Open.Add(key); _word = "Somebody is standing in the doorway."; return; } Swung(); if (d.Household >= 0 && Houses.Open.Contains(key)) Barged(d.Household);
     }
     /// <summary>Knocks at the household's door they stand at, whoever else stands near.</summary>
-    void Knock()
+    void Knock(double now)
     {
+        if (_busy != Busy.None) return;
+        if (Knocks != null)
+        {
+            int key = Doorway() is { Household: >= 0 } way ? way.Key : _realm.Houses.FindIndex(h => h is { Household: >= 0, Stage: House.Finished } && AtDoor(h)); if (key < 0) { _word = "There is no door here to knock at."; return; } if (InsideOf(key)) { _word = "You are inside."; return; }
+            _knocksAt = (key, _realm.Houses[key].Household, Doorway() is { } door && door.Key == key ? door.At : _realm.Houses[key].Pitch.Door); Begin(Busy.Knock, now, KnockSeconds); return;
+        }
         int at = Doorway() is { Household: >= 0 } d ? d.Household : _realm.Houses.Find(h => h is { Household: >= 0, Stage: House.Finished } && AtDoor(h))?.Household ?? -1;
         if (at < 0) _word = "There is no door here to knock at."; else Open("trade:" + at);
     }
+    /// <summary>Two raps. What comes of it is the host's (HostKnocks.cs); null in tests of the pages alone, where the household's page is opened at once.</summary>
+    const double KnockSeconds = 3; (int Key, int Household, Point At) _knocksAt; public Action<int, int, Point>? Knocks;
+    /// <summary>Who has come to the door for them, or -1.</summary>
+    public int Answering = -1;
+    public void Unanswered(int household) => _word = "Nobody answers." + (_frames.OutOfDoors(_realm.Families[household], At, Part, Now) is { } o ? $" {_realm.Souls[o.Who].Name} is out, {Map.Distance(o.At, At):N0} m from here." : "");
     Sheet? BarredPage(int key)
     {
         if (Doorway() is not { Household: >= 0 } d || d.Key != key || !Barred(key, d.Household)) return null; string? no = _realm.WhyNotForce(Me);
@@ -51,6 +64,6 @@ sealed partial class Dealings
     void ForceDoorway(int key)
     {
         if (Doorway() is not { Household: >= 0 } d || d.Key != key || !Barred(key, d.Household)) { _word = "That has changed."; return; }
-        var saw = Saw(); if (_realm.ForceIn(Me, d.Household, At, saw) is not { } deed) { _word = "You cannot force it now."; return; } Houses!.Open.Add(key); Swung(); Open(""); _word = $"The bar gives, and the door stands open. {deed.Say}";
+        var saw = Saw(); if (_realm.ForceIn(Me, d.Household, At, saw) is not { } deed) { _word = "You cannot force it now."; return; } Houses!.Open.Add(key); Swung(); Barged(d.Household); Open(""); _word = $"The bar gives, and the door stands open. {deed.Say}";
     }
 }

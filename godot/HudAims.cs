@@ -10,7 +10,6 @@ public partial class RealmHud
 {
     PanelContainer? _longer; string _longerWas = "";
     static readonly Color Steel = new(0.62f, 0.72f, 0.8f), Reached = new(0.72f, 0.66f, 0.4f);
-    public bool AimsOpen => _longer != null;
 
     /// <summary>Lays the page out, or puts it away if there is nothing to lay out.</summary>
     public void Aims(IReadOnlyList<Ambition>? all, string heart)

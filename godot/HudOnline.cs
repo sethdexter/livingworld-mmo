@@ -3,15 +3,13 @@ using LivingWorld.Net;
 using System.Linq;
 namespace LivingWorld.View;
 
-// The same panels for somebody playing on a server: a clock nobody can stop, and pages the server has written.
+// What the pages hold: those the server has written, and the one that tells how to play.
 public partial class RealmHud
 {
     const string OnlineHelp = "F1 how to play  ·  F2 a note about the game  ·  WASD walks  ·  F does what is nearest  ·  J you and your jobs  ·  I what you carry  ·  O what to do next  ·  Y what to work towards  ·  L land and beasts  ·  K workshop  ·  B builds  ·  G takes up a weapon  ·  Space springs aside  ·  Shift jogs while your breath lasts  ·  middle mouse runs on  ·  C crouches  ·  R sneaks  ·  T lights a torch  ·  Z lies down to sleep  ·  Enter speaks to those near";
-    /// <summary>Puts away what only the master of a land has a use for: the pace, the skips, the chronicle.</summary>
-    public void BeOnline() { SetAfoot(true); _buttons["pause"].GetParent<Control>().Visible = false; _footHelp.Text = OnlineHelp; _footHelp.AutowrapMode = TextServer.AutowrapMode.WordSmart; _footHelp.CustomMinimumSize = new Vector2(900, 0); _footHelp.HorizontalAlignment = HorizontalAlignment.Right; Outlined(_footHelp); _online = true;
+    void Outline() { _footHelp.Text = OnlineHelp; _footHelp.AutowrapMode = TextServer.AutowrapMode.WordSmart; _footHelp.CustomMinimumSize = new Vector2(900, 0); _footHelp.HorizontalAlignment = HorizontalAlignment.Right; Outlined(_footHelp);
         // Words stand on the land itself, with nothing behind them.
-        foreach (var p in new[] { _prompt, _purse, _folkWay, _top.GetParent().GetParent<PanelContainer>() }) p.AddThemeStyleboxOverride("panel", new StyleBoxEmpty()); foreach (var l in new[] { _promptText, _purseText, _folkWayText }) Outlined(l); _purseText.AddThemeColorOverride("font_color", new Color(0.88f, 0.6f, 0.4f)); _top.AddThemeConstantOverride("outline_size", 5); _top.AddThemeColorOverride("font_outline_color", new Color(0, 0, 0, 0.65f)); }
-    bool _online;
+        foreach (var p in new[] { _prompt, _purse, _folkWay, _top.GetParent<PanelContainer>() }) p.AddThemeStyleboxOverride("panel", new StyleBoxEmpty()); foreach (var l in new[] { _promptText, _purseText, _folkWayText }) Outlined(l); _purseText.AddThemeColorOverride("font_color", new Color(0.88f, 0.6f, 0.4f)); _top.AddThemeConstantOverride("outline_size", 5); _top.AddThemeColorOverride("font_outline_color", new Color(0, 0, 0, 0.65f)); }
     /// <summary>While it is on, what is worth doing, the jobs in hand and the keys are shown. Otherwise the screen is the land and little more.</summary>
     public bool Peek;
     static void Outlined(Label l) { l.AddThemeConstantOverride("outline_size", 5); l.AddThemeColorOverride("font_outline_color", new Color(0, 0, 0, 0.65f)); }

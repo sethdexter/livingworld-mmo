@@ -114,15 +114,15 @@ sealed partial class Dealings
 
     const string Owing = "Somebody has paid for this bed tonight, and you have not the coins to give them back.";
     /// <summary>Makes one of the things of a home on a square of their own, from the page or with the build menu, and says what came of it.</summary>
-    public string Furnish(Own own, Point at, int turn = 0) => own switch
+    public string Furnish(Own own, Point at, int? turn = null) => own switch
     {
         // The piece's own turn is the view's; the land reckons which way the tent opens, a quarter turn off it.
-        Own.Tent => _realm.WhyNoTent(Me, at) ?? (_realm.PitchTent(Me, at, (turn - 90) * Math.PI / 180) != null ? "Your tent stands. Z by it lies you down in it. J by it, or a right click with the tent chosen here, strikes it." : "No tent could be pitched there."),
-        Own.Chest => _realm.WhyNoChest(Me, at) ?? (_realm.MakeChest(Me, at) != null ? "You knock a chest together. J shows what is in it." : "No chest could be made there."),
-        Own.Bed => _realm.WhyNoBed(Me, at) ?? (_realm.MakeBed(Me, at) != null ? "It is made. Night will find you in it if you are near." : "No bed could be made there."),
-        Own.Hearth => _realm.WhyNoHearth(Me, at) ?? (_realm.MakeHearth(Me, at) != null ? "The hearth is laid." : "No hearth could be laid there."),
-        Own.Bar => _realm.WhyNoBar(Me, at) ?? (_realm.MakeBar(Me, at) is { } made ? $"The bar is laid out. {Math.Max(0, Realm.BarDays - made.Done):0.#} days of work are still to do." : "No bar could be built there."),
-        _ when Thing.Holds(own) is { } kind => _realm.WhyNoChest(Me, at, kind) ?? (_realm.MakeChest(Me, at, kind) is { } made ? $"A {made.Name} of your own. F by it shows what is in it." : "It could not be made there."),
+        Own.Tent => _realm.WhyNoTent(Me, at) ?? (_realm.PitchTent(Me, at, ((turn ?? 0) - 90) * Math.PI / 180) != null ? "Your tent stands. Z by it lies you down in it. J by it, or a right click with the tent chosen here, strikes it." : "No tent could be pitched there."),
+        Own.Chest => _realm.WhyNoChest(Me, at, turn: turn) ?? (_realm.MakeChest(Me, at, turn: turn) != null ? "You knock a chest together. J shows what is in it." : "No chest could be made there."),
+        Own.Bed => _realm.WhyNoBed(Me, at, turn: turn) ?? (_realm.MakeBed(Me, at, turn: turn) != null ? "It is made. Night will find you in it if you are near." : "No bed could be made there."),
+        Own.Hearth => _realm.WhyNoHearth(Me, at, turn: turn) ?? (_realm.MakeHearth(Me, at, turn: turn) != null ? "The hearth is laid." : "No hearth could be laid there."),
+        Own.Bar => _realm.WhyNoBar(Me, at, turn: turn) ?? (_realm.MakeBar(Me, at, turn: turn) is { } made ? $"The bar is laid out. {Math.Max(0, Realm.BarDays - made.Done):0.#} days of work are still to do." : "No bar could be built there."),
+        _ when Thing.Holds(own) is { } kind => _realm.WhyNoChest(Me, at, kind, turn: turn) ?? (_realm.MakeChest(Me, at, kind, turn: turn) is { } made ? $"A {made.Name} of your own. F by it shows what is in it." : "It could not be made there."),
         _ => ""
     };
     /// <summary>Takes such a thing apart again, if one of theirs is there. Null if there is none.</summary>

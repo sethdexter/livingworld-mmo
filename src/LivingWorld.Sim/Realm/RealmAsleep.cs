@@ -40,19 +40,19 @@ public sealed partial class Realm
     public const double BedEasesAnHour = 0.1, TentEasesAnHour = BedEasesAnHour * 2 / 3, RoughEasesAnHour = BedEasesAnHour / 3, BedEasesADay = 0.6, TentEasesADay = 0.4, RoughEasesADay = 0.2;
 
     /// <summary>Where somebody would lie who lay down here, and whether that is a bed: one that is theirs for the night within reach, or the floor under the roof they sleep under. Else the ground where they stand.</summary>
-    public (Point At, bool Abed) WouldLie(Settler who, Point at)
+    public (Point At, bool Abed, double? Facing) WouldLie(Settler who, Point at)
     {
-        if (_berths.Where(b => (b.Keeper == who && !b.Let || b.Guest == who && Spoken(b)) && Map.Distance(b.At, at) < BedWithin).OrderBy(b => Map.Distance(b.At, at)).FirstOrDefault() is { } bed) return (bed.Foot, true);
+        if (_berths.Where(b => (b.Keeper == who && !b.Let || b.Guest == who && Spoken(b)) && Map.Distance(b.At, at) < BedWithin).OrderBy(b => Map.Distance(b.At, at)).FirstOrDefault() is { } bed) return (bed.Foot, true, bed.Facing);
         // Under a household's roof whose beds are all taken they lie on its floor, and it counts as the bed they have there.
         bool Under(Family f) => !f.Gone && Roofed(f) && f.Home!.Pitch.Covers(at);
-        return (at, who.Bed >= 0 && Under(Families[who.Bed]) || KinOf(who) is { } kin && Under(kin));
+        return (at, who.Bed >= 0 && Under(Families[who.Bed]) || KinOf(who) is { } kin && Under(kin), null);
     }
 
     /// <summary>Somebody lies down to sleep of their own will, while whoever plays them stays: seen by all, and as open to a thief as anybody asleep. Says how they lie.</summary>
     public string Rest(Settler who, Point at, double facing, double hour, Perch? bed = null)
     {
-        if (!_settlers.Contains(who) || who.Health <= 0 || who.RestsFrom > 0) return ""; var (lies, abed) = bed is { } b ? (b.At, true) : WouldLie(who, at); var tent = abed ? null : TentFor(who, at);
-        who._whileAsleep.Clear(); who.LiesAt = tent is { } canvas ? BedrollIn(canvas) : lies; who.LiesFacing = tent?.Facing ?? bed?.Facing ?? (abed && lies != at ? Berth.Facing : facing); who.LiesUp = bed?.Up ?? 0; who.LiesAtHome = abed; who.LiesInATent = tent != null; who.RestsFrom = Math.Max(hour, 1e-6); who.RestGave = 0; who.RestEased = 0; who.Done.Add("lain"); who.Touch();
+        if (!_settlers.Contains(who) || who.Health <= 0 || who.RestsFrom > 0) return ""; var (lies, abed, along) = bed is { } b ? (b.At, true, b.Facing) : WouldLie(who, at); var tent = abed ? null : TentFor(who, at);
+        who._whileAsleep.Clear(); who.LiesAt = tent is { } canvas ? BedrollIn(canvas) : lies; who.LiesFacing = tent?.Facing ?? along ?? facing; who.LiesUp = bed?.Up ?? 0; who.LiesAtHome = abed; who.LiesInATent = tent != null; who.RestsFrom = Math.Max(hour, 1e-6); who.RestGave = 0; who.RestEased = 0; who.Done.Add("lain"); who.Touch();
         if (tent != null) return $"You lie down in {(TentOfTheirOwn(who) != null ? "your tent" : "your family's tent")}, and sleep. Fair sleep: it mends and gives back two thirds of what a bed does, and never past {RestedWithoutABed * 100:0} of 100. Z, or a step, gets you up.";
         return abed ? "You lie down in a bed, and sleep. Z, or a step, gets you up." : $"You lie down on the bare ground, and sleep. It is poor sleep: it mends and gives back a third of what a bed does, and never past {RestedWithoutABed * 100:0} of 100. Z, or a step, gets you up.";
     }
@@ -96,7 +96,7 @@ public sealed partial class Realm
     {
         if (who is { RestsFrom: > 0, LiesUp: > 0, LiesAt: { } abed }) { who.RestsFrom = 0; who.LeftOn = Day; Stands(who, abed); return abed; }      // already in a bed of the house they are in: they sleep on in it
         who.LiesUp = 0; who.RestsFrom = 0; who._whileAsleep.Clear(); who.LiesAtHome = false; who.LiesInATent = false; if (who.LiesAt == null) who.LeftOn = Day;
-        if (_berths.Where(b => b.Keeper == who || b.Guest == who && Spoken(b)).OrderBy(b => Map.Distance(b.At, at)).FirstOrDefault() is { } bed && Map.Distance(bed.At, at) < GoesHomeToSleep) { at = bed.Foot; facing = Berth.Facing; who.LiesAtHome = true; }
+        if (_berths.Where(b => b.Keeper == who || b.Guest == who && Spoken(b)).OrderBy(b => Map.Distance(b.At, at)).FirstOrDefault() is { } bed && Map.Distance(bed.At, at) < GoesHomeToSleep) { at = bed.Foot; facing = bed.Facing; who.LiesAtHome = true; }
         else if (KinOf(who) is { } kin && Roofed(kin) && Map.Distance(HomeOf(kin), at) < GoesHomeToSleep) { at = HomeOf(kin); who.LiesAtHome = true; }      // a son or daughter goes home to sleep
         else if (TentOf(who) is { } tent && Map.Distance(tent.At, at) < GoesHomeToSleep) { at = BedrollIn(tent); facing = tent.Facing; who.LiesInATent = true; }
         who.LiesAt = at; who.LiesFacing = facing; Stands(who, at); return at;

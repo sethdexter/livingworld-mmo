@@ -351,7 +351,7 @@ public class SharedDealings
             Assert.True(all == Whole(), $"{all - Whole()} coins gone in hour {hour}, after {string.Join(" ", pressed)}"); t.Turn();
         }
         Assert.True(pressed.Count >= 25, string.Join(" ", pressed)); Console.WriteLine("pressed: " + string.Join(" ", pressed.Order()));
-        long Whole() => t.Realm.CountCoins();
+        long Whole() => t.Realm.CountCoins() - t.Realm.CoinsBrought;      // goods put by as money, and silver dug and struck, come and go by the book
     }
 
     [Fact]
@@ -362,7 +362,7 @@ public class SharedDealings
         {
             using (var host = SharedLand.Land(file: file))
             {
-                using var a = new Visit("127.0.0.1", host.Port, secret); Assert.True(SharedLand.Until(host, new[] { a }, () => a.Now != null && a.Stands.Purse.StartsWith("500 coins"), 40), a.Gone);
+                using var a = new Visit("127.0.0.1", host.Port, secret); Assert.True(SharedLand.Until(host, new[] { a }, () => a.Now != null && a.Stands.Purse.StartsWith("500 "), 40), a.Gone);
                 using (var twin = new Visit("127.0.0.1", host.Port, secret)) { Assert.True(SharedLand.Until(host, new[] { a, twin }, () => twin.Gone != null)); Assert.Contains("already", twin.Gone); }
                 var from = a.At; Assert.True(SharedLand.Until(host, new[] { a }, () => { a.Stand(left = new(from.X + 2, from.Y), 0, 0, Gait.Walk); a.Do("mine"); return a.Page is { Title: "You" }; })); left = new(from.X + 2, from.Y);
                 host.Realm.Settlers[0].Take(Ware.Plank, 7); a.Dispose(); Assert.True(SharedLand.Until(host, Array.Empty<Visit>(), () => host.Players == 0)); Assert.True(host.Realm.Settlers[0].Lodges); host.Run(new CancellationToken(true));

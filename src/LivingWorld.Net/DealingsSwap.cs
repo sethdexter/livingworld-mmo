@@ -18,7 +18,7 @@ public readonly record struct Pledge(string Id, string Name, string Worth, bool 
 /// <param name="Stamp">What was agreed to: whoever shakes hands does so on what they saw, not on what it has become since.</param>
 public sealed record Box(Good[] Yours, Good[] Theirs, long Purse, long Coins, long TheirPurse, long TheirCoins, bool Take, string Says, bool Even, bool Can, bool Shook, bool TheyShook, int Stamp, Pledge[] Pledges, bool Named = false, bool InKind = false)
 {
-    /// <summary>The box for a household, for a server and for a land played alone.</summary>
+    /// <summary>The box for a household.</summary>
     public static Box With(Realm r, Settler me, int family, Swap swap, Point? at = null)
     {
         // What is no longer to be had is taken out of it.

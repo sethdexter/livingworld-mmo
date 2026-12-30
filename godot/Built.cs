@@ -26,20 +26,11 @@ public partial class Built : Node3D
     const float BendHalfWidth = 10, BendSize = BendHalfWidth + 32 * 8, BendEaves = 8 * Kit.Storey;
     /// <summary>The windows of hand-built houses light up with the town's: when this share of homes has a light on.</summary>
     const float LightsAt = 0.45f;
-    /// <summary>The file what is built is kept in.</summary>
-    public string SavedIn = "user://built.json";
-    string SetAsideIn => SavedIn.Replace(".json", ".unreadable.json");
-    /// <summary>False in the wider land, where the first town's own grounds are not.</summary>
-    public bool Town = true;
     /// <summary>Asks the land whether a spot is free to build on: a sentence saying why not, or null. Asked once for each spot the hand moves to.</summary>
     public Func<Point, string?>? Ground;
     /// <summary>Online: how a door in what has been built is to whoever plays. Null where every door opens.</summary>
     public Func<Lot, Laid, LivingWorld.Net.DoorIs>? DoorIs;
     (int X, int Z) _askedAt = (int.MinValue, 0); string? _askedSaid;
-    /// <summary>Forgets everything built, without touching its file: for when another land is opened.</summary>
-    public void Clear() { Lots = new Lots(); _drawn = -1; }
-    /// <summary>Draws what is built afresh: for when something about it changed that its pieces do not say, such as a door broken in.</summary>
-    public void Redraw() => _drawn = -1;
     /// <summary>For a guest of a server: what stands in the yard in hand, and all that stands in others'. A house that has only changed keeps the height it was drawn at.</summary>
     public void Bring(IEnumerable<Lot> mine, IEnumerable<Lot> others)
     {
@@ -146,7 +137,6 @@ public partial class Built : Node3D
     string? Why(in Aim aim, Vector3? feet)
     {
         if (((MarkAt(aim) == null ? Planned : Lots).Refusal(aim) ?? Common.Refusal(aim)) is { } refusal) return refusal;
-        if (Town && TownPlan.LandmarkAt(new Point(aim.X, -aim.Z), 1.5) is { } mark) return $"That is the town's ground, by the {mark.Plan.Replace('_', ' ')}.";
         if (Ground != null)
         {
             var cell = ((int)MathF.Floor(aim.X), (int)MathF.Floor(aim.Z));
@@ -179,14 +169,6 @@ public partial class Built : Node3D
         return true;
     }
 
-    /// <summary>Puts a piece up at a spot without anyone standing by: for the self-test and the screenshots.</summary>
-    public bool PutAt(string piece, float x, float z, int floor = 0, int turns = 0)
-    {
-        if (Lots.PartOf(piece) is not { } part || !_kit.Has(piece)) return false;
-        var aim = Lots.AimAt(part, x, z, floor, turns);
-        return Why(aim, null) == null && Lots.Put(aim);
-    }
-
     /// <summary>Takes down the piece nearest to where the hand points, on the floor being built on. Returns what it was, or null if nothing came down.</summary>
     public (BuildPart Part, bool Paid)? TakeDown(Vector3 feet)
     {
@@ -194,74 +176,6 @@ public partial class Built : Node3D
         float dx = found.Lot.X + found.Piece.X - feet.X, dz = found.Lot.Z + found.Piece.Z - feet.Z;
         if (dx * dx + dz * dz > ArmsReach * ArmsReach) return null;
         return Lots.Take(found.Lot, found.Piece) && Lots.PartOf(found.Piece.Piece) is { } part ? (part, found.Piece.Paid) : null;
-    }
-
-    /// <summary>Takes back the piece put up last. Returns what it was, or null if nothing of the builder's is left standing.</summary>
-    public (BuildPart Part, bool Paid)? Undo() => Lots.Undo(out var piece) && Lots.PartOf(piece.Piece) is { } part ? (part, piece.Paid) : null;
-
-    /// <summary>Stands a piece on common ground, for everyone's use.</summary>
-    public bool PutCommon(string piece, float x, float z, int turns = 0)
-    {
-        if (Lots.PartOf(piece) is not { } part || !_kit.Has(piece)) return false;
-        return Common.Put(Common.AimAt(part, x, z, 0, turns));
-    }
-
-    /// <summary>The nearest piece of one of the given kinds within reach of someone, their own or common: a sawhorse to saw at, say. Null if none.</summary>
-    public Vector3? Station(Vector3 feet, float within, params string[] kinds)
-    {
-        Vector3? best = null;
-        float nearest = within * within;
-        foreach (var lots in new[] { Lots, Common })
-            foreach (var lot in lots.All)
-            {
-                if (Mathf.Abs(feet.X - lot.X) > Lot.Reach + within || Mathf.Abs(feet.Z - lot.Z) > Lot.Reach + within) continue;
-                foreach (var p in lot.Pieces)
-                {
-                    if (Array.IndexOf(kinds, p.Piece) < 0 || Mathf.Abs(Houses.Footing + p.Y - feet.Y) > 1.2f) continue;
-                    float dx = lot.X + p.X - feet.X, dz = lot.Z + p.Z - feet.Z, far = dx * dx + dz * dz;
-                    if (far < nearest) { nearest = far; best = new Vector3(lot.X + p.X, Houses.Footing + p.Y, lot.Z + p.Z); }
-                }
-            }
-        return best;
-    }
-
-    // ---- keeping ----
-
-    /// <summary>
-    /// Reads back what was built on earlier visits. A file that cannot be read is set aside under another name, so
-    /// that the next piece put up does not write over it, and nothing is loaded.
-    /// </summary>
-    public void Load()
-    {
-        if (!FileAccess.FileExists(SavedIn)) return;
-        try { Lots = Lots.Load(FileAccess.GetFileAsString(SavedIn)); }
-        catch (Exception e)
-        {
-            var kept = DirAccess.CopyAbsolute(SavedIn, SetAsideIn);
-            GD.PrintErr($"What was built before could not be read back ({e.Message}). The file is {(kept == Error.Ok ? "kept as " + SetAsideIn : "still " + SavedIn)}.");
-        }
-        _drawn = -1;
-    }
-
-    public void Save()
-    {
-        if (!WriteWhole(SavedIn, Lots.Save())) GD.PrintErr("What was built could not be saved.");
-    }
-
-    /// <summary>
-    /// Writes a file so that a failure half way leaves the old one as it was: the words go into a new file beside
-    /// it, which takes the old one's place only once it is whole.
-    /// </summary>
-    public static bool WriteWhole(string path, string words)
-    {
-        string fresh = path + ".new";
-        using (var file = FileAccess.Open(fresh, FileAccess.ModeFlags.Write))
-        {
-            if (file == null) return false;
-            file.StoreString(words);
-            if (file.GetError() != Error.Ok) return false;
-        }
-        return DirAccess.RenameAbsolute(fresh, path) == Error.Ok;
     }
 
     // ---- drawing and touching ----

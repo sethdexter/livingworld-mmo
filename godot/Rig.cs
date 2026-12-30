@@ -8,8 +8,8 @@ public partial class Rig : Node3D
     public Camera3D Cam = null!;
     DirectionalLight3D _sun = null!;
     Godot.Environment _env = null!;
-    GpuParticles3D _rain = null!;
-    QuadMesh _drop = null!;
+    GpuParticles3D _rain = null!, _flakes = null!; bool _snows;
+    QuadMesh _drop = null!, _flake = null!;
 
     /// <summary>Where the camera is heading. It glides there.</summary>
     public Vector3 Goal;
@@ -19,8 +19,6 @@ public partial class Rig : Node3D
     /// <summary>Glide round to look that way.</summary>
     public void TurnTo(float yaw) => _yawGoal = yaw;
     public bool Tactical;
-    /// <summary>True while the camera follows the player on foot: the keys then walk the player and not the camera.</summary>
-    public bool OnFoot;
     /// <summary>True to keep what it follows in the middle even when tilted low, and not look up over it.</summary>
     public bool Level;
     public float Dist { get; private set; } = 420;
@@ -74,11 +72,16 @@ public partial class Rig : Node3D
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
         };
         AddChild(_rain);
+        // In winter flakes come down in its stead, slowly and drifting.
+        _flakes = new GpuParticles3D
+        {
+            Amount = 3000, Lifetime = 9, Preprocess = 9, LocalCoords = true, VisibilityAabb = new Aabb(new Vector3(-80, -40, -80), new Vector3(160, 80, 160)), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            ProcessMaterial = new ParticleProcessMaterial { EmissionShape = ParticleProcessMaterial.EmissionShapeEnum.Box, EmissionBoxExtents = new Vector3(60, 2, 60), Direction = new Vector3(0.25f, -1, 0.1f), Spread = 14, InitialVelocityMin = 2.4f, InitialVelocityMax = 4.2f, Gravity = Vector3.Zero, ScaleMin = 0.6f, ScaleMax = 1.5f },
+            DrawPass1 = _flake = new QuadMesh { Size = Vector2.One * 0.07f, Material = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, Transparency = BaseMaterial3D.TransparencyEnum.Alpha, AlbedoColor = new Color(0.86f, 0.9f, 0.96f, 0.85f), BillboardMode = BaseMaterial3D.BillboardModeEnum.Particles, AlbedoTexture = new GradientTexture2D { Width = 16, Height = 16, Fill = GradientTexture2D.FillEnum.Radial, FillFrom = new Vector2(0.5f, 0.5f), FillTo = new Vector2(0.5f, 0), Gradient = new Gradient { Offsets = new[] { 0f, 0.55f, 1f }, Colors = new[] { Colors.White, Colors.White, new Color(1, 1, 1, 0) } } } } },
+        };
+        AddChild(_flakes);
         Jump(Vector3.Zero, 420, 0.5f, false);
     }
-
-    /// <summary>Glide to a place.</summary>
-    public void Fly(Vector3 to, float dist) { Goal = to; GoalDist = dist; }
 
     /// <summary>Cut straight to a view.</summary>
     public void Jump(Vector3 to, float dist, float yaw, bool tactical)
@@ -91,9 +94,6 @@ public partial class Rig : Node3D
     public float Pitch = 50;
     public void Tilt(float by) => Pitch = Mathf.Clamp(Pitch + by, 10, 75);
 
-    /// <summary>How far back the camera may go, and how far its goal may wander: least x, most x, least z, most z.</summary>
-    public float MaxDist = 9000;
-    public Vector4 Bounds = new(-6000, 9500, -15000, 6000);
     /// <summary>The view from behind the shoulder, which the wheel comes down to on foot once the angled view is at its nearest. A trial.</summary>
     public bool Shoulder; float _near;
     /// <summary>How far down the view from behind the shoulder looks, in degrees: the mouse sets it.</summary>
@@ -102,8 +102,8 @@ public partial class Rig : Node3D
     public void Zoom(float factor)
     {
         if (Shoulder) { if (factor > 1) Shoulder = false; return; }
-        if (OnFoot && factor < 1 && GoalDist <= 9.01f) { Shoulder = true; return; }
-        GoalDist = Mathf.Clamp(GoalDist * factor, OnFoot ? 9 : 22, OnFoot ? 160 : MaxDist);
+        if (factor < 1 && GoalDist <= 9.01f) { Shoulder = true; return; }
+        GoalDist = Mathf.Clamp(GoalDist * factor, 9, 160);
     }
 
     /// <summary>
@@ -113,38 +113,20 @@ public partial class Rig : Node3D
     public void Steer(float across, float dt) { if (Shoulder && Mathf.Abs(across) is > SteersBeyond and <= 1) Yaw -= Mathf.Sign(across) * (Mathf.Abs(across) - SteersBeyond) / (1 - SteersBeyond) * SteersAt * dt; }
     const float SteersBeyond = 0.5f, SteersAt = 1.4f;
 
-    public void Pan(Vector2 screen)
-    {
-        var right = new Vector3(Mathf.Cos(Yaw), 0, -Mathf.Sin(Yaw));
-        var ahead = new Vector3(-Mathf.Sin(Yaw), 0, -Mathf.Cos(Yaw));
-        Goal += (right * screen.X + ahead * screen.Y) * Dist;
-        Goal = new Vector3(Mathf.Clamp(Goal.X, Bounds.X, Bounds.Y), 0, Mathf.Clamp(Goal.Z, Bounds.Z, Bounds.W));
-    }
-
     public override void _Process(double delta)
     {
         float dt = (float)delta;
-        var move = Vector2.Zero;
-        if (Input.IsKeyPressed(Key.W) || Input.IsKeyPressed(Key.Up)) move.Y += 1;
-        if (Input.IsKeyPressed(Key.S) || Input.IsKeyPressed(Key.Down)) move.Y -= 1;
-        if (Input.IsKeyPressed(Key.D) || Input.IsKeyPressed(Key.Right)) move.X += 1;
-        if (Input.IsKeyPressed(Key.A) || Input.IsKeyPressed(Key.Left)) move.X -= 1;
-        if (move != Vector2.Zero && !OnFoot) { Pan(move.Normalized() * dt * 0.9f); Moved?.Invoke(); }
         if (Input.IsKeyPressed(Key.Q)) Yaw += dt * 1.3f;
         if (Input.IsKeyPressed(Key.E)) Yaw -= dt * 1.3f;
 
         float ease = 1 - Mathf.Exp(-8 * dt);
         _target = _target.Lerp(Goal, ease);
         if (_yawGoal is { } to) { _yaw = Mathf.LerpAngle(_yaw, to, ease); if (Mathf.Abs(Mathf.AngleDifference(_yaw, to)) < 0.002f) _yawGoal = null; }
-        if (!OnFoot) Shoulder = false;
         Dist = Mathf.Lerp(Dist, Shoulder ? ShoulderBack : GoalDist, ease);
         _pitch = Mathf.Lerp(_pitch, Shoulder ? ShoulderPitch : Tactical ? 78 : Pitch, ease);
         _near = Mathf.Lerp(_near, Shoulder ? 1 : 0, ease);
         Place();
     }
-
-    /// <summary>Raised when the player steers the camera by hand, which stops it following anyone.</summary>
-    public Action? Moved;
 
     void Place()
     {
@@ -172,7 +154,7 @@ public partial class Rig : Node3D
         _sun.DirectionalShadowMaxDistance = Mathf.Clamp(Dist * 2.6f, 120, 6000);
         _sun.ShadowEnabled = Dist < 3200;
         float box = Mathf.Clamp(Dist / 110f, 0.3f, 6);
-        _rain.Visible = Dist < 700 && _raining > 0.02f;
+        bool falls = Dist < 700 && _raining > 0.02f; _rain.Visible = falls && !_snows; _flakes.Visible = falls && _snows; _flakes.Position = over + new Vector3(0, 20 * box, 0); _flakes.Scale = Vector3.One * box; _flake.Size = Vector2.One * Mathf.Lerp(0.09f, 0.28f, Mathf.Clamp(Dist / 150f, 0, 1)); _flakes.AmountRatio = Mathf.Clamp(_raining, 0.15f, 1);
         _rain.Position = over + new Vector3(0, 26 * box, 0);
         _rain.Scale = Vector3.One * box;
         // Seen from close by, the same streaks would be as long as a person is tall: draw them finer and fewer.
@@ -183,13 +165,13 @@ public partial class Rig : Node3D
 
     static readonly Color SkyDay = new(0.38f, 0.41f, 0.46f), SkyNight = new(0.02f, 0.026f, 0.045f), SkyDusk = new(0.3f, 0.24f, 0.3f);
     static readonly Color SunDay = new(0.95f, 0.93f, 0.9f), Moon = new(0.45f, 0.55f, 0.9f), SunLow = new(0.95f, 0.66f, 0.52f);
-    static readonly Color AmbientDay = new(0.6f, 0.62f, 0.67f), AmbientNight = new(0.24f, 0.3f, 0.52f), AmbientNear = new(0.42f, 0.5f, 0.66f);
+    static readonly Color AmbientDay = new(0.6f, 0.62f, 0.67f), AmbientNear = new(0.42f, 0.5f, 0.66f);
 
     float _raining = 1, _cloud = 1, _storm, _flash;
     /// <summary>What the sky does, each from 0 to 1, and how bright a flash of lightning is just now. Until somebody says, it is overcast and rains.</summary>
-    public void Weathered(float raining, float cloud, float storm, float flash)
+    public void Weathered(float raining, float cloud, float storm, float flash, bool snows = false)
     {
-        _raining = raining; _cloud = cloud; _storm = storm; _flash = flash;
+        _snows = snows; _raining = raining; _cloud = cloud; _storm = storm; _flash = flash;
         ((StandardMaterial3D)_drop.Material).AlbedoColor = new Color(0.72f, 0.78f, 0.9f, 0.14f + 0.16f * storm);
     }
     static readonly Color SkyClear = new(0.42f, 0.56f, 0.74f), SunClear = new(1f, 0.93f, 0.78f), SkyStorm = new(0.13f, 0.15f, 0.19f);
@@ -203,8 +185,8 @@ public partial class Rig : Node3D
         var sky = SkyNight.Lerp(SkyDay, Day).Lerp(SkyDusk, low * 0.3f);
         _env.BackgroundColor = sky;
         _env.FogLightColor = sky;
-        _env.AmbientLightColor = (OnFoot ? AmbientNear : AmbientNight).Lerp(AmbientDay, Day);
-        _env.AmbientLightEnergy = Mathf.Lerp(OnFoot ? 1.5f : 0.55f, 0.58f, Day);
+        _env.AmbientLightColor = AmbientNear.Lerp(AmbientDay, Day);
+        _env.AmbientLightEnergy = Mathf.Lerp(1.5f, 0.58f, Day);
         _sun.LightColor = Moon.Lerp(SunDay, Day).Lerp(SunLow, low * 0.35f);
         _sun.LightEnergy = Mathf.Lerp(0.3f, 0.66f, Day);
         float across = Mathf.Clamp((hour - 6) / 12f, 0, 1);

@@ -4,8 +4,10 @@ namespace LivingWorld.Sim;
 public sealed partial class Berth
 {
     public required int Id { get; init; } public required Settler Keeper { get; set; } public required Point At { get; init; }
-    /// <summary>Where the feet of whoever lies in it are, and which way they point: every bed made by hand stands the same way round, head to the north.</summary>
-    public Point Foot => new(At.X, At.Y - 0.85); public const double Facing = -Math.PI / 2;
+    /// <summary>How it was turned when it was put up, in the degrees of the building kit.</summary>
+    public int Turn { get; init; }
+    /// <summary>Where the feet of whoever lies in it are, and which way they point. Unturned, its head is to the north.</summary>
+    public Point Foot => new(At.X + 0.85 * Math.Cos(Facing), At.Y + 0.85 * Math.Sin(Facing)); public double Facing => (Turn - 90) * Math.PI / 180;
     /// <summary>True if a hide lies on it and not a tick of cloth.</summary>
     public bool Hide { get; internal set; } internal Ware On => Hide ? Ware.Hide : Ware.Cloth;
 }
@@ -13,6 +15,8 @@ public sealed partial class Berth
 public sealed class Hearth
 {
     public required int Id { get; init; } public required Settler Keeper { get; set; } public required Point At { get; init; }
+    /// <summary>How it was turned when it was put up, in the degrees of the building kit.</summary>
+    public int Turn { get; init; }
     /// <summary>The day a fire last burned in it, or -1.</summary>
     public int LitOn { get; internal set; } = -1;
     /// <summary>The hour, counted from the land's first day, at which the wood put in it is burnt. It burns that wood, whoever put it there, and nothing else.</summary>
@@ -72,38 +76,40 @@ public sealed partial class Realm
     bool Furnished(Point on) => _chests.Exists(c => Map.Distance(c.At, on) < 1.5) || _berths.Exists(b => Map.Distance(b.At, on) < 1.5) || _hearths.Exists(h => Map.Distance(h.At, on) < 1.5) || _bars.Exists(b => Map.Distance(b.At, on) < 1.5);
 
     /// <summary>Why they cannot make a bed where they stand, in words for them, or null if they can.</summary>
-    public string? WhyNoBed(Settler who, Point at)
+    public string? WhyNoBed(Settler who, Point at, bool brought = false, int? turn = null)
     {
         if (!_settlers.Contains(who)) return "";
         if (OwnSquare(who, at) is not { } on) return "A bed wants a floor of your own under it. Build something here first (B).";
-        if (Furnished(on)) return "Something stands here already.";
-        if (who.Has(Ware.Tool) < 1) return "You need a tool to make one.";
-        if (who.Has(Ware.Plank) < PlanksForABed || who.Has(Ware.Cloth) < ClothForABed && who.Has(Ware.Hide) < ClothForABed) return $"A bed takes {PlanksForABed} planks, and a length of cloth for the tick, or a hide to lie on.";
+        if (InDoorway(who, turn == null ? on : at, "bed", turn) is { } why) return why;
+        if (turn == null && Furnished(on)) return "Something stands here already.";
+        if (!brought && who.Has(Ware.Tool) < 1) return "You need a tool to make one.";
+        if (!brought && (who.Has(Ware.Plank) < PlanksForABed || who.Has(Ware.Cloth) < ClothForABed && who.Has(Ware.Hide) < ClothForABed)) return $"A bed takes {PlanksForABed} planks, and a length of cloth for the tick, or a hide to lie on.";
         if (who.DayLeft(Day) < ChestTakes - 0.01) return "There is not enough of the day left to make one.";
         return null;
     }
-    public Berth? MakeBed(Settler who, Point at)
+    public Berth? MakeBed(Settler who, Point at, Ware? brought = null, int? turn = null)
     {
-        if (WhyNoBed(who, at) != null || OwnSquare(who, at) is not { } on || Strength(who, ChestTakes) <= 0 || !who.Spend(Ware.Plank, PlanksForABed)) return null; bool hide = !who.Spend(Ware.Cloth, ClothForABed) && who.Spend(Ware.Hide, ClothForABed);
-        Blunts(who, 0.1); var b = new Berth { Id = _homeIds++, Keeper = who, At = on, Hide = hide }; _berths.Add(b); who.Touch(); return b;
+        if (WhyNoBed(who, at, brought != null, turn) != null || OwnSquare(who, at) is not { } on || Strength(who, ChestTakes) <= 0 || brought == null && !who.Spend(Ware.Plank, PlanksForABed)) return null; bool hide = brought is { } on1 ? on1 == Ware.Hide : !who.Spend(Ware.Cloth, ClothForABed) && who.Spend(Ware.Hide, ClothForABed);
+        if (brought == null) Blunts(who, 0.1); var b = new Berth { Id = _homeIds++, Keeper = who, At = turn == null ? on : at, Turn = turn ?? 0, Hide = hide }; _berths.Add(b); who.Touch(); return b;
     }
     /// <summary>Takes their bed apart. The tick comes away whole; one plank is lost to the sawing.</summary>
     public bool BreakUpBed(Settler who, Point at) { if (BedOf(who, at) is not { } b || !GivesBack(b)) return false; _berths.Remove(b); b.Let = false; Give(who, at, Ware.Plank, PlanksForABed - 1); Give(who, at, b.On, ClothForABed); who.Touch(); return true; }
 
     /// <param name="brought">True where all it takes lies there already.</param>
-    public string? WhyNoHearth(Settler who, Point at, bool brought = false)
+    public string? WhyNoHearth(Settler who, Point at, bool brought = false, int? turn = null)
     {
         if (!_settlers.Contains(who)) return "";
         if (OwnSquare(who, at) is not { } on) return "A hearth wants a floor of your own under it. Build something here first (B).";
-        if (Furnished(on)) return "Something stands here already.";
+        if (InDoorway(who, turn == null ? on : at, "fireplace_stone", turn) is { } why) return why;
+        if (turn == null && Furnished(on)) return "Something stands here already.";
         if (!brought && (who.Has(Stuff.Block) < BlocksForAHearth || who.Has(Ware.Plank) < PlanksForAHearth)) return $"A hearth takes {BlocksForAHearth} dressed blocks and a plank.";
         if (who.DayLeft(Day) < ChestTakes - 0.01) return "There is not enough of the day left to lay one.";
         return null;
     }
-    public Hearth? MakeHearth(Settler who, Point at, bool brought = false)
+    public Hearth? MakeHearth(Settler who, Point at, bool brought = false, int? turn = null)
     {
-        if (WhyNoHearth(who, at, brought) != null || OwnSquare(who, at) is not { } on || Strength(who, ChestTakes) <= 0 || !brought && !who.Spend(Stuff.Block, BlocksForAHearth)) return null; if (!brought) who.Spend(Ware.Plank, PlanksForAHearth);
-        var h = new Hearth { Id = _homeIds++, Keeper = who, At = on }; _hearths.Add(h); who.Touch(); return h;
+        if (WhyNoHearth(who, at, brought, turn) != null || OwnSquare(who, at) is not { } on || Strength(who, ChestTakes) <= 0 || !brought && !who.Spend(Stuff.Block, BlocksForAHearth)) return null; if (!brought) who.Spend(Ware.Plank, PlanksForAHearth);
+        var h = new Hearth { Id = _homeIds++, Keeper = who, At = turn == null ? on : at, Turn = turn ?? 0 }; _hearths.Add(h); who.Touch(); return h;
     }
     /// <summary>Takes their hearth down. The blocks come back as far as they can be carried; the mantel is firewood.</summary>
     public bool BreakUpHearth(Settler who, Point at) { if (HearthOf(who, at) is not { } h) return false; _hearths.Remove(h); if (who.Take(Stuff.Block, BlocksForAHearth) is < BlocksForAHearth and var took) LeaveLying(who, at, 0, BlocksForAHearth - took); who.Touch(); return true; }
