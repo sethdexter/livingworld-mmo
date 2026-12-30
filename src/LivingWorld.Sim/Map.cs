@@ -13,6 +13,8 @@ public static class Map
     /// How far people get in one game hour. At 15 real minutes to the hour (a six-hour day) this is a brisk walk of
     /// 3.3 metres a second, so local distances have to fit inside it.
     /// </summary>
+    /// <summary>An easy walk, in metres a second: the same for whoever plays and for the land's own people.</summary>
+    public const double WalksASecond = 1.9;
     public const double WalkMetresPerHour = 3000, WarbandMetresPerHour = 1100;
 
     public const double RiverNorth = 1150, RiverEast = 1250;

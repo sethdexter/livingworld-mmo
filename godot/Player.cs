@@ -9,7 +9,7 @@ namespace LivingWorld.View;
 /// </summary>
 public partial class Player : CharacterBody3D
 {
-    public const float WalkSpeed = 1.9f, RunSpeed = 4.2f;
+    public const float WalkSpeed = (float)LivingWorld.Sim.Map.WalksASecond, RunSpeed = 4.2f;
     /// <summary>What the pace of a horse at a walk and at full tilt is reckoned from; a cart's is from the first.</summary>
     const float RideWalk = 4.2f, RideRun = 7.5f;
     /// <summary>

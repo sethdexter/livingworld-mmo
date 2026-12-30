@@ -9,6 +9,8 @@ public sealed partial class RealmFrames
 {
     /// <summary>How many seconds an hour lasts for those who look on. Zero, or an hour too short to see anybody step aside in: nobody potters.</summary>
     public double HourSeconds;
+    /// <summary>How far people get in an hour about their day as it is seen: at an easy walk where the hour is long enough to be watched. What a day's work comes to is reckoned by the realm, and not by this.</summary>
+    double DayPace => HourSeconds >= 300 ? Math.Min(Map.WalkMetresPerHour, Map.WalksASecond * HourSeconds) : Map.WalkMetresPerHour;
     const double Strolls = 1.4, Runs = 4.4, Creeps = 1.1;
 
     // shortcut: two on their rounds may for a moment stand on one spot; have them claim their spots as Apart does if it is ever seen.
