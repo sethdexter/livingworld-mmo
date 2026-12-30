@@ -2,6 +2,14 @@
 
 Newest first. Every build sent to `game-build` adds its entry here. Times are UK.
 
+## Version 67: 30 December 2026, 21:35
+Not yet tried on Windows.
+
+- New village palisades and roofed gateways: bark logs with axed points, still rising as the wall is built.
+- New yard fences: plank, rail, wattle, field gate and palisade logs.
+- New bridges: uneven planks on log piles, with railings. You walk on the deck now, not through it.
+- Snow settles on palisades, gateways and bridges.
+
 ## Version 67: 30 December 2026, 21:19
 Not yet tried on Windows, little has been seen on screen, and some automated tests still fail.
 
