@@ -25,7 +25,7 @@ public partial class BuildPanel : PanelContainer
 
     public override void _Ready()
     {
-        SetAnchorsAndOffsetsPreset(LayoutPreset.TopRight, LayoutPresetMode.Minsize, 14);
+        AddThemeStyleboxOverride("panel", RealmHud.Tray); SetAnchorsAndOffsetsPreset(LayoutPreset.TopRight, LayoutPresetMode.Minsize, 14);
         GrowHorizontal = GrowDirection.Begin;
         var box = new VBoxContainer();
         box.AddThemeConstantOverride("separation", 8);

@@ -19,7 +19,7 @@ public partial class RealmHud
         var box = new VBoxContainer(); box.AddThemeConstantOverride("separation", 10); box.AddChild(Line("What to work towards", 22, new Color(0.88f, 0.8f, 0.62f), 720)); box.AddChild(Line("Nobody asks any of this of you. Click one to keep it in sight, and again to let it go.", 14, Dim, 720));
         var two = new GridContainer { Columns = 3 }; two.AddThemeConstantOverride("h_separation", 14); two.AddThemeConstantOverride("v_separation", 12); box.AddChild(two); foreach (var a in all) two.AddChild(Aim(a, a.Id == heart));
         // Beside what is worth doing today, not over it.
-        _longer = Panel(box); _longer.Theme = Small(); _longer.AddThemeStyleboxOverride("panel", Framed(20));
+        _longer = Panel(box); _longer.Theme = Small(); _longer.AddThemeStyleboxOverride("panel", Notebook);
         _prompt.GetParent().AddChild(_longer); AtRight(_longer);
     }
 

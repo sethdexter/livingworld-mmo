@@ -25,7 +25,7 @@ public partial class OnlineDoor : CanvasLayer
         Layer = 50;
         var dim = new ColorRect { Color = new Color(0.035f, 0.032f, 0.028f), Theme = RealmHud.NewLook() }; dim.SetAnchorsPreset(Control.LayoutPreset.FullRect); AddChild(dim);
         var mid = new CenterContainer(); mid.SetAnchorsPreset(Control.LayoutPreset.FullRect); dim.AddChild(mid);
-        var panel = new PanelContainer(); mid.AddChild(panel); var all = new VBoxContainer { CustomMinimumSize = new Vector2(560, 0) }; all.AddThemeConstantOverride("separation", 10); panel.AddChild(all);
+        var panel = new PanelContainer(); panel.AddThemeStyleboxOverride("panel", RealmHud.Board); mid.AddChild(panel); var all = new VBoxContainer { CustomMinimumSize = new Vector2(560, 0) }; all.AddThemeConstantOverride("separation", 6); panel.AddChild(all);
         Label Say(string text, int size, Container into) { var l = new Label { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(560, 0) }; l.AddThemeFontSizeOverride("font_size", size); into.AddChild(l); return l; }
         Button Press(string text, Action does, Container into) { var b = new Button { Text = text, FocusMode = Control.FocusModeEnum.None }; b.Pressed += does; into.AddChild(b); return b; }
 
