@@ -87,11 +87,13 @@ public sealed partial class Realm
         foreach (var x in _hearths) if (x.Keeper == from) { x.Keeper = to; n++; }
         foreach (var x in _chests) if (x.Keeper == from && (x.Kind != Vessel.Cart || !to.HasCart)) { x.Keeper = to; if (x.Kind == Vessel.Cart) (from.HasCart, to.HasCart) = (false, true); n++; }
         foreach (var x in _holdings) if (x.Keeper == from) { x.Keeper = to; n++; }
+        foreach (var x in _coaches) if (x.Owner == from) { x.Owner = to; n++; }
         foreach (var x in _steads) if (x.Keeper == from) { x.Keeper = to; n++; }
         foreach (var x in _bars) if (x.Keeper == from) { x.Keeper = to; n++; }
         foreach (var x in _hostels) if (x.Keeper == from) { x.Keeper = to; n++; }
         if (from.HasHorse && !to.HasHorse) { to.HasHorse = true; to.HorseFed = from.HorseFed; to.HorseAt = from.HorseAt; from.HasHorse = from.Riding = false; n++; }
         foreach (var x in OwnTents) if (x.Keeper == from && TentOfTheirOwn(to) == null) { x.Keeper = to; n++; }
+        foreach (var x in _coaches) if (x.Owner == from) { x.Owner = to; n++; }
         foreach (var x in Works) if (x.Keeper == from) { x.Keeper = to; n++; }
         foreach (int k in from.Keys.ToArray()) if (from.DropKey(k)) to.TakeKey(k); foreach (var p in from.Papers.ToArray()) if (from.DropPaper(p)) to.TakePaper(p);
         from.Heir = null; from.Touch(); to.Touch(); return n;

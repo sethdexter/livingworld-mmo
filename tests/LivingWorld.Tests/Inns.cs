@@ -321,4 +321,36 @@ public class Inns
         foreach (var s in r.Places) { var all = s.Works.Where(w => w.Plan == "well").ToList(); wells += all.Count; for (int a = 0; a < all.Count; a++) for (int b = a + 1; b < all.Count; b++) Assert.True(Map.Distance(all[a].Place.At, all[b].Place.At) >= 60, $"{s.Name} has two wells {Map.Distance(all[a].Place.At, all[b].Place.At):0} m apart"); }
         Assert.True(wells > 0, "no wells at all");
     }
+
+    /// <summary>A wagon of a player's own: built of real stuff, drawn by a real horse, driven by themselves to another market with what there is to carry, and then by somebody of the land for pay.</summary>
+    [Fact]
+    public void AWagonOfOnesOwnIsBuiltDrivenAndHiredOut()
+    {
+        var r = new Realm(new RealmOptions { Seed = 3, Island = true, Coaches = true }); r.RunDays(9 * World.DaysPerYear); var who = r.Settle(20_000);
+        // Where most waits to be carried.
+        var kit = Callings.Of(Job.Coachman)!.Kit; Coach? c = null; int to = -1;
+        for (int day = 0; day < 200 && to < 0; day++)
+        {
+            foreach (var s in r.Places.Where(s => s.Living && s.Market.Seat == s.Id)) for (int i = 0; i < 24 && c == null; i++)
+            {
+                double a = i * Math.PI / 12, far = s.Streets.SquareAt(a) - 4; var at = new Point(s.Centre.X + far * Math.Cos(a), s.Centre.Y + far * Math.Sin(a)); foreach (var (w, n) in kit) if (who.Has(w) < n) who.Take(w, (int)n);
+                Assert.True(c != null || who.Has(Ware.Plank) >= 10); c = r.BeginWagon(who, at, a);
+            }
+            Assert.NotNull(c); Assert.Equal(0, who.Has(Ware.Leather)); if (!c!.Ready) { Assert.NotNull(r.WhyNoReins(who, c)); r.BuildsWagon(who, c); }
+            else if (c.TeamOf == 0) { typeof(Settler).GetProperty("HasHorse")!.SetValue(who, true); typeof(Settler).GetProperty("HorseFed")!.SetValue(who, 1.0); int had = r.Horses; r.HorseIn(who, c); Assert.Equal(1, c.TeamOf); Assert.False(who.HasHorse); Assert.Equal(had, r.Horses); r.MoveTill(who, c, 5000); Assert.Equal(5000, c.Till); who.Take(Ware.Grain, 20); r.MoveCorn(who, c, 20); Assert.True(c.CornIn > 0); }
+            else to = r.Offers(c).Where(o => o.Pays > 0).Select(o => (int?)o.To).FirstOrDefault() ?? -1;
+            if (to < 0) r.StepDay();
+        }
+        Assert.True(to >= 0, "nobody had anything to send in 200 days"); int from = c!.At; long till = c.Till, all = r.CountCoins(); r.TakesReins(who, c); Assert.Same(who, c.Held); r.SetsOffFor(who, c, to, _ => true);
+        Assert.True(c.Till > till); Assert.Equal(all, r.CountCoins()); Assert.Equal(to, c.Bound); int rode = c.TakenUp.Count;
+        // A night on the way, and then in.
+        var there = r.Places[to].Centre; var half = new Point((c.Stand.X + there.X) / 2, (c.Stand.Y + there.Y) / 2); Assert.Null(r.Rolled(c, half, 0)); r.StepDay(); Assert.Equal(to, c.Bound); Assert.Equal(rode, c.TakenUp.Count(i => r.Wayfarers.Any(w => w.Who == i && w.Coach == c.Id)));
+        Assert.NotNull(r.Rolled(c, there, 0)); Assert.Equal(to, c.At); Assert.Null(c.Bound); Assert.DoesNotContain(r.Wayfarers, w => w.Coach == c.Id); r.LetsReins(c); r.AllDown(c);
+        // Empty to the largest village, where somebody drives it from now on.
+        r.TakesReins(who, c); r.Rolled(c, r.Places.Where(s => s.Living && s.Market.Seat == s.Id).OrderByDescending(s => s.Families.Count).First().Centre, 0); r.LetsReins(c);
+        int driver = r.Souls.Where(p => p.Alive && r.DriverAsks(c, p.Id).No == null).Select(p => p.Id).First(); r.HiresDriver(who, c, driver); Assert.Equal(driver, c.Driver); Assert.NotNull(r.WhyNoReins(who, c)); int runs = c.Runs; string said = r.Sends(who, c, r.CoachGoes(c).First().To); Assert.True(c.Sent != null, said);
+        for (int d = 0; d < 6 && c.Runs == runs; d++) { r.StepDay(); if (c.Driver < 0) { driver = r.Souls.Where(p => p.Alive && r.DriverAsks(c, p.Id).No == null).Select(p => p.Id).First(); r.HiresDriver(who, c, driver); } }
+        Assert.True(c.Runs > runs, $"sent, and no journey in 6 days; till {c.Till}, horses {c.TeamOf}, fare {c.Fare:0.0}"); Assert.True(c.Wages > 0);
+        var back = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = who })); Assert.Equal(c.Till, back.Land.Realm.CoachesOf(back.You!).Single().Till); Assert.Equal(r.CoinsBrought, r.CountCoins());
+    }
 }
