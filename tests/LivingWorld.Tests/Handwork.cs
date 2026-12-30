@@ -126,6 +126,19 @@ public class TheEdgeOfDeath
         var ann = r.SettleAsChild()!; var bob = r.SettleAsChild()!; var pa = r.PersonOf(ann)!; var pb = r.PersonOf(bob)!; pb.Woman = !pa.Woman; pa.BornDay = r.Day - 13 * World.DaysPerYear; Assert.Contains("before", r.ProposeTo(ann, bob)); pa.BornDay = pb.BornDay = r.Day - 20 * World.DaysPerYear;
         if (pa.Mother == pb.Mother) pb.Mother = -1; Assert.Contains("asked", r.ProposeTo(ann, bob)); Assert.Equal(-1, pa.Spouse); Assert.Contains("married", r.ProposeTo(bob, ann)); Assert.Equal(pb.Id, pa.Spouse); Assert.Equal(pa.Family, pb.Family);
     }
+
+    /// <summary>A child with no parents is taken in, and counts as their own once raised for two years. The one they named comes first. What the law had against the dead ends, and a stranger can die too.</summary>
+    [Fact]
+    public void AnOrphanTakenInCountsAfterTwoYearsAndTheNamedChildComesFirst()
+    {
+        var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(3 * World.DaysPerYear); r.DeathIsFinal = true; var who = r.SettleAsChild()!; var home = r.KinOf(who)!; var p = r.PersonOf(who)!;
+        var kids = r.Souls.Where(o => o.Alive && o.Clan < 0 && o.Family >= 0 && o.Family != home.Id && !o.Played && o.Years(r.Day) is >= 8 and < 12).OrderBy(o => o.BornDay).Take(2).ToList(); Assert.Equal(2, kids.Count); var (own, orphan) = (kids[0], kids[1]);
+        if (r.WhyNotAdopt(who, orphan) != "They have somebody of their own.") orphan.Mother = p.Mother >= 0 ? p.Mother : p.Father; Assert.Equal("They have somebody of their own.", r.WhyNotAdopt(who, orphan)); orphan.Mother = orphan.Father = -1; home.Members.RemoveAll(i => home.Members.IndexOf(i) > 5);
+        Assert.Null(r.WhyNotAdopt(who, orphan)); Assert.Contains("comes home", r.Adopt(who, orphan)); Assert.Equal(home.Id, orphan.Family); Assert.Contains(orphan.Id, home.Members); Assert.Null(r.LivesOnAs(who)); orphan.RaisedOn -= Realm.RaisedFor; Assert.Same(orphan, r.LivesOnAs(who));
+        own.Mother = p.Id; Assert.Same(own, r.LivesOnAs(who)); Assert.True(r.Names(who, orphan)); Assert.Same(orphan, r.LivesOnAs(who));
+        r.Wronged(CrimeKind.Blows, who, r.Settle(0), r.HomeOf(home), 0, new()); r.Finish(who); Assert.Same(orphan, r.PersonOf(who)); Assert.DoesNotContain(r.Wrongs, w => w.By == who); Assert.Equal(0, who.Chosen);
+        var stranger = r.Settle(50); int all = r.Settlers.Count; r.Finish(stranger); Assert.NotNull(r.PersonOf(stranger)); Assert.Equal(0, stranger.Coins); r.RunDays(20); Assert.Equal(all, r.Settlers.Count); Assert.True(r.PersonOf(stranger)!.Alive);
+    }
 }
 
 public class CluesLeftBehind

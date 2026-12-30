@@ -43,6 +43,7 @@ public struct Walker
     public bool WorksBefore;                // at work where they stand until they set off this hour
     public bool Hooded;                     // their hood is up
     public bool ByHorse;                    // a horse, and not an ox, before a carter's cart
+    public bool Rides;                      // up on a horse of their household's, out at work or on the road
     public byte Coach;                      // 1 drives a passenger wagon, 2 and up rides in it on that seat; 0 for everybody else
     public float FallsAt;                   // above 1 when they live
     public float Size;                      // 1 for the full-grown, less for troll young; 0 where nobody has said, which is drawn as 1

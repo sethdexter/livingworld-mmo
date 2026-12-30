@@ -112,6 +112,15 @@ public partial class OnlineMain
             await wait(0.05);
         }
         await wait(0.7); await snap("c-down"); await wait(4); await snap("d-after");
+        // With --finish the winner ends it: the blow in the making, the body, and what the one who died is shown.
+        if (OS.GetCmdlineUserArgs().Contains("--finish"))
+        {
+            async System.Threading.Tasks.Task<bool> Till(Func<bool> so, double within) { for (double end = _time + within; _time < end && !so();) await wait(0.05); return so(); }
+            string? Page() => _visit.Page?.Lines.SelectMany(l => l.Knobs).Where(k => k.Id.StartsWith("finish:")).Select(k => k.Id).FirstOrDefault();
+            if (down) { await Till(() => Friend?.Is.Does == Does.Chop, 40); await snap("e-stood-over"); await Till(() => _visit.Page?.Title == "You have died", 20); await wait(1); await snap("f-you-have-died"); _visit.Do("close"); await wait(1); await snap("g-the-next-life"); }
+            else { _me.Goal = null; for (int i = 0; i < 20 && Page() == null; i++) { _visit.Do("use"); await Till(() => Page() != null, 1); } await snap("e-over-them"); if (Page() is { } end) _visit.Do(end); await wait(1.2); await snap("f-finishing"); await Till(() => _told.Any(t => t.Contains("They are dead")), 10); _visit.Do("close"); await wait(1); await snap("g-the-body"); await wait(6); }
+            GD.Print($"finish: down {down}, told '{string.Join(" / ", _told)}'"); GetTree().Quit(0); return;
+        }
         if (!down) { for (int i = 0; i < 60 && !_visit.Stands.Prompt.Contains("take"); i++) { if (_visit.Things.Where(t => t.Craft == Job.None && t.Own == Own.None).OrderBy(t => Map.Distance(new(t.X, t.Y), MyPoint)).FirstOrDefault() is { Grain: > 0 } heap) _me.Goal = Main.V(new Point(heap.X, heap.Y)); await wait(0.1); } _me.Goal = null; string prompt = _visit.Stands.Prompt; _visit.Do("use"); await wait(1); await snap("e-taken"); GD.Print($"duel: prompt '{prompt}'"); }
         GD.Print($"duel: struck {struck}, felt {felt}, down {down}, told '{string.Join(" / ", _told)}', purse '{_visit.Stands.Purse}', gone {_visit.Gone ?? "no"}"); GetTree().Quit(0);
     }
