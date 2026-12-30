@@ -538,7 +538,7 @@ sealed partial class Dealings
             case "guardgo": _word = Person(N(1)) == null ? "They have gone." : _realm.LetGuardGo(Me, N(1)); break;
             case "taxtake": Hold(_realm.PaysInCoin(At) ? Palm.Coins : Palm.Goods); _word = TaxChestHere() is { } keeps && keeps.Id == N(1) ? _realm.TakeFromChest(Me, keeps, N(2) / 100.0, Saw(), Now.Hour) : "You are not at it."; break;
             case "tax": _word = Person(N(1)) == null ? "They have gone." : _realm.OrderTax(Me, N(1), N(2) == 1, N(3)); break;
-            case "hall": _word = Person(N(1)) == null && TaxChestHere() == null ? "They have gone." : _realm.NameHall(Me, N(2)); break;
+            case "hall": _word = !(Person(N(1)) != null && _realm.CanOrder(Me, N(1))) && (TaxChestHere() is not { } by || by != _realm.LedBy(Me)) ? "They have gone." : _realm.NameHall(Me, N(2)); break;
             case "steward": _word = StandsBy(N(1)) ? _realm.NameSteward(Me, N(1)) : "They have gone."; break;
             case "nosteward": _word = N(1) == Me.Soul || StandsBy(N(1)) ? _realm.EndSteward(Me, N(1)) : "They have gone."; break;
             case "standdown": _word = _realm.StandDown(Me); break;

@@ -14,11 +14,11 @@ public sealed partial class Settlement
 public sealed partial class Realm
 {
     /// <summary>What the leader of a place could name its town hall: what is finished, can be gone into and has room for the chest. Not where people are held or coin is struck.</summary>
-    public List<Structure> Halls(Settlement s) => s.Works.Where(w => w.Done && w.Plan is not "jail" and not MintPlan && !Structure.IsByre(w.Plan) && (w.Owner < 0 || s.Leader >= 0 && w.Owner == Souls[s.Leader].Family) && Rooms.OfPlan(w.Plan) is { Coffer: not null, Floor.Length: > 20 }).ToList();
+    public List<Structure> Halls(Settlement s) => s.Works.Where(w => w.Done && w.Plan is not "jail" and not MintPlan && !Structure.IsByre(w.Plan) && (w.Keeper is { } keeps ? keeps.Soul >= 0 && keeps.Soul == s.Leader : w.Owner < 0 || s.Leader >= 0 && w.Owner == Souls[s.Leader].Family) && Rooms.OfPlan(w.Plan) is { Coffer: not null, Floor.Length: > 20 }).ToList();
     public Structure? TownHall(Settlement s) => s.Hall < 0 ? null : Halls(s).Find(w => w.Id == s.Hall);
 
     /// <summary>What a place puts up for everybody to come together in.</summary>
-    static bool IsPublic(Structure w) => w is { Owner: < 0, Done: true, Plan: "market_hall" or "chapel" };
+    static bool IsPublic(Structure w) => w is { Owner: < 0, Keeper: null, Done: true, Plan: "market_hall" or "chapel" };
 
     /// <summary>Each morning the chest is carried to where it belongs. A villager who leads names the market hall or chapel nearest their own door and stays with it, or for want of one a building of their household's; a played one says so themselves.</summary>
     void SeesToTheHall(Settlement s)
