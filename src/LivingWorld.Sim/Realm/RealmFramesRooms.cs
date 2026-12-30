@@ -162,14 +162,33 @@ public sealed partial class RealmFrames
         return from;
     }
 
+    /// <summary>How many trolls lie in one hut: on the ground, their feet to the middle and their heads to the hides. The way in is kept clear.</summary>
+    public const int ToAHut = 4;
+    /// <summary>Where a troll goes when it is not out: its hut, or the fire in the middle of the camp for those there is no hut for.</summary>
+    static Point LairOf(Clan c, int number) => number / ToAHut < c.Huts.Count ? c.Huts[number / ToAHut].At : c.Camp;
+
+    /// <summary>Where a troll that has gone in is, and what it is at: asleep by night, and sitting there by day.</summary>
+    static Nook Lair(Clan c, int id, Being b, double when)
+    {
+        bool night = when < 6 || when >= 21.5; var pose = night ? Pose.Sleeps : Pose.Sits; int number = Math.Max(0, c.Members.IndexOf(id)), hut = c.Huts.FindIndex(h => Map.Distance(h.At, b.At) < 1.6); double turn, feet = night ? 0.7 : 2.9;
+        if (hut >= 0) turn = c.Huts[hut].Facing + Math.PI / ToAHut * (1 + 2 * (number % ToAHut));
+        else if (Map.Distance(c.Camp, b.At) < 2)
+        {
+            // Round the fire, in rings, with room to lie down between one and the next.
+            int left = Math.Max(0, number - c.Huts.Count * ToAHut), ring = 0; while (left >= 9 + 6 * ring) left -= 9 + 6 * ring++; turn = 2 * Math.PI * left / (9 + 6 * ring) + ring * 0.3; feet = 3 + 3.6 * ring;
+        }
+        else return new Nook(0, b.At, 0, b.Facing, pose, false);
+        return new Nook(0, new(b.At.X + feet * Math.Cos(turn), b.At.Y + feet * Math.Sin(turn)), 0, (float)(turn + Math.PI), pose, false);
+    }
+
     /// <summary>
-    /// Where somebody under a roof is at this moment, and how they are seen there; null for whoever is under no roof the land's people built (a troll in its hut).
+    /// Where somebody under a roof is at this moment, and how they are seen there; null for nobody who lives.
     /// Whoever has nothing in hand when their own bedtime has come lies down, and is up again at their own hour: nobody stands the night through in an inn.
     /// </summary>
     /// <param name="when">The hour of the day, and how far into it.</param>
     Nook? Place(int id, Being b, double when)
     {
-        var r = Realm; if (id < 0 || id >= r.Souls.Count || r.Souls[id] is not { Clan: < 0 } p) return null;
+        var r = Realm; if (id < 0 || id >= r.Souls.Count || r.Souls[id] is not { } p) return null; if (p.Clan >= 0) return Lair(r.Clans[p.Clan], id, b, when);
         // Whoever is held is in the cell they were put in, and seen there: asleep by night, and sitting it out by day.
         if (p.Jail >= 0) return new Nook(0, b.At, Rooms.OfPlan("jail") is { Floor: [var low, ..] } ? low.Y : 0, b.Facing, when < 6 || when >= 21.5 ? Pose.Sleeps : Pose.Sits, false);
         if (!_roofsKnown) Roofs();      // a land kept from before rooms knows none until now; without this nobody is seen indoors until its next morning

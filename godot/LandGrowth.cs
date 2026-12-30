@@ -11,31 +11,21 @@ public partial class Land
 {
     const int GrowsWithin = 9;      // cells
     MultiMesh[] _growth = Array.Empty<MultiMesh>(); Vector3 _grownAt = new(1e9f, 0, 0); int _grownOn = -1;
-    enum Grows { Boulder, Bush, Gorse, Reeds, Grass, Bracken, Flowers }
+    enum Grows { Boulder, Bush, Thicket, Gorse, Reeds, Grass, Bracken, Flowers }
+    static readonly string[] Plants = { "bush_1", "bush_2", "gorse", "reeds", "grass", "bracken", "flowers" };
 
     readonly List<ShaderMaterial> _growthLooks = new();
     void Undergrowth()
     {
-        MeshBuilder Blades(int count, float high, float lean, float wide, Color low, Color tip)
-        {
-            var b = new MeshBuilder(); for (int i = 0; i < count; i++) { uint h = Pal.Hash((uint)i * 31 + 9); float a = Mathf.Tau * (i + 0.6f * Pal.Unit(h)) / count, r = wide * Pal.Unit(h >> 9), up = high * (0.65f + 0.5f * Pal.Unit(h >> 17)); var foot = new Vector3(Mathf.Cos(a) * r, 0, Mathf.Sin(a) * r); var side = new Vector3(-Mathf.Sin(a), 0, Mathf.Cos(a)) * 0.055f; b.Tri(foot - side, foot + side, foot + new Vector3(Mathf.Cos(a) * lean, up, Mathf.Sin(a) * lean), low.Lerp(tip, Pal.Unit(h >> 4))); }
-            return b;
-        }
         MeshBuilder Lump(Color col, params (float R, float Y)[] rings) { var b = new MeshBuilder(); b.Lathe(new Vector3(0, -0.15f, 0), 6, col, rings); return b; }
         var boulder = Lump(new Color(0.31f, 0.31f, 0.3f), (0.95f, 0), (0.85f, 0.55f), (0.45f, 0.95f), (0, 1.05f)); boulder.Lathe(new Vector3(0.9f, -0.1f, 0.35f), 5, new Color(0.27f, 0.27f, 0.265f), (0.5f, 0), (0.38f, 0.4f), (0, 0.55f));
-        var gorse = Lump(new Color(0.17f, 0.24f, 0.1f), (0.7f, 0), (0.95f, 0.45f), (0.55f, 0.95f), (0, 1.1f)); for (int i = 0; i < 14; i++) { uint h = Pal.Hash((uint)i * 7 + 3); float a = Mathf.Tau * Pal.Unit(h), y = 0.35f + 0.5f * Pal.Unit(h >> 9), r = 0.95f - 0.45f * (y - 0.35f); gorse.Box(new Vector3(Mathf.Cos(a) * r, y, Mathf.Sin(a) * r), Vector3.One * 0.13f, new Color(0.75f, 0.6f, 0.12f)); }
-        var flowers = Blades(9, 0.34f, 0.12f, 0.6f, new Color(0.2f, 0.32f, 0.12f), new Color(0.28f, 0.4f, 0.16f)); for (int i = 0; i < 7; i++) { uint h = Pal.Hash((uint)i * 13 + 1); flowers.Box(new Vector3((Pal.Unit(h) - 0.5f) * 1.2f, 0.26f + 0.12f * Pal.Unit(h >> 8), (Pal.Unit(h >> 16) - 0.5f) * 1.2f), Vector3.One * 0.075f, i % 3 == 0 ? new Color(0.72f, 0.66f, 0.3f) : new Color(0.72f, 0.7f, 0.68f)); }
-        var all = new[]
-        {
-            boulder, Lump(new Color(0.15f, 0.23f, 0.1f), (0.6f, 0), (0.9f, 0.5f), (0.6f, 1.05f), (0, 1.3f)), gorse, Blades(16, 1.7f, 0.22f, 0.65f, new Color(0.3f, 0.33f, 0.15f), new Color(0.47f, 0.41f, 0.22f)),
-            Blades(14, 0.6f, 0.3f, 0.5f, new Color(0.42f, 0.38f, 0.17f), new Color(0.56f, 0.48f, 0.25f)), Blades(12, 0.55f, 0.55f, 0.25f, new Color(0.2f, 0.27f, 0.1f), new Color(0.36f, 0.27f, 0.12f)), flowers,
-        };
+        var all = new Mesh[] { boulder.Build() }.Concat(Plants.Select(Woods.Of)).ToArray();
         // Each stands whole on its own spot, as the trees do, and is not bent over the slope.
-        var look = (ShaderMaterial)_solid.Duplicate(); look.SetShaderParameter("rises", 0f); _growthLooks.Add(look);
+        var look = (ShaderMaterial)_solid.Duplicate(); look.SetShaderParameter("rises", 0f); var painted = Woods.Paint(); _growthLooks.Add(look); _growthLooks.Add(painted);
         _growth = all.Select(b =>
         {
-            var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = b.Build() };
-            AddChild(new MultiMeshInstance3D { Multimesh = mm, MaterialOverride = look, ExtraCullMargin = Rise.Most, CastShadow = b == boulder || b == gorse ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off }); return mm;
+            var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = b };
+            AddChild(new MultiMeshInstance3D { Multimesh = mm, MaterialOverride = b == all[0] ? look : painted, ExtraCullMargin = Rise.Most, CastShadow = Array.IndexOf(all, b) <= (int)Grows.Gorse ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off }); return mm;
         }).ToArray();
     }
 
@@ -62,8 +52,9 @@ public partial class Land
                         Biome.Fen => die < 0.55f ? Grows.Reeds : die < 0.7f ? Grows.Bush : Grows.Flowers, _ => die < 0.14f ? Grows.Bush : Grows.Flowers,
                     },
                 };
+                if (what == Grows.Bush && (h >> 21 & 1) == 0) what = Grows.Thicket;
                 if (Rise.Taken(px, -py) || Trodden(px, py) > 24 || Rise.Steepness(px, -py) > (what == Grows.Boulder ? 0.75f : 0.6f) || tilled.Any(e => Within(e, px, py))) continue;
-                float size = (what == Grows.Boulder ? 0.35f + 1.5f * Mathf.Pow(Pal.Unit(h >> 13), 2.5f) : 0.7f + 0.6f * Pal.Unit(h >> 13)), turn = Pal.Unit(h >> 3) * Mathf.Tau, cs = Mathf.Cos(turn) * size, sn = Mathf.Sin(turn) * size;
+                float size = (what == Grows.Boulder ? 0.35f + 1.5f * Mathf.Pow(Pal.Unit(h >> 13), 2.5f) : (what is Grows.Bush or Grows.Thicket or Grows.Gorse ? 1.3f : 1) * (0.7f + 0.6f * Pal.Unit(h >> 13))), turn = Pal.Unit(h >> 3) * Mathf.Tau, cs = Mathf.Cos(turn) * size, sn = Mathf.Sin(turn) * size;
                 into[(int)what].AddRange(new[] { cs, 0, sn, px, 0, size, 0, Rise.At(px, -py), -sn, 0, cs, -py });
             }
         }
