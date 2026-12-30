@@ -567,7 +567,9 @@ public class SharedFights
         var (host, a, b, both, ann, bob) = Pair(); using var h = host; using var x = a; using var y = b; var r = host.Realm; r.Wolves = true; string? told = null; a.Told += t => told = t;
         var village = r.Places.First(p => p.Living).Centre; var boar = r.Creatures(village, 2500, 12).Where(c => Realm.IsBoar(c.Id) && r.BoarStands(c.Id)).OrderBy(c => Map.Distance(c.At, village)).First(); var from = Enumerable.Range(0, 24).Select(i => new Point(boar.At.X + 60 * Math.Cos(i * 0.26), boar.At.Y + 60 * Math.Sin(i * 0.26))).First(p => !r.Land.Wet(p)); Place(host, a, from); Until(host, both, () => false, 0.5);
         a.Do("hunt"); Assert.True(Until(host, both, () => a.Stands.Way == "Boar tracks", 3), told); Assert.True(Map.Distance(a.Stands.To, boar.At) < 40); Assert.Contains("They lead", told); Assert.Equal(Busy.None, a.Stands.Doing);
-        Place(host, a, new(boar.At.X + 5, boar.At.Y)); bool struck = false; a.Felt += w => { if (w == Blow.Struck) struck = true; }; Assert.True(Until(host, both, () => { ann.Restore(100); return struck; }, 15)); Assert.Contains(a.About.Values, s => s.Figure == Figure.Boar); Assert.Equal("", a.Stands.Way);
+        // With work in hand the arrow is the work's, not the boar's.
+        var job = r.Places.Where(p => p.Living).SelectMany(p => r.Board(p.Id)).First(j => r.TakeJob(ann, j) != null); Assert.True(Until(host, both, () => a.Stands.Way != "Boar tracks" && Map.Distance(a.Stands.To, job.At) < 1, 3), a.Stands.Way);
+        Place(host, a, new(boar.At.X + 5, boar.At.Y)); bool struck = false; a.Felt += w => { if (w == Blow.Struck) struck = true; }; Assert.True(Until(host, both, () => { ann.Restore(100); return struck; }, 15)); Assert.Contains(a.About.Values, s => s.Figure == Figure.Boar); Assert.NotEqual("Boar tracks", a.Stands.Way);
     }
 }
 file static class Clocks { static readonly System.Diagnostics.Stopwatch All = System.Diagnostics.Stopwatch.StartNew(); public static double Clock(this Visit _) => All.Elapsed.TotalSeconds; }
