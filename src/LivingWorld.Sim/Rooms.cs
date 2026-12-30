@@ -196,7 +196,7 @@ public sealed class Rooms
         // shortcut: the outermost patches are a quarter of a metre from the wall, so a shoulder can touch it; small houses have no floor to spare for more.
         var focus = rooms.Cook ?? warm ?? (tables.Where(t => Ground(t)).Cast<Laid?>().FirstOrDefault() is { } altar ? new Stand(altar.X, 0, altar.Z, 0) : default);
         static double Far(float x, float z, float ox, float oz) => Math.Sqrt((x - ox) * (x - ox) + (z - oz) * (z - oz));
-        var walk = new List<(float, float)>(); rooms._inner = pieces.Where(p => p.Piece.StartsWith("partition_") && !p.Piece.Contains("_door") && Math.Abs(p.Y) < 0.5).Select(p => (p.X, p.Z, (p.Turn % 180 + 180) % 180 is < 45 or > 135)).ToArray();
+        var walk = new List<(float, float)>(); rooms._inner = pieces.Where(p => (p.Piece.StartsWith("partition_") || p.Piece.StartsWith("wall_")) && !p.Piece.Contains("_door") && Math.Abs(p.Y) < 0.5).Select(p => (p.X, p.Z, (p.Turn % 180 + 180) % 180 is < 45 or > 135)).ToArray();
         var floor = new List<Stand>(); rooms.Cells = pieces.Where(p => p.Piece.StartsWith("floor_") && Math.Abs(p.Y) < 0.5).Select(p => (p.X, p.Z)).Distinct().ToArray();
         foreach (var (cx, cz) in rooms.Cells)
             for (int a = 0; a < 4; a++)
