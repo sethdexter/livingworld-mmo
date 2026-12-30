@@ -18,7 +18,7 @@ public readonly record struct Slung(Arm Back, Arm Other, byte Bag)
     {
         if (figure is Figure.Boy or Figure.Girl or Figure.Wagon or Figure.HorseWagon or >= Figure.Troll and not (Figure.Archer or Figure.Longbowman)) return default;
         bool hauls = moving && (job is Job.Merchant or Job.Grocer || Callings.Of(job) is { Loads: > 0 });
-        return new(Folk.Holds(figure) != Arm.Axe && seed % 2 == 0 ? Arm.Axe : Arm.None, Arm.None, (byte)(job is Job.Merchant ? 4 : hauls ? 2 : 1));
+        return new(Folk.Holds(figure) != Arm.Axe && seed % 2 == 0 ? Arm.Axe : seed % 4 == 1 ? Arm.Dagger : Arm.None, Arm.None, (byte)(job is Job.Merchant ? 4 : hauls ? 2 : 1));
     }
 }
 

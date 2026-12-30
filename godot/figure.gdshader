@@ -123,7 +123,8 @@ void vertex() {
 	p = turned(whole, pivot[0] + turned(body, p - pivot[0])) + shift;
 	n = turned(whole, turned(body, n));
 	// Whatever is not in hand just now shrinks to nothing.
-	if (hood ? !hooded : brand ? !lit || lost > 1.5 : carried > 0.5 && abs(carried - held) > 0.5) p = shift;
+	bool own = carried > 12.5 && !hood && !brand;      // the tool a trade was modelled with, put away while there is something else in hand
+	if (hood ? !hooded : brand ? !lit || lost > 1.5 : own ? abs(held - 13.0) < 0.5 : carried > 0.5 && abs(carried - held) > 0.5) p = shift;
 	VERTEX = p + rise_in(MODEL_MATRIX, rise_at(MODEL_MATRIX[3].xz));
 	NORMAL = n;
 

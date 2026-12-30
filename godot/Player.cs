@@ -26,6 +26,17 @@ public partial class Player : CharacterBody3D
         var now = (Worn, Seed, Held != Tool.None, Armour); if (now == _looks) return; _looks = now;
         var (figure, tint, size) = Crowd.Self(Worn, Seed, Held != Tool.None, Armour); (_clothes, _size, _moves) = (tint, size, figure.Moves); _body.Mesh = figure.Mesh; _drawn.MaterialOverride = figure.Material;
     }
+    /// <summary>What they have in hand and on them, and whether the tool they were modelled with is put away for it.</summary>
+    public Has[] Has = System.Array.Empty<Has>(); public bool Bare; readonly System.Collections.Generic.Dictionary<(Has, int), (MultiMesh Many, MultiMeshInstance3D Node)> _borne = new();
+    void Bear()
+    {
+        foreach (var (_, node) in _borne.Values) node.Visible = false; if (!_drawn.IsVisibleInTree() || _drawn.MaterialOverride is not ShaderMaterial body) return;
+        foreach (var has in Has)
+        {
+            var key = (has, Things.BuildOf(body)); if (!_borne.TryGetValue(key, out var b)) { var (mesh, paint) = Things.On(has, body); b.Many = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, InstanceCount = 1, Mesh = mesh }; AddChild(b.Node = new MultiMeshInstance3D { Multimesh = b.Many, MaterialOverride = paint, ExtraCullMargin = 3 + Rise.Most }); _borne[key] = b; }
+            b.Many.Buffer = _buffer; b.Node.Visible = true;
+        }
+    }
     readonly float[] _buffer = new float[20];
     float _facing, _fall;
     Vector3 _start;
@@ -473,8 +484,8 @@ public partial class Player : CharacterBody3D
         b[4] = m.X.Y; b[5] = m.Y.Y; b[6] = m.Z.Y; b[7] = _lift + Seat + Aside.Y;
         b[8] = m.X.Z; b[9] = m.Y.Z; b[10] = m.Z.Z; b[11] = Aside.Z;
         var worn = _clothes; b[12] = worn.R; b[13] = worn.G; b[14] = worn.B; b[15] = Hooded ? 0 : 1;
-        var move = Crowd.Moving(_clip, _phase, (int)Held, _was, _wasPhase, _fade, Limbs, Lit);
+        var move = Crowd.Moving(_clip, _phase, Bare ? Figures.OwnTool : (int)Held, _was, _wasPhase, _fade, Limbs, Lit);
         b[16] = move.X; b[17] = move.Y; b[18] = move.Z; b[19] = move.W;
-        _body.Buffer = b;
+        _body.Buffer = b; Bear();
     }
 }

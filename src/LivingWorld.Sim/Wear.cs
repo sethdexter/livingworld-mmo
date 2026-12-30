@@ -38,8 +38,8 @@ public static class Upkeep
     /// <summary>Each proper mending leaves a thing this much short of what it was, unless it is done by someone of this level in Making.</summary>
     public const float MendingLoses = 0.85f;
     public const int MasterLevel = 3;
-    // shortcut: a bow does not wear or carry a maker's mark (kept lands hold seven slots); give it slots when made things are each their own thing.
-    public static Gear? Of(Arm arm) => arm is Arm.None or Arm.Bow or Arm.Longbow ? null : (Gear)((int)arm - 1);
+    // shortcut: a bow or a dagger does not wear or carry a maker's mark (kept lands hold seven slots); give it slots when made things are each their own thing.
+    public static Gear? Of(Arm arm) => arm is Arm.None or Arm.Bow or Arm.Longbow or Arm.Dagger ? null : (Gear)((int)arm - 1);
 }
 
 /// <summary>What a settler's things are like when it is written down.</summary>

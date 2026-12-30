@@ -51,6 +51,7 @@ public sealed partial class Realm
         new("suit of clothes", Job.Tailor, false, new[] { (Ware.Cloth, 1) }, new[] { ("panels", 4), ("seams", 6), ("hems", 3) }, Arm.None, Ware.Clothes),
         new("pair of shoes", Job.Shoemaker, false, new[] { (Ware.Leather, 1) }, new[] { ("uppers", 5), ("soles", 5), ("stitching", 5) }, Arm.None, Ware.Shoes),
         new("sword and shield", Job.Smith, true, new[] { (Ware.Ore, 3), (Ware.Charcoal, 2), (Ware.Plank, 1) }, new[] { ("point", 4), ("edge", 8), ("tang", 3) }, Arm.SwordAndShield),
+        new("dagger", Job.Smith, true, new[] { (Ware.Ore, 1), (Ware.Charcoal, 1) }, new[] { ("point", 4), ("edge", 4) }, Arm.Dagger),
     };
     /// <summary>For pictures and for trying things out: finished workshops for somebody at the edge of the largest village, with stuff for two pieces at each. Returns where they stand.</summary>
     public Point OutfitBenches(Settler who)

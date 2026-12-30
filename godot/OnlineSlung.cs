@@ -6,72 +6,20 @@ using System.Collections.Generic;
 using System.Linq;
 namespace LivingWorld.View;
 
-// What hangs on people: the weapon on the back, a satchel at the hip, a pack. The same for the player, for others who play and for the people of the land.
-// shortcut: it hangs on where the body stands and leans, not on its bones; hang it on the spine when Crowd tells where that is.
+// What the player has on them and in hand, to be drawn on them as everybody else's is (Things.Of).
 public partial class OnlineMain
 {
-    readonly Dictionary<string, MultiMesh?> _slungGear = new(); readonly Dictionary<(int Id, Arm Arm), (Node3D Thing, ulong Frame)> _slungLong = new();
-    const float SlungFar = 45; static StandardMaterial3D? _steel;
-
-    /// <summary>Hangs somebody's things on them for this frame.</summary>
-    void ShowSlung(int id, Slung s, Vector3 feet, float facing, Does does, float size = 1)
+    /// <summary>Once a frame: the player's own things.</summary>
+    void Bearing()
     {
-        if (s == default || does is Does.Sleep or Does.Fall or Does.Down or Does.Bound or Does.Stocks || feet.DistanceTo(_tour ?? _me.Feet) > SlungFar) return;
-        bool sits = does is Does.Sit or Does.Seated or Does.Dine or Does.Chat or Does.Drink or Does.Eat or Does.Warm or Does.Play or Does.Cook; if (sits) return;     // laid aside while they sit
-        float lean = does switch { Does.Run => 0.22f, Does.Creep => 0.7f, Does.Walk => 0.05f, _ => 0 }; Vector3 way = WayOf(facing), right = new(-way.Z, 0, way.X), up = (Vector3.Up * Mathf.Cos(lean) + way * Mathf.Sin(lean)).Normalized(), ahead = right.Cross(up).Normalized() * -1; if (ahead.Dot(way) < 0) ahead = -ahead;
-        Vector3 On(float r, float u, float f) => feet + (Vector3.Up * 0.75f + up * (u - 0.75f) + right * r + ahead * f) * size;
-        bool pack = s.Bag >= 3, full = s.Bag is 2 or 4;
-        if (pack) Hang("pack_basket", new Basis(right, ahead, up), On(0, 1.32f, -0.42f), size * (full ? 0.92f : 0.8f)); else if (s.Bag > 0) Hang("sack", new Basis(ahead, up, -right), On(-0.4f, full ? 0.5f : 0.57f, -0.08f), size * (full ? 0.52f : 0.4f));
-        int n = 0; foreach (var arm in new[] { s.Back, s.Other }) if (arm != Arm.None) Weapon(arm, n++);
-
-        void Weapon(Arm arm, int which)
-        {
-            // Slantwise over the back, the second the other way; outside the pack, if there is one.
-            float side = which == 0 ? 1 : -1, off = (pack ? -0.68f : -0.27f) - 0.05f * which; var along = (up * 0.86f + right * 0.5f * side).Normalized(); var across = along.Cross(ahead).Normalized(); var from = On(-0.24f * side, 0.72f, off);
-            if (arm is Arm.Spear or Arm.Bow or Arm.Longbow)
-            {
-                if (!_slungLong.TryGetValue((id, arm), out var l)) { l.Thing = arm == Arm.Spear ? MakeSpear() : MakeBow(arm == Arm.Longbow).Bow; if (arm == Arm.Spear) AddChild(l.Thing); }
-                var y = arm == Arm.Spear ? (up * 0.97f + right * 0.22f * side).Normalized() : along; l.Thing.Transform = new Transform3D(new Basis(y.Cross(ahead).Normalized(), y, ahead).Scaled(Vector3.One * size), Rise.Up(On(0, 1.05f, off))); _slungLong[(id, arm)] = (l.Thing, Engine.GetProcessFrames()); return;
-            }
-            string kit = arm switch { Arm.SwordAndShield => "tool_sword", Arm.Maul => "tool_maul", Arm.Pick => "tool_pickaxe", Arm.Hammer => "tool_hammer", _ => "tool_axe" };
-            // The blade lies flat to the back: a sword's is wide one way, the others' heads the other.
-            Hang(kit, arm == Arm.SwordAndShield ? new Basis(across, -ahead, along) : new Basis(ahead, across, along), from, size);
-            if (arm == Arm.SwordAndShield) Hang("shield_round", new Basis(-ahead, right, up), On(0, 1.05f, off - 0.02f), size * 0.8f);
-        }
-        void Hang(string name, Basis turned, Vector3 at, float scale)
-        {
-            if (!_slungGear.TryGetValue(name, out var g)) { int i = _houses.Kit.Pieces.FindIndex(p => p.Name == name || p.Name == "prop_" + name); if (i < 0) GD.PrintErr($"no {name} in the kit"); _slungGear[name] = g = i < 0 ? null : GearOf(_houses.Kit.Pieces[i].Mesh, name == "sack" ? new Color(0.72f, 0.5f, 0.32f) : Colors.White); }
-            if (g != null) _slungAt.Add((g, new Transform3D(turned.Scaled(Vector3.One * scale), Rise.Up(at))));
-        }
+        var arm = _visit.Stands.Arm; var does = _downAt >= 0 ? Does.Down : _held ? _roped ? Does.Bound : Does.Stocks : _visit.Stands.Hands != Does.Stand ? _visit.Stands.Hands : _visit.Stands.Doing != Busy.None ? Folk.At(_visit.Stands.Doing) : Does.Stand;
+        var hand = _visit.Stands.Doing switch { Busy.Fell or Busy.Clear => Arm.Axe, Busy.Raise => Arm.Hammer, Busy.Hunt => Arm.Spear, _ => _visit.Stands.Hands != Does.Stand || _visit.Stands.Doing != Busy.None ? Arm.None : arm };
+        var hold = _poseHold ?? _visit.Stands.Holds; if (_poseBow >= -1) (hand, hold) = (Arm.Longbow, Hold.None);
+        float drawn = hand is Arm.Bow or Arm.Longbow ? Draws(MyBow, _me.Feet, _me.Facing, _poseBow >= 0 || Swinging, _poseBow >= 0 ? _poseBow : Swinging ? (float)((_time - _swungAt) / _visit.Body.Seconds) : 0, (float)Combat.Of(hand).Reach) : 0;
+        var slung = _poseSlung ?? (_visit.Bag is { } bag ? Slung.Of(bag.Arms.Select(a => a.Arm), hand, bag.HasPack, bag.Weight, bag.OnFoot) : default);
+        _me.Has = Things.Of(hold, hand, slung, _visit.Stands.Shows, does, drawn, _me.Lit); _me.Bare = hold != Hold.None || _visit.Stands.Shows != Palm.Nothing || hand is Arm.Bow or Arm.Longbow;
     }
-
-    readonly List<(MultiMesh Gear, Transform3D At)> _slungAt = new();
-    /// <summary>A thing of the kit in plain paint: the kit's own opens a hole in whatever stands between the player and the camera, and bends as a house does.</summary>
-    MultiMesh GearOf(Mesh kit, Color tint)
-    {
-        var mesh = (Mesh)kit.Duplicate(); for (int i = 0; i < mesh.GetSurfaceCount(); i++) mesh.SurfaceSetMaterial(i, new StandardMaterial3D { AlbedoTexture = (mesh.SurfaceGetMaterial(i) as ShaderMaterial)?.GetShaderParameter("tex").As<Texture2D>(), Roughness = 1, MetallicSpecular = 0, AlbedoColor = tint });
-        var many = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = mesh }; AddChild(new MultiMeshInstance3D { Multimesh = many, CustomAabb = new Aabb(new Vector3(-40000, -50, -40000), new Vector3(80000, 1000, 80000)) }); return many;
-    }
-
-    static Node3D MakeSpear()
-    {
-        _wood ??= new StandardMaterial3D { AlbedoColor = new Color(0.36f, 0.24f, 0.13f), Roughness = 0.9f }; _steel ??= new StandardMaterial3D { AlbedoColor = new Color(0.5f, 0.5f, 0.52f), Roughness = 0.8f };
-        var spear = new Node3D(); spear.AddChild(Stick(new Vector3(0, -0.95f, 0), new Vector3(0, 0.95f, 0), 0.04f, _wood)); spear.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0, BottomRadius = 0.06f, Height = 0.28f, RadialSegments = 4 }, MaterialOverride = _steel, Position = new Vector3(0, 1.08f, 0) }); return spear;
-    }
-
-    /// <summary>Before anybody is drawn: nothing hangs on anybody yet.</summary>
-    void BareBacks() => _slungAt.Clear();
-    /// <summary>After everybody: the player's own things, and what is no longer carried goes.</summary>
-    void HungUp()
-    {
-        if (_visit.Bag is { } bag)
-        {
-            var hand = _visit.Stands.Doing switch { Busy.Fell or Busy.Clear or Busy.Split => Arm.Axe, Busy.Raise => Arm.Hammer, Busy.Fish or Busy.Hunt => Arm.Spear, _ => bag.InHand };
-            var does = _downAt >= 0 ? Does.Down : _held ? Does.Stocks : _visit.Stands.Doing is Busy.Sit ? Does.Sit : _visit.Stands.Doing == Busy.Lie ? Does.Sleep : _crouch ? Does.Creep : _pace > (Player.WalkSpeed + Player.RunSpeed) / 2 ? Does.Run : Does.Stand;
-            ShowSlung(MyBow, _poseSlung ?? Slung.Of(bag.Arms.Select(a => a.Arm), hand, bag.HasPack, bag.Weight, bag.OnFoot), _me.Shown + new Vector3(0, _visit.Stands.Along.Riding ? Saddle : 0, 0), _me.Facing, does);
-        }
-        foreach (var g in _slungGear.Values) if (g != null) { var at = _slungAt.Where(s => s.Gear == g).ToList(); if (g.InstanceCount < at.Count) g.InstanceCount = at.Count + 16; for (int i = 0; i < at.Count; i++) g.SetInstanceTransform(i, at[i].At); g.VisibleInstanceCount = at.Count; } ulong now = Engine.GetProcessFrames(); foreach (var (k, l) in _slungLong) if (l.Frame != now) { l.Thing.QueueFree(); _slungLong.Remove(k); }
-    }
+    Hold? _poseHold;
     float _pace; Slung? _poseSlung;
 
     // ---- the bag page ----
