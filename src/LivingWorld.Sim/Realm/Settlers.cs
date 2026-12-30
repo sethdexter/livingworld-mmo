@@ -196,6 +196,8 @@ public sealed partial class Settlement
     /// <summary>The household that last kept the watch for nothing, by its number and one more; 0 while no watch is kept by turns.</summary>
     internal int WatchOf;
     public Rampart? Wall;
+    /// <summary>The gallows by the square, and the day they were put up: 0 where there are none.</summary>
+    public Point GallowsAt; public double GallowsFacing; public int GallowsDay;
     public int People;
     internal Lie Lie = new();
     public bool Living => Families.Count > 0;

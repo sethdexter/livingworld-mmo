@@ -152,6 +152,8 @@ public sealed partial class Realm
         if (CartPays(who, carter) is not { } pay) return "They have no need of you."; var t = Families[Souls[carter].Family].Trip!; t.Sworn.Add(who); t.GuardPay = Math.Max(t.GuardPay, pay); who.Touch(); return $"Keep by the cart, and there are {pay:N0} coins in it for every day of the road, paid at its end. Whoever would rob it will have to reckon with you.";
     }
     /// <summary>Whether somebody was near a cart where it went today.</summary>
+    /// <summary>Whether a player has given their word to walk with somebody's cart.</summary>
+    public bool Sworn(Settler who) => Families.Exists(f => f.Trip?.Sworn.Contains(who) == true);
     bool ByTheCart(Settler w, Journey t) => w.Stood is { } p && w.StoodOn >= Day - 1 && w.Health > 20 && Map.Distance(p, TownPlan.Along(t.Path, Math.Min(t.Gone, t.Metres))) < 400;
     void PaysSworn(Family f, Journey t)
     {

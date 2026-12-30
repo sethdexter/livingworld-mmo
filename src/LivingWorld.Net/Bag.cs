@@ -3,10 +3,10 @@ using LivingWorld.Sim;
 namespace LivingWorld.Net;
 
 /// <summary>What hangs on somebody for all to see: the weapons they have on them and not in their hand, and what they carry on the back: 0 nothing, 1 a satchel, 2 a full one, 3 a pack, 4 a full pack.</summary>
-public readonly record struct Slung(Arm Back, Arm Other, byte Bag)
+public readonly record struct Slung(Arm Back, Arm Other, byte Bag, Marks Marks = Marks.None)
 {
-    internal ushort Bits => (ushort)((int)Back | (int)Other << 4 | Bag << 8);
-    internal static Slung Of(int bits) => new((Arm)(bits & 15), (Arm)(bits >> 4 & 15), (byte)(bits >> 8));
+    internal ushort Bits => (ushort)((int)Back | (int)Other << 4 | Bag << 8 | (int)Marks << 12);
+    internal static Slung Of(int bits) => new((Arm)(bits & 15), (Arm)(bits >> 4 & 15), (byte)(bits >> 8 & 15), (Marks)(bits >> 12 & 15));
     public static Slung Of(IEnumerable<Arm> bears, Arm inHand, bool pack, int weight, int onFoot)
     {
         var (back, other) = (Arm.None, Arm.None); foreach (var a in bears) if (a == inHand || a == Arm.None) continue; else if (back == Arm.None) back = a; else { other = a; break; }
@@ -22,23 +22,27 @@ public readonly record struct Slung(Arm Back, Arm Other, byte Bag)
     }
 }
 
+/// <summary>What somebody wears that tells what they are about: a robber's cloth over nose and mouth, the band on the arm of whoever is hired to guard.</summary>
+[Flags] public enum Marks : byte { None = 0, Cloth = 1, Band = 2 }
+
 /// <summary>Everything a player has on them, for their own bag page.</summary>
 public sealed class Belongings
 {
     public long Coins; public int Weight, Limit, OnFoot, Blocks, ArmourLeft, Arrows, Keys, Papers, Doses, Clothes; public bool HasPack, Loaded, HasHood, Hooded, Torch, Hurt; public Armour Armour; public Arm InHand;
     public readonly int[] Goods = new int[Callings.Wares]; public (Arm Arm, int Condition)[] Arms = Array.Empty<(Arm, int)>();
     public int Has(Ware w) => Goods[(int)w];
-    public Slung Slung => Slung.Of(Arms.Select(a => a.Arm), InHand, HasPack, Weight, OnFoot);
-    internal static byte[] Pack(Settler me, Arm inHand)
+    public Slung Slung => Slung.Of(Arms.Select(a => a.Arm), InHand, HasPack, Weight, OnFoot) with { Marks = Marks };
+    public Marks Marks;
+    internal static byte[] Pack(Settler me, Arm inHand, Marks marks = Marks.None)
     {
         var w = new NetDataWriter(); w.Put((byte)Tells.Bag); w.Put(me.Coins); w.Put(me.Weight); w.Put(me.Limit); w.Put(me.OnFoot); w.Put(me.Has(Stuff.Block)); w.Put(me.ArmourLeft); w.Put(me.Arrows); w.Put(me.Keys.Count); w.Put(me.Papers.Count); w.Put(me.Doses); w.Put((int)Math.Round(me.Condition(Gear.Clothes)));
-        w.Put(me.HasPack); w.Put(me.Hitched || me.HasHorse); w.Put(me.HasHood); w.Put(me.Hooded); w.Put(me.TorchLit); w.Put(me.Health < 100 || me.Bleeds); w.Put((byte)me.Armour); w.Put((byte)inHand);
+        w.Put(me.HasPack); w.Put(me.Hitched || me.HasHorse); w.Put(me.HasHood); w.Put(me.Hooded); w.Put(me.TorchLit); w.Put(me.Health < 100 || me.Bleeds); w.Put((byte)me.Armour); w.Put((byte)inHand); w.Put((byte)marks);
         for (int i = 0; i < Callings.Wares; i++) w.Put((ushort)Math.Min(ushort.MaxValue, me.Has((Ware)i)));
         var arms = me.Bears.ToArray(); w.Put((byte)arms.Length); foreach (var a in arms) { w.Put((byte)a); w.Put((byte)Math.Clamp(Upkeep.Of(a) is { } g ? me.Condition(g) : 100, 0, 100)); } return w.CopyData();
     }
     internal static Belongings Unpack(NetDataReader from)
     {
-        var b = new Belongings { Coins = from.GetLong(), Weight = from.GetInt(), Limit = from.GetInt(), OnFoot = from.GetInt(), Blocks = from.GetInt(), ArmourLeft = from.GetInt(), Arrows = from.GetInt(), Keys = from.GetInt(), Papers = from.GetInt(), Doses = from.GetInt(), Clothes = from.GetInt(), HasPack = from.GetBool(), Loaded = from.GetBool(), HasHood = from.GetBool(), Hooded = from.GetBool(), Torch = from.GetBool(), Hurt = from.GetBool(), Armour = (Armour)from.GetByte(), InHand = (Arm)from.GetByte() };
+        var b = new Belongings { Coins = from.GetLong(), Weight = from.GetInt(), Limit = from.GetInt(), OnFoot = from.GetInt(), Blocks = from.GetInt(), ArmourLeft = from.GetInt(), Arrows = from.GetInt(), Keys = from.GetInt(), Papers = from.GetInt(), Doses = from.GetInt(), Clothes = from.GetInt(), HasPack = from.GetBool(), Loaded = from.GetBool(), HasHood = from.GetBool(), Hooded = from.GetBool(), Torch = from.GetBool(), Hurt = from.GetBool(), Armour = (Armour)from.GetByte(), InHand = (Arm)from.GetByte(), Marks = (Marks)from.GetByte() };
         for (int i = 0; i < b.Goods.Length; i++) b.Goods[i] = from.GetUShort(); b.Arms = new (Arm, int)[from.GetByte()]; for (int i = 0; i < b.Arms.Length; i++) b.Arms[i] = ((Arm)from.GetByte(), from.GetByte()); return b;
     }
 }

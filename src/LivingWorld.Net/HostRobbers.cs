@@ -5,23 +5,31 @@ namespace LivingWorld.Net;
 public sealed partial class Host
 {
     /// <summary>Whether this is the hour for it, when a land is let go on for pictures.</summary>
-    bool Shows() => _o.Robbers switch { "camp" => _now.Hour == 19, "stop" => _now.Hour is 11 or 12 && Realm.Clans.Any(Waits), "held" => InStocks() != null, _ => _frames.Stages.Any(s => (int)s.At == _now.Hour && s.At % 1 is > 0.35 and < 0.7) };
+    bool Shows() => _o.Robbers switch { "camp" => _now.Hour == 19, "stop" => _now.Hour is 11 or 12 && Realm.Clans.Any(Waits), "held" => InStocks() != null, "guard" => _now.Hour == 10, "hanged" => _now.Hour == 11 && Realm.Dooms.Any(d => d.Day == _now.Day && Realm.Places[d.Place].GallowsDay > 0), _ => _frames.Stages.Any(s => (int)s.At == _now.Hour && s.At % 1 is > 0.35 and < 0.7) };
     /// <summary>Where somebody stands in the stocks at this hour, if anybody does.</summary>
     Point? InStocks() { for (int i = 0; i < _now.Count; i++) { ref readonly var w = ref _now.Walkers[i]; if (w.Id >= 0 && w.PoseAt(0.5) == Pose.Stocks && w.At(0.5, out var at, out _, out _)) return at; } return null; }
+    /// <summary>For a picture of a hired guard: somebody near by who would go is taken on, and the player stands by their door.</summary>
+    Point? TakesOn(Settler who)
+    {
+        for (int i = 0; i < _now.Count; i++) { int id = _now.Walkers[i].Id; if (id < 0 || !_now.Walkers[i].At(0.5, out var at, out _, out _) || Realm.GuardAsks(who, id).No != null) continue; string said = Realm.HiresGuard(who, id); _log($"robbers: {said}"); if (Realm.OnHire(id)) return new(at.X + 1.5, at.Y - 1.5); }
+        return null;
+    }
     static bool Waits(Clan c) => c is { Folk: true, Living: true, Lurk.Members.Count: > 1 };
     /// <summary>Where there is something of robbers to be seen now or soon: a holdup, a camp, or people who are held.</summary>
     Point? Robbery()
     {
         double hour = _now.Hour + _part; foreach (var s in _frames.Stages) _log($"robbers: a holdup at {s.At:0.0} by {s.What.Robbers.Count}, {s.What.End}{(s.What.Killed ? ", somebody dies" : "")}, at {s.What.At.X:0}, {s.What.At.Y:0}");
-        foreach (var c in Realm.Clans) if (c is { Folk: true, Living: true }) _log($"robbers: {c.Name}, {c.Members.Count} of them, at {c.Camp.X:0}, {c.Camp.Y:0}"); foreach (int i in Realm.HeldNow) _log($"robbers: {_frames.Busy(i)}");
+        foreach (var c in Realm.Clans) if (c is { Folk: true, Living: true }) _log($"robbers: {c.Name}, {c.Members.Count} of them with {c.Loot.Sum():0} in goods, at {c.Camp.X:0}, {c.Camp.Y:0}"); foreach (int i in Realm.HeldNow) _log($"robbers: {_frames.Busy(i)}");
         Point? at = _o.Robbers switch
         {
             "stop" => Realm.Clans.Where(Waits).OrderByDescending(c => c.Lurk!.Members.Count).Select(c => (Point?)c.Lurk!.At).FirstOrDefault(),
-            "camp" => Realm.Clans.Where(c => c is { Folk: true, Living: true }).OrderByDescending(c => c.Members.Count).FirstOrDefault()?.Camp,
+            "guard" => Realm.Places.First(p => p.Living).Centre,
+            "hanged" => Realm.Dooms.Where(d => d.Day == _now.Day && Realm.Places[d.Place].GallowsDay > 0).Select(d => Realm.Places[d.Place]).Select(p => (Point?)new Point(p.GallowsAt.X + 5 * Math.Cos(p.GallowsFacing), p.GallowsAt.Y + 5 * Math.Sin(p.GallowsFacing))).FirstOrDefault(),
+            "camp" => Realm.Clans.Where(c => c is { Folk: true, Living: true }).OrderByDescending(c => c.Loot.Sum() + c.Members.Count).FirstOrDefault()?.Camp,
             "held" => InStocks() is { } st ? new Point(st.X + 1.5, st.Y + 1.5) : Realm.HeldNow.OrderByDescending(i => Realm.JailOf(Realm.Places[Realm.Souls[i].Jail]) != null).Select(i => (Point?)(Realm.JailOf(Realm.Places[Realm.Souls[i].Jail]) is { } j ? new Point(j.Place.At.X + 6.5 * Math.Cos(j.Place.Facing), j.Place.At.Y + 6.5 * Math.Sin(j.Place.Facing)) : Realm.Places[Realm.Souls[i].Jail].Centre)).FirstOrDefault(),
             _ => _frames.Stages.Where(s => s.At > hour + 0.15).OrderBy(s => s.At).Select(s => (Point?)s.What.At).FirstOrDefault(),
         };
-        return at is { } p ? _o.Robbers == "held" ? p : new Point(p.X + 4, p.Y - 4) : null;
+        return at is { } p ? _o.Robbers is "held" or "hanged" ? p : new Point(p.X + 4, p.Y - 4) : null;
     }
 
     /// <summary>Robbers have stepped out in front of a player: which band, where and when, and whether it has come to blows.</summary>
@@ -40,6 +48,7 @@ public sealed partial class Host
     /// <summary>Twice a second robbers look who comes, as trolls do. The gate is held.</summary>
     void Waylays()
     {
+        if (_o.Robbers is not ("" or "stop")) return;      // pictures of what they do to others
         if (_time < _waylaidAt + 0.5) return; _waylaidAt = _time;
         foreach (var g in _guests.Values)
         {

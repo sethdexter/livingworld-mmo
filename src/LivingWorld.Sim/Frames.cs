@@ -195,6 +195,8 @@ public sealed class Frame
     /// <summary>Palisades, run by run, and the gates in them. The same arrays until one is begun or gets further.</summary>
     public WallRun[] Wall = Array.Empty<WallRun>(); public Gate[] Gates = Array.Empty<Gate>();
     public Camp[] Camps = Array.Empty<Camp>();
+    /// <summary>The gallows that stand on the squares of places where somebody was put to death.</summary>
+    public Plot[] Gallows = Array.Empty<Plot>();
     /// <summary>Beasts: those out at grass, and the few each family keeps about the house. The same array until it changes, which is once a day at most.</summary>
     public Herd[] Herds = Array.Empty<Herd>();
     /// <summary>The kitchen gardens. The same array until something in one changes.</summary>

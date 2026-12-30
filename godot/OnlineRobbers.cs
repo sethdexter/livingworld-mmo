@@ -9,15 +9,27 @@ namespace LivingWorld.View;
 // Robbers as a guest of a server sees them. The server run for it puts the player where they are: HOST="--robbers road", camp or held.
 public partial class OnlineMain
 {
+    readonly System.Collections.Generic.List<Node3D> _outlaws = new(); Camp[]? _campsOf; Plot[]? _gallowsOf; int _outlawsRise = -1;
+    /// <summary>What a band has taken lies by its fire, in a heap as large as it is, and a gallows stands where a place has put one up.</summary>
+    void Stand()
+    {
+        if (_frame == null || ReferenceEquals(_campsOf, _frame.Camps) && ReferenceEquals(_gallowsOf, _frame.Gallows) && _outlawsRise == Rise.Version) return; (_campsOf, _gallowsOf, _outlawsRise) = (_frame.Camps, _frame.Gallows, Rise.Version);
+        foreach (var n in _outlaws) n.QueueFree(); _outlaws.Clear();
+        void Put(string thing, Point at, double facing) { var n = Item(thing, Rise.Up(Main.V(at)), (float)facing + Mathf.Pi / 2); AddChild(n); _outlaws.Add(n); }
+        foreach (var c in _frame.Camps) if (c is { Folk: true, Loot: > 0 }) { double way = c.Id * 2.4 + 3.6; Put(c.Loot switch { 1 => "loot_small", 2 => "loot_heap", _ => "loot_large" }, new(c.Centre.X + 3.9 * Math.Cos(way), c.Centre.Y + 3.9 * Math.Sin(way)), way + Math.PI); }
+        foreach (var g in _frame.Gallows) Put("gallows", g.At, g.Facing);
+    }
+
     async Task Robbing(Func<double, Task> wait, Func<string, Task> snap)
     {
+        for (double h = _frame!.Day * 24.0 + 11; h < (_frame.Day + 2 * World.DaysPerYear) * 24.0; h += 24) if (LivingWorld.Sim.Sky.At(_visit.Seed, MyPoint, h) is { Cloud: < 0.1f, Rain: 0 }) { _poseSky = h; break; }      // a clear sky, so that there is something to see
         _rig.Zoom(1.2f); string what = OS.GetCmdlineUserArgs().SkipWhile(a => a != "--robbers").Skip(1).FirstOrDefault() ?? "";
         if (what == "stop")
         {
-            ulong till = Time.GetTicksMsec() + 20_000; while (_visit.Page == null && Time.GetTicksMsec() < till) await wait(0.1); await wait(2); await snap("stop-1");
+            ulong till = Time.GetTicksMsec() + 20_000; while (_visit.Page == null && Time.GetTicksMsec() < till) await wait(0.1); await wait(2); await snap("stop-1"); _rig.Zoom(0.45f); for (int i = 0; i < 3; i++) { _rig.Yaw += 1.6f; await wait(0.6); await snap($"stop-near-{i}"); }
             _visit.Do("held.talk"); await wait(1.5); await snap("stop-2"); _visit.Do("arm"); await wait(0.3); _visit.Do("close"); await wait(24); await snap("stop-3"); for (int i = 0; i < 5; i++) { await wait(1.2); await snap($"stop-fight-{i}"); } await wait(6); await snap("stop-9"); return;
         }
-        if (what == "held") { await wait(2); await snap("held-1"); _rig.Zoom(0.6f); for (int i = 2; i < 5; i++) { _rig.Yaw += 1.6f; await wait(1.5); await snap($"held-{i}"); } return; }
+        if (what is "held" or "hanged" or "guard" or "camp") { await wait(2); await snap($"{what}-1"); _rig.Zoom(0.6f); for (int i = 2; i < 5; i++) { _rig.Yaw += 1.6f; await wait(1.5); await snap($"{what}-{i}"); } return; }
         if (what != "road") { await wait(2); await snap($"{what}-1"); await wait(6); await snap($"{what}-2"); return; }
         ulong end = Time.GetTicksMsec() + 60_000; int near() => _visit.About.Values.Count(s => Map.Distance(new(s.X, s.Y), MyPoint) < 9);
         while (near() < 3 && Time.GetTicksMsec() < end) await wait(0.1);
