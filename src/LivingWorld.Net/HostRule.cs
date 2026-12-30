@@ -4,21 +4,29 @@ namespace LivingWorld.Net;
 // Who leads and who gathers the tax, as anybody near by sees and hears it. The rules are Realm's (RealmRule.cs).
 public sealed partial class Host
 {
-    readonly HashSet<int> _leaders = new(), _gathers = new(); readonly Dictionary<int, int> _took = new();
+    readonly HashSet<int> _leaders = new(), _gathers = new(); readonly Dictionary<int, int> _took = new(); readonly HashSet<int> _keep = new();
     /// <summary>The door each place's gatherer was last heard at, on what day and since when, and whether the household has answered.</summary>
     readonly Dictionary<int, (int Day, int Call, double Since, bool Answered)> _asked = new();
     bool Leading(int soul) => soul >= 0 && _leaders.Contains(soul);
-    /// <summary>Whoever leads walks and talks with the staff in hand, and puts it by for any tool.</summary>
-    Hold Rules(int soul, Does does, Hold has) => Leading(soul) && does is Does.Stand or Does.Walk or Does.Run or Does.Talk && has == Hold.None ? Hold.StaffLeader : has;
+    /// <summary>Whoever leads walks and talks with the staff in hand, and puts it by for any tool. A steward who keeps the place for them has its keys.</summary>
+    Hold Rules(int soul, Does does, Hold has) => Leading(soul) && does is Does.Stand or Does.Walk or Does.Run or Does.Talk && has == Hold.None ? Hold.StaffLeader : soul >= 0 && _keep.Contains(soul) && does is Does.Stand or Does.Walk or Does.Run or Does.Talk && has == Hold.None ? Hold.Keys : has;
     Hold HoldOf(Guest g, int seed) { var has = g.Deals.Holds(g.Brawl.Arm, seed); return g.Brawl.Arm == Arm.None && g.Deals.Doing == Busy.None && g.Deals.Shows == Palm.Nothing ? Rules(g.Deals.Me.Soul, Does.Stand, has) : has; }
-    void WhoRules() { _leaders.Clear(); _gathers.Clear(); foreach (var s in Realm.Places) { if (s.Leader >= 0) _leaders.Add(s.Leader); if (Gathering(s)) _gathers.Add(s.Collector); if (Helps(s)) _gathers.Add(s.Leader); } }
+    void WhoRules() { _leaders.Clear(); _gathers.Clear(); _keep.Clear(); foreach (var s in Realm.Places) { if (s.Leader >= 0) _leaders.Add(s.Leader); if (Realm.Keeping(s) is >= 0 and var k) _keep.Add(k); if (Gathering(s)) _gathers.Add(s.Collector); if (Helps(s)) _gathers.Add(s.Takings[^1].Who); } }
     bool Gathering(Settlement s) => s.Collector >= 0 && s.TaxedOn == _now.Day && s.TaxCalls.Count > 0;
 
     /// <summary>Whoever leads goes to the chest for some of it today.</summary>
-    bool Helps(Settlement s) => s.Leader >= 0 && s.Takings.Count > 0 && s.Takings[^1] is var t && t.Day == _now.Day && t.Who == s.Leader;
-    bool AtIt(Settlement s) => Helps(s) && _frames.Where(s.Leader, _part, _now) is { } w && Map.Distance(w.At, s.AtChest) < 0.5;
+    bool Helps(Settlement s) => s.Leader >= 0 && s.Takings.Count > 0 && s.Takings[^1] is var t && t.Day == _now.Day;
+    bool AtIt(Settlement s) => Helps(s) && _frames.Where(s.Takings[^1].Who, _part, _now) is { } w && Map.Distance(w.At, s.AtChest) < 0.5;
     /// <summary>For pictures: the tax is being gathered, and whoever leads is out of doors near where it begins.</summary>
     bool LedInSight(Settlement s) => _o.Guarded ? Gathering(s) && s.Escort >= 0 && s.TaxCalls.Count > 2 : Gathering(s) && s.TaxCalls.Count > 5 && s.Collector != s.Leader && _frames.Where(s.Leader, 0, _now) is { Indoors: false } at && Map.Distance(at.At, s.TaxCalls[0].At) < 60;
+
+    Settlement? KeptInSight() => Realm.Places.Find(s => Realm.Keeping(s) is >= 0 and var k && _frames.Where(k, 0.02, _now) is { } w && _frames.Where(k, 0.2, _now) is { } then && Map.Distance(w.At, s.AtChest) < 0.5 && Map.Distance(then.At, s.AtChest) < 0.5);
+    /// <summary>For pictures: somebody leads a village, names a steward and goes away.</summary>
+    void LeavesASteward()
+    {
+        for (int i = 0; i < 40 && Realm.SettleAsChild() is { } who; i++) { Realm.GrowUp(who); Realm.Acclaim(who); if (Realm.LedBy(who) is { } s && Realm.Souls.Exists(p => Realm.CanName(who, p.Id) && Realm.NameSteward(who, p.Id).Contains("whenever"))) { Realm.LieDown(who, Realm.HomeOf(Realm.KinOf(who)!), 0); break; } }
+        for (int h = 0; h < 24 * 20 && KeptInSight() == null; h++) _now = _frames.Next();
+    }
 
     /// <summary>At each door the tax is asked for aloud, and whoever is at home answers. Once a second.</summary>
     void AsksForTax()
@@ -26,7 +34,7 @@ public sealed partial class Host
         var realm = _frames.Realm;
         foreach (var s in realm.Places)
         {
-            if (Helps(s) && _took.GetValueOrDefault(s.Id, -1) != _now.Day) for (int i = 0; i < _now.Count; i++) { ref readonly var w = ref _now.Walkers[i]; if (w.Id == s.Leader && w.At(_part, out var by_, out _, out bool goes) && !goes && Map.Distance(by_, s.AtChest) < 1) { _took[s.Id] = _now.Day; Says(s.Leader, by_, "I see to this village. This is what I am owed for it.", 1); } }
+            if (Helps(s) && _took.GetValueOrDefault(s.Id, -1) != _now.Day) for (int i = 0; i < _now.Count; i++) { ref readonly var w = ref _now.Walkers[i]; if (w.Id == s.Takings[^1].Who && w.At(_part, out var by_, out _, out bool goes) && !goes && Map.Distance(by_, s.AtChest) < 1) { _took[s.Id] = _now.Day; Says(w.Id, by_, w.Id == s.Leader ? "I see to this village. This is what I am owed for it." : "They are away, and I do the work. They will not miss this.", 1); } }
             if (!Gathering(s) || Loose(s.Collector)) continue; Point? stands = null;
             for (int i = 0; i < _now.Count; i++) { ref readonly var w = ref _now.Walkers[i]; if (w.Id != s.Collector) continue; if (w.At(_part, out var spot, out _, out bool moving) && !moving && w.PoseAt(_part) == Pose.Talks) stands = spot; break; }
             if (stands is not { } at) continue; bool Here(int k) => k >= 0 && k < s.TaxCalls.Count && Map.Distance(s.TaxCalls[k].At, at) < 2.5;     // they step aside for whoever is at the door already

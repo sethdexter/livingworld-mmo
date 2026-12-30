@@ -62,6 +62,8 @@ public sealed partial class Host
             foreach (var (id, c) in b.Escort) { loose.Add(id); double since = _time - c.Swings; bool swings = since < 0.9; Put(id, Figure.Guard, SeedOf(id), c.At, c.Facing, swings ? Does.Strike : c.Asked || b.Stopped is { Blows: true } && _time > c.Swings + 2 ? Does.Walk : Does.Stand, swings ? since / 0.9 : 0, 1); }
             foreach (var (id, c) in b.Chasers) { loose.Add(id); bool reels = _time < c.ReelsUntil; Put(id, Figure.Guard, SeedOf(id), c.At, c.Facing, reels ? Does.Reel : c.Wind.Spent ? Does.Walk : Does.Run, reels ? Combat.Winded - (c.ReelsUntil - _time) : 0, 1); }
         }
+        // Whoever was paid to bring a load comes with it on the shoulder.
+        foreach (var (id, p) in _porters) { if (!loose.Add(id)) continue; ushort looks = SeedOf(id); var figure = Folk.Of(Look.Commoner, Realm.Souls[id].Calling, looks); Lay(id, Seen(id, figure, looks, p.At, p.Facing, Does.Walk, 0, 1, new Slung(Arm.None, Arm.None, 1, Load: p.Gone > p.Empty ? Shouldered.Planks : Shouldered.Nothing)), p.At); }
         // A wagon whose owner has the reins, and those of the land who sit in it or are just getting down.
         foreach (var c in Realm.CoachList)
         {

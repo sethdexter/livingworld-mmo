@@ -90,18 +90,19 @@ public sealed partial class Realm
     /// <summary>Takes their bed apart. The tick comes away whole; one plank is lost to the sawing.</summary>
     public bool BreakUpBed(Settler who, Point at) { if (BedOf(who, at) is not { } b || !GivesBack(b)) return false; _berths.Remove(b); b.Let = false; Give(who, at, Ware.Plank, PlanksForABed - 1); Give(who, at, b.On, ClothForABed); who.Touch(); return true; }
 
-    public string? WhyNoHearth(Settler who, Point at)
+    /// <param name="brought">True where all it takes lies there already.</param>
+    public string? WhyNoHearth(Settler who, Point at, bool brought = false)
     {
         if (!_settlers.Contains(who)) return "";
         if (OwnSquare(who, at) is not { } on) return "A hearth wants a floor of your own under it. Build something here first (B).";
         if (Furnished(on)) return "Something stands here already.";
-        if (who.Has(Stuff.Block) < BlocksForAHearth || who.Has(Ware.Plank) < PlanksForAHearth) return $"A hearth takes {BlocksForAHearth} dressed blocks and a plank.";
+        if (!brought && (who.Has(Stuff.Block) < BlocksForAHearth || who.Has(Ware.Plank) < PlanksForAHearth)) return $"A hearth takes {BlocksForAHearth} dressed blocks and a plank.";
         if (who.DayLeft(Day) < ChestTakes - 0.01) return "There is not enough of the day left to lay one.";
         return null;
     }
-    public Hearth? MakeHearth(Settler who, Point at)
+    public Hearth? MakeHearth(Settler who, Point at, bool brought = false)
     {
-        if (WhyNoHearth(who, at) != null || OwnSquare(who, at) is not { } on || Strength(who, ChestTakes) <= 0 || !who.Spend(Stuff.Block, BlocksForAHearth)) return null; who.Spend(Ware.Plank, PlanksForAHearth);
+        if (WhyNoHearth(who, at, brought) != null || OwnSquare(who, at) is not { } on || Strength(who, ChestTakes) <= 0 || !brought && !who.Spend(Stuff.Block, BlocksForAHearth)) return null; if (!brought) who.Spend(Ware.Plank, PlanksForAHearth);
         var h = new Hearth { Id = _homeIds++, Keeper = who, At = on }; _hearths.Add(h); who.Touch(); return h;
     }
     /// <summary>Takes their hearth down. The blocks come back as far as they can be carried; the mantel is firewood.</summary>

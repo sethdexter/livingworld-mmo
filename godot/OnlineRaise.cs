@@ -29,7 +29,7 @@ public partial class OnlineMain
             float rent = all.Where(p => p.Floor == 0 && p.Piece.StartsWith("floor")).Sum(p => _sites.TryGetValue(((int)Math.Floor(p.X), (int)Math.Floor(p.Z)), out var site) ? site.Rent : 0);
             string said = $"{plan.Label} takes {plan.Planks} planks, and you carry {s.Planks}. Click to mark it out, R turns it. You can begin with what you have.{(_yard == _visit.Who ? "" : " This goes on your friend's ground.")}{(rent >= 0.05f ? $" The ground costs {rent:0.0} coins a day." : "")} {no}"; if (said != _planSaid) _buildPanel.Say(_buildSaid = _planSaid = said);
         }
-        else { _planSaid = ""; _built.Outline(chalk.Plan > 0 && !_building && _yard == chalk.Yard ? chalk.Pieces.Where(p => !_built.Stands(p)).ToList() : null, true); }
+        else { _planSaid = ""; _built.Outline(chalk.Plan > 0 && !_building && _yard == chalk.Yard && _visit.Marks.Length == 0 ? chalk.Pieces.Where(p => !_built.Stands(p)).ToList() : null, true); }
         // Once the server has taken the mark, they walk to the front of it by themselves and set to.
         if (chalk != _wasMarked) { if (chalk.Plan > 0 && _time < _markedAt + 4) { _toSiteTill = _time + 12; _me.Goal = InFront(chalk); } else if (chalk.Plan == 0) _toSiteTill = -1; _wasMarked = chalk; }
         if (_toSiteTill < 0) return; if (Rooted || chalk.Plan == 0 || Wish() != Vector3.Zero) { _toSiteTill = -1; return; }

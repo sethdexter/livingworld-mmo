@@ -148,4 +148,28 @@ public sealed partial class Realm
         who.Pay(-o.Price); f.Coins += o.Price; f.Took += o.Price; p.Hire += 0.02 * o.Price; p.Taken = Day; p.For = -1; p.Doing = Doing.Work; p.Acting = Job.Builder; p.At = at; p.AtHome = false; WearTool(f); Learn(p, Job.Builder); Know(who, f.Id);
         for (int i = 0; i < o.Blocks; i++) who.Dress(); who.Touch(); return o.Blocks;
     }
+
+    // ---- loads fetched for a building ----
+
+    /// <summary>How much of a day's wage it is worth to somebody to fetch one load, and how far off they still do.</summary>
+    const double LoadPay = 0.15, FetchesWithin = 1500;
+    /// <summary>Somebody near who would fetch planks from whoever here has most to spare, no more than a body carries: who, from which family, how many, and for how much in all.</summary>
+    public (int Who, int From, int Planks, long Price)? LoadOffer(Settler who, Point at, int wants, Func<int, bool> free)
+    {
+        if (wants < 1) return null;
+        foreach (var s in Places.Where(s => s.Living && Map.Distance(s.Centre, at) < FetchesWithin && !Shuns(s, who)).OrderBy(s => Map.Distance(s.Centre, at))) if (LoadFrom(s, who, wants, free) is { } o) return o; return null;
+    }
+    (int, int, int, long)? LoadFrom(Settlement s, Settler who, int wants, Func<int, bool> free)
+    {
+        var from = s.Families.Select(i => Families[i]).Where(f => !f.Gone && !Shuns(f, who) && f.Stock[(int)Ware.Plank] >= 1).OrderByDescending(f => f.Stock[(int)Ware.Plank]).FirstOrDefault(); if (from == null) return null;
+        var p = Able(s).Where(p => p.Taken != Day && p.Calling != Job.Guard && !Shuns(Families[p.Family], who) && !KeepsFor(p.Id) && !Marches(p.Id) && free(p.Id)).OrderBy(Asks).FirstOrDefault(); if (p == null) return null;
+        int n = Math.Min(Math.Min(wants, (int)from.Stock[(int)Ware.Plank]), (int)(PackLoad / Settler.Heft(Ware.Plank))); while (n > 1 && Timber(s, n) + Carriage(p) > who.Coins) n--; return (p.Id, from.Id, n, Timber(s, n) + Carriage(p));
+    }
+    long Timber(Settlement s, int n) => (long)Math.Ceiling(n * s.Market.Price[(int)Ware.Plank]); long Carriage(Soul p) => (long)Math.Ceiling(LoadPay * Asks(p));
+    /// <summary>Pays for a load: the timber to whoever had it, the carrying to whoever fetches it.</summary>
+    public bool SendLoad(Settler who, (int Who, int From, int Planks, long Price) o)
+    {
+        var p = Souls[o.Who]; var from = Families[o.From]; var home = Families[p.Family]; if (who.Coins < o.Price || from.Stock[(int)Ware.Plank] < o.Planks) return false; long carries = Math.Min(o.Price, Carriage(p)), timber = o.Price - carries;
+        who.Pay(-o.Price); from.Stock[(int)Ware.Plank] -= o.Planks; from.Coins += timber; from.Took += timber; home.Coins += carries; home.Took += carries; Know(who, home.Id); who.Touch(); return true;
+    }
 }

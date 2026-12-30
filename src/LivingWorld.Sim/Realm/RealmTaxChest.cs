@@ -25,18 +25,18 @@ public sealed partial class Realm
     {
         if (s.ChestDay == 0 && Puts(s, free ? 0 : ChestPlanks, 95) is { } spot) { (s.ChestAt, s.ChestFacing) = spot; s.ChestDay = Math.Max(1, Day); if (!free) Tell("rule", $"{s.Name} sets down a chest by the square for what is gathered."); }
     }
-    /// <summary>A villager who leads and is grasping helps themselves once a week, unless they are careful and few are with them as it is.</summary>
+    /// <summary>A villager who leads, or keeps the place for whoever does, and is grasping helps themselves once a week, unless they are careful and few are with them as it is.</summary>
     // shortcut: who saw it is drawn from the households of the place, not from who stood near just then; ask the day's walks when they are known this early.
     void HelpsThemselves(Settlement s)
     {
-        if (s.ChestDay == 0 || s.Leader < 0 || IsPlayed(s.Leader) || Day % TakesEvery != (MarketDay(s.Market) + 4) % 7) return;
-        var p = Souls[s.Leader]; double grasps = Own(p.Seed, 0, 401) - 0.6; if (grasps <= 0 || p.Doing == Doing.Travel || p.Nature.Careful > 0.4 && s.Follows.Count(x => x.Value == p.Id) < s.Families.Count * 0.7) return;
+        int by = s.Leader < 0 ? -1 : NotThere(s.Leader) ? Keeping(s) : s.Leader; if (s.ChestDay == 0 || by < 0 || IsPlayed(by) || Day % TakesEvery != (MarketDay(s.Market) + 4) % 7) return;
+        var p = Souls[by]; double grasps = Own(p.Seed, 0, 401) - 0.6 - (by == s.Leader ? 0 : 0.5 * FeelingAbout(p, s.Leader)); if (grasps <= 0 || p.Doing == Doing.Travel || by == s.Leader && p.Nature.Careful > 0.4 && s.Follows.Count(x => x.Value == p.Id) < s.Families.Count * 0.7) return;
         long took = TakesFrom(s, p, (long)(s.Treasury * grasps * 0.5), s.Families.Where(i => Own(i, Day, 404) < 0.15).ToList(), 10); if (took > 0) { var f = Families[p.Family]; f.Coins += took; }
     }
     long TakesFrom(Settlement s, Soul who, long coins, List<int> saw, int hour)
     {
         coins = Math.Clamp(coins, 0, Math.Max(0, s.Treasury)); if (coins == 0) return 0; double harm = 0.05 + 0.4 * coins / s.Treasury; s.Treasury -= coins;
-        saw.Remove(who.Family); var t = new Taking { Day = Day, Who = who.Id, Coins = coins, Harm = harm }; s.Takings.RemoveAll(x => Day - x.Day > NewsStale); s.Takings.Add(t); if (saw.Count == 0) return coins;
+        saw.Remove(who.Family); var t = new Taking { Day = Day, Who = who.Id, Coins = coins, Harm = harm }; s.Takings.RemoveAll(x => Day - x.Day > NewsStale && (s.HeldFrom < 0 || x.Day < s.HeldFrom)); s.Takings.Add(t); if (saw.Count == 0) return coins;
         t.Told = new WorldEvent(Day, hour, "took", $"{who.Name} took {coins:N0}{(s.Market.InCoin ? "" : " worth of goods")} from the chest of {s.Name}."); Events.Add(t.Told); foreach (int f in saw) NewsTo(Families[f], t.Told); return coins;
     }
     /// <summary>A household hears that whoever leads helped themselves, and thinks the less of them.</summary>
