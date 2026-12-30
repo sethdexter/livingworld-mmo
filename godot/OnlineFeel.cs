@@ -36,6 +36,9 @@ public partial class OnlineMain
         Spring(toward);
     }
     void Spring(double toward) { _springs = toward; _springAt = _time; _swungAt = _heldAt = -9; _breath -= (float)Combat.SpringBreath; _me.Goal = null; _visit.Spring((float)toward); _sounds.Play(Noise.Spring, 0.8f); }
+    bool _spent;
+    /// <summary>Whether they have run until they can run no more. They walk then, until they have a quarter of their breath again: the server holds them to the same.</summary>
+    bool Spent() { if (_me.Seat > 0) return false; if (_breath < 0.02f && !_spent) { _spent = true; OutOfBreath(); } else if (_breath >= (float)Wind.Again) _spent = false; return _spent; }
     void OutOfBreath() { _hud.Spent(); if (!_winded) { _winded = true; _sounds.Play(Noise.Winded, 0.9f); } }
 
     /// <summary>What has come of a blow, for eye and ear.</summary>
