@@ -94,6 +94,7 @@ public sealed partial class Host
             else if (moving && Realm.Souls[w.Id].Jail >= 0) does = Does.Bound;      // whoever is held goes nowhere but with their hands tied
             else if (moving) does = w.Look is not (Look.Troll or Look.TrollWarrior or Look.Carter) && (w.Fights || w.Speed / _o.SecondsPerHour > Hurries) ? Does.Run : Does.Walk;
             else does = w.Fights && _part >= w.Stop ? Does.Fray : w.WorksAt(_part) && Folk.WorkOf(figure, w.Job) is not Does.Stand and var work ? work : Folk.Of(w.PoseAt(_part));
+            var (creeps, bears) = ThiefLook(w.Id, moving); if (creeps && does == Does.Walk) does = Does.Creep;
             var shares = moving || stares || does is Does.Fall or Does.Fray ? Does.Stand : AtShared(w.Id, does); if (shares != Does.Stand) does = shares;
             // Whoever fell indoors lies on the floor there.
             if (does == Does.Fall && w.Nooks is { Count: 1 } on) { Lay(w.Id, Glimpse.Of(figure, seed, at, on[0].Up, facing, does, through, size: w.Size > 0 ? w.Size : 1, armour: MailOf(figure)), at, true); continue; }
@@ -103,7 +104,7 @@ public sealed partial class Host
             if (figure is Figure.Wagon or Figure.HorseWagon) { Lay(w.Id, Seen(w.Id, figure, seed, at, facing, does, through, 1, along: new Along(0, false, false, false, false, false, Along.Heaped(CargoOf(w.Id)))), at); continue; }
             // On a horse of their household's, as a player on theirs. Where they get down to eat or talk it stands by them.
             bool sits = w.Rides && (does is Does.Stand or Does.Walk or Does.Run or Does.Creep); var along = w.Rides && does < Does.Strike ? new Along(0, true, sits, false, false) : default;
-            Lay(w.Id, Seen(w.Id, figure, seed, at, facing, does, through, w.Size > 0 ? w.Size : 1, does is Does.Fall or Does.Sleep ? default : Slung.Of(figure, w.Job, seed, moving && !w.Rides, w.WorksBefore && w.Path != null), w.Fights || does >= Does.Strike ? Hold.None : _gathers.Contains(w.Id) ? Hold.TaxBag : shares != Does.Stand ? Morsel(w.Id, figure) : Rules(w.Id, does, Tools.For(w.Job, figure, does, seed, _now.Day, !moving && w.WorksAt(_part), true)),
+            Lay(w.Id, Seen(w.Id, figure, seed, at, facing, does, through, w.Size > 0 ? w.Size : 1, does is Does.Fall or Does.Sleep ? default : Slung.Of(figure, w.Job, seed, moving && !w.Rides, w.WorksBefore && w.Path != null) is var on_ && bears == Hold.Grain ? on_ with { Load = Shouldered.Sack } : on_, w.Fights || does >= Does.Strike ? Hold.None : bears == Hold.TaxBag || _gathers.Contains(w.Id) ? Hold.TaxBag : shares != Does.Stand ? Morsel(w.Id, figure) : Rules(w.Id, does, Tools.For(w.Job, figure, does, seed, _now.Day, !moving && w.WorksAt(_part), true)),
                 !moving && does == Does.Talk && _gathers.Contains(w.Id) ? Realm.PaysInCoin(at) ? Palm.Coins : Palm.Goods : !moving && does == Does.Talk ? RightIn(w.Id, at) : Palm.Nothing, along), at);
         }
         SeeWild(Put);

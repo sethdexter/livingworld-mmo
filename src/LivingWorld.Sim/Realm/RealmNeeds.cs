@@ -162,13 +162,6 @@ public sealed partial class Realm
         if (_chests.Count > 0 && Rifles(f, p, s, eats, need)) return;
         // What lies out on somebody's land is nearer to hand than a larder with a door to it.
         if (_holdings.Count > 0 && _holdings.Find(h => h.Place == s.Id && Larder(h.Books) > eats * 3) is { } heap && (from == null || !_rng.Chance(0.4))) { StealsFrom(heap, f, p, s, eats); return; }
-        if (from == null) return;
-        int w = 0; for (int k = 1; k <= (int)Ware.Cheese; k++) if (from.Stock[k] * Callings.Feeds[k] > from.Stock[w] * Callings.Feeds[w]) w = k;
-        float n = (float)Math.Min(from.Stock[w] * 0.3, eats * 3 / Callings.Feeds[w]); int guards = s.Market.Hands[(int)Job.Guard]; s.Stolen += 0.015 * n * s.Market.Price[w];
-        bool seen = _rng.Chance(1 - 0.75 * Math.Pow(0.6, guards)); if (!seen) { from.Stock[w] -= n; f.Stock[w] += n; Thefts++; return; }
-        // Caught, they pay if they can, and go home hungry.
-        p.Thief++; Thefts++; Caught++; long fine = Math.Min(f.Coins, (long)(n * s.Market.Price[w])); f.Coins -= fine; from.Coins += fine;
-        Tell("theft", $"{p.Name} of {s.Name} is caught at the {NameOf(from)} family's store.", 22);
     }
     public int Thefts, Caught;
 }
