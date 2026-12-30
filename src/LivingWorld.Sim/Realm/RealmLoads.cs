@@ -185,7 +185,7 @@ public sealed partial class Realm
     long LoadsRobbed(Coach c, Clan clan, double part)
     {
         long worth = 0; var m = Places[c.At].Market;
-        foreach (var l in _loads) if (l.Coach == c.Id && l.Kind != LoadKind.Letter) { bool took = false; for (int i = 0; i < Callings.Wares; i++) if (l.Bag[i] > 0) { float n = (float)(l.Bag[i] * part); if (n <= 0) continue; l.Bag[i] -= n; worth += (long)(n * m.Price[i]); took = true; } if (took) LoadsLost++; }
+        foreach (var l in _loads) if (l.Coach == c.Id && l.Kind != LoadKind.Letter) { bool took = false; for (int i = 0; i < Callings.Wares; i++) if (l.Bag[i] > 0) { float n = (float)(l.Bag[i] * part); if (n <= 0) continue; l.Bag[i] -= n; if (clan.Folk) { if (Callings.Food((Ware)i)) clan.Food += n * Callings.Feeds[i]; else clan.Loot[i] += n; } worth += (long)(n * m.Price[i]); took = true; } if (took) LoadsLost++; }
         return worth;
     }
 

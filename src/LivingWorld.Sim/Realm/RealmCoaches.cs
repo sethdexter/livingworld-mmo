@@ -115,7 +115,7 @@ public sealed partial class Realm
     public Wayfarer? Abroad(int soul) => _wayfarers.Count == 0 ? null : _wayfarers.Find(w => w.Who == soul && w.Away);
     /// <summary>Whether a household's horses are out with its coach.</summary>
     bool Harnessed(Family f) => _coaches.Count > 0 && CoachOf(f) is { } c && (c.At != c.Home || c.Left == Day || c.OnTheRoad);
-    bool OnTheRoad(int soul) => _coaches.Count + _wayfarers.Count > 0 && (_coaches.Exists(c => c.Driver == soul && (c.At != c.Home || c.OnTheRoad)) || Abroad(soul) != null);
+    bool OnTheRoad(int soul) => OnHire(soul) || _coaches.Count + _wayfarers.Count > 0 && (_coaches.Exists(c => c.Driver == soul && (c.At != c.Home || c.OnTheRoad)) || Abroad(soul) != null);
     public static int SeatsOf(int horses) => horses <= 0 ? 0 : horses == 1 ? 3 : 6;
     double PaceOf(Family f) => CoachPace * (0.45 + 0.55 * f.Fed) * (f.Horses > 1 ? 1 : 0.85) * (Season == 3 ? 0.8 : 1);
     /// <summary>Metres between two market villages by road, or nothing if there is no way.</summary>
@@ -306,9 +306,10 @@ public sealed partial class Realm
     /// <summary>Trolls who watch the road stop a coach as they stop a cart. A full one is harder to stop: the more there are in it, the less they get.</summary>
     void Robbed(Coach c, Family f)
     {
+        double carries = 0.1 * Math.Max(0, f.Coins); foreach (int i in c.Aboard) carries += 0.1 * Math.Max(0, Families[Souls[i].Family].Coins); foreach (var l in _loads) if (l.Coach == c.Id) carries += 0.45 * WorthOf(l.Bag, Places[c.At].Market); Passed(c.At, c.To, carries);
         foreach (var clan in Clans)
         {
-            if (clan.Lurk is not { } lair || lair.Members.Count == 0) continue; bool met = false; for (double at = c.Before; at <= c.Gone && !met; at += 120) met = Map.Distance(TownPlan.Along(c.Path!, at), lair.At) < 260; if (!met) continue;
+            if (clan.Lurk is not { } lair || lair.Members.Count == 0) continue; bool met = false; double hit = 0; for (double at = c.Before; at <= c.Gone && !met; at += 120) { met = Map.Distance(TownPlan.Along(c.Path!, at), lair.At) < 260; if (met) hit = at; } if (!met) continue; if (clan.Folk) { if (CoachStopped(clan, c, f, hit)) return; continue; }
             double part = 0.2 / (1 + 0.25 * c.Aboard.Count); long toll = 0; var them = c.Aboard.Append(c.Driver).Where(i => Souls[i].Alive).ToList();
             foreach (int i in them) { var home = i == c.Driver ? f : Families[Souls[i].Family]; long n = (long)(Math.Max(0, home.Coins) * part * 0.5); home.Coins -= n; toll += n; }
             long goods = LoadsRobbed(c, clan, part * 2.5); lair.Took += goods / 40.0;
@@ -370,12 +371,13 @@ public sealed partial class Realm
     }
     void OnFootRobbed(Wayfarer w, Family f)
     {
+        Passed(StandsIn(w), BoundFor(w), 0.5 * (0.1 * Math.Max(0, f.Coins) + 0.6 * WorthOf(w.Bag, Places[f.Place].Market)));
         foreach (var clan in Clans)
         {
-            if (clan.Lurk is not { } lair || lair.Members.Count == 0) continue; bool met = false; for (double at = w.Before; at <= w.Gone && !met; at += 120) met = Map.Distance(TownPlan.Along(w.Path!, at), lair.At) < 260; if (!met) continue;
+            if (clan.Lurk is not { } lair || lair.Members.Count == 0) continue; bool met = false; double hit = 0; for (double at = w.Before; at <= w.Gone && !met; at += 120) { met = Map.Distance(TownPlan.Along(w.Path!, at), lair.At) < 260; if (met) hit = at; } if (!met) continue;
             // Somebody alone goes round, or hides till they have passed, more often than a cart can.
             int beside = _wayfarers.Count(o => o != w && o.Path != null && o.Homeward == w.Homeward && o.To == w.To && Math.Abs(o.Gone - w.Gone) < 400);        // a company is let be more often
-            if (_rng.Chance(1 - 0.5 / (1 + beside))) continue; var p = Souls[w.Who]; long toll = (long)(Math.Max(0, f.Coins) * 0.12); f.Coins -= toll; clan.Coins += toll; lair.Took += toll / 40.0 + 4; p.Health = Math.Min(p.Health, 0.6);
+            if (_rng.Chance(1 - 0.5 / (1 + beside))) continue; if (clan.Folk) { if (WalkerStopped(clan, w, f, hit)) return; continue; } var p = Souls[w.Who]; long toll = (long)(Math.Max(0, f.Coins) * 0.12); f.Coins -= toll; clan.Coins += toll; lair.Took += toll / 40.0 + 4; p.Health = Math.Min(p.Health, 0.6);
             int from = StandsIn(w), to = BoundFor(w); var key = (Math.Min(from, to), Math.Max(from, to)); _peril[key] = Math.Min(0.95, _peril.GetValueOrDefault(key) + 0.2); Tell("robbery", $"{p.Name} of {Places[f.Place].Name} is robbed by trolls on the road."); return;
         }
     }

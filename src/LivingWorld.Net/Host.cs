@@ -40,6 +40,8 @@ public sealed class HostOptions
     public bool Rides;
     /// <summary>For trying things out and for pictures: whoever is new carries what a tent takes, is hurt enough for sleep to mend, and stands on free ground at a village's edge, the next of them beside the first.</summary>
     public bool Camps;
+    /// <summary>Puts whoever is new where robbers next stop somebody on the road, or by their camp, or by those who are held: for pictures.</summary>
+    public string Robbers = "";
     /// <summary>For pictures: the land goes on, a day at a time, to a night that somebody spends beside a road for want of an inn, and whoever is new stands by them.</summary>
     public bool Roughs;
     /// <summary>For pictures: whoever comes new stands in the inn that has most company at that hour.</summary>
@@ -117,6 +119,7 @@ public sealed partial class Host : IDisposable
             if (_o.Roughs) for (int d = 0; d < 60 && (d == 0 || RoughTonight() == null); d++) for (int h = 0; h < 24; h++) _frames.Next();
             if (_o.Mint) Realm.OutfitMint();
             _now = _frames.Next();
+            if (_o.Robbers != "") for (int h = 0; h < 24 * 20 && !Shows(); h++) _now = _frames.Next();
         }
         if (_o.Wolves) Realm.Wolves = true; if (_o.Travel) Realm.Coaches = true; Realm.DeathIsFinal = _o.DeathIsFinal; _self = Self(); _salt = SHA256.HashData(_self.ExportECPrivateKey()); _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000, BroadcastReceiveEnabled = true, UnconnectedMessagesEnabled = true };
         _ears.ConnectionRequestEvent += r =>

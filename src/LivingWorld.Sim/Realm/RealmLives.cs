@@ -5,6 +5,7 @@ public sealed partial class Realm
 {
     void Evening(Family f)
     {
+        if (f.Members.TrueForAll(i => Away(Souls[i]))) { for (int w = 0; w <= (int)Ware.Ale; w++) f.Stock[w] *= (float)Callings.Lasts[w]; return; }      // an empty house eats nothing
         double eats = Eats(f), need = eats, s;
         // What will not keep is eaten first.
         foreach (int w in EatOrder)
@@ -25,7 +26,7 @@ public sealed partial class Realm
         var floor = WithoutABed(f);
         foreach (int id in f.Members.ToArray())
         {
-            var p = Souls[id];
+            var p = Souls[id]; if (Away(p)) continue;
             // A night in a bed mends. Whoever has none is never quite rested: fed, they come to nine tenths of their strength and no further.
             // Whoever is away with the cart is rested by the bed they found that night, at the far market or at an inn on the way, and not by
             // the one at home. Where the dark found them on the road with no inn near they slept rough beside it, which rests like the floor.
@@ -56,12 +57,12 @@ public sealed partial class Realm
         const int Month = 30; int n = Souls.Count;
         for (int id = Day % Month; id < n; id += Month)
         {
-            var p = Souls[id]; if (!p.Alive || p.Clan >= 0) continue;
+            var p = Souls[id]; if (!p.Alive || p.Clan >= 0 || Away(p)) continue;
             int age = p.Years(Day); var f = Families[p.Family]; double per = Month / (double)World.DaysPerYear;
             double yearly = age < 1 ? 0.07 : age < 5 ? 0.02 : 0.004 + 0.00004 * Math.Exp(0.105 * age);
             // The years take one who is played as they take anybody; an accident nobody saw coming does not.
             if (_rng.Chance(yearly * per * (1.6 - 0.6 * p.Health))) { if (age >= OldFrom && _settlers.Find(s => s.Soul == p.Id) is { } played) { Edge(played, "old age"); continue; } Die(p, age < 2 ? "in the cradle" : age > 60 ? "of old age" : "after an accident"); continue; }
-            if (p.Woman && p.Spouse >= 0 && age is >= World.OfAge and <= 42 && Souls[p.Spouse].Years(Day) >= World.OfAge && f.Hunger < 0.15 && f.Members.Count < 9 && !f.Members.Exists(i => Souls[i].Mother == id && Day - Souls[i].BornDay < 1.7 * World.DaysPerYear) && _rng.Chance(0.42 * per * (age > 35 ? 0.5 : 1)))
+            if (p.Woman && p.Spouse >= 0 && !Away(Souls[p.Spouse]) && age is >= World.OfAge and <= 42 && Souls[p.Spouse].Years(Day) >= World.OfAge && f.Hunger < 0.15 && f.Members.Count < 9 && !f.Members.Exists(i => Souls[i].Mother == id && Day - Souls[i].BornDay < 1.7 * World.DaysPerYear) && _rng.Chance(0.42 * per * (age > 35 ? 0.5 : 1)))
             {
                 var child = Born(p.Name.Split(' ')[^1], 0, f, _rng.Chance(0.5)); child.BornDay = Day; child.Mother = id; child.Father = p.Spouse;
                 child.Nature = Nature.Child(p.Nature, Souls[p.Spouse].Nature, child.Seed); Births++;
@@ -75,7 +76,7 @@ public sealed partial class Realm
     void Die(Soul p, string how)
     {
         if (p.Played || _settlers.Exists(s => s.Soul == p.Id)) return;      // nobody who is played dies for good yet
-        p.Alive = false; Deaths++; var f = Families[p.Family]; f.Members.Remove(p.Id);
+        GangLoses(p); p.Alive = false; Deaths++; var f = Families[p.Family]; f.Members.Remove(p.Id);
         if (p.Spouse >= 0) Souls[p.Spouse].Spouse = -1;
         if (p.Years(Day) >= 14) Tell("death", $"{p.Name} of {Places[f.Place].Name} dies {how}, aged {p.Years(Day)}.");
         if (f.Trip?.Who == p.Id) { for (int w = 0; w < Callings.Wares; w++) f.Stock[w] += f.Trip.Cargo[w]; f.Trip = null; }
@@ -86,7 +87,7 @@ public sealed partial class Realm
     /// <summary>A family with no grown member left joins kin or neighbours; one with nobody left leaves its house empty.</summary>
     void Orphans(Family f)
     {
-        if (f.Members.Count > 0 && Adults(f) == 0)
+        if (f.Members.Count > 0 && !f.Members.Exists(i => Souls[i].Grown(Day)))
         {
             var kin = Souls[f.Members[0]]; Family? to = null;
             foreach (int q in new[] { kin.Mother, kin.Father }) if (q >= 0 && Souls[q].Alive) to = Families[Souls[q].Family];
@@ -113,7 +114,7 @@ public sealed partial class Realm
     {
         if (!_rng.Chance(0.25 + 0.5 * p.Nature.Sociable)) return;
         var s = Places[f.Place]; Soul? match = null; double best = 0.15;
-        bool Fits(Soul q) => q.Alive && q.Family >= 0 && q.Family != f.Id && q.Woman != p.Woman && q.Spouse < 0 && q.Years(Day) is >= World.OfAge and <= 50 && Math.Abs(q.BornDay - p.BornDay) <= 9 * World.DaysPerYear && !(p.Mother >= 0 && (p.Mother == q.Mother || p.Mother == q.Id) || q.Mother == p.Id);
+        bool Fits(Soul q) => q.Alive && !Away(q) && q.Family >= 0 && q.Family != f.Id && q.Woman != p.Woman && q.Spouse < 0 && q.Years(Day) is >= World.OfAge and <= 50 && Math.Abs(q.BornDay - p.BornDay) <= 9 * World.DaysPerYear && !(p.Mother >= 0 && (p.Mother == q.Mother || p.Mother == q.Id) || q.Mother == p.Id);
         double Likes(Soul q) => Own(p.Seed, q.Seed, 51) * 0.7 + 0.3 * (1 - Math.Abs(p.Nature.Diligent - q.Nature.Diligent)) + 0.5 * FeelingAbout(p, q.Id);
         // Whoever they already care for comes to mind before anybody they might chance to meet, and nobody courts where they bear a grudge.
         if (p.Ties.Count > 0) foreach (var t in p.Tied) if (Souls[t.Who] is var q && Fits(q) && FeelingAbout(p, q.Id) > Friend && FeelingAbout(q, p.Id) >= 0 && Likes(q) is var likes && likes > best) { best = likes; match = q; }
@@ -123,7 +124,7 @@ public sealed partial class Realm
             var where = _rng.Chance(0.85) ? s : Places[_rng.Next(Places.Count)]; if (where.Families.Count == 0 || where.Market != s.Market && !_rng.Chance(0.3)) continue;
             var o = Families[where.Families[_rng.Next(where.Families.Count)]]; if (o == f || o.Members.Count == 0) continue;
             var q = Souls[o.Members[_rng.Next(o.Members.Count)]];
-            if (q.Woman == p.Woman || q.Spouse >= 0 || q.Years(Day) is < World.OfAge or > 50 || Math.Abs(q.BornDay - p.BornDay) > 9 * World.DaysPerYear) continue;
+            if (Away(q) || q.Woman == p.Woman || q.Spouse >= 0 || q.Years(Day) is < World.OfAge or > 50 || Math.Abs(q.BornDay - p.BornDay) > 9 * World.DaysPerYear) continue;
             if (p.Mother >= 0 && (p.Mother == q.Mother || p.Mother == q.Id) || q.Mother == p.Id) continue;
             double likes = Likes(q); if (likes > best) { best = likes; match = q; }
         }
@@ -131,7 +132,7 @@ public sealed partial class Realm
         Wed(p, match);
     }
     /// <summary>Whether these two could marry at all: both free, of age, near enough in years, and no near kin.</summary>
-    bool CouldWed(Soul p, Soul q) => p != q && p.Alive && q.Alive && p.Family >= 0 && q.Family >= 0 && q.Woman != p.Woman && p.Spouse < 0 && q.Spouse < 0 && p.Years(Day) is >= World.OfAge and <= 50 && q.Years(Day) is >= World.OfAge and <= 50 && Math.Abs(q.BornDay - p.BornDay) <= 9 * World.DaysPerYear && !(p.Mother >= 0 && (p.Mother == q.Mother || p.Mother == q.Id) || q.Mother == p.Id);
+    bool CouldWed(Soul p, Soul q) => p != q && !Away(p) && !Away(q) && p.Alive && q.Alive && p.Family >= 0 && q.Family >= 0 && q.Woman != p.Woman && p.Spouse < 0 && q.Spouse < 0 && p.Years(Day) is >= World.OfAge and <= 50 && q.Years(Day) is >= World.OfAge and <= 50 && Math.Abs(q.BornDay - p.BornDay) <= 9 * World.DaysPerYear && !(p.Mother >= 0 && (p.Mother == q.Mother || p.Mother == q.Id) || q.Mother == p.Id);
     /// <summary>Why one who is played cannot ask this person to marry them today, or null. They are asked as anybody is: it takes a friendship that has grown, on both sides.</summary>
     public string? WhyNotWed(Settler who, int soul)
     {
@@ -308,7 +309,7 @@ public sealed partial class Realm
             else if (want && _rng.Chance(0.35))
             {
                 Tell("leaving", $"The {NameOf(f)} family give up and leave {s.Name}."); Left += f.Members.Count; CoinsBrought -= f.Coins; f.Coins = 0; LosesHorses(f, true); LeavesGear(f);
-                foreach (int i in f.Members) Souls[i].Alive = false; f.Members.Clear(); s.Families.Remove(f.Id); Leave(f, s);
+                foreach (int i in f.Members) { GangLoses(Souls[i]); Souls[i].Alive = false; } f.Members.Clear(); s.Families.Remove(f.Id); Leave(f, s);
             }
         }
     }

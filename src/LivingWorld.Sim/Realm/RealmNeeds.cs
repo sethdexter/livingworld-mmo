@@ -37,7 +37,7 @@ public sealed partial class Realm
     {
         if (s.Dread < 0.01) return 0;
         // What they have heard about those who live nearest. Of others they know nothing.
-        double theirs = 0; foreach (var c in Clans) if (c.Living && Map.Distance(c.Camp, s.Centre) < Strikes) theirs = Math.Max(theirs, c.Members.Count(i => Souls[i].Calling == Job.Warrior) * TrollStrength);
+        double theirs = 0; foreach (var c in Clans) if (c.Living && !c.Folk && Map.Distance(c.Camp, s.Centre) < Strikes) theirs = Math.Max(theirs, c.Members.Count(i => Souls[i].Calling == Job.Warrior) * TrollStrength);
         theirs = Math.Max(theirs, 5 * TrollStrength); holds *= 1 + 0.9 * walled;
         double stores = 0, purses = 0; foreach (int i in s.Families) { stores += Families[i].Stock[0] * 0.4; purses += Math.Max(0, Families[i].Coins) / 6.0; }
         double band = theirs / TrollStrength, loses = theirs * theirs / (theirs * theirs + holds * holds), taken = Math.Min(stores, band * 50) * s.Market.Price[0] + Math.Min(s.Flock * 0.5, band * 1.5) * s.Market.Price[(int)Ware.Beast] + purses;
@@ -119,6 +119,8 @@ public sealed partial class Realm
             double round = 2 * Math.PI * (s.Streets.Reach + 12), wall = 0.4 * round * (1.4 * m.Price[(int)Ware.Plank] + 0.2 * m.Price[(int)Ware.Building]);
             if (s.Wall == null || s.Wall.Whole) Think((now - Fears(s, holds, 1)) * Ahead, wall, () => Enclose(s));
         }
+        // A jail is worth to a place what it goes on losing to people it cannot hold.
+        Raise("jail", (s.Robbed + 0.5 * s.Stolen) * 0.4 * Ahead);
         if (m.Seat == s.Id)
         {
             // A roof over the stalls saves what a wet day costs, one in six.
@@ -166,7 +168,7 @@ public sealed partial class Realm
         float n = (float)Math.Min(from.Stock[w] * 0.3, eats * 3 / Callings.Feeds[w]); int guards = s.Market.Hands[(int)Job.Guard]; s.Stolen += 0.015 * n * s.Market.Price[w];
         bool seen = _rng.Chance(1 - 0.75 * Math.Pow(0.6, guards)); if (!seen) { from.Stock[w] -= n; f.Stock[w] += n; Thefts++; return; }
         // Caught, they pay if they can, and go home hungry.
-        Thefts++; Caught++; long fine = Math.Min(f.Coins, (long)(n * s.Market.Price[w])); f.Coins -= fine; from.Coins += fine;
+        p.Thief++; Thefts++; Caught++; long fine = Math.Min(f.Coins, (long)(n * s.Market.Price[w])); f.Coins -= fine; from.Coins += fine;
         Tell("theft", $"{p.Name} of {s.Name} is caught at the {NameOf(from)} family's store.", 22);
     }
     public int Thefts, Caught;
