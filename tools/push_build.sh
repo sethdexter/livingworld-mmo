@@ -3,6 +3,7 @@
 # That branch only ever holds the newest build: one commit with no history, replaced each time.
 # It goes up in parts because GitHub refuses files over 100 MB.
 # usage: tools/push_build.sh [folder with the parts and sums.txt]     (after tools/pack_windows.sh)
+# Add this build's entry to PATCHNOTES.md too.
 set -e
 root=$(cd "$(dirname "$0")/.." && pwd)
 from=${1:-$root/out/pack}

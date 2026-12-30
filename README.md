@@ -15,7 +15,7 @@ Then see [Run it from the code](#run-it-from-the-code). Pull before you start an
 | `design` | the design decisions |
 | `project` | patches, notes, test runs and screenshots from the work so far, kept as a record |
 
-To play the newest built game on Windows, double-click `Play the game.cmd`: it pulls the code and the newest game from git if there is one, then starts it. `Update the game.cmd` does the same without starting it. The game is on its own branch, `game-build`, put there with `tools/pack_windows.sh` and then `tools/push_build.sh`.
+To play the newest built game on Windows, double-click `Play the game.cmd`: it pulls the code and the newest game from git if there is one, then starts it. `Update the game.cmd` does the same without starting it. The game is on its own branch, `game-build`, put there with `tools/pack_windows.sh` and then `tools/push_build.sh`. Every build also adds its entry to the top of `PATCHNOTES.md`, in plain words for players.
 
 Not in git, because they can be fetched again: the Godot editor and the .NET SDK.
 
