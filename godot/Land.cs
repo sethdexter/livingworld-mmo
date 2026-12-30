@@ -34,7 +34,7 @@ public partial class Land : Node3D
     static readonly string[] BeastNames = { "sheep", "cow", "goat", "pig", "ox", "horse" };
     Moves? _beastMoves;
     /// <summary>Each beast drawn: where it stands, which way it faces, what it is doing and when in that it began.</summary>
-    readonly List<(int Kind, Vector3 At, float Turn, float Size, Clip Clip, float Start, Vector3 Shade)>[] _herd = BeastNames.Select(_ => new List<(int, Vector3, float, float, Clip, float, Vector3)>()).ToArray();
+    readonly List<(int Kind, Vector3 At, float Turn, float Size, Clip Clip, float Start, Vector3 Shade, Vector3[]? Round)>[] _herd = BeastNames.Select(_ => new List<(int, Vector3, float, float, Clip, float, Vector3, Vector3[]?)>()).ToArray();
     float[][] _herdBuffer = BeastNames.Select(_ => Array.Empty<float>()).ToArray();
     double _beastClock;
     Herd[] _herdsShown = Array.Empty<Herd>(); int _herdsHour = -1;
@@ -454,7 +454,22 @@ public partial class Land : Node3D
                 // A family's own are each that animal: its coat, and small if it is this year's. At grass they are anybody's.
                 float shade = 0.82f + 0.18f * Pal.Unit(h >> 13); var tint = Vector3.One; bool small = k >= herd.Beasts - herd.Young;
                 if (herd.Coats is { } coats && k < coats.Length) { var (cr, cg, cb, young) = Realm.CoatDrawn(herd.Kind, coats[k]); tint = new Vector3(cr, cg, cb); small = young; }
-                _herd[kind].Add((kind, Main.V(at), Pal.Unit(now) * Mathf.Tau, (0.88f + 0.26f * Pal.Unit(h >> 20)) * (small ? 0.6f : 1), clip, Pal.Unit(h >> 5) * 4, tint * shade));
+                // One that is up and about goes round a few spots near its own: a walk, then head down or a look about, then on.
+                Vector3[]? walks = null;
+                if (!herd.Ploughs && clip != Figures.Rest && !night && !_huddled)
+                {
+                    var spots = new List<Vector3> { Main.V(at) };
+                    for (int w = 0; w < 6 && spots.Count < 3; w++)
+                    {
+                        uint g = Pal.Hash(now + (uint)w * 131u); float far = 2 + 3 * Pal.Unit(g), round = Pal.Unit(g >> 11) * Mathf.Tau;
+                        var to = new Point(at.X + Mathf.Cos(round) * far, at.Y + Mathf.Sin(round) * far);
+                        if (Blocked == null || !Blocked(to) && !Blocked(new Point((at.X + to.X) / 2, (at.Y + to.Y) / 2))) spots.Add(Main.V(to));
+                    }
+                    // Both other legs must be open too.
+                    if (spots.Count == 3 && Blocked != null && Blocked(new Point((spots[1].X + spots[2].X) / 2, -(spots[1].Z + spots[2].Z) / 2))) spots.RemoveAt(2);
+                    if (spots.Count > 1) walks = spots.ToArray();
+                }
+                _herd[kind].Add((kind, Main.V(at), Pal.Unit(now) * Mathf.Tau, (0.88f + 0.26f * Pal.Unit(h >> 20)) * (small ? 0.6f : 1), clip, Pal.Unit(h >> 5) * 4, tint * shade, walks));
             }
         }
         for (int i = 0; i < _beasts.Length; i++)
@@ -462,15 +477,15 @@ public partial class Land : Node3D
             _beasts[i].InstanceCount = _herd[i].Count;
             _herdBuffer[i] = new float[_herd[i].Count * 20];
         }
-        Graze(0);
+        Graze(_beastClock);
     }
 
     /// <summary>Lets the ground be made out about somebody on foot at night.</summary>
     public void Eyes(Vector3 at, float dark) { var to = new Vector4(at.X, 0, at.Z, dark); _ground.SetShaderParameter("eyes", to); _water.SetShaderParameter("eyes", to); }
-    /// <summary>Moves the beasts on by a moment: each goes on with what it is doing, out of step with the others.</summary>
-    public void Graze(double seconds)
+    /// <summary>Puts the beasts where they are at this time of the land, the same for everybody who looks, out of step with one another.</summary>
+    public void Graze(double now)
     {
-        _beastClock += seconds;
+        _beastClock = now;
         if (_beastMoves == null) return;
         for (int i = 0; i < _beasts.Length; i++)
         {
@@ -480,15 +495,23 @@ public partial class Land : Node3D
             for (int n = 0; n < list.Count; n++)
             {
                 var one = list[n];
-                var m = new Basis(Vector3.Up, one.Turn).Scaled(Vector3.One * one.Size);
-                float length = _beastMoves.Length(one.Clip);
-                float phase = (float)((_beastClock / length + one.Start) % 1.0);
+                var at = one.At; float turn = one.Turn; var clip = one.Clip; float phase = -1;
+                if (one.Round is { } round)
+                {
+                    // Every sixteen seconds it is on to the next spot, at a metre a second, and stays there the rest of the time.
+                    double t = _beastClock / 16 + one.Start; int leg = (int)((long)t % round.Length); float gone = (float)(t % 1) * 16;
+                    Vector3 from = round[leg], way = round[(leg + 1) % round.Length] - from; float far = way.Length();
+                    turn = Mathf.Atan2(-way.Z, way.X); at = from + way * Mathf.Min(1, gone / far);
+                    if (gone < far) { clip = Clip.Walk; phase = gone / 0.95f % 1; }
+                }
+                var m = new Basis(Vector3.Up, turn).Scaled(Vector3.One * one.Size);
+                if (phase < 0) phase = (float)((_beastClock / _beastMoves.Length(clip) + one.Start) % 1.0);
                 int k = n * 20;
-                b[k] = m.X.X; b[k + 1] = m.Y.X; b[k + 2] = m.Z.X; b[k + 3] = one.At.X;
-                b[k + 4] = m.X.Y; b[k + 5] = m.Y.Y; b[k + 6] = m.Z.Y; b[k + 7] = one.At.Y;
-                b[k + 8] = m.X.Z; b[k + 9] = m.Y.Z; b[k + 10] = m.Z.Z; b[k + 11] = one.At.Z;
+                b[k] = m.X.X; b[k + 1] = m.Y.X; b[k + 2] = m.Z.X; b[k + 3] = at.X;
+                b[k + 4] = m.X.Y; b[k + 5] = m.Y.Y; b[k + 6] = m.Z.Y; b[k + 7] = at.Y;
+                b[k + 8] = m.X.Z; b[k + 9] = m.Y.Z; b[k + 10] = m.Z.Z; b[k + 11] = at.Z;
                 b[k + 12] = one.Shade.X; b[k + 13] = one.Shade.Y; b[k + 14] = one.Shade.Z; b[k + 15] = 1;
-                b[k + 16] = (int)one.Clip; b[k + 17] = phase; b[k + 18] = 0; b[k + 19] = 0;
+                b[k + 16] = (int)clip; b[k + 17] = phase; b[k + 18] = 0; b[k + 19] = 0;
             }
             _beasts[i].Buffer = b;
         }
