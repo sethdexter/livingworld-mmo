@@ -13,10 +13,16 @@ public partial class Rig : Node3D
 
     /// <summary>Where the camera is heading. It glides there.</summary>
     public Vector3 Goal;
-    public float GoalDist = 420, Yaw = 0.5f;
+    public float GoalDist = 420; float _yaw = 0.5f; float? _yawGoal;
+    /// <summary>Which way it looks. Turned by hand while it glides round, it carries on from there.</summary>
+    public float Yaw { get => _yaw; set { _yawGoal += value - _yaw; _yaw = value; } }
+    /// <summary>Glide round to look that way.</summary>
+    public void TurnTo(float yaw) => _yawGoal = yaw;
     public bool Tactical;
     /// <summary>True while the camera follows the player on foot: the keys then walk the player and not the camera.</summary>
     public bool OnFoot;
+    /// <summary>True to keep what it follows in the middle even when tilted low, and not look up over it.</summary>
+    public bool Level;
     public float Dist { get; private set; } = 420;
     /// <summary>1 in daylight, 0 at night.</summary>
     public float Day { get; private set; } = 1;
@@ -77,7 +83,7 @@ public partial class Rig : Node3D
     /// <summary>Cut straight to a view.</summary>
     public void Jump(Vector3 to, float dist, float yaw, bool tactical)
     {
-        Goal = _target = to; GoalDist = Dist = dist; Yaw = yaw; Tactical = tactical; _pitch = tactical ? 78 : Pitch; Shoulder = false; _near = 0;
+        Goal = _target = to; GoalDist = Dist = dist; _yawGoal = null; Yaw = yaw; Tactical = tactical; _pitch = tactical ? 78 : Pitch; Shoulder = false; _near = 0;
         Place();
     }
 
@@ -129,6 +135,7 @@ public partial class Rig : Node3D
 
         float ease = 1 - Mathf.Exp(-8 * dt);
         _target = _target.Lerp(Goal, ease);
+        if (_yawGoal is { } to) { _yaw = Mathf.LerpAngle(_yaw, to, ease); if (Mathf.Abs(Mathf.AngleDifference(_yaw, to)) < 0.002f) _yawGoal = null; }
         if (!OnFoot) Shoulder = false;
         Dist = Mathf.Lerp(Dist, Shoulder ? ShoulderBack : GoalDist, ease);
         _pitch = Mathf.Lerp(_pitch, Shoulder ? ShoulderPitch : Tactical ? 78 : Pitch, ease);
@@ -144,7 +151,7 @@ public partial class Rig : Node3D
         // It stands over the hill it looks at. The goal itself stays on the flat, as everything does.
         Lift = Rise.At(_target); var over = _target + new Vector3(0, Lift, 0);
         // Where a hillside would come between, it looks over that from higher up.
-        float least = 0; for (int i = 1; i <= 12; i++) { float off = Dist * i / 12f; least = Mathf.Max(least, Mathf.Atan2(Rise.At(_target.X + Mathf.Sin(Yaw) * off, _target.Z + Mathf.Cos(Yaw) * off) + 1.5f - over.Y, off)); }
+        float least = 0; for (int i = 1; i <= 12; i++) { float off = Dist * i / 12f; least = Mathf.Max(least, Mathf.Atan2(Rise.At(_target.X + Mathf.Sin(Yaw) * off, _target.Z + Mathf.Cos(Yaw) * off) + Mathf.Min(1.5f, 0.3f + off * 0.1f) - over.Y, off)); }
         float pitch = Mathf.Clamp(Mathf.Max(Mathf.DegToRad(_pitch), least + 0.06f), 0, 1.45f);
         // Behind the shoulder the mouse alone says how high it looks, up into the sky too: so near, no hillside comes between.
         pitch = Mathf.Lerp(pitch, Mathf.DegToRad(_pitch), _near); var back = new Vector3(Mathf.Sin(Yaw) * Mathf.Cos(pitch), Mathf.Sin(pitch), Mathf.Cos(Yaw) * Mathf.Cos(pitch)); 
@@ -157,7 +164,7 @@ public partial class Rig : Node3D
         }
         Cam.Position = eye + new Vector3(0, Lift, 0) + back * dist; if (_near > 0.5f) Cam.Position = new Vector3(Cam.Position.X, Mathf.Max(Cam.Position.Y, Rise.At(Cam.Position) + 0.3f), Cam.Position.Z);
         // Tilted low, it also looks up from what it follows, so that far mountains come into sight over it.
-        float up = Mathf.Max(0, 0.5f - pitch) * 0.55f * (1 - _near), look = pitch - up; Cam.Basis = Basis.LookingAt(-new Vector3(Mathf.Sin(Yaw) * Mathf.Cos(look), Mathf.Sin(look), Mathf.Cos(Yaw) * Mathf.Cos(look)), Vector3.Up);
+        float up = Level ? 0 : Mathf.Max(0, 0.5f - pitch) * 0.55f * (1 - _near), look = pitch - up; Cam.Basis = Basis.LookingAt(-new Vector3(Mathf.Sin(Yaw) * Mathf.Cos(look), Mathf.Sin(look), Mathf.Cos(Yaw) * Mathf.Cos(look)), Vector3.Up);
         Cam.Fov = Mathf.Lerp(28, 50, _near);
         Cam.Near = Mathf.Lerp(Mathf.Max(0.5f, Dist * 0.08f), 0.1f, _near);
         Cam.Far = Dist * 7 + 4000;
