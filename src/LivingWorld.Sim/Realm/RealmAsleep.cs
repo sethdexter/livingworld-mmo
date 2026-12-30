@@ -102,7 +102,7 @@ public sealed partial class Realm
     /// <summary>They wake: whoever plays them is back. Says what befell them meanwhile.</summary>
     public string Wake(Settler who)
     {
-        string told = who._whileAsleep.Count == 0 ? "" : "While you slept: " + string.Join(" ", who._whileAsleep); who._whileAsleep.Clear(); who.LiesAt = null; who.LiesAtHome = false; who.LiesInATent = false; return told;
+        string told = who._whileAsleep.Count == 0 ? "" : "While you slept: " + string.Join(" ", who._whileAsleep); if (who.RestsFrom <= 0 && KeptFor(who) is { Length: > 0 } kept) told = $"{told} {kept}".Trim(); who._whileAsleep.Clear(); who.LiesAt = null; who.LiesAtHome = false; who.LiesInATent = false; return told;
     }
 
     /// <summary>
