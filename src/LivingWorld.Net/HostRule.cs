@@ -18,7 +18,7 @@ public sealed partial class Host
     bool Helps(Settlement s) => s.Leader >= 0 && s.Takings.Count > 0 && s.Takings[^1] is var t && t.Day == _now.Day && t.Who == s.Leader;
     bool AtIt(Settlement s) => Helps(s) && _frames.Where(s.Leader, _part, _now) is { } w && Map.Distance(w.At, s.AtChest) < 0.5;
     /// <summary>For pictures: the tax is being gathered, and whoever leads is out of doors near where it begins.</summary>
-    bool LedInSight(Settlement s) => Gathering(s) && s.TaxCalls.Count > 5 && s.Collector != s.Leader && _frames.Where(s.Leader, 0, _now) is { Indoors: false } at && Map.Distance(at.At, s.TaxCalls[0].At) < 60;
+    bool LedInSight(Settlement s) => _o.Guarded ? Gathering(s) && s.Escort >= 0 && s.TaxCalls.Count > 2 : Gathering(s) && s.TaxCalls.Count > 5 && s.Collector != s.Leader && _frames.Where(s.Leader, 0, _now) is { Indoors: false } at && Map.Distance(at.At, s.TaxCalls[0].At) < 60;
 
     /// <summary>At each door the tax is asked for aloud, and whoever is at home answers. Once a second.</summary>
     void AsksForTax()
@@ -38,7 +38,7 @@ public sealed partial class Host
             if (call.Family < 0 || realm.Families[call.Family] is not { Gone: false } f) continue;
             if (_frames.AtHome(f, _part, _now) is not (>= 0 and var who) || _frames.Where(who, _part, _now) is not { } by) { Says(s.Collector, at, call.Said switch { TaxSaid.Refuses => "Nobody comes to the door. They will not pay, then.", _ => "Nobody in. They have left it out for me." }, 1); continue; }
             string leads = s.Leader >= 0 ? realm.Souls[s.Leader].Name : "anybody";
-            Says(who, by.At, call.Said switch { TaxSaid.Pays => "Here it is, all of it.", TaxSaid.Poor => call.Paid > 0 ? $"Take {call.Paid:N0}. We must eat on the rest." : "We have nothing to spare. Look for yourself.", TaxSaid.Hides => $"{call.Paid:N0} is all there is in the house.", _ => $"Not a coin. We do not answer to {leads}." }, 1);
+            Says(who, by.At, call.Said switch { _ when call.Forced => $"With a guard at the door? Take your {call.Paid:N0}, then.", TaxSaid.Pays => "Here it is, all of it.", TaxSaid.Poor => call.Paid > 0 ? $"Take {call.Paid:N0}. We must eat on the rest." : "We have nothing to spare. Look for yourself.", TaxSaid.Hides => $"{call.Paid:N0} is all there is in the house.", _ => $"Not a coin. We do not answer to {leads}." }, 1);
         }
     }
 }
