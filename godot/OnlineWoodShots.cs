@@ -37,6 +37,7 @@ public partial class OnlineMain
         var home = _frame.Places.OrderBy(p => Map.Distance(p.Centre, here)).First().Centre; Vector3? town = Main.V(home), wood = Nearest(c => land.Trees[c] > 110 && land.Cold[c] < 150, true), stones = Nearest(c => land.BiomeOf(c) == Biome.Fells && land.Trees[c] < 8 && Bare(c), false);
         var clear = When(108, 120, (s, d) => s.Cloud < 0.3 && s.Rain == 0); clear ??= When(100, 120, (s, d) => s.Rain == 0); var falls = When(95, 120, (s, d) => s.Rain > 0.6); var summer = When(35, 60, (s, d) => s.Cloud < 0.1 && s.Drought == 0);
         await Shows(town, "1-village", 45, 32, clear, 0.5f); await Shows(town, "2-village-close", 20, 26, clear, 2.2f); await Shows(town, "3-snow-falling", 26, 26, falls, 0.5f); await Shows(wood, "4-wood", 26, 24, clear); await Shows(wood, "5-from-above", 90, 38, clear);
-        await Shows(town, "6-first-days", 45, 32, When(91.4, 94, (s, d) => d < 0.35), 0.5f); await Shows(stones, "7-stones", 12, 28, summer); await Shows(stones, "8-stones-in-snow", 12, 28, clear); await Shows(town, "9-summer", 45, 32, summer, 0.5f);
+        await Shows(town, "6-first-days", 45, 32, When(91.4, 94, (s, d) => d < 0.35), 0.5f); if (wood is { } among && _land.TreeNear(among, 25) is { } felled) { _land.Topple(felled, felled.At + new Vector3(-1, 0, -1)); await wait(6); await Shows(felled.At, "6d-stump", 7, 38, summer, 0.8f + Mathf.Pi); await Shows(felled.At, "6e-stump-in-snow", 7, 38, clear, 0.8f + Mathf.Pi); }
+        await Shows(stones, "7-stones", 12, 28, summer); await Shows(stones, "8-stones-in-snow", 12, 28, clear); await Shows(town, "9-summer", 45, 32, summer, 0.5f);
     }
 }
