@@ -119,7 +119,7 @@ public class Homes
         int low = 0;
         for (int n = 0; n < 80; n++)
         {
-            var d = Architect.For(new Needs(n * 31, 2, Job.None, 9_000 + n * 150), Ample) with { Trade = Job.Smith }; if (d.Storeys != 1 || d.Wide != 2 || d.Behind != Behind.Nothing) continue;
+            var d = Architect.For(new Needs(n * 31, 2, Job.None, 9_000 + n * 150), new Pitch(default, -2 + n % 3, 2, 4)) with { Trade = Job.Smith }; if (d.Storeys != 1 || d.Wide != 2 || d.Behind != Behind.Nothing) continue;
             // One floor more, or one bay more, sleeps nobody more while the bench takes the room: only both together do.
             low++; var larger = Architect.Larger(d, new Needs(n * 31, 5, Job.Smith, 60_000), Ample);
             Assert.True(larger != null, $"{d} cannot grow"); Assert.True(larger!.Value.Beds > d.Beds); Assert.Equal(2, larger.Value.Storeys); Assert.True(larger.Value.Wide == 3 || larger.Value.Behind != Behind.Nothing);
