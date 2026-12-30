@@ -533,7 +533,7 @@ public sealed partial class Host
     /// </summary>
     void Gaoled(Guest g, Settlement place)
     {
-        var b = g.Brawl; var (at, inside, faces) = _frames.CellFor(place, 8 + g.Id % 2, _now.Hour is < 9 or >= 17) ?? (Clear(place.Centre), false, g.Facing);
+        var b = g.Brawl; var (at, inside, faces) = _frames.CellFor(place, 8 + g.Id % 2, _now.Hour is < 9 or >= 17 || Realm.HeldNow.Any(i => Realm.Souls[i].Jail == place.Id) || _guests.Values.Any(o => o != g && o.Brawl.HeldUntil > _time && !o.Brawl.Roped)) ?? (Clear(place.Centre), false, g.Facing);
         Move(g, at); g.Facing = (float)faces; b.Cell = inside ? place : null; b.Roped = inside; Tell(g, Blow.Held); if (inside) Tell(g, Blow.Roped);
     }
     void Seize(Guest g, int guard)

@@ -2341,7 +2341,7 @@ def furnish(nx, nz, storeys, door, use=None, **_):
         put('dung_heap', nx + 1.9, 0.6, 0, 0); put('bucket_water', nx - 0.5, nz - 0.5, 0, 0); return F
     if use == 'jail':   # two cells at the back left and middle, the warder on the right
         for x in (-2, 0): put('straw_pallet', x - 0.45, -nz + 1.05, 0, 0); put('shackles_wall', x + 0.4, -nz + 0.12, 0, 0); put('bucket_water', x + 0.6, -0.5, 0, 0)
-        put('table', nx - 1.2, -0.9, 0, 0); put('stool', nx - 1.2, -0.1, 0, 0); put('jail_keys', nx - 1.2, -0.9, 0, 0); F[-1]['y'] = 0.85; put('stocks', -nx + 1.2, nz + 2.0, 0, 0); put('wanted_board', nx + 1.2, nz + 0.6, 0, 0); return F
+        put('table', nx - 1.2, -0.9, 0, 0); put('stool', nx - 1.2, -0.1, 0, 0); put('jail_keys', nx - 1.2, -0.9, 0, 0); F[-1]['y'] = 0.85; put('stocks', -nx + 1.2, nz + 1.75, 0, 0); put('wanted_board', nx + 1.2, nz + 0.6, 0, 0); return F
     if use == 'smithy':
         put('forge', nx - 1.1, -nz + 0.8, 0, 0); put('anvil', nx + 1.3, 0.6, 0, 0); put('trough', nx + 0.6, 1.6, 90, 0); put('workbench', -nx + 0.7, -0.2, 90, 0); put('barrel', -nx + 0.6, -nz + 0.6, 0, 0); return F
     if use == 'workshop':

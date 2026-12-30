@@ -236,7 +236,9 @@ public sealed partial class RealmFrames
             return false;
         }
         double RoomOf(Soul p) => p.Clan >= 0 ? (p.Years(day) < 14 ? 1.0 : 1.6) : p.Grown(day) ? Room : 0.7;
-        // First whoever cannot be asked to move.
+        // First whoever cannot be asked to move. Whoever is in the stocks is held where the board is, and nobody else stands in it.
+        var pinned = new HashSet<int>();
+        foreach (var (id, b) in _beings) { if (r.Souls[id].Jail < 0) continue; var held = b.Day.ToArray(); for (int i = 0; i < held.Length; i++) if (held[i].Pose == Pose.Stocks) { pinned.Add(id); Claim(held[i].To, held[i].Leaves, i + 1 < held.Length ? held[i + 1].Leaves : 30, 2.4); } }
         foreach (var (id, b) in _beings)
         {
             var p = r.Souls[id]; double room = RoomOf(p), free = b.Day.TryPeek(out var first) ? first.Leaves : 30;
@@ -280,7 +282,7 @@ public sealed partial class RealmFrames
         }
         foreach (var (id, b) in _beings)
         {
-            if (b.Day.Count == 0) continue; var p = r.Souls[id]; double room = RoomOf(p); var day_ = b.Day.ToArray(); bool behind = fixed_.Contains(id);
+            if (b.Day.Count == 0 || pinned.Contains(id)) continue; var p = r.Souls[id]; double room = RoomOf(p); var day_ = b.Day.ToArray(); bool behind = fixed_.Contains(id);
             for (int i = 0; i < day_.Length; i++)
             {
                 var e = day_[i]; if (e.Inside || e.Path != null || behind && e.Works) continue; double until = i + 1 < day_.Length ? day_[i + 1].Leaves : 30;
