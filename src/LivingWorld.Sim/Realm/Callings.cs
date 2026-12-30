@@ -72,6 +72,8 @@ public static class Callings
     public static readonly Livelihood[] Learned = All.Where(c => c.Job != Job.Coachman).ToArray();
     static readonly Livelihood?[] ByJob = Enum.GetValues<Job>().Select(j => All.FirstOrDefault(c => c.Job == j)).ToArray();
     public static Livelihood? Of(Job job) => ByJob[(int)job];
+    /// <summary>What people call somebody of this trade. Guards, carters and warriors make nothing to sell, so they are in no list of livelihoods, but theirs is a trade all the same.</summary>
+    public static string NameOf(Job job) => Of(job)?.Name ?? job switch { Job.None => "no trade", Job.Guard => "guard", Job.Carter => "carter", Job.Warrior => "warrior", _ => job.ToString().ToLowerInvariant() };
     /// <summary>The callings that make a thing.</summary>
     public static readonly Livelihood[][] Makers = Enum.GetValues<Ware>().Select(w => All.Where(c => c.Makes.Any(m => m.W == w)).ToArray()).ToArray();
 

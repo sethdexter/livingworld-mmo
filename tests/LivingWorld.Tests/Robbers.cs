@@ -25,6 +25,14 @@ public sealed class Robbers
     }
 
     [Fact]
+    public void AGuardIsCalledAGuard()
+    {
+        foreach (var j in Enum.GetValues<Job>().Where(j => j != Job.None)) Assert.NotEqual("no trade", Callings.NameOf(j));
+        var land = Land(3, 4); var r = land.Realm; land.Next(); var guards = r.Souls.Where(p => p.Alive && p.Calling == Job.Guard && p.Family >= 0 && p.Gang < 0).ToList();
+        Assert.NotEmpty(guards); Assert.All(guards, p => Assert.Matches("^(Guard|Hired guard), aged", land.Describe(p.Id).Line));
+    }
+
+    [Fact]
     public void ALandWithRobbersIsKeptAsItIs()
     {
         var land = Land(3, 4); string file = Path.Combine(Directory.CreateTempSubdirectory("robbers").FullName, "one.land"); var g = land.Realm.Clans.First(c => c is { Folk: true, Living: true }); var you = land.Realm.Settle(400); g.With.Add(you); g.Shares[you] = 7; land.Realm.Families.First(f => f.Coins > 7).Coins -= 7;
