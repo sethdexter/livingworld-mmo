@@ -61,6 +61,13 @@ public sealed partial class Host
             foreach (var (id, c) in b.Escort) { loose.Add(id); double since = _time - c.Swings; bool swings = since < 0.9; Put(id, Figure.Guard, SeedOf(id), c.At, c.Facing, swings ? Does.Strike : c.Asked || b.Stopped is { Blows: true } && _time > c.Swings + 2 ? Does.Walk : Does.Stand, swings ? since / 0.9 : 0, 1); }
             foreach (var (id, c) in b.Chasers) { loose.Add(id); bool reels = _time < c.ReelsUntil; Put(id, Figure.Guard, SeedOf(id), c.At, c.Facing, reels ? Does.Reel : Does.Run, reels ? Combat.Winded - (c.ReelsUntil - _time) : 0, 1); }
         }
+        // A wagon whose owner has the reins, and those of the land who sit in it or are just getting down.
+        foreach (var c in Realm.CoachList)
+        {
+            if (c.Owner == null) continue; if (c.TakenUp.Count > 0 && Protocol.HourOf(_now) > c.DownFrom) { c.DownFrom = long.MaxValue; Realm.AllDown(c); }
+            if (c.Held != null) Lay(WagonKey(c), Glimpse.Of(Figure.Coach, (ushort)(c.Id * 7919 + 13), c.Stand, 0, c.Facing, Does.Seated), c.Stand);
+            for (int k = 0; k < c.TakenUp.Count; k++) { int id = c.TakenUp[k]; if (!loose.Add(id) || !Realm.Souls[id].Alive) continue; var (bench, high) = Dealings.BenchAt(c.Stand, c.Facing, k); ushort who = SeedOf(id); var p = Realm.Souls[id]; var sitter = Folk.Of(Look.Commoner, p.Calling, who, false); Lay(id, Glimpse.Of(sitter, who, bench, high, c.Facing, Does.Seated, size: 1, armour: MailOf(sitter)), bench); }
+        }
         for (int i = 0; i < _now.Count; i++)
         {
             ref readonly var w = ref _now.Walkers[i]; if (loose.Contains(w.Id)) continue;
@@ -88,7 +95,7 @@ public sealed partial class Host
         foreach (var g in _guests.Values)
         {
             if (g.Deals.Bench(_now, _part) is { } carried) g.At = carried;
-            var hands = g.Deals.Handling; var arm = hands != Does.Stand ? hands == Does.Hammer ? Arm.Hammer : Arm.None : g.Deals.Doing is Busy.Fell or Busy.Clear or Busy.Split ? Arm.Axe : g.Deals.Doing == Busy.Raise ? Arm.Hammer : g.Deals.Doing is Busy.Fish or Busy.Hunt ? Arm.Spear : g.Brawl.Arm; var held = HoldOf(g, LooksOf(g, Arm.None).Item2); if (held is not (Hold.None or Hold.Dagger)) arm = Arm.None; var (worn, seed) = LooksOf(g, arm); var act = ActOf(g, out float through); var along = g.Stood?.Along ?? default;
+            var hands = g.Deals.Handling; var arm = hands != Does.Stand ? hands == Does.Hammer ? Arm.Hammer : Arm.None : g.Deals.Doing is Busy.Fell or Busy.Clear or Busy.Split ? Arm.Axe : g.Deals.Doing == Busy.Raise ? Arm.Hammer : g.Deals.Doing is Busy.Fish or Busy.Hunt ? Arm.Spear : g.Brawl.Arm; var held = HoldOf(g, LooksOf(g, Arm.None).Item2); if (held is not (Hold.None or Hold.Dagger)) arm = Arm.None; var (worn, seed) = LooksOf(g, arm); var act = ActOf(g, out float through); var along = g.Stood?.Along ?? default; if (g.Deals.Drives is { } team) { Lay(g.Face, Glimpse.Of(worn, seed, Dealings.BenchAt(team.Stand, team.Facing, Dealings.OnTheBox).At, Dealings.BenchAt(default, 0, Dealings.OnTheBox).Up, team.Facing, Does.Seated, 0, along, hooded: g.Deals.Me.Hooded, armour: worn == Figure.Guard ? MailOf(worn) : g.Deals.Me.ArmourLeft > 0 ? (int)g.Deals.Me.Armour : 0, limbs: Lost.Bits(g.Deals.Me.LostLimbs)), g.At); continue; }
             var does = act != Does.Stand ? act : hands != Does.Stand ? hands : g.Deals.Doing != Busy.None ? Folk.At(g.Deals.Doing) : g.Gait switch { Gait.Walk => Does.Walk, Gait.Run => Does.Run, Gait.Climb => Does.Climb, Gait.Crouch or Gait.Creep => Does.Creep, Gait.Sneak => Does.Sneak, _ => Does.Stand };
             // Whoever passes for a guard is seen in a guard's mail, whatever is under it.
             // Whoever lies down to sleep is seen where they lie: on the bed, if it is one, and on the ground along their tent, head inside.
@@ -107,6 +114,7 @@ public sealed partial class Host
     /// <summary>Whoever robs has a cloth over their face where they lie in wait, but not by their own fire or on an errand in a village. Whoever is hired to guard has a band on the arm.</summary>
     Marks MarksOn(int id, Point at) { if (id >= Realm.Souls.Count) return Marks.None; var p = Realm.Souls[id]; var band = p.Clan < 0 && p.Jail < 0 ? Realm.GangOf(p) : null; return (band != null && band.Runner != id && _hoods.Contains(id) && Map.Distance(at, band.Camp) > 25 ? Marks.Cloth : 0) | (Realm.OnHire(id) ? Marks.Band : 0); }
     Marks MarksOn(Settler s) => (s.Hooded && Realm.BandOf(s) != null ? Marks.Cloth : 0) | (Realm.Sworn(s) ? Marks.Band : 0);
+    static long WagonKey(Coach c) => -5_000_000_000_000_000L - c.Id;
     /// <summary>Metres a second above which somebody is running, as the game draws it.</summary>
     const double Hurries = 4.2;
 
@@ -123,7 +131,7 @@ public sealed partial class Host
                 foreach (var (key, now, at, indoors) in some)
                 {
                     // Somebody under a roof is told of up to the storey the player stands on: the house they are in is opened above that.
-                    double far = Map.Distance(at, g.At); if (key == g.Face || far > (indoors ? Protocol.SeesIndoors : Protocol.SeesPeople) || indoors && now.Up > (g.Up + 2) * 100) continue;
+                    double far = Map.Distance(at, g.At); if (key == g.Face || g.Deals.Drives is { } own && key == WagonKey(own) || far > (indoors ? Protocol.SeesIndoors : Protocol.SeesPeople) || indoors && now.Up > (g.Up + 2) * 100) continue;
                     if (!g.Sees.TryGetValue(key, out var k)) { ushort id; do id = (ushort)_dice.Next(1, 65536); while (!g.Taken.Add(id)); g.Sees[key] = k = new Beheld { Id = id }; }
                     if (k.SeenAt == _tick) continue; k.SeenAt = _tick;      // somebody who fell is in the hour twice as it turns
                     int every = Folk.Every(far); bool due = k.SaidAt < 0 || (_tick + k.Id) % every == 0; if (!due || now == k.Last && _tick - k.SaidAt < Folk.Again) continue;

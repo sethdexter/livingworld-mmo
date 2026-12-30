@@ -7,7 +7,7 @@ public readonly record struct Knob(string Id, string Label, bool Can) { public s
 /// <summary>A page as the server has written it. The game shows it and sends back which button was pressed; it knows nothing of the rules.</summary>
 public sealed record Sheet(string Title, string Note, Line[] Lines, Box? Box = null);
 /// <summary>What a player is in the middle of. It takes a while, and walking off gives it up.</summary>
-public enum Busy : byte { None, Fell, Fish, Hunt, Gather, Till, Clear, Mind, Craft, Raise, Split, Sit, Lie, Ride }
+public enum Busy : byte { None, Fell, Fish, Hunt, Gather, Till, Clear, Mind, Craft, Raise, Split, Sit, Lie, Ride, Drive }
 /// <summary>What goes along with somebody on the road, for everybody to see: beasts on a rope, a horse led or ridden, a cart and what draws it.</summary>
 public readonly record struct Along(byte Led, bool Horse, bool Riding, bool Cart, bool ByHorse, bool ByHand = false)
 {
@@ -108,7 +108,7 @@ sealed partial class Dealings
         var chest = AtHand() is { } c0 && Faces(c0.At) ? c0 : null; var mine = Nearest(true); if (mine == Own.Bed) return (Hand.Home, 0, null, "F  see to your bed"); if (mine == Own.Bar) return (Hand.Bar, 0, null, "F  see to your bar"); if (mine == Own.Door) return (Hand.HouseDoor, 0, null, DoorPrompt(_realm.DoorOf(Me, At)!, true)); if (chest?.Keeper == Me) return (Hand.Chest, chest.Id, null, $"F  open your {chest.Name}"); var bunk = Lent() is { } b0 && Faces(b0.At) ? b0 : null; if (bunk != null && !(chest != null && Shares(chest) && Map.Distance(chest.At, At) <= Map.Distance(bunk.At, At))) return (Hand.Bunk, 0, null, "F  look at your friend's bed"); if (chest != null && Shares(chest)) return (Hand.Chest, chest.Id, null, $"F  open your friend's {chest.Name}");
         (Hand, int, Undertaking?, string) Theirs(Chest c) => (Hand.Chest, c.Id, null, $"F  look at the {c.Name}, which is not yours"); if (chest != null && Map.Distance(chest.At, At) < 1.2) return Theirs(chest);
         // A household's chest, from right beside it: before whoever is in the room, or nobody could look into it with the family at home.
-        if (WagonBy() is { } wagon && Faces(wagon.At, 6)) return (Hand.Coach, wagon.C.Id, null, "F  ask about a seat in the wagon");
+        if (WagonBy() is { } wagon && Faces(wagon.At, 6)) return (Hand.Coach, wagon.C.Id, null, wagon.C.Owner == Me ? "F  see to your wagon" : "F  ask about a seat in the wagon");
         if (_frames.StoreAt(At) is >= 0 and var kept) return (Hand.Store, kept, null, $"F  look in the {_realm.NameOf(_realm.Families[kept])} family's chest");
         BedToHave? bed = ToLet() is { } o0 && Faces(o0.Bed.At) ? o0 : null; (Hand, int, Undertaking?, string) Lodge = (Hand.Lodge, 0, null, "F  look at the bed, which is to let"); if (bed != null && Map.Distance(bed.Value.Bed.At, At) < 1.2) return Lodge;
         var bar = AtBar()?.Bar is { } b1 && Faces(b1.At) ? b1 : null; (Hand, int, Undertaking?, string) Evening = (Hand.Evening, 0, null, "F  look at the bar, which is somebody else's"); if (bar != null && Map.Distance(bar.At, At) < 1.6) return Evening;
@@ -197,7 +197,7 @@ sealed partial class Dealings
         var trail = Trail(); var stand = Stand() ?? (_toLand == null && door == null ? Along() : null); string way = trail != null ? "Boar tracks" : stand is { } st ? st.Way : door != null ? _toSoul >= 0 ? _realm.Souls[_toSoul].Name : Abode(_realm.Families[_toDoor]) : _toLand != null ? "your strip" : _heading is { } t ? Ready(t) || t.Job.Kind is not (TaskKind.Bring or TaskKind.Tend) ? What(t.Job) : $"needs {Realm.Counted(t.Job.Count - t.Did, t.Job.What)}" : "";
         var look = _busy == Busy.None ? Look() : default; Beside = look.What == Hand.Person ? look.Id : -1;
         _realm.SortPurse(Me, At); string purse = InKind($"{Me.Coins:N0} coins") + $"  ·  {Me.Weight} of {Me.Limit} kg{(Me.DayLeft(_realm.Day) is < 0.995 and var left ? $"  ·  {left * 100:0}% of today's work left" : "")}{(Me.DaysHungry > 0 ? $"  ·  hungry, {Me.DaysHungry} {(Me.DaysHungry == 1 ? "day" : "days")}" : "")}{(Me.DaysDry > 0 ? Me.DaysDry == 1 ? "  ·  thirsty" : $"  ·  parched, {Me.DaysDry} days" : "")}{(Me.Health < 100 ? $"  ·  {(Me.Limps ? "badly hurt" : "hurt")}, {Me.Health} of 100" : "")}{(Me.Hooded ? "  ·  hood up" : "")}";
-        return new(_busy == Busy.Raise ? SitePrompt(true) ?? "" : _busy == Busy.Lie ? "You are asleep.  Z  get up" : _busy == Busy.Ride ? "You ride in the wagon. A step gets you down." : _busy != Busy.None ? "" : look.Prompt, purse, way, trail ?? stand?.To ?? door ?? _toLand?.At ?? _heading?.Job.At ?? default, _busy, new((byte)Math.Min(255, Me.Has(Ware.Beast)), Me.HasHorse, Me.Riding, Me.Hitched, Me.ByHorse, Me.ByHand), (float)Math.Max(-0.9, Me.Swifter - _realm.Hampered(Me) - Slowed), InHand, Me.Limps || _realm.WoundLeft(Me) > 0, Me.Has(Stuff.Plank), Me.Has(Stuff.Block), Me.Hooded, _chalk, Pace, Me.ArmourLeft > 0 ? (byte)Me.Armour : (byte)0, Shows, (byte)Math.Min(255, Me.Arrows), (byte)Lost.Bits(Me.LostLimbs), _busy == Busy.Lie && Me.LiesAt is { } lies ? lies : default, Handling, Me.TorchLit, Bench: _busy == Busy.Ride ? (byte)OnBench : (byte)0);
+        return new(_busy == Busy.Raise ? SitePrompt(true) ?? "" : _busy == Busy.Lie ? "You are asleep.  Z  get up" : _busy == Busy.Ride ? "You ride in the wagon. A step gets you down." : _busy == Busy.Drive ? _realm.CoachList.FirstOrDefault(c => c.Held == Me)?.Bound is { } bound ? $"F  see to the wagon  ·  bound for {_realm.Places[bound].Name}" : "F  see to the wagon, or get down" : _busy != Busy.None ? "" : look.Prompt, purse, way, trail ?? stand?.To ?? door ?? _toLand?.At ?? _heading?.Job.At ?? default, _busy, new((byte)Math.Min(255, Me.Has(Ware.Beast)), Me.HasHorse, Me.Riding, Me.Hitched, Me.ByHorse, Me.ByHand), (float)Math.Max(-0.9, (_busy == Busy.Drive && _drives != null ? _realm.DrivesAt(_drives) - 1 : Me.Swifter) - _realm.Hampered(Me) - Slowed), InHand, Me.Limps || _realm.WoundLeft(Me) > 0, Me.Has(Stuff.Plank), Me.Has(Stuff.Block), Me.Hooded, _chalk, Pace, Me.ArmourLeft > 0 ? (byte)Me.Armour : (byte)0, Shows, (byte)Math.Min(255, Me.Arrows), (byte)Lost.Bits(Me.LostLimbs), _busy == Busy.Lie && Me.LiesAt is { } lies ? lies : default, Handling, Me.TorchLit, Bench: _busy == Busy.Ride ? (byte)OnBench : _busy == Busy.Drive ? OnTheBox : (byte)0);
     }
 
     // ---- what takes a while ----
@@ -211,7 +211,7 @@ sealed partial class Dealings
         if (_busy != Busy.Sit) _drinks = false;
         // Asleep, the hours mend. Whoever was woken by somebody else is up already; a step away from where they lay gets them up too.
         if (_busy == Busy.Lie) { _realm.Resting(Me, HourOfTheLand); if (Me.RestsFrom <= 0) { _busy = Busy.None; return; } if (Map.Distance(At, _busyAt) > Strays) { GetUp(); return; } }
-        if (_busy == Busy.Ride) { RidesOn(); return; }
+        if (_drives != null) DrivesOn(); if (_busy == Busy.Drive) return; if (_busy == Busy.Ride) { RidesOn(); return; }
         if (_busy == Busy.None) return; if (Map.Distance(At, _busyAt) > Strays) { _busy = Busy.None; return; } if (now < _busyUntil) return;
         var what = _busy; _busy = Busy.None;
         if (what == Busy.Raise) OnePiece(now); else if (what == Busy.Split) OnePlank(now);
@@ -336,7 +336,7 @@ sealed partial class Dealings
         var f = _realm.Families[p.Family]; bool shuns = _realm.Shuns(f, Me);
         var lines = new List<Line>(); if (Alarm() is { } alarm) lines.Add(alarm);
         lines.Add(new("", new Knob("jobs", "Ask what people here want done", true), new Knob("beds", "Ask for a bed", true)));
-        RoadRows(lines, id);
+        RoadRows(lines, id); HireRows(lines, id);
         if (_realm.PersonOf(Me) is { Spouse: < 0 } mine && mine.Years(_realm.Day) >= World.OfAge && p.Spouse < 0 && p.Woman != mine.Woman && p.Years(_realm.Day) >= World.OfAge) lines.Add(new(_realm.WhyNotWed(Me, id) is { } why ? Faint(why) : "You are close enough to ask.", new Knob($"wed:{id}", "Ask them to marry you", _realm.WhyNotWed(Me, id) == null)));
         if (_realm.CanAskToFollow(Me, id)) lines.Add(new(Faint(_realm.RuleOf(f.Place) ?? $"Nobody leads {_realm.Places[f.Place].Name}. Whoever more than half of its households follow would."), new Knob($"follow:{id}", "Ask them to follow you", true)));
         if (_realm.CanOrder(Me, id) && _realm.LedBy(Me) is { } mine_)
@@ -460,12 +460,12 @@ sealed partial class Dealings
         switch (what)
         {
             case "close": Open(""); return;
-            case "alight": if (_busy == Busy.Ride) { _busy = Busy.None; _rides = -1; _word = "You get down from the wagon."; } return;
+            case "alight": if (_busy == Busy.Ride) { _busy = Busy.None; _rides = -1; _word = "You get down from the wagon."; } else if (_busy == Busy.Drive) { _busy = Busy.None; DrivesOn(); } return;
             case "climbout": _word = ClimbOut() ? "You get over the wall and drop down on the far side." : "You cannot do that now."; Open(""); return;
             case "mine": if (_page == "mine") Open(""); else Open("mine"); return;
             case "land" or "shop": if (_page == what) Open(""); else Open(what); return;
             case "horse": _word = Ride(!Me.Riding); return;
-            case "use": if (_page == "" && HeldBy >= 0) Open("stopped:" + HeldBy); else if (_page != "") Open(""); else Use(now); return;
+            case "use": if (_page == "" && HeldBy >= 0) Open("stopped:" + HeldBy); else if (_page != "") Open(""); else if (_busy == Busy.Drive) Open("coach"); else Use(now); return;
             case "knock": Knock(); return;
             case "hunt": if (!Track()) Begin(Busy.Hunt, now, SeekSeconds); return;
             case "split": Split(now); return;
@@ -557,7 +557,7 @@ sealed partial class Dealings
             case "ask": if (stall != null) _realm.SetAsk(stall, (Ware)N(1), N(2)); break;
             case "bid": if (stall != null) _realm.SetBid(stall, (Ware)N(1), N(2), N(3)); break;
             case "shut": if (stall != null) { _realm.CloseBooth(stall); Open(""); } break;
-            default: _word = MoneyDo(w[0], N, At) ?? LandDo(w[0], N, At) ?? ShopDo(w[0], N, At) ?? GuildDo(w[0], N) ?? MusterDo(w[0], N, At) ?? StoneDo(w[0], N, At) ?? ChestDo(w[0], N, At) ?? HomeDo(w[0], N, At) ?? CoachDo(w[0], N) ?? BarDo(w[0], N, At) ?? DoorDo(w[0], N, At) ?? LawDo(w[0], At) ?? _word; break;
+            default: _word = MoneyDo(w[0], N, At) ?? WagonDo(w[0], N) ?? LandDo(w[0], N, At) ?? ShopDo(w[0], N, At) ?? GuildDo(w[0], N) ?? MusterDo(w[0], N, At) ?? StoneDo(w[0], N, At) ?? ChestDo(w[0], N, At) ?? HomeDo(w[0], N, At) ?? CoachDo(w[0], N) ?? BarDo(w[0], N, At) ?? DoorDo(w[0], N, At) ?? LawDo(w[0], At) ?? _word; break;
         } }
     }
 

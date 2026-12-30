@@ -67,6 +67,7 @@ sealed partial class Dealings
         else rows.Add(new("[color=#998c75]Your shed stands by your land.[/color]"));
         if (!me.HasCart) rows.Add(new($"A cart carries {Settler.ByHandOnTheCart} kg more pulled by hand, slowly, and {Settler.OnTheCart} kg behind an ox or a horse. It takes {Realm.PlanksForACart} planks and wears a tool.", ("cart", "Make a cart", me.Has(Ware.Plank) >= Realm.PlanksForACart && me.Has(Ware.Tool) > 0)));
         else rows.Add(me.Hitched ? new(me.ByHand ? "You have your cart by the shafts. It is slow going." : me.ByHorse ? "Your horse is before your cart. It eats as on a day you ride." : "Your ox and cart are with you.", ("unhitch", me.ByHand ? "Set the cart down" : me.ByHorse ? "Take the horse out" : "Take the ox out", me.Weight <= me.Limit - me.CartHolds)) : new("You have a cart.", ("shafts", "Pull it yourself", !me.Riding), ("hitch", "Put an ox before it", about && h!.Oxen > 0), ("hitchhorse", "Put your horse before it", me.HasHorse && !me.Riding)));
+        WagonRows(rows);
     }
     /// <summary>A strip by where it lies: a second press on the same button must not reach the next strip in the list.</summary>
     static string Spot(Croft x) => $"{(int)Math.Round(x.At.X)}:{(int)Math.Round(x.At.Y)}";
