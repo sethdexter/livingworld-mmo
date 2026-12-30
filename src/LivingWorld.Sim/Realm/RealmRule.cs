@@ -59,6 +59,7 @@ public sealed partial class Realm
         if ((Day + s.Id) % 10 == 3) { Follow(s); Leads(s); LeavesOverTax(s); Leads(s); }
         if (s.Leader >= 0 && (Day + s.Id) % 30 == 13 && !IsPlayed(s.Leader)) SetsTax(s);
         if (Day % 7 == (MarketDay(s.Market) + 3) % 7) CollectsTax(s);
+        if (s.Leader >= 0 && s.HouseTax > 0) SetsDownAChest(s); HelpsThemselves(s);
     }
 
     /// <summary>Each household thinks again whom it goes along with. A few of them settle on somebody they like or think well of, and the more do the readier the rest are.</summary>
@@ -165,7 +166,7 @@ public sealed partial class Realm
     /// <summary>For trying things out and for pictures: just over half of the households where they live do as they say from now on, whatever they think of it.</summary>
     public void Acclaim(Settler who)
     {
-        if (PersonOf(who) is not { Family: >= 0 } me) return; var s = Places[Families[me.Family].Place]; for (int i = 0; i < s.Families.Count; i++) if (i <= s.Families.Count / 2 || s.Families[i] == me.Family) s.Follows[s.Families[i]] = me.Id; else s.Follows.Remove(s.Families[i]); Leads(s);
+        if (PersonOf(who) is not { Family: >= 0 } me) return; var s = Places[Families[me.Family].Place]; for (int i = 0; i < s.Families.Count; i++) if (i <= s.Families.Count / 2 || s.Families[i] == me.Family) s.Follows[s.Families[i]] = me.Id; else s.Follows.Remove(s.Families[i]); Leads(s); SetsDownAChest(s, true);
     }
     /// <summary>Gives up leading. The households see to things together until they settle on somebody.</summary>
     public string StandDown(Settler who)

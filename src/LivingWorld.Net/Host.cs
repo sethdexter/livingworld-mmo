@@ -46,8 +46,8 @@ public sealed class HostOptions
     public bool Roughs;
     /// <summary>For pictures: whoever comes new stands in the inn that has most company at that hour.</summary>
     public bool Taps;
-    /// <summary>For pictures: the land goes on to a morning when somebody is out gathering the tax, and whoever comes new stands by a door they will call at. Acclaimed: they stand at their own door instead, and lead the village.</summary>
-    public bool Rules, Acclaimed;
+    /// <summary>For pictures: the land goes on to a morning when somebody is out gathering the tax, and whoever comes new stands by a door they will call at. Acclaimed: they stand at their own door instead, and lead the village. Helps: a morning when whoever leads takes from the village's chest, beside it.</summary>
+    public bool Rules, Acclaimed, Helps;
     /// <summary>Whether death is for good. Off: what would have been a death is counted and they come round.</summary>
     public bool DeathIsFinal;
 }
@@ -122,6 +122,7 @@ public sealed partial class Host : IDisposable
             if (_o.Roughs) for (int d = 0; d < 60 && (d == 0 || RoughTonight() == null); d++) for (int h = 0; h < 24; h++) _frames.Next();
             if (_o.Mint) Realm.OutfitMint();
             _now = _frames.Next(); if (_o.Rules) for (int h = 0; h < 60 * 24 && !(_now.Hour == 9 && Realm.Places.Any(LedInSight)); h++) _now = _frames.Next();
+            if (_o.Helps && !_o.Acclaimed) for (int h = 0; h < 960 * 24 && !Realm.Places.Any(AtIt); h++) _now = _frames.Next();
             if (_o.Robbers != "") for (int h = 0; h < 24 * (_o.Robbers == "hanged" ? 1200 : 20) && !Shows(); h++) _now = _frames.Next();
         }
         if (_o.Wolves) Realm.Wolves = true; if (_o.Travel) Realm.Coaches = true; Realm.DeathIsFinal = _o.DeathIsFinal; _self = Self(); _salt = SHA256.HashData(_self.ExportECPrivateKey()); _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000, BroadcastReceiveEnabled = true, UnconnectedMessagesEnabled = true };

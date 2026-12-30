@@ -18,6 +18,13 @@ public partial class OnlineMain
         void Note(string what) => GD.PrintErr($"rule: {_frame!.Hour}h {what}: leads {(_visit.Stands.Holds == Hold.StaffLeader)}; {_visit.Stands.Prompt}; {string.Join(" / ", _told.TakeLast(3))}; {string.Join(" | ", _visit.Page?.Lines.Select(l => $"{l.Text} [{string.Join(", ", l.Knobs.Select(k => k.Label))}]") ?? Array.Empty<string>())}");
         _rig.Zoom(0.3f); _rig.Zoom(1.3f); string heard = ""; _visit.Spoke += (_, _, text) => { if (heard == "" && text.StartsWith("The tax for")) heard = text; };
         Seen? Work(string plan) => _frame!.Works.Where(w => w.Plan == plan).OrderBy(w => Map.Distance(w.Place.At, MyPoint)).Select(w => (Seen?)new Seen(0, default, 0, (float)(w.Place.At.X + 1.6 * Math.Cos(w.Place.Facing)), (float)(w.Place.At.Y + 1.6 * Math.Sin(w.Place.Facing)), 0, 0, default, 0, default)).FirstOrDefault();
+        if (_visit.Stands.Holds == Hold.StaffLeader && OS.GetCmdlineUserArgs().Contains("--helps"))
+        {
+            Seen? Chest() => _frame!.TaxChests.OrderBy(t => Map.Distance(t.At, MyPoint)).Select(t => (Seen?)new Seen(0, default, 0, (float)(t.At.X + 1.1 * Math.Cos(t.Facing)), (float)(t.At.Y + 1.1 * Math.Sin(t.Facing)), 0, 0, default, 0, default)).FirstOrDefault();
+            await Go(Chest, 0.5f); if (_frame!.TaxChests.OrderBy(t => Map.Distance(t.At, MyPoint)).Cast<Plot?>().FirstOrDefault() is { } c) _me.Face(Main.V(c.At)); await Till(() => _visit.Stands.Prompt.Contains("chest of"), 3); Note("by the chest"); _rig.Zoom(0.8f); _rig.Yaw += 1.6f; await wait(1); await snap("9-the-village-chest");
+            _visit.Do("use"); await wait(1.5); if (_visit.Page?.Lines.SelectMany(l => l.Knobs).Where(k => k.Can && k.Id.StartsWith("taxtake")).Cast<Knob?>().Skip(1).FirstOrDefault() is { } half) { _visit.Do(half.Id); await wait(0.7); Note("took"); await snap("9-taking-from-it"); }
+            return;
+        }
         if ((_visit.Stands.Holds == Hold.StaffLeader))
         {
             await wait(1); await snap("5-leading-the-village"); var tried = new HashSet<int>(); bool asked = false, told = false;
@@ -32,6 +39,7 @@ public partial class OnlineMain
             }
             return;
         }
+        if (OS.GetCmdlineUserArgs().Contains("--helps")) { _rig.Zoom(0.8f); await Till(() => _visit.About.Values.Any(q => q.Shows is Palm.Coins or Palm.Goods), 60); await Go(() => _visit.About.Values.Where(q => q.Shows is Palm.Coins or Palm.Goods).Cast<Seen?>().FirstOrDefault(), 2.4f); await wait(0.5); await snap("10-a-leader-helps-themselves"); return; }
         Seen? Gatherer() => _visit.About.Values.Where(q => q.Shows is Palm.Coins or Palm.Goods && !q.Leads).Cast<Seen?>().FirstOrDefault();
         if (await Till(() => Gatherer() != null, 60)) { var g = Gatherer()!.Value.Id; await Go(() => _visit.About.TryGetValue(g, out var q) ? q : null, 3); for (int i = 0; i < 2; i++) { heard = ""; for (int k = 0; k < 120 && heard == ""; k++) { await Go(() => _visit.About.TryGetValue(g, out var q) ? q : null, 3.5f); await wait(0.5); } await wait(0.4); await snap($"{i + 1}-the-tax-is-asked-for"); await wait(3.2); Note($"at a door: {heard}"); await snap($"{i + 1}-what-they-answer"); } }
         else Note("nobody gathers here");

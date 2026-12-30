@@ -9,15 +9,15 @@ namespace LivingWorld.View;
 // Robbers as a guest of a server sees them. The server run for it puts the player where they are: HOST="--robbers road", camp or held.
 public partial class OnlineMain
 {
-    readonly System.Collections.Generic.List<Node3D> _outlaws = new(); Camp[]? _campsOf; Plot[]? _gallowsOf; int _outlawsRise = -1;
+    readonly System.Collections.Generic.List<Node3D> _outlaws = new(); Camp[]? _campsOf; Plot[]? _gallowsOf, _taxChestsOf; int _outlawsRise = -1;
     /// <summary>What a band has taken lies by its fire, in a heap as large as it is, and a gallows stands where a place has put one up.</summary>
     void Stand()
     {
-        if (_frame == null || ReferenceEquals(_campsOf, _frame.Camps) && ReferenceEquals(_gallowsOf, _frame.Gallows) && _outlawsRise == Rise.Version) return; (_campsOf, _gallowsOf, _outlawsRise) = (_frame.Camps, _frame.Gallows, Rise.Version);
+        if (_frame == null || ReferenceEquals(_campsOf, _frame.Camps) && ReferenceEquals(_gallowsOf, _frame.Gallows) && ReferenceEquals(_taxChestsOf, _frame.TaxChests) && _outlawsRise == Rise.Version) return; (_campsOf, _gallowsOf, _taxChestsOf, _outlawsRise) = (_frame.Camps, _frame.Gallows, _frame.TaxChests, Rise.Version);
         foreach (var n in _outlaws) n.QueueFree(); _outlaws.Clear();
         void Put(string thing, Point at, double facing) { var n = Item(thing, Rise.Up(Main.V(at)), (float)facing + Mathf.Pi / 2); AddChild(n); _outlaws.Add(n); }
         foreach (var c in _frame.Camps) if (c is { Folk: true, Loot: > 0 }) { double way = c.Id * 2.4 + 3.6; Put(c.Loot switch { 1 => "loot_small", 2 => "loot_heap", _ => "loot_large" }, new(c.Centre.X + 3.9 * Math.Cos(way), c.Centre.Y + 3.9 * Math.Sin(way)), way + Math.PI); }
-        foreach (var g in _frame.Gallows) Put("gallows", g.At, g.Facing);
+        foreach (var g in _frame.Gallows) Put("gallows", g.At, g.Facing); foreach (var t in _frame.TaxChests) Put("tax_chest", t.At, t.Facing);
     }
 
     async Task Robbing(Func<double, Task> wait, Func<string, Task> snap)
