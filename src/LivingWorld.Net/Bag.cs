@@ -51,6 +51,7 @@ public sealed class Belongings
         var arms = me.Bears.ToArray(); w.Put((byte)arms.Length); foreach (var a in arms) { w.Put((byte)a); w.Put((byte)Math.Clamp(Upkeep.Of(a) is { } g ? me.Condition(g) : 100, 0, 100)); }
         bool by = cart != null && Map.Distance(cart.At, at) < Chest.Near; var state = !me.HasCart ? CartIs.None : me.ByHand ? CartIs.ByHand : me.ByHorse ? CartIs.ByHorse : me.Hitched ? CartIs.ByOx : cart != null && !by ? CartIs.Away : CartIs.Here; w.Put((byte)state); w.Put(me.HasHorse);
         if (state == CartIs.Away) { w.Put((float)cart!.At.X); w.Put((float)cart.At.Y); } if (state == CartIs.Here) { w.Put(cart?.Blocks ?? 0); for (int i = 0; i < Callings.Wares; i++) w.Put((ushort)Math.Min(ushort.MaxValue, cart?.Has((Ware)i) ?? 0)); }
+        if (state is CartIs.ByHand or CartIs.ByOx or CartIs.ByHorse) foreach (int n in me.OnBody()) w.Put((ushort)Math.Min(ushort.MaxValue, n));
         return w.CopyData();
     }
     internal static Belongings Unpack(NetDataReader from)
@@ -59,7 +60,7 @@ public sealed class Belongings
         for (int i = 0; i < b.Goods.Length; i++) b.Goods[i] = from.GetUShort(); b.Arms = new (Arm, int)[from.GetByte()]; for (int i = 0; i < b.Arms.Length; i++) b.Arms[i] = ((Arm)from.GetByte(), from.GetByte());
         b.Cart = (CartIs)from.GetByte(); b.HasHorse = from.GetBool(); if (b.Cart == CartIs.Away) b.CartAt = new(from.GetFloat(), from.GetFloat()); if (b.Cart == CartIs.Here) { b.CartBlocks = from.GetInt(); for (int i = 0; i < b.OnCart.Length; i++) b.OnCart[i] = from.GetUShort(); }
         // With the cart along, all of it is theirs to use, and what their body does not carry is on the cart.
-        if (b.Hauls) { double goods = 0; foreach (var w in Enum.GetValues<Ware>()) goods += b.Has(w) * Settler.Heft(w); double stone = b.Blocks * Labour.Weight[(int)Stuff.Block]; b.CartBlocks = b.Blocks; b.Blocks = 0; int on = b.OnFoot + (b.HasHorse ? Settler.InTheBags : 0); var keep = Bags.OnTheBody(w => b.Goods[(int)w], b.HasPack, !b.HasHorse, on - (b.Weight - goods - stone)); for (int i = 0; i < b.Goods.Length; i++) { b.OnCart[i] = b.Goods[i] - keep[i]; b.Goods[i] = keep[i]; } double load = b.CartWeighs; b.Weight = Math.Max(0, (int)Math.Ceiling(b.Weight - load)); b.Limit = on; b.Loaded = b.HasHorse; }
+        if (b.Hauls) { b.CartBlocks = b.Blocks; b.Blocks = 0; for (int i = 0; i < b.Goods.Length; i++) { int keep = from.GetUShort(); b.OnCart[i] = b.Goods[i] - keep; b.Goods[i] = keep; } b.Weight = Math.Max(0, (int)Math.Ceiling(b.Weight - (double)b.CartWeighs)); b.Limit = b.OnFoot + (b.HasHorse ? Settler.InTheBags : 0); b.Loaded = b.HasHorse; }
         return b;
     }
 }
@@ -82,9 +83,13 @@ sealed partial class Dealings
         if (!what.StartsWith("bag:")) return false; var w = what.Split(':'); int N(int i) => i < w.Length && int.TryParse(w[i], out int n) ? n : -1; if (_busy == Busy.Lie || Bound) return true;
         switch (w[1])
         {
-            case "lay" when N(2) is >= 0 and < Callings.Wares: if (_realm.LayDown(Me, At, (Ware)N(2), N(3)) is > 0 and var n) _word = $"You lay down {Realm.Counted(n, (Ware)N(2))}."; break;
+            case "lay" when N(2) is >= 0 and < Callings.Wares:
+                int off0 = N(3); if (N(4) == 1 && !Me.Hitched) off0 = MyCart() is { } from ? _realm.TakeOut(from, Me, (Ware)N(2), off0) : 0;      // off a cart that stands here, as much as they can lift
+                if ((N(4) == 1 && Me.Hitched ? _realm.LayDownOffTheCart(Me, At, (Ware)N(2), off0) : _realm.LayDown(Me, At, (Ware)N(2), off0)) is > 0 and var n) _word = $"You lay down {Realm.Counted(n, (Ware)N(2))}."; break;
             case "layarm" when Enum.IsDefined((Arm)N(2)): if (_realm.LayDown(Me, At, (Arm)N(2))) _word = $"You lay down {Combat.Of((Arm)N(2)).Name}."; break;
             case "cart" when w.Length > 2 && w[2] is "shafts" or "hitch" or "hitchhorse" or "unhitch": _word = LandDo(w[2], _ => -1, At) ?? ""; break;
+            case "load" when N(2) is >= 0 and < Callings.Wares && Me.Hitched: _word = _realm.Stow(Me, (Ware)N(2), Math.Max(0, N(3))) is > 0 and var up ? $"{Large(Realm.Counted(up, (Ware)N(2)))} on the cart." : "The cart will not take any more."; break;
+            case "unload" when N(2) is >= 0 and < Callings.Wares && Me.Hitched: _word = _realm.Stow(Me, (Ware)N(2), -Math.Max(0, N(3))) is > 0 and var down ? $"{Large(Realm.Counted(down, (Ware)N(2)))} off the cart." : "You cannot carry any more."; break;
             case "load" when N(2) is >= 0 and < Callings.Wares && MyCart() is { } c: _word = _realm.PutIn(c, Me, (Ware)N(2), N(3)) is > 0 and var put ? $"{Large(Realm.Counted(put, (Ware)N(2)))} on the cart." : "The cart will not take any more."; break;
             case "unload" when N(2) is >= 0 and < Callings.Wares && MyCart() is { } c: _word = _realm.TakeOut(c, Me, (Ware)N(2), N(3)) is > 0 and var off ? $"{Large(Realm.Counted(off, (Ware)N(2)))} off the cart." : "You cannot carry any more."; break;
             case "blocks" when MyCart() is { } c: _realm.MoveBlocks(c, Me, N(2) == 1 ? 10_000 : -10_000); break;

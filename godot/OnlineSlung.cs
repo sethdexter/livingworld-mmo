@@ -56,6 +56,27 @@ public partial class OnlineMain
         GD.PrintErr($"bag: {_visit.Bag.Weight} of {_visit.Bag.Limit}, arms {string.Join(",", _visit.Bag.Arms.Select(a => a.Arm))}, seen {string.Join(" ", _visit.About.Values.GroupBy(q => q.Slung).Select(g => $"{g.Key.Back}/{g.Key.Bag}:{g.Count()}"))}; told '{string.Join(" / ", _told)}'");
     }
 
+    /// <summary>The bag page worked with the mouse itself: things dragged about in a bag, onto the cart and back, into the hand and onto the ground, and the menu under the right button. HOST="--outfit --free-building yes".</summary>
+    async System.Threading.Tasks.Task Handling(Func<double, System.Threading.Tasks.Task> wait, Func<string, System.Threading.Tasks.Task> snap)
+    {
+        async System.Threading.Tasks.Task Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await wait(0.05); }
+        var was = Vector2.Zero; var pane = GetViewport().GetFinalTransform(); void Move(Vector2 to, bool held) { to = pane * to; Input.WarpMouse(to); Input.ParseInputEvent(new InputEventMouseMotion { Position = to, GlobalPosition = to, Relative = to - was, ButtonMask = held ? MouseButtonMask.Left : 0 }); was = to; }
+        void Button(Vector2 at, bool down, MouseButton which = MouseButton.Left, bool twice = false, bool ctrl = false) => Input.ParseInputEvent(new InputEventMouseButton { Position = pane * at, GlobalPosition = pane * at, ButtonIndex = which, Pressed = down, DoubleClick = twice, CtrlPressed = ctrl, ButtonMask = down && which == MouseButton.Left ? MouseButtonMask.Left : 0 });
+        async System.Threading.Tasks.Task Drag(Vector2? from, Vector2? to, string? picture = null)
+        {
+            if (from is not { } a || to is not { } z) { GD.PrintErr($"hands: nothing to drag, {from} {to}"); return; }
+            Move(a, false); await wait(0.05); Button(a, true); await wait(0.05); for (int i = 1; i <= 6; i++) { Move(a.Lerp(z, i / 6f), true); await wait(0.05); } if (picture != null) await snap(picture); Button(z, false); await wait(0.6);
+        }
+        void Tell(string what) => GD.PrintErr($"hands: {what}: bread {_visit.Bag!.Has(Ware.Bread)}, cloth {_visit.Bag.Has(Ware.Cloth)} and {_visit.Bag.OnCart[(int)Ware.Cloth]} on the cart, in hand {_visit.Bag.InHand}, bread at {_hud.WhereInBag("bread")}, cloth at {_hud.WhereInBag("cloth")}, told '{(_told.Count > 0 ? _told[^1] : "")}'");
+        await Till(() => _visit.Bag != null, 10); var way = WayOf(_me.Facing); _visit.PutUp(_visit.Who, "cart", _me.Feet.X + way.X, _me.Feet.Z + way.Z, 0, 0); await Till(() => _visit.Bag is { Hauls: true }, 8); OpenBag(true); await wait(1.5); Tell("at first");
+        await Drag(_hud.WhereInBag("bread"), _hud.SquareInBag(5, 3, 3), "1-dragging-bread"); Tell("bread to the satchel's corner");
+        await Drag(_hud.WhereInBag("cloth"), _hud.SquareInBag(8, 6, 2), "2-dragging-onto-the-cart"); Tell("a bundle of cloth on the cart that is along"); await Drag(_hud.WhereInBag("cloth", true), _hud.SquareInBag(5, 1, 3)); Tell("and back");
+        _visit.Do("bag:cart:unhitch"); await Till(() => _visit.Bag!.Cart == CartIs.Here, 5); await wait(0.5); await Drag(_hud.WhereInBag("cloth"), _hud.SquareInBag(8, 6, 2)); Tell("cloth on the cart that stands");
+        await Drag(_hud.WhereInBag("bread"), new Vector2(250, 650)); Tell("bread dropped on the ground"); if (_hud.WhereInBag("on your back") is { } back) { Move(back, false); Button(back, true, twice: true); await wait(0.05); Button(back, false); await wait(0.8); Tell("a double click on what is on the back"); }
+        if (_hud.WhereInBag("cloth", true) is { } heap) { Move(heap, false); await wait(0.1); Button(heap, true, MouseButton.Right); await wait(0.05); Button(heap, false, MouseButton.Right); await wait(0.5); await snap("3-the-menu"); } Input.ParseInputEvent(new InputEventKey { Keycode = Key.Escape, Pressed = true }); await wait(0.3);
+        if (_hud.WhereInBag("cloth", true) is { } quick) { Button(quick, true, ctrl: true); await wait(0.05); Button(quick, false); await wait(0.8); Tell("ctrl and click takes it off"); } await snap("4-after"); OpenBag(false);
+    }
+
     /// <summary>A cart by the shafts, set down, loaded, looked at from a little way off, and taken along again. HOST="--outfit --free-building yes".</summary>
     async System.Threading.Tasks.Task Carting(Func<double, System.Threading.Tasks.Task> wait, Func<string, System.Threading.Tasks.Task> snap)
     {
