@@ -13,6 +13,7 @@ public partial class Land
     MultiMesh[] _growth = Array.Empty<MultiMesh>(); Vector3 _grownAt = new(1e9f, 0, 0); int _grownOn = -1;
     enum Grows { Boulder, Bush, Gorse, Reeds, Grass, Bracken, Flowers }
 
+    readonly List<ShaderMaterial> _growthLooks = new();
     void Undergrowth()
     {
         MeshBuilder Blades(int count, float high, float lean, float wide, Color low, Color tip)
@@ -30,7 +31,7 @@ public partial class Land
             Blades(14, 0.6f, 0.3f, 0.5f, new Color(0.42f, 0.38f, 0.17f), new Color(0.56f, 0.48f, 0.25f)), Blades(12, 0.55f, 0.55f, 0.25f, new Color(0.2f, 0.27f, 0.1f), new Color(0.36f, 0.27f, 0.12f)), flowers,
         };
         // Each stands whole on its own spot, as the trees do, and is not bent over the slope.
-        var look = (ShaderMaterial)_solid.Duplicate(); look.SetShaderParameter("rises", 0f);
+        var look = (ShaderMaterial)_solid.Duplicate(); look.SetShaderParameter("rises", 0f); _growthLooks.Add(look);
         _growth = all.Select(b =>
         {
             var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = b.Build() };

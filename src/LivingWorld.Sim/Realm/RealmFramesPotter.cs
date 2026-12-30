@@ -49,6 +49,8 @@ public sealed partial class RealmFrames
         bool minds = works && Array.Exists(f.Counters, c => Map.Distance(c.At, home) < 1.5), shut = streets != null && !streets.Open(home), small = plays && p.Years(r.Day) < 5, roams = w.Job is Job.Farmer or Job.Woodcutter or Job.Miner;
         // What stands in the way out of doors and has no plot: stalls, wells and notice boards.
         var things = f.Counters.Where(_ => !minds).Select(c => (c.At, Wide: 1.4)).Concat(r.Works.Where(x => x.Plan is "well" or "notice_board").Select(x => (x.Place.At, Wide: x.Plan == "well" ? 1.6 : 1.0))).Where(x => Map.Distance(x.At, home) < 30).ToList();
+        // A byre or an inn beyond the lanes is nothing the streets know of.
+        var walls = _roofs.Values.Where(o => o.Rooms != Rooms.Tent && Map.Distance(o.Place.At, home) < 30 && !o.Rooms.Covers(o.Place, home)).ToList();
         bool Clear(Point a, Point b)
         {
             double d = Map.Distance(a, b); int n = (int)Math.Ceiling(d / 0.4);
@@ -57,6 +59,7 @@ public sealed partial class RealmFrames
                 var q = Map.Between(a, b, (double)k / n); if (r.Land.Wet(q)) return false;
                 // Whoever's place is hard by a wall may take the step away from it.
                 if (streets != null && !streets.Open(q) && !(shut && Map.Distance(q, home) < 1)) return false;
+                foreach (var o in walls) if (o.Rooms.Covers(o.Place, q)) return false;
                 foreach (var c in things) if (Map.Distance(c.At, q) < c.Wide && Map.Distance(c.At, q) < Map.Distance(c.At, home)) return false;
             }
             return true;
@@ -175,7 +178,7 @@ public sealed partial class RealmFrames
                 for (int k = 0; k < own[i].Length; k++)
                 {
                     // An errand over in the moment it begins is no place to be: they walk straight on to the next.
-                    if (k > 0 && k + 1 < own[i].Length && (own[i][k + 1].From - own[i][k].From) * HourSeconds < 1) continue;
+                    if (k > 0 && k + 1 < own[i].Length && own[i][k] is not { Pose: Pose.None, Works: false } && (own[i][k + 1].From - own[i][k].From) * HourSeconds < 1) continue;
                     var n = own[i][k]; all.Add(n); bool cooks = n.Pose == Pose.Cooks, plays = n.Pose == Pose.Plays; if (n.Up > 0.5 || !(n.Works || cooks || plays) || !roof.Rooms.Covers(place, n.At)) continue;
                     var home = Here(n.At, n.Facing); var here = home; double now = n.From * HourSeconds, end = (k + 1 < own[i].Length ? own[i][k + 1].From : 1) * HourSeconds;
                     if (w.Path != null && w.HiddenBefore && w.Start > n.From) end = Math.Min(end, w.Start * HourSeconds - 1 - Map.Distance(n.At, w.From) / 1.3);

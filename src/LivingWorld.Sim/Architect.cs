@@ -45,14 +45,15 @@ public static class Architect
         int comfort = each < 2500 ? 0 : each < 7000 ? 1 : 2;
         int room = beds + comfort;          // those who can pay for it like room to spare
         Design best = default; double bestCost = double.MaxValue; int bestBeds = 0;
-        for (int wide = 2; wide <= on.Wide; wide++)
+        int least = Math.Min(3, on.Wide);       // two cells are too cramped to live in, unless there is no ground for more
+        for (int wide = least; wide <= on.Wide; wide++)
             for (int storeys = 1; storeys <= Tallest; storeys++)
                 foreach (var behind in new[] { Behind.Nothing, Behind.LeanTo, Behind.Wing })
                 {
                     var d = Shape(who, on, wide, storeys, behind, comfort);
                     if (!Allowed(d) || !Fits(d, on)) continue;
                     double cost = Cost(d);
-                    if (cost > who.Purse && !(wide == 2 && storeys == 1 && behind == Behind.Nothing)) continue;
+                    if (cost > who.Purse && !(wide == least && storeys == 1 && behind == Behind.Nothing)) continue;
                     int holds = Math.Min(room, Sleeps(d));
                     cost += (on.Wide - wide) * GapCosts;         // a gap in the row is a wall in the weather
                     double felt = cost * (0.6 + 0.4 * World.Own(who.Seed, wide, 31) + 0.4 * World.Own(who.Seed, storeys, 32) + 0.3 * World.Own(who.Seed, (int)behind, 33));       // tastes differ
@@ -98,8 +99,9 @@ public static class Architect
     const double GapCosts = 5000;
     static bool Fits(in Design d, in Pitch on) => d.Left >= on.Left && d.Left + d.Wide <= on.Left + on.Wide && 2 + (d.Behind == Behind.Wing ? 2 : d.Behind == Behind.LeanTo ? 1 : 0) <= on.Deep;
 
-    /// <summary>How wide a front a household would like, in cells. Ground on a street is dear in walking, so most stop short of all of it and build up.</summary>
-    public static int FrontFor(in Needs who) => Math.Min(Widest, 1 + FrontFor(who.People, who.Purse / 20_000.0 + World.Own(who.Seed, 3, 33)));
+    /// <summary>How wide a front a household asks for, in cells: all a house may have. How much of it they build on is a matter of what they can pay (For).</summary>
+    public static int FrontFor(in Needs who) => Widest;
+    /// <summary>What the first families of a walled town took, where ground is short.</summary>
     internal static int FrontFor(int people, double means) => Math.Clamp(2 + (people > 4 ? 1 : 0) + (int)(means * 0.75), 2, Widest);
 
     static int BackFor(in Design d) => 1 + (int)(Roll(d, 41) * Math.Min(d.Wide, 3));

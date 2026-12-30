@@ -54,6 +54,8 @@ public sealed class Visit : IDisposable
 
     /// <summary>Everything built by hand near us: whose yard it is in, and whether we may build on it. The number goes up when it changes. A lot is a new one each time it has changed.</summary>
     public IReadOnlyDictionary<(int Yard, int X, int Z), (bool May, Lot Lot)> Built => _built; public int BuiltVersion { get; private set; } readonly Dictionary<(int Yard, int X, int Z), (bool May, Lot Lot)> _built = new();
+    /// <summary>What is marked out near us and not up yet, whoever's it is.</summary>
+    public Marked[] Marks { get; private set; } = Array.Empty<Marked>(); public int MarksVersion { get; private set; }
     readonly Dictionary<(Lot Lot, Laid Piece), DoorIs> _doors = new();
     /// <summary>How a door of a house in <see cref="Built"/> is to us.</summary>
     public DoorIs Door(Lot lot, Laid piece) => _doors.GetValueOrDefault((lot, piece));
@@ -182,7 +184,7 @@ public sealed class Visit : IDisposable
                 else if (on > _hour && _hours.ContainsKey(on) && Now != null) { foreach (long old in _hours.Keys.Where(h => h < on).ToList()) _hours.Remove(old); _hour = on; Part = part; Turn(_hours[on]); }
                 return;
             case Tells.Put: _puts = from.GetInt(); _steps.Clear(); _stepped = 0; At = new Point(from.GetFloat(), from.GetFloat()); Put?.Invoke(At); return;
-            case Tells.Stands: Stands = new(from.GetString(), from.GetString(), from.GetString(), new Point(from.GetFloat(), from.GetFloat()), (Busy)from.GetByte(), Along.Of(from.GetByte(), from.GetByte()), from.GetFloat(), (Arm)from.GetByte(), from.GetBool(), from.GetInt(), from.GetInt(), from.GetBool(), new Chalk(from.GetByte(), from.GetInt(), from.GetFloat(), from.GetFloat(), from.GetByte()), from.GetFloat(), from.GetByte(), (Palm)from.GetByte(), from.GetByte(), from.GetByte(), new Point(from.GetFloat(), from.GetFloat()), (Does)from.GetByte(), from.GetBool(), (Figure)from.GetByte(), from.GetUShort(), (Hold)from.GetByte(), from.GetByte()); if (Stands.Doing == Busy.Lie) Stands = Stands with { Sleep = new(from.GetString(), from.GetString(), from.GetFloat(), from.GetByte(), from.GetByte(), from.GetByte(), from.GetByte()) }; return;
+            case Tells.Stands: Stands = new(from.GetString(), from.GetString(), from.GetString(), new Point(from.GetFloat(), from.GetFloat()), (Busy)from.GetByte(), Along.Of(from.GetByte(), from.GetByte()), from.GetFloat(), (Arm)from.GetByte(), from.GetBool(), from.GetInt(), from.GetInt(), from.GetBool(), new Chalk(from.GetByte(), from.GetInt(), from.GetFloat(), from.GetFloat(), from.GetByte()), from.GetFloat(), from.GetByte(), (Palm)from.GetByte(), from.GetByte(), from.GetByte(), new Point(from.GetFloat(), from.GetFloat()), (Does)from.GetByte(), from.GetBool(), (Figure)from.GetByte(), from.GetUShort(), (Hold)from.GetByte(), from.GetByte(), LiesUp: from.GetFloat(), LiesFacing: from.GetFloat()); if (Stands.Doing == Busy.Lie) Stands = Stands with { Sleep = new(from.GetString(), from.GetString(), from.GetFloat(), from.GetByte(), from.GetByte(), from.GetByte(), from.GetByte()) }; return;
             case Tells.Things: var things = new Thing[from.GetByte()]; for (int i = 0; i < things.Length; i++) things[i] = new((Job)from.GetShort(), from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetInt(), from.GetInt(), (Own)from.GetByte()); Things = things; return;
             case Tells.Page: Page = Protocol.UnpackPage(from.GetRemainingBytesMemory()); Paged?.Invoke(Page); return;
             case Tells.Aims: Aims = Aims.Unpack(from.GetRemainingBytesMemory()); Aimed?.Invoke(); return;
@@ -193,6 +195,7 @@ public sealed class Visit : IDisposable
             case Tells.Built:
                 using (var lots = new BinaryReader(Protocol.Open(from.GetRemainingBytesMemory()))) for (int i = lots.ReadInt32(); i > 0; i--) { var (yard, may, lot, doors) = Yards.Read(lots); if (_built.TryGetValue((yard, lot.X, lot.Z), out var was)) { if (lot.Pieces.Any(p => Yards.IsDoor(p) && was.Lot.Pieces.Contains(p) && (Door(was.Lot, p) == DoorIs.Open) != doors.Contains((p, DoorIs.Open)))) { DoorMoved = new(lot.X, -lot.Z); DoorsMoved++; } foreach (var k in _doors.Keys.Where(k => k.Lot == was.Lot).ToList()) _doors.Remove(k); } foreach (var d in doors) _doors[(lot, d.Piece)] = d.Is; if (lot.Pieces.Count == 0) _built.Remove((yard, lot.X, lot.Z)); else _built[(yard, lot.X, lot.Z)] = (may, lot); }
                 BuiltVersion++; return;
+            case Tells.Marks: using (var marks = new BinaryReader(Protocol.Open(from.GetRemainingBytesMemory()))) { var all = new Marked[marks.ReadInt32()]; for (int i = 0; i < all.Length; i++) all[i] = Yards.ReadMark(marks); Marks = all; MarksVersion++; } return;
             case Tells.Doors:
                 var stood = _open.ToHashSet(); _open.Clear(); while (from.AvailableBytes >= 4) _open.Add(from.GetInt()); stood.SymmetricExceptWith(_open);
                 foreach (int k in stood) if ((k < 0 ? Now?.Works.Where(w => w.Id == -1 - k).Select(w => (Point?)w.Place.At).FirstOrDefault() : k < Now?.Homes.Length ? Now.Homes[k].Place.At : null) is { } of && Map.Distance(of, At) < 25) { DoorMoved = of; DoorsMoved++; break; }

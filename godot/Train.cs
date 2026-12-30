@@ -23,7 +23,7 @@ public sealed class Drawing
 /// <summary>Beasts led on a rope and an ox before a cart, which follow in the steps of whoever leads them, and a heap of sheaves and logs.</summary>
 public partial class Train : Node3D
 {
-    const float OxStride = 1.35f, HorseStride = 1.7f;
+    const float OxStride = 1.35f; public const float HorseStride = 1.7f, HorseTrots = HorseStride * 1.9f;
     MultiMesh _cows = null!, _oxen = null!, _horse = null!; Moves _moves = null!; MeshInstance3D _heap = null!; Yard _yard = null!; Hauled? _cart; readonly Drawing _ox = new(), _nag = new(); readonly List<Drawing> _herd = new(); Vector3 _led; bool _set; (int, int) _heaped = (-1, -1);
     public override void _Ready()
     {
@@ -35,6 +35,7 @@ public partial class Train : Node3D
 
     static readonly (string Thing, float X, float Z, float Up, float Turned)[] Load = { ("grain", -0.3f, -0.7f, 0, 0.3f), ("bundle", 0.3f, -0.6f, 0, 1.2f), ("log", 0.45f, 0.2f, 0, 1.57f), ("log", 0.15f, 0.2f, 0, 1.62f), ("flour", -0.35f, 0.1f, 0, 2), ("grain", -0.3f, 0.7f, 0, 1.5f), ("log", 0.32f, 0.2f, 0.38f, 1.53f), ("bundle", -0.32f, 0.4f, 0.42f, 0.8f), ("flour", 0.05f, -0.75f, 0.42f, 0.4f) };
     static readonly Dictionary<string, Mesh> _loads = new();
+    static Mesh Harness(string thing) { if (!_loads.TryGetValue(thing, out var mesh)) { _loads[thing] = mesh = (Mesh)Things.Lying(thing).Duplicate(); mesh.SurfaceSetMaterial(0, Things.Paint()); } return mesh; }
     /// <summary>What lies on the bed of a cart that is so full, 0 to 3: sacks, bundles and logs, the more the fuller.</summary>
     public static void Loaded(int full, Transform3D body, Action<Mesh, Transform3D> put)
     {
@@ -51,8 +52,8 @@ public partial class Train : Node3D
         feet.Y = 0; bool afresh = !_set || feet.DistanceTo(_led) > 12; _set = true; _led = feet; if (afresh) _cart = null;
         // Each goes after the one before it: whoever leads, a horse, whatever is before the cart, the cart, and then the beasts two by two.
         var last = feet; float lastFacing = facing; int horses = 0, oxen = 0;
-        if (ridden) { float went = moved.Dot(Trailing.Way(facing)); _nag.Way.Set(feet, facing, 0); Show(_horse, horses++, _nag, went, HorseStride, false, 0); }
-        else if (horse && !horseCart) { Comes(_nag, 2.6f); Show(_horse, horses++, _nag, _nag.Way.Went, HorseStride, false, 0); }
+        if (ridden) { float went = moved.Dot(Trailing.Way(facing)); _nag.Way.Set(feet, facing, 0); Show(_horse, horses++, _nag, went, HorseStride, false, 0); Saddled(true); }
+        else if (horse && !horseCart) { Comes(_nag, 2.6f); Show(_horse, horses++, _nag, _nag.Way.Went, HorseStride, false, 0); Saddled(false); }
         if (cart)
         {
             var kind = Vehicle.Named("cart"); float pull = kind.Pull;
@@ -70,6 +71,8 @@ public partial class Train : Node3D
         }
         _horse.VisibleInstanceCount = horses; _oxen.VisibleInstanceCount = oxen; _cows.VisibleInstanceCount = led; _yard.Upload();
 
+        // A saddle with its stirrups on a horse that is ridden or led, and the reins up to the hands of whoever sits on it.
+        void Saddled(bool sat) { var on = new Transform3D(new Basis(Vector3.Up, _nag.Way.Facing + Mathf.Pi / 2), Rise.Up(_nag.Way.At)); _yard.Put(Harness("saddle"), on); if (sat) _yard.Put(Harness("reins"), on); }
         void Comes(Drawing beast, float far) { if (afresh || beast.Way.At.DistanceTo(last) > far + 12) beast.Way.Set(last, lastFacing, far); else beast.Way.Follow(last, far, true); last = beast.Way.At; lastFacing = beast.Way.Facing; }
         void Show(MultiMesh into, int i, Drawing beast, float went, float stride, bool hauls, int coat)
         {

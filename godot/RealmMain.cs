@@ -471,7 +471,7 @@ public partial class Land : Node3D
         AddChild(_hills = new MeshInstance3D { Mesh = Net(), MaterialOverride = _ground, ExtraCullMargin = 16000, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         Rise.Begin(map.Island ? map : null); if (map.Island) _ground.SetShaderParameter("lie", Rise.Lie()); Paint();
         _solid = new ShaderMaterial { Shader = GD.Load<Shader>("res://solid.gdshader") };
-        _solid.SetShaderParameter("rough", 0.9f); _wooden = (ShaderMaterial)_solid.Duplicate(); _wooden.SetShaderParameter("rises", 0f);
+        _solid.SetShaderParameter("rough", 0.9f); _wooden = (ShaderMaterial)_solid.Duplicate(); _wooden.SetShaderParameter("rises", 0f); _wooden.SetShaderParameter("shade", 0.8f);
 
         var oak = new MeshBuilder();
         oak.Lathe(Vector3.Zero, 5, Pal.Bark, (0.34f, 0), (0.22f, 3.2f), (0, 5.8f));
@@ -498,7 +498,7 @@ public partial class Land : Node3D
         farPine.Lathe(new Vector3(0, 1.2f, 0), 4, Pal.Pine, (2.4f, 0), (0, 8.8f));
         Undergrowth();
         _farOaks = Wood(farOak, false); _farPines = Wood(farPine, false);
-        AddChild(_fields = new MeshInstance3D { MaterialOverride = _furrows = (ShaderMaterial)_solid.Duplicate(), ExtraCullMargin = Rise.Most, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        AddChild(_fields = new MeshInstance3D { MaterialOverride = _furrows = (ShaderMaterial)_solid.Duplicate(), ExtraCullMargin = Rise.Most, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off }); 
         AddChild(_bridges = new MeshInstance3D { MaterialOverride = _solid, ExtraCullMargin = Rise.Most });
         AddChild(_beds = new MeshInstance3D { MaterialOverride = _solid, ExtraCullMargin = Rise.Most });
         AddChild(_wall = new MeshInstance3D { MaterialOverride = _solid, ExtraCullMargin = Rise.Most });
@@ -512,7 +512,7 @@ public partial class Land : Node3D
             AddChild(new MultiMeshInstance3D { Multimesh = _beasts[i], MaterialOverride = figure.Material, CustomAabb = everywhere });
             _beastMoves = figure.Moves;
         }
-        AddChild(_camps = new MeshInstance3D { MaterialOverride = _solid, ExtraCullMargin = Rise.Most });
+        AddChild(_camps = new MeshInstance3D { MaterialOverride = _solid, ExtraCullMargin = Rise.Most }); Shade();
     }
 
     public string Dbg() => $"{_camps.Mesh?.GetAabb()} wall {_wall.Mesh?.GetAabb()} huts {(_campsShown.Length > 0 ? _campsShown[0].Huts.Length : -1)} centre {(_campsShown.Length > 0 ? _campsShown[0].Centre : default)} bridges {_bridges.Mesh?.GetAabb()} vis {_camps.IsVisibleInTree()}";
@@ -535,6 +535,8 @@ public partial class Land : Node3D
     /// <summary>Where the brooks have stopped running, if anywhere; say so again when that changes.</summary>
     Func<Point, bool>? Parched;
     public void Parch(Func<Point, bool>? where) { Parched = where; Paint(); }
+    /// <summary>How dark the ground is, and the fields and undergrowth on it: 1 as light as they are painted.</summary>
+    public void Shade(float ground = 0.64f, float fields = 0.68f, float growth = 0.68f) { _ground.SetShaderParameter("shade", ground); _furrows.SetShaderParameter("shade", fields); foreach (var look in _growthLooks) look.SetShaderParameter("shade", growth); }
     /// <summary>Whether the beasts feel a storm coming: they leave off grazing, crowd together and lie down.</summary>
     public bool Huddles; bool _huddled;
     /// <summary>How the ground looks in this weather: wet, white with frost, or burnt by a dry summer, each from 0 to 1.</summary>

@@ -22,8 +22,16 @@ sealed partial class Dealings
     {
         if (_realm.ChestBy(At) is not { } s || s.Id != id) return null; string title = $"The chest of {s.Name}", what = "What is gathered in tax lies here. It pays the guards and what the village builds.";
         if (_realm.LedBy(Me) != s) return new(title, what, new Line[] { new(_realm.RuleOf(id) ?? $"Nobody leads {s.Name}."), new(Faint("It is shut. Only whoever leads the village opens it.")) });
-        bool some = s.Treasury > 0; return new(title, what, new Line[] { new($"There is {s.Treasury:N0}{(s.Market.InCoin ? "" : " worth of goods")} in it."), new("You lead here, and nobody will stop you. Whoever sees you take from it will tell the others.", new Knob($"taxtake:{id}:10", "Take a tenth", some), new Knob($"taxtake:{id}:50", "Take half", some), new Knob($"taxtake:{id}:100", "Take it all", some)) });
+        bool some = s.Treasury > 0; return new(title, what, new Line[] { new($"There is {s.Treasury:N0}{(s.Market.InCoin ? "" : " worth of goods")} in it."), new($"{(s.Leader == Me.Soul ? "You lead here" : "It is left in your hands")}, and nobody will stop you. Whoever sees you take from it will tell the others.", new Knob($"taxtake:{id}:10", "Take a tenth", some), new Knob($"taxtake:{id}:50", "Take half", some), new Knob($"taxtake:{id}:100", "Take it all", some)) });
     }
+    /// <summary>Whoever leads can name whom they speak to steward, villager or player, and put them out of it again.</summary>
+    void StewardRow(List<Line> rows, int soul)
+    {
+        if (_realm.CanName(Me, soul)) rows.Add(new(Faint("Somebody could keep the village for you while you are away: see to the chest, the tax and the guards. Nothing holds them to it but what they think of you."), new Knob($"steward:{soul}", "Name them your steward", true)));
+        else if (_realm.StewardOf(soul) is { } s && s.Leader == Me.Soul) rows.Add(new($"They keep {s.Name} for you whenever you are away.", new Knob($"nosteward:{soul}", "Name them no longer", true)));
+    }
+    /// <summary>Whether they still stand before somebody, villager or player.</summary>
+    bool StandsBy(int soul) => Near.Any(n => n.Deals.Me.Soul == soul && _realm.Beside(Me, n.Deals.Me)) || Person(soul) != null;
     /// <summary>The board they stand at, if it is the one the page was opened on.</summary>
     Structure? BoardHere(int id) => _realm.BoardBy(At) is { } b && b.Id == id ? b : null;
 }

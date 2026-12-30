@@ -136,8 +136,8 @@ public partial class Built : Node3D
         // The line must come down onto the floor in hand, in front of the eye: not level, and not from below it.
         if (Part is not { } part || Rise.Hit(from, way, HeightOf(Floor)) is not { } spot) { Aimed = null; Problem = null; _pointed = null; return; }
         _pointed = spot;
-        var aim = Lots.AimAt(part, spot.X, spot.Z, Floor, Turns);
-        Aimed = aim;
+        var aim = Planned.AimAt(part, spot.X, spot.Z, Floor, Turns);
+        Aimed = aim; OnMark = MarkAt(aim);
         Problem = Why(aim, feet);
     }
 
@@ -145,7 +145,7 @@ public partial class Built : Node3D
     /// <param name="feet">Where the builder stands, or null for a check that leaves the builder out of it.</param>
     string? Why(in Aim aim, Vector3? feet)
     {
-        if ((Lots.Refusal(aim) ?? Common.Refusal(aim)) is { } refusal) return refusal;
+        if (((MarkAt(aim) == null ? Planned : Lots).Refusal(aim) ?? Common.Refusal(aim)) is { } refusal) return refusal;
         if (Town && TownPlan.LandmarkAt(new Point(aim.X, -aim.Z), 1.5) is { } mark) return $"That is the town's ground, by the {mark.Plan.Replace('_', ' ')}.";
         if (Ground != null)
         {

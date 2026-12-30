@@ -10,7 +10,7 @@ namespace LivingWorld.View;
 // The builder's hand, as a guest of a server. This shows where a piece would go and asks for it; the server puts it up, takes the planks and blocks, and tells everybody near.
 public partial class OnlineMain
 {
-    Built _built = null!; BuildPanel _buildPanel = null!; bool _building; int _builtSeen = -1, _yard = -1; string _buildSaid = "";
+    Built _built = null!; BuildPanel _buildPanel = null!; bool _building; int _builtSeen = -1, _yard = -1; (int, int) _marksSeen; string _buildSaid = "";
     /// <summary>What the land has said of the spots pointed at, for the yard in hand, and when it was asked.</summary>
     readonly Dictionary<(int X, int Z), (string? Why, double At, float Rent)> _sites = new(); (int X, int Z)? _toAsk; double _askedLast;
     /// <summary>How near a friend's house somebody has to stand for their hand to be on it and not on a house of their own.</summary>
@@ -37,15 +37,18 @@ public partial class OnlineMain
             if (yard != _yard) _sites.Clear(); _yard = yard; _builtSeen = _visit.BuiltVersion;
             _built.Bring(_visit.Built.Where(b => b.Key.Yard == yard).Select(b => b.Value.Lot), _visit.Built.Where(b => b.Key.Yard != yard).Select(b => b.Value.Lot)); _built.AskAgain();
         }
+        if (_marksSeen != (_visit.MarksVersion, yard) || _built.MarksStale) { _marksSeen = (_visit.MarksVersion, yard); _built.ShowMarks(_visit.Marks, yard); _built.AskAgain(); }
         if (_building && (Rooted || _visit.Gone != null)) SetBuilding(false);
         if (_building)
         {
             if (_shots == null) { var mouse = GetViewport().GetMousePosition(); PointAt(_rig.Cam.ProjectRayOrigin(mouse), _rig.Cam.ProjectRayNormal(mouse)); }
             if (_toAsk is { } cell && _time >= _askedLast + 0.15) { _askedLast = _time; _toAsk = null; _visit.AskSite(_yard, cell.X + 0.5f, cell.Z + 0.5f); }
             var part = _built.Part; var s = _visit.Stands; _buildPanel.Wanted(HasBuildingJob && Marked() is { } next ? $"Marked for today: {Lots.PartOf(LivingWorld.Sim.Raising.InMenu(next.Piece))?.Label.ToLowerInvariant()}. Take one in hand" : null);
-            string takes = part == null ? "" : part.Piece == "camp_tent" ? $"A tent takes {Realm.ClothForATent} lengths of cloth or {Realm.ClothForATent} hides, and {Realm.PolesForATent} logs for its poles. R turns it. A right click strikes it." : part.Planks + part.Blocks == 0 ? $"{part.Label} takes nothing." : $"{part.Label} takes {(part.Planks > 0 ? $"{part.Planks} planks" : "")}{(part.Planks > 0 && part.Blocks > 0 ? " and " : "")}{(part.Blocks > 0 ? $"{part.Blocks} blocks" : "")}.";
+            bool tentIs = part?.Piece == "camp_tent"; string takes = part == null ? "" : part.Piece == "camp_tent" ? $"A tent takes {Realm.ClothForATent} lengths of cloth or {Realm.ClothForATent} hides, and {Realm.PolesForATent} logs for its poles. R turns it. A right click strikes it." : part.Planks + part.Blocks == 0 ? $"{part.Label} takes nothing." : $"{part.Label} takes {(part.Planks > 0 ? $"{part.Planks} planks" : "")}{(part.Planks > 0 && part.Blocks > 0 ? " and " : "")}{(part.Blocks > 0 ? $"{part.Blocks} blocks" : "")}.";
+            // Nobody has to have all of it at once: what is lacking is brought to the outline.
+            if (_built.OnMark is { } mark) takes = $"{mark.Part.Label} is marked out here, and {mark.Planks + mark.Blocks} of the {mark.Part.Planks + mark.Part.Blocks} it takes lie by it. Click lays down what you have for it."; else if (part != null && !tentIs && (s.Planks < part.Planks || s.Blocks < part.Blocks) && LivingWorld.Net.Thing.Kit.Contains(part.Piece) == (part.Piece == "fireplace_stone") && part.Piece != "cart") takes += " Click marks it out, and you or anybody can bring the rest.";
             if (_onSite != null && part != null) takes = part.Planks == 0 ? $"{part.Label}: what it takes lies by the house." : $"{part.Label} takes {part.Planks} planks: theirs if enough lie by the house, or your own, which they pay for.";
-            bool tent = part?.Piece == "camp_tent";      // no part of any house, and no ground rent is asked for it
+            bool tent = tentIs;      // no part of any house, and no ground rent is asked for it
             string said = tent ? $"{takes}\n{_built.Problem ?? ""}" : $"{takes} You carry {s.Planks} planks and {s.Blocks} dressed blocks.\n{(_yard == _visit.Who ? "" : "This goes on your friend's house. ")}Floor {_built.Floor}. {(_onSite != null ? _fits ?? "It goes there. Click puts it up." : _built.Problem ?? "")}{(_onSite == null && _built.Problem == null && _built.Floor == 0 && _built.Aimed is { } aim && _sites.TryGetValue(((int)Math.Floor(aim.X), (int)Math.Floor(aim.Z)), out var site) && site.Rent >= 0.05f ? $"The village wants {site.Rent:0.0} a day for this square." : "")}"; if (_plan == null && said != _buildSaid) _buildPanel.Say(_buildSaid = said);
         }
         else _onSite = null;
@@ -257,5 +260,29 @@ public partial class OnlineMain
             await wait(1); SetBuilding(false); await wait(1); await snap("e-done"); await wait(6);
         }
         GD.Print($"raise: asked {asked}, standing {Standing()}, told '{string.Join(" / ", _told)}', gone {_visit.Gone ?? "no"}"); GetTree().Quit(0);
+    }
+
+    /// <summary>For trying it without hands: a stair and a wall marked out with too few planks for them, what is brought lying there, and somebody of the village paid to fetch the rest. HOST="--loads".</summary>
+    async Task Outlining(Func<double, Task> wait, Func<string, Task> snap)
+    {
+        async Task Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await wait(0.05); }
+        await Till(() => _visit.Bag != null, 10); GD.PrintErr($"outline: {_visit.Stands.Planks} planks, {_visit.Stands.Blocks} blocks"); Vector3? site = null; var from = _me.Feet;
+        for (int ring = 1; ring < 14 && site == null; ring++) for (int k = 0; k < 12 && site == null; k++)
+        {
+            var c = new Vector3(Mathf.Round((float)(from.X + ring * 6 * Math.Cos(k * 0.5236)) / 2) * 2, 0, Mathf.Round((float)(from.Z + ring * 6 * Math.Sin(k * 0.5236)) / 2) * 2); if (_houses.OnPlot(new(c.X, -c.Z), 5) || Round(MyPoint, new(c.X, -c.Z)).Count == 0) continue;
+            _sites.Clear(); foreach (int dx in new[] { -3, 0, 3 }) foreach (int dz in new[] { -3, 0, 3 }) { _visit.AskSite(_visit.Who, c.X + dx + 0.5f, c.Z + dz + 0.5f); await wait(0.1); } await wait(0.3); if (_sites.Count == 9 && _sites.Values.All(s => s.Why == null)) site = c;
+        }
+        if (site is not { } at) { GD.PrintErr("outline: no ground"); return; }
+        async Task Go(Vector3 to, float near) { for (int i = 0; i < 2400 && new Vector2(to.X - _me.Feet.X, to.Z - _me.Feet.Z).Length() > near; i++) { if (i % 8 == 0) { var way = Round(MyPoint, new(to.X, -to.Z)); _me.Goal = way.Count < 2 ? to : Main.V(way[Math.Min(way.Count - 1, 3)]); } await wait(0.05); } _me.Goal = null; }
+        await Go(at + new Vector3(0, 0, 3.5f), 0.5f); _me.Face(at); _rig.Yaw = 0.35f; _rig.GoalDist = 11; _rig.Pitch = 28; SetBuilding(true); _built.Part = _built.Parts.Find(p => p.Piece == "stairs_outside"); _built.Point(at + new Vector3(0, 20, 0), Vector3.Down, _me.Feet); await wait(0.6); await snap("1-in-hand");
+        _visit.PutUp(_visit.Who, "stairs_outside", at.X, at.Z, 0, 0); await wait(0.3); foreach (var (piece, x, z) in new[] { ("wall_timber", -1f, -2f), ("wall_timber_window", 1f, -2f), ("wall_timber", 3f, -2f) }) { _visit.PutUp(_visit.Who, piece, at.X + x, at.Z + z, 0, 0); await wait(0.3); } SetBuilding(false); await Till(() => _visit.Marks.Length > 3, 5); await wait(0.8); await snap("2-marked-out");
+        GD.PrintErr($"outline: marked {string.Join(", ", _visit.Marks.Select(m => $"{m.Piece.Piece} {m.Planks} of {m.Part.Planks}"))}; prompt '{_visit.Stands.Prompt}'"); await Go(at + new Vector3(0, 0, 2.2f), 0.4f); _me.Face(at); await wait(0.6);
+        for (int trips = 0; trips < 5 && _visit.Marks.Any(m => m.Piece.Piece == "stairs_outside"); trips++)
+        {
+            await Till(() => _visit.Stands.Prompt.Contains("marked out"), 4); _visit.Do("use"); await Till(() => _visit.Page != null, 3); await wait(0.4); if (trips == 0) await snap("3-its-page"); var pay = _visit.Page?.Lines.SelectMany(l => l.Knobs).FirstOrDefault(k => k.Id.StartsWith("mark:send") && k.Can); if (pay?.Id == null) { GD.PrintErr($"outline: nobody to pay, '{string.Join(" / ", _visit.Page?.Lines.Select(l => l.Text) ?? Array.Empty<string>())}'"); break; }
+            int lay = _visit.Marks.Sum(m => m.Planks), all = _visit.Marks.Length; _visit.Do(pay.Value.Id); await wait(0.5); _visit.Do("close"); bool Near() => _folkSeen.Values.Any(b => b.Is.Slung.Load == Shouldered.Planks && new Vector2(b.Is.X - _me.Feet.X, -b.Is.Y - _me.Feet.Z).Length() < 6);
+            await Till(() => Near() || _visit.Marks.Length != all, 200); if (trips == 0) await snap("4-a-villager-brings-a-load"); await Till(() => _visit.Marks.Sum(m => m.Planks) != lay || _visit.Marks.Length != all, 30); await wait(0.6); if (trips == 0) await snap("5-laid-down");
+        }
+        await wait(1); await snap("6-up"); GD.PrintErr($"outline: left {_visit.Marks.Length}, stands {_visit.Built.Values.Sum(b => b.Lot.Pieces.Count)}, purse '{_visit.Stands.Purse}', told '{string.Join(" / ", _told)}'");
     }
 }

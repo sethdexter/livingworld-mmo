@@ -6,6 +6,8 @@ public sealed partial class Settler
     /// <summary>Where they lie asleep while whoever plays them is away, or null while they are awake and about.</summary>
     public Point? LiesAt { get; internal set; }
     public double LiesFacing { get; internal set; }
+    /// <summary>How high over the ground they lie in a bed of a house or an inn, or nought for anywhere else.</summary>
+    public float LiesUp { get; internal set; }
     /// <summary>Asleep under a roof of their own, behind their own door.</summary>
     public bool LiesAtHome { get; internal set; }
     /// <summary>What befell them as they slept, to be told when they wake.</summary>
@@ -40,17 +42,17 @@ public sealed partial class Realm
     /// <summary>Where somebody would lie who lay down here, and whether that is a bed: one that is theirs for the night within reach, or the floor under the roof they sleep under. Else the ground where they stand.</summary>
     public (Point At, bool Abed) WouldLie(Settler who, Point at)
     {
-        if (_berths.Where(b => (b.Keeper == who && !b.Let || b.Guest == who && Spoken(b)) && Map.Distance(b.At, at) < BedWithin).OrderBy(b => Map.Distance(b.At, at)).FirstOrDefault() is { } bed) return (bed.At, true);
-        // shortcut: under a household's roof they lie on its floor and it counts as the bed they have there; give them a bed of the house to lie in when rooms know their beds.
+        if (_berths.Where(b => (b.Keeper == who && !b.Let || b.Guest == who && Spoken(b)) && Map.Distance(b.At, at) < BedWithin).OrderBy(b => Map.Distance(b.At, at)).FirstOrDefault() is { } bed) return (bed.Foot, true);
+        // Under a household's roof whose beds are all taken they lie on its floor, and it counts as the bed they have there.
         bool Under(Family f) => !f.Gone && Roofed(f) && f.Home!.Pitch.Covers(at);
         return (at, who.Bed >= 0 && Under(Families[who.Bed]) || KinOf(who) is { } kin && Under(kin));
     }
 
     /// <summary>Somebody lies down to sleep of their own will, while whoever plays them stays: seen by all, and as open to a thief as anybody asleep. Says how they lie.</summary>
-    public string Rest(Settler who, Point at, double facing, double hour)
+    public string Rest(Settler who, Point at, double facing, double hour, Perch? bed = null)
     {
-        if (!_settlers.Contains(who) || who.Health <= 0 || who.RestsFrom > 0) return ""; var (lies, abed) = WouldLie(who, at); var tent = abed ? null : TentFor(who, at);
-        who._whileAsleep.Clear(); who.LiesAt = tent is { } canvas ? BedrollIn(canvas) : lies; who.LiesFacing = tent?.Facing ?? facing; who.LiesAtHome = abed; who.LiesInATent = tent != null; who.RestsFrom = Math.Max(hour, 1e-6); who.RestGave = 0; who.RestEased = 0; who.Done.Add("lain"); who.Touch();
+        if (!_settlers.Contains(who) || who.Health <= 0 || who.RestsFrom > 0) return ""; var (lies, abed) = bed is { } b ? (b.At, true) : WouldLie(who, at); var tent = abed ? null : TentFor(who, at);
+        who._whileAsleep.Clear(); who.LiesAt = tent is { } canvas ? BedrollIn(canvas) : lies; who.LiesFacing = tent?.Facing ?? bed?.Facing ?? (abed && lies != at ? Berth.Facing : facing); who.LiesUp = bed?.Up ?? 0; who.LiesAtHome = abed; who.LiesInATent = tent != null; who.RestsFrom = Math.Max(hour, 1e-6); who.RestGave = 0; who.RestEased = 0; who.Done.Add("lain"); who.Touch();
         if (tent != null) return $"You lie down in {(TentOfTheirOwn(who) != null ? "your tent" : "your family's tent")}, and sleep. Fair sleep: it mends and gives back two thirds of what a bed does, and never past {RestedWithoutABed * 100:0} of 100. Z, or a step, gets you up.";
         return abed ? "You lie down in a bed, and sleep. Z, or a step, gets you up." : $"You lie down on the bare ground, and sleep. It is poor sleep: it mends and gives back a third of what a bed does, and never past {RestedWithoutABed * 100:0} of 100. Z, or a step, gets you up.";
     }
@@ -92,8 +94,9 @@ public sealed partial class Realm
     /// <summary>Somebody who plays goes away: they go to their own bed if it is near, or lie down where they are, and stay in the land.</summary>
     public Point LieDown(Settler who, Point at, double facing)
     {
-        who.RestsFrom = 0; who._whileAsleep.Clear(); who.LiesAtHome = false; who.LiesInATent = false; if (who.LiesAt == null) who.LeftOn = Day;
-        if (_berths.Where(b => b.Keeper == who || b.Guest == who && Spoken(b)).OrderBy(b => Map.Distance(b.At, at)).FirstOrDefault() is { } bed && Map.Distance(bed.At, at) < GoesHomeToSleep) { at = bed.At; who.LiesAtHome = true; }
+        if (who is { RestsFrom: > 0, LiesUp: > 0, LiesAt: { } abed }) { who.RestsFrom = 0; who.LeftOn = Day; Stands(who, abed); return abed; }      // already in a bed of the house they are in: they sleep on in it
+        who.LiesUp = 0; who.RestsFrom = 0; who._whileAsleep.Clear(); who.LiesAtHome = false; who.LiesInATent = false; if (who.LiesAt == null) who.LeftOn = Day;
+        if (_berths.Where(b => b.Keeper == who || b.Guest == who && Spoken(b)).OrderBy(b => Map.Distance(b.At, at)).FirstOrDefault() is { } bed && Map.Distance(bed.At, at) < GoesHomeToSleep) { at = bed.Foot; facing = Berth.Facing; who.LiesAtHome = true; }
         else if (KinOf(who) is { } kin && Roofed(kin) && Map.Distance(HomeOf(kin), at) < GoesHomeToSleep) { at = HomeOf(kin); who.LiesAtHome = true; }      // a son or daughter goes home to sleep
         else if (TentOf(who) is { } tent && Map.Distance(tent.At, at) < GoesHomeToSleep) { at = BedrollIn(tent); facing = tent.Facing; who.LiesInATent = true; }
         who.LiesAt = at; who.LiesFacing = facing; Stands(who, at); return at;
@@ -102,7 +105,7 @@ public sealed partial class Realm
     /// <summary>They wake: whoever plays them is back. Says what befell them meanwhile.</summary>
     public string Wake(Settler who)
     {
-        string told = who._whileAsleep.Count == 0 ? "" : "While you slept: " + string.Join(" ", who._whileAsleep); who._whileAsleep.Clear(); who.LiesAt = null; who.LiesAtHome = false; who.LiesInATent = false; return told;
+        string told = who._whileAsleep.Count == 0 ? "" : "While you slept: " + string.Join(" ", who._whileAsleep); if (who.RestsFrom <= 0 && KeptFor(who) is { Length: > 0 } kept) told = $"{told} {kept}".Trim(); who._whileAsleep.Clear(); who.LiesAt = null; who.LiesUp = 0; who.LiesAtHome = false; who.LiesInATent = false; return told;
     }
 
     /// <summary>

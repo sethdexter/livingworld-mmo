@@ -72,7 +72,7 @@ public class Home
             for (int more = 0; more < 60; more++, r.StepDay())
                 foreach (var s in r.Places.Where(p => p.Living))
                 {
-                    if (r.Board(s.Id).FirstOrDefault(j => j.Kind == TaskKind.Build && j.Target < 0 && j.Client >= 0 && j.Count > 1 && r.Families[j.Client].Home is { Complete: false }) is not { } job) continue;
+                    if (r.Board(s.Id).FirstOrDefault(j => j.Kind == TaskKind.Build && j.Target < 0 && j.Client >= 0 && j.Count > 1 && r.Families[j.Client].Home is { Complete: false } h && h.Quota().Count == 0) is not { } job) continue;
                     var who = r.Settle(100); var t = r.TakeJob(who, job)!; var house = r.Families[job.Client].Home!; house.Planks = 0; for (int i = 0; i < 9 && t.Did == 0; i++) r.Work(t, job.At); Assert.Equal(1, t.Did); long had = who.Coins, all = r.CountCoins() - r.CoinsBrought;
                     house.Planks = 9999; house.Build(999, true); Assert.True(house.Complete); r.StepDay(); Assert.Equal(JobState.Off, t.State); Assert.Equal(0, t.Held); Assert.Equal(had + job.Pay / job.Count, who.Coins); Assert.Equal(all, r.CountCoins() - r.CoinsBrought); return;
                 }
@@ -141,7 +141,7 @@ public class Home
         r.Resting(who, hour + 2); Assert.Equal(hurt + 4, who.Health); r.Resting(who, hour + 9); Assert.Equal(hurt + Realm.RoughMendsADay, who.Health);
         string up = r.Rise(who, hour + 9); Assert.Contains("Poor sleep", up); Assert.Contains("bare ground", up); Assert.Null(who.LiesAt); Assert.Equal(0, who.RestsFrom);
         // In the bed, from beside it: six an hour, and they are seen to lie on it.
-        Assert.Contains("in a bed", r.Rest(who, new Point(bed!.At.X + 1, bed.At.Y), 0, hour + 10)); Assert.True(who.LiesAtHome); Assert.Equal(bed.At, who.LiesAt);
+        Assert.Contains("in a bed", r.Rest(who, new Point(bed!.At.X + 1, bed.At.Y), 0, hour + 10)); Assert.True(who.LiesAtHome); Assert.Equal(bed.Foot, who.LiesAt);
         r.Resting(who, hour + 12); Assert.Equal(hurt + Realm.RoughMendsADay + 12, who.Health); Assert.Contains("Good sleep", r.Rise(who, hour + 12));
         // The guide has seen both.
         var rest = r.Ambitions(who, field).First(a => a.Id == "rest"); Assert.True(rest.Whole, string.Join(", ", rest.Rungs.Where(x => !x.Done).Select(x => x.What)));

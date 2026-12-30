@@ -168,13 +168,11 @@ public partial class OnlineMain : Node3D
         if (wish != Vector3.Zero || _me.Goal != null) { _busySince = -2; _me.Rest(); _me.Held = Tool.None; }
         if (_busySince >= 0 && Hammering(doing, _time - _busySince)) return;
         if (_busySince >= 0 && WorkAt(doing is Busy.Craft or Busy.Sit && _visit.Stands.Hands is not Does.Stand and var hands ? hands : Folk.At(doing), _time - _busySince) is var (clip, phase) && clip != Clip.Idle) _me.Work(clip, phase); else if (_busySince >= 0) _me.Rest();
-        // Asleep, the body is drawn where it lies: on the bed, if that is what they lay down in.
-        if (doing == Busy.Lie && _busySince >= 0)
+        // Asleep, in a seat or at a bar, the body is drawn where the server has it: in the bed, on the bench, along the tent.
+        if (doing is Busy.Lie or Busy.Sit && _busySince >= 0 && _visit.Stands is var s && s.Lies != default)
         {
-            // Under canvas they lie on the ground along the tent, head inside, as everybody else sees them lie.
-            var lies = _visit.Stands.Lies; double? tent = _visit.Things.Where(t => t.Own == Own.Tent && Map.Distance(new(t.X, t.Y), lies) < 1.5).Select(t => (double?)(t.Grain * Math.PI / 180)).FirstOrDefault() ?? _frame?.Tents.Where(t => Map.Distance(t.At, lies) < 1.5).Select(t => (double?)t.Facing).FirstOrDefault();
-            var to = Main.V(lies) - _me.Feet; to.Y = 0; if (to.Length() is > 0.05f and < 4) _me.Aside = to + (tent == null ? Vector3.Up * 0.55f : Vector3.Zero);
-            if (tent is { } opens) _me.Face(_me.Feet + new Vector3((float)Math.Cos(opens), 0, -(float)Math.Sin(opens)));
+            var to = Main.V(s.Lies) - _me.Feet; to.Y = 0; if (to.Length() < 4) _me.Aside = to + Vector3.Up * (s.LiesUp - _me.Feet.Y);
+            _me.Face(_me.Feet + new Vector3(Mathf.Cos(s.LiesFacing), 0, -Mathf.Sin(s.LiesFacing)));
         }
     }
     /// <summary>Of how they stand, only what wants seeing to: hunger, thirst and wounds. The rest is on the bag page.</summary>
@@ -194,7 +192,7 @@ public partial class OnlineMain : Node3D
     bool _runOn, _walkHeld; float _dragged;
     /// <summary>With a weapon out the body is turned to the pointer, whatever way the feet go.</summary>
     (Frame?, int) _levelled;
-    float? Aim() => _visit.Stands.Doing != Busy.Lie && (_visit.Stands.Arm != Arm.None || PointerLeads) && (_shots == null || _points) && !Typing && !_building && !_bagOpen ? _rig.Shoulder ? Keys.Along(_rig.Cam, Pointer(GetViewport().GetMousePosition()), _me.Feet) : Keys.Toward(_rig.Cam, GetViewport().GetMousePosition(), _me.Feet) : null;
+    float? Aim() => _visit.Stands.Doing is not (Busy.Lie or Busy.Sit) && (_visit.Stands.Arm != Arm.None || PointerLeads) && (_shots == null || _points) && !Typing && !_building && !_bagOpen ? _rig.Shoulder ? Keys.Along(_rig.Cam, Pointer(GetViewport().GetMousePosition()), _me.Feet) : Keys.Toward(_rig.Cam, GetViewport().GetMousePosition(), _me.Feet) : null;
     /// <summary>
     /// From behind the shoulder the pointer leads, weapon or none: the figure looks along it and the view comes round after it. Not while a
     /// page is open or something holds them where they are.
@@ -320,8 +318,10 @@ public partial class OnlineMain : Node3D
         if (OS.GetCmdlineUserArgs().Contains("--seen")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Seeing(Wait, Snap, OS.GetCmdlineUserArgs().Contains("--shows")); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--handwork")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Handworking(Wait, Snap, OS.GetCmdlineUserArgs().Contains("--watch")); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--nap")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Napping(Wait, Snap, OS.GetCmdlineUserArgs().Contains("--watch")); GetTree().Quit(0); return; }
+        if (OS.GetCmdlineUserArgs().Contains("--rests")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Resting(Snap, OS.GetCmdlineUserArgs().Contains("--watch")); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--torches")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await ByTorchlight(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--rule")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Ruling(Wait, Snap); GetTree().Quit(0); return; }
+        if (OS.GetCmdlineUserArgs().Contains("--saddle")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await InTheSaddle(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--company")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Company(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--rides")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Riding(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--wagons")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Hauling(Wait, Snap); GetTree().Quit(0); return; }
@@ -346,6 +346,7 @@ public partial class OnlineMain : Node3D
         if (OS.GetCmdlineUserArgs().Contains("--breath")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(9); await Breathless(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--raising")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Raising(Wait, Snap, OS.GetCmdlineUserArgs().Contains("--hut") ? "hut" : "house"); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--hands")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Handling(Wait, Snap); GetTree().Quit(0); return; }
+        if (OS.GetCmdlineUserArgs().Contains("--outline")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Outlining(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--cart")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Carting(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--aims")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Aimless(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--plot")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Plotting(Wait, Snap); GetTree().Quit(0); return; }

@@ -32,7 +32,7 @@ public readonly record struct Thing(Job Craft, float X, float Y, float Built, in
     public static Own Of(Vessel kind) => kind == Vessel.Chest ? LivingWorld.Net.Own.Chest : kind == Vessel.Cart ? LivingWorld.Net.Own.Cart : (Own)((int)LivingWorld.Net.Own.Barrel + (int)kind - 1);
 }
 /// <summary>How things stand with a player: what F would do here, their purse and pack, the way to a job, and what they are busy with.</summary>
-public sealed record Standing(string Prompt, string Purse, string Way, Point To, Busy Doing, Along Along, float Swifter, Arm Arm, bool Limps, int Planks, int Blocks, bool Hooded, Chalk Chalk = default, float Pace = 0, byte Armour = 0, Palm Shows = Palm.Nothing, byte Arrows = 0, byte Limbs = 0, Point Lies = default, Does Hands = Does.Stand, bool Torch = false, Figure Looks = Figure.Townsman, int Seed = 0, Hold Holds = Hold.None, byte Bench = 0, Slumber Sleep = default);
+public sealed record Standing(string Prompt, string Purse, string Way, Point To, Busy Doing, Along Along, float Swifter, Arm Arm, bool Limps, int Planks, int Blocks, bool Hooded, Chalk Chalk = default, float Pace = 0, byte Armour = 0, Palm Shows = Palm.Nothing, byte Arrows = 0, byte Limbs = 0, Point Lies = default, Does Hands = Does.Stand, bool Torch = false, Figure Looks = Figure.Townsman, int Seed = 0, Hold Holds = Hold.None, byte Bench = 0, Slumber Sleep = default, float LiesUp = 0, float LiesFacing = 0);
 
 /// <summary>
 /// What a player does with the people of the land: buying, selling, jobs, beds, a stall, wood and wild food. Everything is worked out
@@ -94,7 +94,7 @@ sealed partial class Dealings
 
     // ---- what is at hand ----
 
-    enum Hand { Nothing, Coach, Doorway, Site, Spill, Chest, Home, Bar, Lodge, Bunk, Evening, HouseDoor, Ruin, Player, Sleeper, Fire, Job, Shop, Stall, Person, Door, Herd, Ground, Water, Tree, Store, Beasts, Board, TaxChest }
+    enum Hand { Nothing, Coach, Doorway, Site, Marked, Spill, Chest, Home, Bar, Lodge, Bunk, Evening, HouseDoor, Ruin, Player, Sleeper, Fire, Job, Shop, Stall, Person, Door, Herd, Ground, Water, Tree, Store, Beasts, Board, TaxChest, Rest }
 
     /// <summary>The house going up that they have a day's building on and stand by, on any side of it and not only at its door.</summary>
     Undertaking? OnSite() => Mine().FirstOrDefault(t => _realm.PiecesToday(t) > 0 && Map.Distance(t.Job.At, At) <= HireBoard.Near && _realm.Families[t.Job.Client].Home!.Pitch.Covers(At, 5));
@@ -103,6 +103,8 @@ sealed partial class Dealings
     (Hand What, int Id, Undertaking? Job, string Prompt) Look()
     {
         if (_realm.SpillAt(At, SpillReach) is { } lies) return (Hand.Spill, 0, null, lies.Of == Me ? "F  take up what is yours here" : lies.Free ? "F  take what lies here" : "F  take what lies here, which is not yours");
+        // Whoever stands at an outline with something for it means to lay it down.
+        var outline = Marks(); if (outline is { Has: true } brings && (_chalk.Plan == 0 || SitePrompt(false) == null)) return (Hand.Marked, 0, null, brings.Prompt);
         if (Mine().FirstOrDefault(t => AtJob(t.Job) && Ready(t)) is { } job) return (Hand.Job, 0, job, JobPrompt(job));
         // Their own chest before whoever and whatever is about; somebody else's only from close by, or if nobody is nearer.
         // A fireplace close by, anybody's, unless something of their own stands nearer: whoever comes may put wood in it.
@@ -116,6 +118,7 @@ sealed partial class Dealings
         var bar = AtBar()?.Bar is { } b1 && Faces(b1.At) ? b1 : null; (Hand, int, Undertaking?, string) Evening = (Hand.Evening, 0, null, "F  look at the bar, which is somebody else's"); if (bar != null && Map.Distance(bar.At, At) < 1.6) return Evening;
         if (_realm.ShopAt(Me, At) is { } x && Faces(x.At, 2.2)) { var c = Callings.Of(x.Job)!; return (Hand.Shop, 0, null, (x.Gear.Ready ? $"F  work as a {c.Name}" : $"F  work on {c.KitName}") + "  ·  K  your workshop"); }
         if (_chalk.Plan > 0 && SitePrompt(false) is { } site) return (Hand.Site, 0, null, site);
+        if (outline is { } o2) return (Hand.Marked, 0, null, o2.Prompt);
         // A ruin in a village has stalls and neighbours close by. Whoever stands on its plot, or nearer to its door than to theirs, means the ruin.
         var ruin = _realm.RuinBy(At) is { } r0 && (r0.Pitch.Covers(At) || r0.Pitch.Covers(At, 2.2) && Faces(r0.Pitch.Middle, double.MaxValue)) ? r0 : null; double toRuin = ruin == null ? double.MaxValue : ruin.Pitch.Covers(At, 0) ? 0 : Map.Distance(ruin.Pitch.Door, At);
         if (Now.Counters.Where(c => Map.Distance(c.At, At) is var off && off <= toRuin && Faces(c.At, StallReach) && (c.Family >= 0 || _realm.Booths[-1 - c.Family] is { Stands: true })).OrderBy(c => Map.Distance(c.At, At)).Cast<Counter?>().FirstOrDefault() is { } s)
@@ -134,6 +137,8 @@ sealed partial class Dealings
         }
         // A door before them, a player's or the land's own, unless something else is nearer.
         var beyond = _realm.DoorAt(At) is { } built && Faces(built.Door.Middle) ? built : ((Door Door, Settler Keeper)?)null; double toDoor = beyond is { } b2 ? Map.Distance(b2.Door.Middle, At) : double.MaxValue, first = Math.Min(near, chest != null ? Map.Distance(chest.At, At) : double.MaxValue);
+        // A seat, a bed or a stand at the bar, before the door and whoever is farther off than it.
+        var rest = _busy == Busy.None ? ToRest(HandReach) : null; double toRest = rest is { } r1 ? Map.Distance(r1.At, At) : double.MaxValue; if (toRest < first && toRest < toDoor) return (Hand.Rest, 0, null, RestPrompt(rest!.Value));
         if (beyond is { } b3 && toDoor < first) return (Hand.HouseDoor, 0, null, DoorPrompt(b3.Door, b3.Keeper == Me));
         if (Doorway() is { } way && Map.Distance(way.At, At) < first) return (Hand.Doorway, way.Key, null, DoorwayPrompt(way));
         if (chest != null && Map.Distance(chest.At, At) < near) return Theirs(chest);
@@ -197,9 +202,9 @@ sealed partial class Dealings
         // Somebody who was not at home is kept to until they are close by.
         if (_toSoul >= 0) { if (door == null && _realm.Souls[_toSoul] is { Alive: true } && _frames.Where(_toSoul, Part, Now) is { Indoors: false } o && Map.Distance(o.At, At) >= PersonReach) door = o.At; else _toSoul = -1; }
         var trail = Trail(); var stand = Stand() ?? (_toLand == null && door == null ? Along() : null); string way = trail != null ? "Boar tracks" : stand is { } st ? st.Way : door != null ? _toSoul >= 0 ? _realm.Souls[_toSoul].Name : Abode(_realm.Families[_toDoor]) : _toLand != null ? "your strip" : _heading is { } t ? Ready(t) || t.Job.Kind is not (TaskKind.Bring or TaskKind.Tend) ? What(t.Job) : $"needs {Realm.Counted(t.Job.Count - t.Did, t.Job.What)}" : "";
-        var look = _busy == Busy.None ? Look() : default; Beside = look.What == Hand.Person ? look.Id : -1;
+        var look = _busy == Busy.None || Perched ? Look() : default; if (Perched && !FromASeat(look.What)) look = (Hand.Nothing, 0, null, _perch!.Value.Kind == Rests.Bar ? "" : "F  get up"); Beside = look.What == Hand.Person ? look.Id : -1;
         _realm.SortPurse(Me, At); string purse = InKind($"{Me.Coins:N0} coins") + $"  ·  {Me.Weight} of {Me.Limit} kg{(Me.DayLeft(_realm.Day) is < 0.995 and var left ? $"  ·  {left * 100:0}% of today's work left" : "")}{(Me.DaysHungry > 0 ? $"  ·  hungry, {Me.DaysHungry} {(Me.DaysHungry == 1 ? "day" : "days")}" : "")}{(Me.DaysDry > 0 ? Me.DaysDry == 1 ? "  ·  thirsty" : $"  ·  parched, {Me.DaysDry} days" : "")}{(Me.Health < 100 ? $"  ·  {(Me.Limps ? "badly hurt" : "hurt")}, {Me.Health} of 100" : "")}{(Me.Hooded ? "  ·  hood up" : "")}";
-        return new(_busy == Busy.Raise ? SitePrompt(true) ?? "" : _busy == Busy.Lie ? "You are asleep.  Z  get up" : _busy == Busy.Ride ? "You ride in the wagon. A step gets you down." : _busy == Busy.Drive ? _realm.CoachList.FirstOrDefault(c => c.Held == Me)?.Bound is { } bound ? $"F  see to the wagon  ·  bound for {_realm.Places[bound].Name}" : "F  see to the wagon, or get down" : _busy != Busy.None ? "" : look.Prompt, purse, way, trail ?? stand?.To ?? door ?? _toLand?.At ?? _heading?.Job.At ?? default, _busy, new((byte)Math.Min(255, Me.Has(Ware.Beast)), Me.HasHorse, Me.Riding, Me.Hitched, Me.ByHorse, Me.ByHand, LivingWorld.Net.Along.Heaped(Me.Hauls)), (float)Math.Max(-0.9, (_busy == Busy.Drive && _drives != null ? _realm.DrivesAt(_drives) - 1 : Me.Swifter) - _realm.Hampered(Me) - Slowed), InHand, Me.Limps || _realm.WoundLeft(Me) > 0, Me.Has(Stuff.Plank), Me.Has(Stuff.Block), Me.Hooded, _chalk, Pace, Me.ArmourLeft > 0 ? (byte)Me.Armour : (byte)0, Shows, (byte)Math.Min(255, Me.Arrows), (byte)Lost.Bits(Me.LostLimbs), _busy == Busy.Lie && Me.LiesAt is { } lies ? lies : default, Handling, Me.TorchLit, Bench: _busy == Busy.Ride ? (byte)OnBench : _busy == Busy.Drive ? OnTheBox : (byte)0, Sleep: _busy == Busy.Lie ? _realm.Sleeping(Me, HourOfTheLand) : default);
+        return new(_busy == Busy.Raise ? SitePrompt(true) ?? "" : _busy == Busy.Lie ? "You are asleep.  Z  get up" : _busy == Busy.Ride ? "You ride in the wagon. A step gets you down." : _busy == Busy.Drive ? _realm.CoachList.FirstOrDefault(c => c.Held == Me)?.Bound is { } bound ? $"F  see to the wagon  ·  bound for {_realm.Places[bound].Name}" : "F  see to the wagon, or get down" : _busy != Busy.None && !Perched ? "" : look.Prompt, purse, way, trail ?? stand?.To ?? door ?? _toLand?.At ?? _heading?.Job.At ?? default, _busy, new((byte)Math.Min(255, Me.Has(Ware.Beast)), Me.HasHorse, Me.Riding, Me.Hitched, Me.ByHorse, Me.ByHand, LivingWorld.Net.Along.Heaped(Me.Hauls)), (float)Math.Max(-0.9, (_busy == Busy.Drive && _drives != null ? _realm.DrivesAt(_drives) - 1 : Me.Swifter) - _realm.Hampered(Me) - Slowed), InHand, Me.Limps || _realm.WoundLeft(Me) > 0, Me.Has(Stuff.Plank), Me.Has(Stuff.Block), Me.Hooded, _chalk, Pace, Me.ArmourLeft > 0 ? (byte)Me.Armour : (byte)0, Shows, (byte)Math.Min(255, Me.Arrows), (byte)Lost.Bits(Me.LostLimbs), Body?.At ?? default, Handling, Me.TorchLit, Bench: _busy == Busy.Ride ? (byte)OnBench : _busy == Busy.Drive ? OnTheBox : (byte)0, Sleep: _busy == Busy.Lie ? _realm.Sleeping(Me, HourOfTheLand) : default, LiesUp: (float)(Body?.Up ?? 0), LiesFacing: (float)(Body?.Facing ?? 0));
     }
 
     // ---- what takes a while ----
@@ -209,8 +214,8 @@ sealed partial class Dealings
     {
         _clock = now; if (now >= _drankAt + 1) { _drankAt = now; Drink(); March(); Alarmed(); Creeps(); }
         if (_day != Now.Day) { if (_day >= 0) Woken(); _day = Now.Day; }
-        if (Me.CheeredOn != _cheered) { if (_cheered != int.MinValue && Me.CheeredOn == _realm.Day && _busy == Busy.None) { _page = ""; _busy = Busy.Sit; _busyUntil = now + 1e9; _busyAt = At; _drinks = true; } _cheered = Me.CheeredOn; }
-        if (_busy != Busy.Sit) _drinks = false;
+        if (Me.CheeredOn != _cheered) { if (_cheered != int.MinValue && Me.CheeredOn == _realm.Day) { if (_busy == Busy.None) { _page = ""; Settles(ToRest(3, Rests.Seat) ?? new Perch(Rests.Bar, At, Up, (float)Facing), now); } _drinks = _busy == Busy.Sit; } _cheered = Me.CheeredOn; }
+        if (_busy != Busy.Sit) { _drinks = false; _perch = null; }
         // Asleep, the hours mend. Whoever was woken by somebody else is up already; a step away from where they lay gets them up too.
         if (_busy == Busy.Lie) { _realm.Resting(Me, HourOfTheLand); if (Me.RestsFrom <= 0) { _busy = Busy.None; return; } if (Map.Distance(At, _busyAt) > Strays) { GetUp(); return; } }
         if (_drives != null) DrivesOn(); if (_busy == Busy.Drive) return; if (_busy == Busy.Ride) { RidesOn(); return; }
@@ -248,7 +253,7 @@ sealed partial class Dealings
     }
     void Woken() => _word = Me.Slept switch { Night.Frozen => $"You slept out in the frost, and it has got into your bones. A bed, or {Realm.FireLogs} logs for a fire, would keep it off.", Night.Fire => "A fire kept the frost off you.", Night.Bed when Me.SleptUnder >= 0 => Me.NightWord, Night.Bed when Me.Bed >= 0 => $"You slept in a bed. {Me.BedCosts} coins.", Night.Home or Night.Cold => Me.NightWord, _ => _word } + Warned();
     /// <summary>What the body says in the morning before it is too late: hunger and cold are seen coming.</summary>
-    string Warned() => (Me.DaysHungry >= Realm.StarvesIn ? " You are starving. Were death for good, hunger would have had you by now." : Me.DaysHungry >= 5 ? $" You have not eaten for {Me.DaysHungry} days. A few more and you will not get up." : Me.DaysHungry >= 3 ? $" You have not eaten for {Me.DaysHungry} days, and it is wearing you down." : "") + (Me.Slept == Night.Frozen && Me.Health <= 40 ? " You are weak. Another night out in the frost could be your last." : "") + (Me.Bleeds ? " Your cut bled through the night. Bind it with herbs, or it will be the end of you." : "");
+    string Warned() => (Me.DaysHungry >= Realm.StarvesIn ? " You are starving." : Me.DaysHungry >= 5 ? $" You have not eaten for {Me.DaysHungry} days. A few more and you will not get up." : Me.DaysHungry >= 3 ? $" You have not eaten for {Me.DaysHungry} days, and it is wearing you down." : "") + (Me.Slept == Night.Frozen && Me.Health <= 40 ? " You are weak. Another night out in the frost could be your last." : "") + (Me.Bleeds ? " Your cut bled through the night. Bind it with herbs, or it will be the end of you." : "");
 
     // ---- the page ----
 
@@ -256,7 +261,7 @@ sealed partial class Dealings
     public Sheet? Write()
     {
         if (_page == "") return null; var parts = _page.Split(':'); int id = parts.Length > 1 ? int.Parse(parts[1]) : -1;
-        var sheet = parts[0] switch { "stopped" => StoppedPage(id), "trade" => Trade(id), "chest" => ChestPage(id), "store" => StorePage(id), "beasts" => _frames.HerdAt(At, 4, Now) == id ? new Sheet($"The {_realm.NameOf(_realm.Families[id])} family's animals", "Each one of them, the oldest first.", new Line[] { new(_realm.TellsHerd(_realm.Families[id].Animals, 20)) }) : null, "home" => HomePage(), "lodge" => LodgePage(), "ruin" => RuinPage(), "bunk" => BunkPage(), "bar" => BarPage(), "door" => DoorPage(), "barred" => BarredPage(id), "evening" => EveningPage(), "booth" => Theirs(id), "hand" => Hands(id), "asleep" => AsleepPage(id), "fire" => FirePage(), "coach" => CoachPage(), "board" => BoardPage(id), "taxchest" => TaxChestPage(id), "heard" => HeardPage(), "person" => Person(id), "jobs" => Jobs(), "wanted" => WantedPage(), "beds" => Beds(), "horses" => Asked(Talk.Horses, "Horses in ", ""), "oxen" => Asked(Talk.Oxen, "Oxen in ", "Those who share your field lend you theirs for a day."), "benches" => Asked(Talk.Benches, "Workshops in ", "A bench is hired for the day. A kit is yours for good, and is set up where you stand."), "hands" => Asked(Talk.Hands, "Who would work for you in ", "Whoever could do with the work, those who ask least first."), "crafts" => Asked(Talk.Crafts, "Work done for you in ", "Whoever does it puts their own work down for it."), "strip" => Asked(Talk.Land, "Land by ", ""), "debts" => Tells ? Asked(Talk.Debts, "What you owe in ", "") : null, "stall" => Stall(), "mine" => MyPage(), "purse" => PursePage(), "land" => Of(LandPage), "shop" => Of(ShopPage), "guild" => Tells || _realm.ShopAt(Me, At) != null ? Of(GuildPage) is { } g ? g with { Box = Village(Talk.Guilds) } : null : null, "muster" => Tells ? Of(MusterPage) is { } m ? m with { Box = Village(Talk.March) } : null : null, _ => null };
+        var sheet = parts[0] switch { "stopped" => StoppedPage(id), "trade" => Trade(id), "chest" => ChestPage(id), "store" => StorePage(id), "beasts" => _frames.HerdAt(At, 4, Now) == id ? new Sheet($"The {_realm.NameOf(_realm.Families[id])} family's animals", "Each one of them, the oldest first.", new Line[] { new(_realm.TellsHerd(_realm.Families[id].Animals, 20)) }) : null, "home" => HomePage(), "lodge" => LodgePage(), "ruin" => RuinPage(), "mark" => MarkPage(), "bunk" => BunkPage(), "bar" => BarPage(), "door" => DoorPage(), "barred" => BarredPage(id), "evening" => EveningPage(), "booth" => Theirs(id), "hand" => Hands(id), "asleep" => AsleepPage(id), "fire" => FirePage(), "coach" => CoachPage(), "board" => BoardPage(id), "taxchest" => TaxChestPage(id), "heard" => HeardPage(), "person" => Person(id), "jobs" => Jobs(), "wanted" => WantedPage(), "beds" => Beds(), "horses" => Asked(Talk.Horses, "Horses in ", ""), "oxen" => Asked(Talk.Oxen, "Oxen in ", "Those who share your field lend you theirs for a day."), "benches" => Asked(Talk.Benches, "Workshops in ", "A bench is hired for the day. A kit is yours for good, and is set up where you stand."), "hands" => Asked(Talk.Hands, "Who would work for you in ", "Whoever could do with the work, those who ask least first."), "crafts" => Asked(Talk.Crafts, "Work done for you in ", "Whoever does it puts their own work down for it."), "strip" => Asked(Talk.Land, "Land by ", ""), "debts" => Tells ? Asked(Talk.Debts, "What you owe in ", "") : null, "stall" => Stall(), "mine" => MyPage(), "died" => DeathPage(), "purse" => PursePage(), "land" => Of(LandPage), "shop" => Of(ShopPage), "guild" => Tells || _realm.ShopAt(Me, At) != null ? Of(GuildPage) is { } g ? g with { Box = Village(Talk.Guilds) } : null : null, "muster" => Tells ? Of(MusterPage) is { } m ? m with { Box = Village(Talk.March) } : null : null, _ => null };
         if (sheet == null) { Unlay(); _page = ""; _offered.Clear(); return null; }
         foreach (var l in sheet.Lines) foreach (var k in l.Knobs) if (k.Can) _offered.Add(k.Id);
         return InKind(sheet);
@@ -326,6 +331,7 @@ sealed partial class Dealings
         if (Me.Doses > 0 && Behind(them)) lines.Add(new("Their back is to you. A dose could go into what they carry to eat.", new Knob($"dose:{id}", "Slip them the poison", true)));
         if (them.Bound) lines.Add(new("They are bound hand and foot.", new Knob($"loose:{id}", "Cut them loose", true)));
         if (Behind(them)) lines.Add(new("Their back is to you, and their purse hangs at their belt.", new Knob($"pick:{id}", "Try for their purse", true)));
+        StewardRow(lines, them.Me.Soul);
         PeaceRows(lines, id, them);
         if (Partner is { } laid && laid._swap.Coins > 0) lines.Add(new("They have put money down.", new Knob($"weighs:{id}", "Weigh and bite it first", true)));
         return new("Somebody stands before you", "", lines.ToArray(), BoxWith(them));
@@ -340,14 +346,20 @@ sealed partial class Dealings
         lines.Add(new("", new Knob("jobs", "Ask what people here want done", true), new Knob("beds", "Ask for a bed", true)));
         RoadRows(lines, id); HireRows(lines, id);
         if (_realm.PersonOf(Me) is { Spouse: < 0 } mine && mine.Years(_realm.Day) >= World.OfAge && p.Spouse < 0 && p.Woman != mine.Woman && p.Years(_realm.Day) >= World.OfAge) lines.Add(new(_realm.WhyNotWed(Me, id) is { } why ? Faint(why) : "You are close enough to ask.", new Knob($"wed:{id}", "Ask them to marry you", _realm.WhyNotWed(Me, id) == null)));
+        if (_realm.ChildOf(Me, p)) lines.Add(new(p.RaisedBy > 0 && _realm.Day - p.RaisedOn < Realm.RaisedFor ? $"You have taken them in. In {Realm.RaisedFor - (_realm.Day - p.RaisedOn)} days they count as your own." : p.Years(_realm.Day) < Realm.LivesOnFrom ? $"Your child. From {Realm.LivesOnFrom} on you could live on as them." : _realm.LivesOnAs(Me) == p ? "Your child. If you died, you would live on as them." : "Your child.", new Knob($"heir:{id}", "Name them to live on as", Me.Chosen != id + 1)));
+        else if (_realm.WhyNotAdopt(Me, p) is var no && no == null) lines.Add(new("They have no mother or father living.", new Knob($"adopt:{id}", "Take them in as your own", true)));
         if (_realm.CanAskToFollow(Me, id)) lines.Add(new(Faint(_realm.RuleOf(f.Place) ?? $"Nobody leads {_realm.Places[f.Place].Name}. Whoever more than half of its households follow would."), new Knob($"follow:{id}", "Ask them to follow you", true)));
         if (_realm.CanOrder(Me, id) && _realm.LedBy(Me) is { } mine_)
         {
-            lines.Add(new($"You lead {mine_.Name}. Tell them what each household is to pay: {Realm.InAHundred(mine_.HouseTax)} of what it has coming in now.", new Knob($"tax:{id}:0:-5", "Less", mine_.HouseTax > 0), new Knob($"tax:{id}:0:5", "More", mine_.HouseTax < 1)));
-            lines.Add(new($"And of every sale: {(mine_.SaleTax < 0 ? $"what the place needs, {Realm.InAHundred(mine_.Dues)} just now" : $"{Realm.InAHundred(mine_.SaleTax)}")}.", new Knob($"tax:{id}:1:-5", "Less", mine_.SaleTax != 0), new Knob($"tax:{id}:1:5", "More", mine_.SaleTax < 1), new Knob("standdown", "Lead them no more", true)));
+            if (_realm.CanLetGo(Me, id)) lines.Add(new($"They guard {mine_.Name}, and answer to you while you lead it.", new Knob($"guardgo:{id}", "Let them go", true)));
+            else if (_realm.GuardPay(Me, id) is { } wage) lines.Add(new($"They would guard {mine_.Name} for {wage:N0} a day out of its chest.", new Knob($"guardhire:{id}", "Take them on as a guard", mine_.Treasury >= wage * Realm.GuardDays)));
+            lines.Add(new($"You {(mine_.Leader == Me.Soul ? "lead" : "keep")} {mine_.Name}{(mine_.Leader == Me.Soul ? "" : $" for {_realm.Souls[mine_.Leader].Name}, who is away")}. Tell them what each household is to pay: {Realm.InAHundred(mine_.HouseTax)} of what it has coming in now.", new Knob($"tax:{id}:0:-5", "Less", mine_.HouseTax > 0), new Knob($"tax:{id}:0:5", "More", mine_.HouseTax < 1)));
+            lines.Add(new($"And of every sale: {(mine_.SaleTax < 0 ? $"what the place needs, {Realm.InAHundred(mine_.Dues)} just now" : $"{Realm.InAHundred(mine_.SaleTax)}")}.", new Knob($"tax:{id}:1:-5", "Less", mine_.SaleTax != 0), new Knob($"tax:{id}:1:5", "More", mine_.SaleTax < 1), new Knob("standdown", "Lead them no more", mine_.Leader == Me.Soul)));
         }
+        StewardRow(lines, id);
         if (_realm.TollAsked(Me, id) is { } toll && _realm.PassFor(Me, f.Place) == null) lines.Add(new(Faint("This place is wary of strangers just now. Its guards ask a toll of whoever is not of the place."), new Knob($"pass:{id}", $"Pay the toll of {toll:N0} for a pass", Me.Coins >= toll)));
         if (_realm.PermitAsked(Me, id) is { } permit) lines.Add(new(Faint("No stranger keeps a stall here without a permit just now."), new Knob($"permit:{id}", $"Pay {permit:N0} for a permit to trade", Me.Coins >= permit)));
+        if (_realm.WorksFor(id) is { } office) lines.Insert(0, new(office));
         if (!shuns && Grown(id)) MoneyRows(lines, p.Family);
         if (p.Calling == Job.Guard) foreach (var owed in Me.Papers.Where(q => q.Owes > 0 && q.DueOn <= _realm.Day && _realm.Families[q.Owes - 1].Place == f.Place)) lines.Add(new(_realm.Reads(Me, owed), new Knob($"judge:{owed.Id}:{id}", "Ask the guard to have it paid", true)));
         if (p.Calling == Job.Guard && _realm.CouldLookInto(Me, f.Place)) lines.Add(new(Faint("Something was done here that nobody saw and nobody has answered for."), new Knob($"lookinto:{id}", "Go over the ground yourself", true)));
@@ -399,14 +411,18 @@ sealed partial class Dealings
             Me.HasHood ? new Knob("hood", Me.Hooded ? "Put your hood down" : "Put your hood up", true) : new Knob("makehood", "Cut a hood", Me.Has(Ware.Cloth) > 0), new Knob("coat", "Put on other clothes", Me.Has(Ware.Clothes) > 0));
     }
 
+    /// <summary>They have died for good: what the page says of it, and who they are now.</summary>
+    public void Dead() => Open("died");
+    Sheet DeathPage() => new("You have died", Me.DeathWord, new Line[] { new(_realm.WhoIs(Me) ?? "You are nobody's kin here.", new Knob("close", "Go on", true)) });
+
     Sheet MyPage()
     {
         var pack = Enum.GetValues<Ware>().Where(w => Me.Has(w) > 0).Select(w => $"{Realm.Counted(Me.Has(w), w)}").ToList(); var lines = new List<Line>();
-        if (_realm.WhoIs(Me) is { } who) lines.Add(new(who));
+        if (_realm.WhoIs(Me) is { } who) lines.Add(new(who)); if (_realm.StewardInWords(Me.Soul) is { } keeps) lines.Add(new(keeps + ".", new Knob($"nosteward:{Me.Soul}", "Give it up", true)));
         lines.Add(new("What your money is made of, whose stamp is on it, and what you owe.", new Knob("purse", "Your purse", true)));
         if (Me.Health < 100) lines.Add(new($"You are hurt, {Me.Health} of 100. It mends by itself if you eat, slowly, and faster with herbs on it.", new Knob("bind", "Bind it with a bundle of herbs", Me.Has(Ware.Herb) > 0)));
         lines.Add(new($"To fight with you have {string.Join(", ", Combat.Weapons.Where(w => w.Arm != Arm.None && Me.Owns(w.Arm)).Select(w => w.Name).DefaultIfEmpty("nothing"))}. Each is a thing with its own maker and wear.", Combat.Weapons.Where(w => w.Arm != Arm.None && Me.Owns(w.Arm)).Select(w => new Knob("look:" + w.Arm, "Look over the " + w.Name, true)).ToArray()));
-        if (_realm.PersonOf(Me) is { } self && self.Years(_realm.Day) >= World.OfAge) lines.Add(new(Faint(_realm.LivesOnAs(Me) is { } child ? $"If you died, you would live on as {child.Name}, who is {child.Years(_realm.Day)}." : self.Spouse >= 0 ? $"You are married to {_realm.Souls[self.Spouse].Name}. You have no child of eight or more to live on as." : "You have no child to live on as. That takes a marriage first.")));
+        if (_realm.PersonOf(Me) is { } self && self.Years(_realm.Day) >= World.OfAge) lines.Add(new(Faint(_realm.LivesOnAs(Me) is { } child ? $"If you died, you would live on as {child.Name}, who is {child.Years(_realm.Day)}." : self.Spouse >= 0 ? $"You are married to {_realm.Souls[self.Spouse].Name}. You have no child of eight or more to live on as." : "You have no child to live on as. Marry, or take in a child who has no parents and raise them for two years. Without one you would begin again with nothing.")));
         if (_realm.PersonOf(Me) is { } aged && aged.Years(_realm.Day) >= Realm.OldFrom) lines.Add(new(Faint($"You are {aged.Years(_realm.Day)}. Few here live much past sixty-five: settle what you mean to leave, and to whom.")));
         if (_realm.WillOf(Me) is { } will) lines.Add(new($"The will that would be honoured names {_realm.PersonOf(_realm.Settlers[will.Wills])?.Name ?? "another who plays"}." + (Me.Papers.Contains(will) ? "" : " You do not carry it yourself."), new Knob("nowill", "Tear up the will you carry", Me.Papers.Any(p => p.Wills >= 0))));
         if (Me.NearDeaths + Me.Finished > 0) lines.Add(new(Faint($"Death is not for good yet. It would have had you {Me.NearDeaths + Me.Finished} {(Me.NearDeaths + Me.Finished == 1 ? "time" : "times")} by now.")));
@@ -476,7 +492,7 @@ sealed partial class Dealings
             case "torch": if (_busy != Busy.Lie && !Bound) _word = _realm.Torch(Me, InHand); return;
             case "lie":
                 if (_busy == Busy.Lie) GetUp();
-                else if (_busy == Busy.None && !Me.Riding && !Bound && _realm.Rest(Me, At, Facing, HourOfTheLand) is { Length: > 0 } lain) { _page = ""; _word = lain; _busy = Busy.Lie; _busyUntil = now + 1e9; _busyAt = At; }
+                else if (_busy == Busy.None && !Me.Riding && !Bound) LiesDown(ToRest(Realm.BedWithin, Rests.Bed) is { } bed && MayLie(bed) ? bed : null, now);
                 return;
         }
         if (BagDo(what) || TreeDo(what, now) || SwapDo(what) || AimDo(what)) return;
@@ -498,8 +514,12 @@ sealed partial class Dealings
             case "finish": _word = Felled(N(1)) is { } felled ? _realm.Child(Me) ? "You are too young for that." : Finishes(felled.Who) : "They are gone."; Open(""); break;
             case "pass": _word = Person(N(1)) == null ? "They have gone." : _realm.BuyPass(Me, N(1)).Say; Open(""); break;
             case "follow": _word = Person(N(1)) == null ? "They have gone." : _realm.AskToFollow(Me, N(1)); break;
+            case "guardhire": _word = Person(N(1)) == null ? "They have gone." : _realm.HireGuard(Me, N(1)); break;
+            case "guardgo": _word = Person(N(1)) == null ? "They have gone." : _realm.LetGuardGo(Me, N(1)); break;
             case "taxtake": Hold(_realm.PaysInCoin(At) ? Palm.Coins : Palm.Goods); _word = _realm.ChestBy(At) is { } keeps && keeps.Id == N(1) ? _realm.TakeFromChest(Me, keeps, N(2) / 100.0, Saw(), Now.Hour) : "You are not at it."; break;
             case "tax": _word = Person(N(1)) == null ? "They have gone." : _realm.OrderTax(Me, N(1), N(2) == 1, N(3)); break;
+            case "steward": _word = StandsBy(N(1)) ? _realm.NameSteward(Me, N(1)) : "They have gone."; break;
+            case "nosteward": _word = N(1) == Me.Soul || StandsBy(N(1)) ? _realm.EndSteward(Me, N(1)) : "They have gone."; break;
             case "standdown": _word = _realm.StandDown(Me); break;
             case "permit": _word = Person(N(1)) == null ? "They have gone." : _realm.BuyPermit(Me, N(1)).Say; Open(""); break;
             case "lookinto": _word = Person(N(1)) == null ? "They have gone." : _realm.LookInto(Me, _realm.Families[_realm.Souls[N(1)].Family].Place).Say; Open(""); break;
@@ -507,6 +527,8 @@ sealed partial class Dealings
             case "bribe": _word = Person(N(1)) == null ? "They have gone." : _realm.Bribe(Me, N(1)).Say; Open(""); break;
             case "dresslike": _word = Person(N(1)) == null ? "They have gone." : _realm.DressLike(Me, N(1)).Say; Open(""); break;
             case "wed": _word = _realm.Propose(Me, N(1)); Open(""); break;
+            case "adopt": _word = Person(N(1)) == null ? "They have gone." : _realm.Adopt(Me, _realm.Souls[N(1)]); break;
+            case "heir": _word = Person(N(1)) != null && _realm.Names(Me, _realm.Souls[N(1)]) ? "You have named them. If you die, you live on as them, once they are old enough." : "They have gone."; break;
             case "wedthem": if (Near.FirstOrDefault(n => n.Id == N(1)).Deals is { } dear) { _word = _realm.ProposeTo(Me, dear.Me); dear.Say(_realm.PersonOf(Me)?.Spouse >= 0 ? "You are married, and keep house together." : "Somebody has asked you to marry them."); } break;
             case "mendarmour": _word = _realm.MendArmour(Me, At); break;
             case "forgewill": _word = Me.Papers.FirstOrDefault(p => p.Id == N(1)) is { } from ? _realm.Wills(Me, Me, from).Say : "You have no such paper."; break;
@@ -559,6 +581,7 @@ sealed partial class Dealings
             case "ask": if (stall != null) _realm.SetAsk(stall, (Ware)N(1), N(2)); break;
             case "bid": if (stall != null) _realm.SetBid(stall, (Ware)N(1), N(2), N(3)); break;
             case "shut": if (stall != null) { _realm.CloseBooth(stall); Open(""); } break;
+            case "mark": _word = MarkDo(w) ?? _word; break;
             default: _word = MoneyDo(w[0], N, At) ?? WagonDo(w[0], N) ?? LandDo(w[0], N, At) ?? ShopDo(w[0], N, At) ?? GuildDo(w[0], N) ?? MusterDo(w[0], N, At) ?? StoneDo(w[0], N, At) ?? ChestDo(w[0], N, At) ?? HomeDo(w[0], N, At) ?? CoachDo(w[0], N) ?? BarDo(w[0], N, At) ?? DoorDo(w[0], N, At) ?? LawDo(w[0], At) ?? _word; break;
         } }
     }
@@ -604,9 +627,11 @@ sealed partial class Dealings
     /// <summary>What their hands are at over a bench, for all to see: the work of its trade, for a stroke at a time or for a whole spell.</summary>
     /// <summary>They sat down to their evening's cheer and sit over it still, mug in hand, for all to see.</summary>
     bool _drinks; int _cheered = int.MinValue;
-    public Does Handling => _busy == Busy.Sit && _drinks ? Does.Drink : _busy == Busy.Craft ? _realm.ShopAt(Me, At) is { } x ? Folk.AtBench(x.Job) : Does.Knead : _busy == Busy.None && Environment.TickCount64 < _handsUntil && Map.Distance(At, _handsAt) < 0.5 ? _hands : Does.Stand;
+    public Does Handling => Perched && _perch!.Value.Kind == Rests.Bar ? Does.Talk : _busy == Busy.Sit && _drinks ? Does.Drink : Perched ? Does.Seated : _busy == Busy.Craft ? _realm.ShopAt(Me, At) is { } x ? Folk.AtBench(x.Job) : Does.Knead : _busy == Busy.None && Environment.TickCount64 < _handsUntil && Map.Distance(At, _handsAt) < 0.5 ? _hands : Does.Stand;
     /// <summary>The tool or the mug in their hand, for all to see.</summary>
-    public LivingWorld.Net.Hold Holds(Arm arm, int seed) => Shows != Palm.Nothing ? LivingWorld.Net.Hold.None : Tools.For(_busy, Handling, _realm.ShopAt(Me, At) is { } x ? x.Job : Job.None, arm, seed);
+    public LivingWorld.Net.Hold Holds(Arm arm, int seed) => Shows != Palm.Nothing ? LivingWorld.Net.Hold.None : Tools.For(_busy, _drinks ? Does.Drink : Handling, _realm.ShopAt(Me, At) is { } x ? x.Job : Job.None, arm, seed);
+    /// <summary>They stand over somebody with their weapon raised, for all to see, for so long.</summary>
+    public void Stands(int ms) => Bend(Does.Chop, ms);
     void Bend(Does work, int ms = 1600) { _hands = work; _handsAt = At; _handsUntil = Environment.TickCount64 + ms; }
     static Palm HeldFor(string knob) => knob switch { "redeem" or "pin" or "unpin" or "givepaper" or "tear" or "compare" or "paperput" or "papertake" or "forgepass" or "forgeslip" or "forgewill" or "will" or "slip" => Palm.Paper, "pass" or "permit" or "bribe" => Palm.Coins, "dose" or "brewpoison" => Palm.Vial, _ => Palm.Nothing };
     public List<int> Saw(Stir? how = null)
@@ -625,11 +650,13 @@ sealed partial class Dealings
     void Work(Undertaking job) { var step = _realm.Work(job, At); _word = step.Say; if (step.Moved) Rebuilt = true; }
     void Use(double now)
     {
-        var (what, id, job, _) = Look();
+        var (what, id, job, _) = Look(); if (Perched && !FromASeat(what)) { _busy = Busy.None; return; }
         switch (what)
         {
+            case Hand.Rest: Rest(now); break;
             case Hand.Spill: TakeUp(); break;
             case Hand.Site: Raise(now); break;
+            case Hand.Marked: if (LaysHere() is { } laid) { _word = laid; Bend(Does.Hammer); } else Open("mark"); break;
             case Hand.Chest: Open("chest:" + id); break;
             case Hand.Store: Open("store:" + id); break;
             case Hand.Coach: Open("coach"); break;

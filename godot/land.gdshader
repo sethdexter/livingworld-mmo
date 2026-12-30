@@ -16,6 +16,7 @@ uniform sampler2D stone_paint : source_color, filter_linear_mipmap_anisotropic, 
 uniform float painted = 0.0;                                   // 1 once there are such paintings
 uniform float span = 16000.0;
 uniform float season = 0.0;
+uniform float shade = 0.6;                                      // how light the bare paint of the ground is: dark, to go with the houses and the people on it
 uniform vec4 eyes = vec4(0.0);                                 // where somebody on foot stands, and how much they need eyes used to the dark
 uniform float dots = 2.0;         // how far apart the net's dots are close by
 uniform vec3 sky_on = vec3(0.0);                                // how wet the ground is, how white with frost, and how burnt by a dry summer
@@ -132,8 +133,9 @@ void fragment() {
 		if (stony > 0.0) strokes = mix(strokes, paint(stone_paint, p, 6.0, patches), stony);
 		col *= mix(vec3(1.0), clamp(strokes, 0.3, 1.7), seen * 0.85);
 	}
+	col *= mix(1.0, mix(shade, 1.0, 0.45 * snow), 1.0 - water);
 	// The weather on it: a dry summer turns the grass to straw, rain darkens the ground and stands in the ruts, and frost lies white.
-	col = mix(col, vec3(0.42, 0.36, 0.2) * (0.75 + 0.5 * tuft), sky_on.z * 0.6 * (1.0 - water) * (1.0 - road));
+	col = mix(col, vec3(0.42, 0.36, 0.2) * shade * (0.75 + 0.5 * tuft), sky_on.z * 0.6 * (1.0 - water) * (1.0 - road));
 	float puddle = sky_on.x * road * (1.0 - water) * smoothstep(0.6, 0.7, noise(p * 0.55 + 3.0));
 	col = mix(col * (1.0 - 0.3 * sky_on.x * (1.0 - water)), vec3(0.3, 0.34, 0.4), puddle * 0.7);
 	col = mix(col, vec3(0.55, 0.62, 0.68), sky_on.y * (1.0 - water) * (0.2 + 0.4 * tuft));

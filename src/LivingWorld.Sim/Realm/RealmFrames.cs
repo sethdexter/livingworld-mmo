@@ -56,7 +56,7 @@ public sealed partial class RealmFrames
     }
     sealed class Being
     {
-        public Point At; public bool Hidden, Works, Cart; public byte Coach; public float Facing; public double Pace; public Pose Pose; public string Says = "";
+        public Point At; public bool Hidden, Works, Cart, Rides; public byte Coach; public float Facing; public double Pace; public Pose Pose; public string Says = "";
         public readonly Queue<Errand> Day = new();
         public Errand? Going; public List<Point>? Path; public double Gone, Until;
     }
@@ -124,6 +124,9 @@ public sealed partial class RealmFrames
         }
         Blood(walkers, n, day);
         _bodies.RemoveAll(b => b.UntilHour <= day * 24 + _hour); f.Bodies = _bodies.Where(b => b.UntilHour < day * 24 + _hour + 14).ToArray();
+        // A horse somebody is out on does not stand in its stable.
+        List<int>? out_ = null; for (int i = 0; i < n; i++) if (walkers[i].Rides) (out_ ??= new()).Add(r.Souls[walkers[i].Id].Family);
+        if (out_ != null) f.Herds = _still.Herds.Select(h => h.Kind == Beast.Horse && h.Family >= 0 && out_.Count(x => x == h.Family) is > 0 and var gone ? h with { Beasts = Math.Max(0, h.Beasts - gone) } : h).Where(h => h.Beasts > 0).ToArray();
         // A stall stands as long as somebody is behind it.
         f.Counters = _counters.Where(c => _beings.TryGetValue(c.Who, out var b) && b.Works && !b.Hidden && b.Going == null && Map.Distance(b.At, c.At.At) < 2).Select(c => c.At).ToArray();
         if (n < walkers.Length) Array.Resize(ref walkers, n); f.Walkers = walkers; f.Count = n; Potter(f); _last = f; f.Diary = _diary.ToArray();
@@ -158,9 +161,16 @@ public sealed partial class RealmFrames
                 double leaves = Math.Max(next.Leaves, t); if (leaves >= end - 0.02) break;
                 if (begun && b.Hidden) break;       // indoors until the hour is out
                 b.Day.Dequeue(); b.Coach = next.Coach; if (next.Pace > 0) b.Pace = next.Pace; if (!Readies(w.Id, next)) continue; pace = Math.Max(500, b.Pace * Drags(next));
-                var way = next.Path ?? (Map.Distance(b.At, next.To) < 1 ? null : Realm.Way(b.At, next.To));
+                b.Rides = (next.Works || b.Works || next.Path != null) && !next.Cart && next.By == Team.None && next.Coach == 0 && Realm.Rides(Realm.Souls[w.Id]);       // whoever has the cart walks at the shafts or by the beast
+                var way = next.Path ?? (Map.Distance(b.At, next.To) < 1 ? null : Walks(b.At, b.Hidden, next.To, true));
                 if (next.Says != "") b.Says = next.Says; if (next.Says != "") diary?.Add($"{(int)leaves:00}:{(int)(leaves % 1 * 60):00}  {next.Says}");
                 if (way == null || way.Count < 2) { Arrive(next, leaves); if (b.Hidden != w.HiddenBefore && !begun) { w.HiddenBefore = b.Hidden; } continue; }
+                // Whoever is within goes over the floor to the door first.
+                if (!begun && w.Nooks is { Count: > 0 } sat && next.Path == null && Doorway(b.At) is { } door)
+                {
+                    var steps = new List<Nook>(); double needs = Crosses(door.Roof, steps, 0, sat[^1].At, sat[^1].Up, new Nook(0, door.Sill, Perch.Floor, 0, Pose.None, false));
+                    leaves = Math.Min(Math.Max(leaves, hour + sat[^1].From + (sat.Count > 1 ? Map.Distance(sat[^2].At, sat[^1].At) * PerMetre : 0) + needs), end - 0.01); foreach (var s in steps) sat.Add(s with { From = (float)Math.Max(sat[0].From, leaves - hour - needs + s.From) });
+                }
                 if (b.Pose != Pose.None || b.Works) (w.Stances ??= new()).Add(new Stance((float)(leaves - hour), Pose.None)); b.Going = next; took = walked; b.Pose = Pose.None; b.Works = false; b.Path = way; b.Gone = next.Path != null ? next.From : 0; b.Until = next.Path != null ? next.Until : TownPlan.Length(way); b.Hidden = false; b.Cart = next.Cart;
                 if (!begun) { path = way; w.Metres0 = b.Gone; w.Start = (float)(leaves - hour); begun = true; }
                 else
@@ -179,6 +189,7 @@ public sealed partial class RealmFrames
         }
         if (b.Cart) { w.Look = Look.Carter; w.ByHorse = Realm.Families[Realm.Souls[w.Id].Family].Horses > 0; }
         if (b.Coach > 0) { w.Coach = b.Coach; if (b.Coach == 1) { w.Look = Look.Carter; w.ByHorse = true; } }
+        w.Rides = b.Rides && !(b.Hidden && path == null);
         w.To = b.At; w.HiddenAfter = b.Hidden; w.Indoors = b.Hidden; w.Pose = b.Going == null ? b.Pose : Pose.None; if (path == null) { w.Works = b.Works; w.Facing = b.Facing; if (b.Going == null) b.Cart = false; return w; }
         w.Path = path; w.Metres1 = w.Metres0 + walked; w.Stop = (float)Math.Clamp(t - hour, w.Start + 0.001, 1); w.Works = b.Works && b.Going == null; w.Facing = b.Facing;
         if (hauls != null) Hauled(ref w, hauls);
@@ -187,9 +198,15 @@ public sealed partial class RealmFrames
         void Arrive(Errand e, double when)
         {
             if (e.Pose != b.Pose || e.Works != b.Works) (w.Stances ??= new()).Add(new Stance((float)Math.Clamp(when - hour, 0, 1), e.Pose, e.Works));
-            b.Hidden = e.Inside; b.Works = e.Works; b.Pose = e.Pose;
+            b.Hidden = e.Inside || Doorway(b.At) != null; b.Works = e.Works; b.Pose = e.Pose;
             if (e.Faces is { } to) b.Facing = (float)Math.Atan2(to.Y - b.At.Y, to.X - b.At.X);
-            if (seen && b.Hidden && Place(w.Id, b, when) is { } place) (w.Nooks ??= new()).Add(place with { From = (float)Math.Clamp(when - hour, 0, 1) });
+            if (seen && b.Hidden && Place(w.Id, b, when) is { } place)
+            {
+                float from = (float)Math.Clamp(when - hour, 0, 1); w.Nooks ??= new();
+                if (begun && Doorway(b.At) is { } door) { w.Nooks.Add(new Nook(from, door.Sill, Perch.Floor, 0, Pose.None, false, true)); Crosses(door.Roof, w.Nooks, from, door.Sill, Perch.Floor, place); }
+                else if (w.Nooks.Count > 0 && Doorway(b.At) is { } same) Crosses(same.Roof, w.Nooks, from, w.Nooks[^1].At, w.Nooks[^1].Up, place);
+                else w.Nooks.Add(place with { From = from });
+            }
         }
     }
 
@@ -552,11 +569,15 @@ public sealed partial class RealmFrames
             if (feast && age > 6 && !winter | R(4) < 0.7 && s.Works.FirstOrDefault(w => w.Plan == "chapel" && w.Done) is { } chapel && R(5) < 0.75 - 0.4 * who.Restless) { Go(8.6 + 0.6 * R(6), chapel.Place.At, true, "Goes to chapel"); at += 1.2; }
 
             if (!watch && s.Takings.Count > 0 && s.Takings[^1] is { } took && took.Day == day && took.Who == id) { at = Math.Max(at + 0.2, 9.5); Go(at, s.AtChest, false, "Takes money from the village's chest", false, s.ChestAt, Pose.Talks); at += 0.5; }
+            else if (!watch && s.ChestDay > 0 && (s.TaxedOn != day || s.Collector != id && s.Escort != id) && r.Keeping(s) == id) { at = Math.Max(at + 0.2, 9.2); Go(at, s.AtChest, false, $"Looks to {s.Name} for {r.Souls[s.Leader].Name}", false, s.ChestAt, Pose.Talks); at += 1; }
             // Whoever goes round for the tax calls at every door in turn, and brings what they were given to whoever leads the place.
-            if (s.TaxedOn == day && s.Collector == id && s.TaxCalls.Count > 0)
+            if (s.TaxedOn == day && (s.Collector == id || s.Escort == id) && s.TaxCalls.Count > 0)
             {
-                at = Math.Max(at + 0.2, 8.5); var last = home; for (int k = 0; k < s.TaxCalls.Count && at < 19; k++) { var c0 = s.TaxCalls[k]; Go(at, c0.At, false, k == 0 ? "Goes from door to door for the tax" : "", false, c0.Faces, Pose.Talks); at += 0.1 + 1.3 * Map.Distance(last, c0.At) / b.Pace; last = c0.At; }
-                if (s.ChestDay > 0) Go(at, s.AtChest, false, "Puts what was gathered into the village's chest", false, s.ChestAt, Pose.Talks); else Go(at, r.HomeOf(r.Families[r.Souls[s.Leader].Family]), true, $"Takes what was gathered to {r.Souls[s.Leader].Name}"); at += 0.3; Home("Comes home");
+                // A guard who goes with them leaves each door when they do, and stands a step behind.
+                bool beside = s.Escort == id; double walk = s.Escort >= 0 ? Map.WalkMetresPerHour * 0.8 : b.Pace; at = s.Escort >= 0 ? Math.Max(at, 9) : Math.Max(at + 0.2, 8.5); var last = r.HomeOf(r.Families[r.Souls[s.Collector].Family]);
+                Point By(Point p, Point faces) { double far = Map.Distance(p, faces); return !beside || far < 0.1 ? p : new(p.X + (p.X - faces.X) / far * 0.5 - (p.Y - faces.Y) / far * 1.2, p.Y + (p.Y - faces.Y) / far * 0.5 + (p.X - faces.X) / far * 1.2); }
+                for (int k = 0; k < s.TaxCalls.Count && at < 19; k++) { var c0 = s.TaxCalls[k]; Go(at, By(c0.At, c0.Faces), false, k > 0 ? "" : beside ? $"Goes with {r.Souls[s.Collector].Name} for the tax" : "Goes from door to door for the tax", false, c0.Faces, Pose.Talks); at += 0.1 + 1.3 * Map.Distance(last, c0.At) / walk; last = c0.At; }
+                if (s.ChestDay > 0) Go(at, By(s.AtChest, s.ChestAt), false, "Puts what was gathered into the village's chest", false, s.ChestAt, Pose.Talks); else Go(at, r.HomeOf(r.Families[r.Souls[s.Leader].Family]), true, $"Takes what was gathered to {r.Souls[s.Leader].Name}"); at += 0.3; Home("Comes home");
             }
             else if (minding.TryGetValue(id, out var c))
             {
@@ -961,7 +982,7 @@ public sealed partial class RealmFrames
         if (f.Trip is { Stays: >= 0, Homeward: false } far && far.Who == id) facts.Add(far.BedDay < day - 1 ? "Sleeps under the cart: no bed to be had for what they can give" : far.Host >= 0 && r.Head(r.Families[far.Host]) is { } host ? $"Has a bed for the night with {host.Name}'s household, for {far.BedCost} {(far.BedCost == 1 ? "coin" : "coins")}" : "Has a bed at the inn");
         else if (f.Trip is { } onTheWay && onTheWay.Who == id && (onTheWay.Homeward || onTheWay.Gone > 0)) facts.Add(onTheWay.BedDay >= day - 1 ? "Has a bed at an inn on the road" : "Sleeps rough beside the road: no inn where the dark finds them");
         if (f.Animals.Count > 0) facts.Add($"Their household keeps {Realm.HerdInWords(f.Animals)}");
-        if (s.Leader == id) facts.Add($"Leads {s.Name}: most of its households do as they say"); if (p.Nature.InWords() is { Length: > 0 } like) facts.Add(like);
+        if (s.Leader == id) facts.Add($"Leads {s.Name}: most of its households do as they say"); if (r.StewardInWords(id) is { } keeps_) facts.Add(keeps_); if (p.Nature.InWords() is { Length: > 0 } like) facts.Add(like);
         if (r.TiesInWords(p) is { } ties) facts.Add(ties);
         if (r.NewsInWords(f) is { } news) facts.Add(news);
         facts.Add($"Family of {f.Members.Count} with {f.Coins:N0} coins"); if (f.Thirst > 0.1) facts.Add("They go short of water"); else if (f.WaterFrom != Spring.None && f.WaterFar > 150) facts.Add($"They carry water {f.WaterFar:N0} m from the {(f.WaterFrom == Spring.Well ? "well" : f.WaterFrom == Spring.Brook ? "brook" : "river")}");
