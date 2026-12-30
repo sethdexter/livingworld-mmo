@@ -365,6 +365,8 @@ public sealed partial class Realm
     void Absorbs(Clan into, Clan g)
     {
         foreach (int i in g.Members.ToList()) { var p = Souls[i]; into.Members.Add(i); if (p.Clan >= 0) p.Clan = into.Id; else p.Gang = into.Id; } into.Food += g.Food; into.Coins += g.Coins; for (int w = 0; w < Callings.Wares; w++) into.Loot[w] += g.Loot[w];
+        // Whoever is played and was with them goes along to other people; trolls have no use for them.
+        foreach (var w in g.With) if (into.Folk) { into.With.Add(w); into.Shares[w] = into.Shares.GetValueOrDefault(w) + g.Shares.GetValueOrDefault(w); } else CollectShare(g, w); g.With.Clear(); g.Shares.Clear(); g.Leader = null;
         int n = g.Members.Count; g.Members.Clear(); g.Lurk = null; g.Huts.Clear(); g.Food = 0; g.Coins = 0; Array.Clear(g.Loot); Tell("robbers", $"{(n == 1 ? $"{g.Name} the robber has" : $"{g.Name}'s {n} robbers have")} gone over to {into.Name}'s {They(into)}.");
     }
     void Clash(Clan strong, Clan weak)

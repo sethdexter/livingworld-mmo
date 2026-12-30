@@ -59,6 +59,7 @@ public sealed partial class Realm
     /// <summary>They would not, and have been beaten down. The robbers take most of what they have, and somebody finds them.</summary>
     public (Settlement Where, long Coins) StrippedBy(Clan g, IReadOnlyList<int> here, Settler who, Point at)
     {
+        if (!g.Living) { who.ComeRound(); return (Nearest(at), 0); }
         long coins = (long)(who.Coins * ByForce); TakesOf(g, here.Count > 0 ? here : g.Members, who, coins, w => (int)Math.Ceiling(who.Has(w) * ByForce)); g.Fears[who] = g.Fears.GetValueOrDefault(who) * 0.5; Tell("robbery", "A traveller is beaten and robbed on the road."); who.ComeRound(); return (Nearest(at), coins);
     }
 

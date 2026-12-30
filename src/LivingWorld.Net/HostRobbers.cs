@@ -42,7 +42,7 @@ public sealed partial class Host
         foreach (var g in _guests.Values)
         {
             var b = g.Brawl; if (b.Stopped is { } on) { if (b.Rivals.Count == 0) { b.Stopped = null; g.Deals.LetGo(); } else if (!on.Blows && (_time > on.Since + WaitsForIt || on.Reached && Map.Distance(g.At, on.At) > Shuffles)) ToBlows(g, on, "They will not wait any longer."); continue; }
-            if (b.Rooted(_time) || g.Up >= OutOfReach || b.Rivals.Count > 0 || Solid(g.At)) continue;
+            if (b.Rooted(_time) || g.Up >= OutOfReach || b.Rivals.Count > 0 || Solid(g.At) || Realm.PlaceAt(g.At) != null) continue;      // nobody is robbed in the middle of a village
             foreach (var first in RobbersBy(g.At, StepsOutAt).OrderBy(r => Map.Distance(r.At, g.At)))
             {
                 var band = Realm.Clans[Realm.Souls[first.Id].Gang]; if (!Open(first.At, g.At)) continue; var here = RobbersBy(g.At, 40, band.Id).OrderBy(r => Map.Distance(r.At, g.At)).Take(AtOnce).ToList();
@@ -63,7 +63,7 @@ public sealed partial class Host
     }
     string AnswersThem(Guest g, string how)
     {
-        var b = g.Brawl; if (b.Stopped is not { Blows: false } on) return "They are past talking."; var band = Realm.Clans[on.Clan]; var here = b.Rivals.Keys.ToList(); string say;
+        var b = g.Brawl; if (b.Stopped is not { Blows: false } on) return "They are past talking."; var band = Realm.Clans[on.Clan]; var here = b.Rivals.Where(r => r.Value.Robs && Realm.Souls[r.Key].Gang == on.Clan).Select(r => r.Key).ToList(); string say; if (here.Count == 0) return "They are gone.";
         switch (how)
         {
             case "pay": say = Realm.Yields(band, here, g.Deals.Me); break;

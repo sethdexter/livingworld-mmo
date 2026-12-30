@@ -191,7 +191,7 @@ public sealed partial class Realm
         foreach (var f in Families) { People += f.Members.Count; Places[f.Place].People += f.Members.Count; }
     }
 
-    public long CountCoins() => Families.Sum(f => f.Coins) + Places.Sum(s => s.Treasury) + Clans.Sum(c => c.Coins) + PlayersCoins + CoachCoins + _guilds.Sum(g => g.Chest);
+    public long CountCoins() => Families.Sum(f => f.Coins) + Places.Sum(s => s.Treasury) + Clans.Sum(c => c.Coins + c.Shares.Values.Sum()) + PlayersCoins + CoachCoins + _guilds.Sum(g => g.Chest);
 
     // ---- a day ----
 
