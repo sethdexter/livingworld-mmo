@@ -82,7 +82,7 @@ public sealed partial class Settler
     public int Has(Stuff what) => _carries[(int)what];
     public int Weight { get { int sum = LoadWeight + GoodsWeight; for (int i = 0; i < Labour.Kinds; i++) sum += _carries[i] * Labour.Weight[i]; return sum; } }
     /// <summary>How many more of something fit in the pack.</summary>
-    public int RoomFor(Stuff what) => Math.Max(0, (Limit - Weight) / Labour.Weight[(int)what]);
+    public int RoomFor(Stuff what) { int n = Math.Max(0, (Limit - Weight) / Labour.Weight[(int)what]); return WareOf(what) is { } w ? InSquares(w, n) : n; }
     public int Level(Calling c) => Labour.LevelOf(_practice[(int)c]);
 
     /// <summary>Puts things in the pack, as many as it will hold. Returns how many went in.</summary>

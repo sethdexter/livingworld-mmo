@@ -66,7 +66,7 @@ public partial class OnlineMain : Node3D
         _visit.Put += at => { if (!_begun) return; if (_downAt >= 0) { _downAt = -1; _me.Rest(); } _me.Teleport(Main.V(at), _me.Facing); };
         _visit.Said += (who, text) => { if (who > 0) _spoke = who; _talk.Add((_time, text)); };
         _visit.Spoke += Bubble;
-        _visit.Paged += page => { if (page == null && _guide) return; _guide = false; if (page != null && _longOpen) { _longOpen = false; _hud.Aims(null, ""); } _hud.SetSheet(page); }; _visit.Told += text => { _hud.Flash(text); _told.Add(text); };
+        _visit.Paged += page => { if (page == null && _guide) return; _guide = false; if (page != null) OpenBag(false); if (page != null && _longOpen) { _longOpen = false; _hud.Aims(null, ""); } _hud.SetSheet(page); }; _visit.Told += text => { _hud.Flash(text); _told.Add(text); };
         _visit.Felt += Feel; _visit.Saw += Hears; _visit.Lost += Loses; _visit.Site += Answered;
         if (_shots != null) RunShots(_shots);
     }
@@ -75,7 +75,7 @@ public partial class OnlineMain : Node3D
     bool Typing => _speak.Visible || _note.Visible;
     static string GuideSeen => System.IO.Path.Combine(Kept, "guide-seen");
     /// <summary>Shows how to play, or puts it away. The first time anybody comes into a shared land it is there by itself.</summary>
-    void Guide(bool shows) { _guide = shows; if (shows) { _visit.Do("close"); _hud.SetGuide(); } else _hud.SetSheet(null); }
+    void Guide(bool shows) { if (shows) OpenBag(false); _guide = shows; if (shows) { _visit.Do("close"); _hud.SetGuide(); } else _hud.SetSheet(null); }
     void GuideAtFirst()
     {
         if (_shots != null || System.IO.File.Exists(GuideSeen)) return; Guide(true);
@@ -120,7 +120,7 @@ public partial class OnlineMain : Node3D
         if (Protocol.Deep(_visit.Land, _frame, MyPoint) && !Protocol.Deep(_visit.Land, _frame, new Point(before.X, -before.Z))) { _me.GlobalPosition = before; _me.Goal = null; }
         if (_time >= _stoodAt + 1 / 15.0)
         {
-            float went = new Vector2(_me.Feet.X - before.X, _me.Feet.Z - before.Z).Length() / Mathf.Max((float)delta, 0.001f); _stoodAt = _time;
+            float went = _pace = new Vector2(_me.Feet.X - before.X, _me.Feet.Z - before.Z).Length() / Mathf.Max((float)delta, 0.001f); _stoodAt = _time;
             _visit.Stand(MyPoint, _me.Feet.Y, _me.Facing, _me.Climbing ? Gait.Climb : _crouch ? _sneak ? Gait.Creep : Gait.Crouch : _sneak ? Gait.Sneak : went > (_me.Seat > 0 || _me.Carts ? 5.85f : (Player.WalkSpeed + Player.RunSpeed) / 2) ? Gait.Run : went > 0.5f ? Gait.Walk : Gait.Stand);
         }
         if (_levelled != (_frame, _built.Raised)) { _levelled = (_frame, _built.Raised); Rise.Level(_houses.Grounds().Concat(_built.Grounds()), _frame.Crossings); } Rise.Look(_rig.Goal);
@@ -128,9 +128,9 @@ public partial class OnlineMain : Node3D
 
         // From behind the shoulder the mouse is the view itself, as in any third person game: it is held, and Alt lets it go to press something.
         // A swing, a blow taken or work in hand does not let it go: only a page, typing or building does.
-        var held = _rig.Shoulder && _visit.Page == null && !_longOpen && !Typing && !_building && _shots == null && GetWindow().HasFocus() && !Input.IsKeyPressed(Key.Alt) ? Input.MouseModeEnum.Captured : Input.MouseModeEnum.Visible; if (Input.MouseMode != held) Input.MouseMode = held;
+        var held = _rig.Shoulder && _visit.Page == null && !_longOpen && !_bagOpen && !Typing && !_building && _shots == null && GetWindow().HasFocus() && !Input.IsKeyPressed(Key.Alt) ? Input.MouseModeEnum.Captured : Input.MouseModeEnum.Visible; if (Input.MouseMode != held) Input.MouseMode = held;
         if (PointerLeads && !Typing && !_building && _points && GetViewport().GuiGetHoveredControl() == null) _rig.Steer(GetViewport().GetMousePosition().X / GetViewport().GetVisibleRect().Size.X * 2 - 1, (float)delta);
-        Building((float)delta); _rig.Goal = _me.Shown + new Vector3(0, 1.1f, 0) + Regards(); if (_tour is { } there) _rig.Goal = there; _houses.SetPlayer(_me.Feet);
+        Building((float)delta); _rig.Goal = _me.Shown + new Vector3(0, 1.1f, 0) + Regards() + BesideTheBag(); if (_tour is { } there) _rig.Goal = there; _houses.SetPlayer(_me.Feet);
         double part = Math.Min(_visit.Part, 1); float hour = _frame.Hour + (float)part;
         _crowd.Draw(_frame, part, _time, Mathf.Clamp(_rig.Dist / 90f, 1, 4), -1, _rig.Eye, _visit.SecondsPerHour, _tour ?? _me.Feet, null, _extras); Seated();
         Skies(hour, (float)delta); Hearing((float)delta, hour); _rig.SetTime(hour); _rig.Cam.Far = _rig.Dist * 7 + 9000; _houses.SetTime(hour % 24, _rig.Day); _houses.Lift = _rig.Lift; Doorways(); _houses.Look(_rig.Cam, (float)delta);
@@ -173,9 +173,11 @@ public partial class OnlineMain : Node3D
             if (tent is { } opens) _me.Face(_me.Feet + new Vector3((float)Math.Cos(opens), 0, -(float)Math.Sin(opens)));
         }
     }
+    /// <summary>Of how they stand, only what wants seeing to: hunger, thirst and wounds. The rest is on the bag page.</summary>
+    static string? Needs(string purse) => string.Join("  ·  ", purse.Split("  ·  ").Where(p => p.StartsWith("hungry") || p.StartsWith("thirsty") || p.StartsWith("parched") || p.StartsWith("hurt") || p.StartsWith("badly"))) is { Length: > 0 } needs ? needs : null;
     void PointTheWay()
     {
-        var s = _visit.Stands; _me.Hooded = s.Hooded || _poseHood; (_me.Worn, _me.Seed) = (WornBy(s.Looks, s.Seed), s.Seed); _me.Lit = s.Torch && _downAt < 0 && !_held && s.Doing != Busy.Lie; if (_poseArmour < 0) { _me.Armour = s.Armour; _me.Limbs = s.Limbs; } string prompt = s.Prompt.StartsWith(FellPrompt) && TreeBefore == null ? s.Prompt[FellPrompt.Length..] : s.Prompt; _hud.SetPrompt(prompt == "" ? null : prompt); _hud.SetPurse(s.Purse == "" ? null : s.Purse); var (at, what) = Heading(); if (what == "") { _hud.SetWay(null); return; }
+        var s = _visit.Stands; _me.Hooded = s.Hooded || _poseHood; (_me.Worn, _me.Seed) = (WornBy(s.Looks, s.Seed), s.Seed); _me.Lit = s.Torch && _downAt < 0 && !_held && s.Doing != Busy.Lie; if (_poseArmour < 0) { _me.Armour = s.Armour; _me.Limbs = s.Limbs; } string prompt = s.Prompt.StartsWith(FellPrompt) && TreeBefore == null ? s.Prompt[FellPrompt.Length..] : s.Prompt; _hud.SetPrompt(prompt == "" ? null : prompt); _hud.SetPurse(Needs(s.Purse)); if (_bagOpen) _hud.Bag(_visit.Bag); var (at, what) = Heading(); if (what == "") { _hud.SetWay(null); return; }
         var to = Main.V(at) - _me.Feet; to.Y = 0; float yaw = _rig.Yaw, far = to.Length(), right = to.X * Mathf.Cos(yaw) - to.Z * Mathf.Sin(yaw), ahead = -to.X * Mathf.Sin(yaw) - to.Z * Mathf.Cos(yaw);
         _hud.SetWay($"{(far < 1000 ? $"{far:0} m" : $"{far / 1000:0.0} km")}  ·  {what}", Mathf.Atan2(right, ahead));
     }
@@ -193,7 +195,7 @@ public partial class OnlineMain : Node3D
     /// From behind the shoulder the pointer leads, weapon or none: the figure looks along it and the view comes round after it. Not while a
     /// page is open or something holds them where they are.
     /// </summary>
-    bool PointerLeads => _rig.Shoulder && _visit.Page == null && !_longOpen && _visit.Stands.Doing == Busy.None && !Rooted && !_atTree && !_visit.Stands.Along.Riding;
+    bool PointerLeads => _rig.Shoulder && _visit.Page == null && !_longOpen && !_bagOpen && _visit.Stands.Doing == Busy.None && !Rooted && !_atTree && !_visit.Stands.Along.Riding;
     /// <summary>Whether the pointer is over the game's own window, and, for a run without hands, whether it is to lead there as it does for a player.</summary>
     bool _pointerIn = true, _points;
     /// <summary>Where the pointer counts as being: the middle of the screen while the mouse is held as the view.</summary>
@@ -210,15 +212,16 @@ public partial class OnlineMain : Node3D
     readonly List<OmniLight3D> _fireLights = new();
     void LayOut()
     {
-        if (_laid == _visit.Things && _laidOn == Rise.Version) return; _laidOn = Rise.Version; _laid = _visit.Things; _crowd.Stood.Clear(); foreach (var batch in _gear.Values) batch.Clear(); int heaps = 0;
+        if (_laid == _visit.Things && _laidOn == Rise.Version) return; _laidOn = Rise.Version; _laid = _visit.Things; _crowd.Stood.Clear(); foreach (var n in _lies) n.QueueFree(); _lies.Clear(); foreach (var batch in _gear.Values) batch.Clear(); int heaps = 0;
         foreach (var t in _laid)
         {
             var at = new Vector3(t.X, 0, -t.Y);
             if (t.Craft == Job.None && t.Own == Own.None) { if (heaps == _heaps.Count) { var heap = new Train(); AddChild(heap); _heaps.Add(heap); } _heaps[heaps++].Heap((at, t.Grain, t.Logs)); continue; }
+            if (t.Own == Own.Lying) { LiesAbout(t, at); continue; }
             // A passenger wagon that stands idle: the vehicle itself, unhitched, pointing the way it was drawn up.
             if (t.Own == Own.Wagon) { var kind = Vehicle.Named("coach_open"); var stood = new Hauled(); float way = Mathf.DegToRad(t.Grain); stood.Go(kind, at, way, kind.Pull); stood.Draw(kind, (mesh, xf) => (_wagons ??= new Yard(this)).Put(mesh, stood.OnGround * xf)); _crowd.Stood.Add(stood); continue; }
             int piece = t.Own != Own.None ? _houses.Kit.Pieces.FindIndex(p => p.Name == Thing.Kit[(int)t.Own]) : Callings.Of(t.Craft) is { } c ? _houses.Kit.Pieces.FindIndex(p => p.Name == c.Bench) : -1; if (piece < 0) continue;
-            if (t.Own is not (Own.None or Own.Fire or Own.Ashes or Own.Tent or Own.Dug or Own.Scales)) at.Y = Houses.Footing;       // the things of a home stand on its floor, a footing above the ground
+            if (t.Own is not (Own.None or Own.Fire or Own.Ashes or Own.Tent or Own.Dug or Own.Scales or Own.Lying)) at.Y = Houses.Footing;       // the things of a home stand on its floor, a footing above the ground
             if (!_gear.TryGetValue(piece, out var batch)) _gear[piece] = batch = new KitBatch(this, _houses.Kit.Pieces[piece].Mesh);
             // A tent somebody pitched stands as a family's does (Land.Props): on the ground, opening the way it was turned.
             if (t.Own == Own.Tent) { batch.Put(new Transform3D(new Basis(Vector3.Up, Mathf.DegToRad(t.Grain) + Mathf.Pi / 2), at), 1, 2 + 32, Kit.AllBuilt, 2); continue; }
@@ -231,11 +234,27 @@ public partial class OnlineMain : Node3D
         for (int i = 0; i < _fireLights.Count; i++) { _fireLights[i].Visible = i < lit.Count; if (i < lit.Count) _fireLights[i].Position = Rise.Up(new Vector3(lit[i].X, 0.9f, -lit[i].Y)); }
     }
 
+    readonly List<Node3D> _lies = new();
+    /// <summary>What was dropped or laid down lies there, each thing as what it is: some eight of them close about the spot, and a bundle for whatever is not told of.</summary>
+    void LiesAbout(Thing t, Vector3 at)
+    {
+        var all = new List<(string Thing, float Turned, float Up)>(); bool Bit(int of, int i) => (of >> i & 1) != 0;
+        foreach (var arm in Enum.GetValues<Arm>()) if (arm != Arm.None && Bit(t.Logs, (int)arm)) { all.Add((Things.NameOf(arm), 0.4f + (int)arm, 0.05f)); if (arm == Arm.SwordAndShield) all.Add(("shield", 0, 0)); }
+        if ((t.Logs >> 19 & 3) is > 0 and var clad) all.Add((clad == 1 ? "jack" : clad == 2 ? "mail" : "plates", 1, 0)); if (Bit(t.Logs, 18)) all.Add(("bundle", 2, 0)); if (Bit(t.Logs, 17)) all.Add(("arrows", 0.8f, 0)); if (Bit(t.Grain, 26)) all.Add(("coins", 0, 0)); if (Bit(t.Grain, 27)) all.Add(("paper", 2.2f, 0)); if (Bit(t.Logs, 16)) all.Add(("key", 1, 0)); if (Bit(t.Grain, 28)) all.Add(("block", 0.3f, 0));
+        for (int i = 0; i < 26; i++) if (Bit(t.Grain, i)) all.Add((Things.NameOf((Ware)i), i * 1.7f, 0)); if (all.Count == 0) all.Add(("bundle", 0, 0)); if (all.Count > 9) { all.RemoveRange(8, all.Count - 8); all.Add(("loot_small", 0, 0)); }
+        for (int i = 0; i < all.Count; i++)
+        {
+            var (thing, turned, up) = all[i]; float round = i * 2.4f, off = all.Count == 1 ? 0 : 0.22f + 0.2f * Mathf.Sqrt(i); var put = Item(thing, Rise.Up(at + new Vector3(Mathf.Cos(round) * off, 0.01f + up, Mathf.Sin(round) * off)), turned);
+            // Poles and shields stand in the art, and are laid down here.
+            if (thing == "spear") put.Basis = new Basis(Vector3.Up, turned) * new Basis(Vector3.Right, Mathf.Pi / 2); else if (thing == "shield") { put.Basis = new Basis(Vector3.Back, Mathf.Pi / 2); put.Position += Vector3.Up * 0.0f; } AddChild(put); _lies.Add(put);
+        }
+    }
+
     void Words()
     {
         int day = Math.Max(0, _frame!.Day);
         Aiming(); PointTheWay();
-        string top = $"[font_size=26]Year {day / World.DaysPerYear + 1}  ·  {Seasons[Math.Clamp(_frame.Season, 0, 3)]}, day {day % 30 + 1}  ·  {_frame.Hour:00}:{(int)(Math.Min(_visit.Part, 0.999) * 60):00}[/font_size]\n{(Sharing.Runs ? _openAt : $"{_visit.Ping} ms")}\n[font_size=13][color=#8f8a7d]{BuildStamp}[/color][/font_size]";
+        string top = $"[font_size=16][color=#e8dfc8]{_frame.Hour:00}:{(int)(Math.Min(_visit.Part, 0.999) * 6)}0[/color][/font_size]"; if (_hud.Peek || _guide) top += $"[font_size=16][color=#e8dfc8]  ·  {Seasons[Math.Clamp(_frame.Season, 0, 3)]}, day {day % 30 + 1}, year {day / World.DaysPerYear + 1}[/color][/font_size]\n[font_size=13][color=#b8b09a]{(Sharing.Runs ? _openAt : $"{_visit.Ping} ms")}  ·  {BuildStamp}[/color][/font_size]";
         _hud.SetStatus(top);
         _talk.RemoveAll(t => _time > t.At + 20); Bubbles();
     }
@@ -252,14 +271,14 @@ public partial class OnlineMain : Node3D
         else if (e is InputEventKey { Pressed: true, Echo: false } key)
         {
             if (key.Keycode is Key.Enter or Key.KpEnter && !Typing) { _speak.Visible = true; _speak.GrabFocus(); GetViewport().SetInputAsHandled(); }
-            else if (key.Keycode == Key.Escape) { if (_speak.Visible) { _speak.Visible = false; _speak.ReleaseFocus(); } else if (_note.Visible) { _note.Visible = false; _note.ReleaseFocus(); } else if (_longOpen) LongRun(false); else if (_guide) Guide(false); else _visit.Do("close"); }
+            else if (key.Keycode == Key.Escape) { if (_speak.Visible) { _speak.Visible = false; _speak.ReleaseFocus(); } else if (_note.Visible) { _note.Visible = false; _note.ReleaseFocus(); } else if (_bagOpen) OpenBag(false); else if (_longOpen) LongRun(false); else if (_guide) Guide(false); else _visit.Do("close"); }
             else if (key.Keycode == Key.F1) Guide(!_guide);
             else if (key.Keycode == Key.F2 && !Typing) { _note.Visible = true; _note.GrabFocus(); GetViewport().SetInputAsHandled(); }
             else if (key.Keycode == Key.C) { _crouch = !_crouch; _hud.Flash(_crouch ? "You crouch. In the dark you are seen from less far." : "You stand up straight."); }
             else if (key.Keycode == Keys.Softly) { _sneak = !_sneak; _hud.Flash(_sneak ? "You sneak. What you do is heard from less far." : "You walk as anybody does."); }
             else if (key.Keycode == Key.T && !Typing) _visit.Do("torch");
             else if (key.Keycode == Key.Z && !key.CtrlPressed && !Typing) _visit.Do("lie");
-            else if (key.Keycode == Key.F) { if (!AtTree()) _visit.Do("use"); } else if (key.Keycode == Key.N && !Typing) _visit.Do("knock"); else if (key.Keycode == Key.J) _visit.Do("mine"); else if (key.Keycode == Key.H) _visit.Do("hunt"); else if (key.Keycode == Key.P) _visit.Do("gather"); else if (key.Keycode == Key.U) _visit.Do("split"); else if (key.Keycode == Key.I) LongRun(!_longOpen); else if (key.Keycode == Key.O) NextAim(); else if (key.Keycode == Key.L) _visit.Do("land"); else if (key.Keycode == Key.K) _visit.Do("shop"); else if (key.Keycode == Key.X) _visit.Do("horse"); else if (key.Keycode == Key.G) _visit.Do("arm"); else if (key.Keycode == Key.V) { _runOn = false; StrikeAt(GetViewport().GetMousePosition()); } else if (key.Keycode is Key.Quoteleft or Key.Numlock && !Typing) { _runOn = !_runOn && !Rooted; _me.Goal = null; } else if (key.Keycode == Key.Space && !Typing) Dodge(); else if (key.Keycode == Key.F9) { _sounds.On = !_sounds.On; _hud.Flash(_sounds.On ? "Sound is on." : "Sound is off."); } else if (key.Keycode == Key.F10) { _sounds.Music = !_sounds.Music; _hud.Flash(_sounds.Music ? "Music is on." : "Music is off."); }
+            else if (key.Keycode == Key.F) { if (!AtTree()) _visit.Do("use"); } else if (key.Keycode == Key.N && !Typing) _visit.Do("knock"); else if (key.Keycode == Key.J) _visit.Do("mine"); else if (key.Keycode == Key.H) _visit.Do("hunt"); else if (key.Keycode == Key.P) _visit.Do("gather"); else if (key.Keycode == Key.U) _visit.Do("split"); else if (key.Keycode == Key.I && !Typing) OpenBag(!_bagOpen); else if (key.Keycode == Key.Y && !Typing) LongRun(!_longOpen); else if (key.Keycode == Key.Tab && !Typing) _hud.Peek = !_hud.Peek; else if (key.Keycode == Key.O) NextAim(); else if (key.Keycode == Key.L) _visit.Do("land"); else if (key.Keycode == Key.K) _visit.Do("shop"); else if (key.Keycode == Key.X) _visit.Do("horse"); else if (key.Keycode == Key.G) _visit.Do("arm"); else if (key.Keycode == Key.V) { _runOn = false; StrikeAt(GetViewport().GetMousePosition()); } else if (key.Keycode is Key.Quoteleft or Key.Numlock && !Typing) { _runOn = !_runOn && !Rooted; _me.Goal = null; } else if (key.Keycode == Key.Space && !Typing) Dodge(); else if (key.Keycode == Key.F9) { _sounds.On = !_sounds.On; _hud.Flash(_sounds.On ? "Sound is on." : "Sound is off."); } else if (key.Keycode == Key.F10) { _sounds.Music = !_sounds.Music; _hud.Flash(_sounds.Music ? "Music is on." : "Music is off."); }
             else if (key.Keycode == Key.F11) DisplayServer.WindowSetMode(DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen ? DisplayServer.WindowMode.Windowed : DisplayServer.WindowMode.Fullscreen);
         }
     }
@@ -280,6 +299,7 @@ public partial class OnlineMain : Node3D
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SaveJpg(System.IO.Path.Combine(dir, name + ".jpg"), 0.9f);
             if (dark) RenderingServer.RenderLoopEnabled = false;
         }
+        if (OS.GetCmdlineUserArgs().Contains("--bag")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Bagging(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--seen")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Seeing(Wait, Snap, OS.GetCmdlineUserArgs().Contains("--shows")); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--handwork")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Handworking(Wait, Snap, OS.GetCmdlineUserArgs().Contains("--watch")); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--nap")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Napping(Wait, Snap, OS.GetCmdlineUserArgs().Contains("--watch")); GetTree().Quit(0); return; }
@@ -296,6 +316,7 @@ public partial class OnlineMain : Node3D
         if (OS.GetCmdlineUserArgs().Contains("--money")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Paying(Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--camps")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Camping(Wait, Snap, OS.GetCmdlineUserArgs().Contains("--shows")); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--builds")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Building(Wait, Snap); await Pointing(Wait, Snap); GetTree().Quit(0); return; }
+        if (OS.GetCmdlineUserArgs().Contains("--things")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await AllThings(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--folk")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await AmongFolk(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--poses")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Posing(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--blunder")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Blunder(Wait, Snap); GetTree().Quit(0); return; }

@@ -8,6 +8,9 @@ public sealed partial class Host
     /// <summary>The door each place's gatherer was last heard at, on what day and since when, and whether the household has answered.</summary>
     readonly Dictionary<int, (int Day, int Call, double Since, bool Answered)> _asked = new();
     bool Leading(int soul) => soul >= 0 && _leaders.Contains(soul);
+    /// <summary>Whoever leads walks and talks with the staff in hand, and puts it by for any tool.</summary>
+    Hold Rules(int soul, Does does, Hold has) => Leading(soul) && does is Does.Stand or Does.Walk or Does.Run or Does.Talk && has == Hold.None ? Hold.StaffLeader : has;
+    Hold HoldOf(Guest g, int seed) { var has = g.Deals.Holds(g.Brawl.Arm, seed); return g.Brawl.Arm == Arm.None && g.Deals.Doing == Busy.None && g.Deals.Shows == Palm.Nothing ? Rules(g.Deals.Me.Soul, Does.Stand, has) : has; }
     void WhoRules() { _leaders.Clear(); _gathers.Clear(); foreach (var s in Realm.Places) { if (s.Leader >= 0) _leaders.Add(s.Leader); if (Gathering(s)) _gathers.Add(s.Collector); } }
     bool Gathering(Settlement s) => s.Collector >= 0 && s.TaxedOn == _now.Day && s.TaxCalls.Count > 0;
 

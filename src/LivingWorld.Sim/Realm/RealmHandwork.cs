@@ -51,6 +51,7 @@ public sealed partial class Realm
         new("suit of clothes", Job.Tailor, false, new[] { (Ware.Cloth, 1) }, new[] { ("panels", 4), ("seams", 6), ("hems", 3) }, Arm.None, Ware.Clothes),
         new("pair of shoes", Job.Shoemaker, false, new[] { (Ware.Leather, 1) }, new[] { ("uppers", 5), ("soles", 5), ("stitching", 5) }, Arm.None, Ware.Shoes),
         new("sword and shield", Job.Smith, true, new[] { (Ware.Ore, 3), (Ware.Charcoal, 2), (Ware.Plank, 1) }, new[] { ("point", 4), ("edge", 8), ("tang", 3) }, Arm.SwordAndShield),
+        new("dagger", Job.Smith, true, new[] { (Ware.Ore, 1), (Ware.Charcoal, 1) }, new[] { ("point", 4), ("edge", 4) }, Arm.Dagger),
     };
     /// <summary>For pictures and for trying things out: finished workshops for somebody at the edge of the largest village, with stuff for two pieces at each. Returns where they stand.</summary>
     public Point OutfitBenches(Settler who)
@@ -150,7 +151,7 @@ public sealed partial class Realm
             // A faulty batch comes to fewer. What they cannot carry lies by the bench.
             int all = Math.Max(1, (int)Math.Round(Math.Max(1, h.Count) * (1 - flaw))), took = who.Take(ware, all); if (all > took && ShopAt(who, at) is { } bench) bench.Stock[(int)ware] += all - took;
             return (h.Count > 1 ? $"You have made {Counted(all, ware)}." : $"You have made a {h.Name}.") + (took < all ? " What you cannot carry lies by the bench." : "") + shown + (learnt > 0 ? " Your hand is surer at this than it was." : ""); }
-        who.Gain(h.Makes); who.SetMark(h.Makes, new Mark { Arm = h.Makes, Maker = PersonOf(who)?.Name ?? "an unknown hand", Place = PlaceAt(at)?.Id ?? -1, Day = Day, Flaw = flaw, Owner = who });
+        GiveArm(who, at, h.Makes, new Mark { Arm = h.Makes, Maker = PersonOf(who)?.Name ?? "an unknown hand", Place = PlaceAt(at)?.Id ?? -1, Day = Day, Flaw = flaw, Owner = who });
         Blunts(who, 0.5); int level = who.Practise(h.Craft, Mastery.PerFind * 3 * times); who.Touch();
         return (h.Hot ? "It hisses in the trough. " : "") + $"You have made a {h.Name}." + shown + (level > 0 ? " Your hand is surer at this than it was." : "") + " Look it over to see what you make of it.";
     }

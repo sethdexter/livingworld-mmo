@@ -1,0 +1,50 @@
+using Godot;
+using LivingWorld.Net;
+using LivingWorld.Sim;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+namespace LivingWorld.View;
+
+// What the player has on them and in hand, to be drawn on them as everybody else's is (Things.Of).
+public partial class OnlineMain
+{
+    /// <summary>Once a frame: the player's own things.</summary>
+    void Bearing()
+    {
+        var arm = _visit.Stands.Arm; var does = _downAt >= 0 ? Does.Down : _held ? _roped ? Does.Bound : Does.Stocks : _visit.Stands.Hands != Does.Stand ? _visit.Stands.Hands : _visit.Stands.Doing != Busy.None ? Folk.At(_visit.Stands.Doing) : Does.Stand;
+        var hand = _visit.Stands.Doing switch { Busy.Fell or Busy.Clear => Arm.Axe, Busy.Raise => Arm.Hammer, Busy.Hunt => Arm.Spear, _ => _visit.Stands.Hands != Does.Stand || _visit.Stands.Doing != Busy.None ? Arm.None : arm };
+        var hold = _poseHold ?? _visit.Stands.Holds; if (_poseBow >= -1) (hand, hold) = (Arm.Longbow, Hold.None);
+        float drawn = hand is Arm.Bow or Arm.Longbow ? Draws(MyBow, _me.Feet, _me.Facing, _poseBow >= 0 || Swinging, _poseBow >= 0 ? _poseBow : Swinging ? (float)((_time - _swungAt) / _visit.Body.Seconds) : 0, (float)Combat.Of(hand).Reach) : 0;
+        var slung = _poseSlung ?? (_visit.Bag is { } bag ? Slung.Of(bag.Arms.Select(a => a.Arm), hand, bag.HasPack, bag.Weight, bag.OnFoot) : default);
+        _me.Has = Things.Of(hold, hand, slung, _visit.Stands.Shows, does, drawn, _me.Lit); _me.Bare = hold != Hold.None || _visit.Stands.Shows != Palm.Nothing || hand is Arm.Bow or Arm.Longbow;
+    }
+    Hold? _poseHold;
+    float _pace; Slung? _poseSlung;
+
+    // ---- the bag page ----
+
+    bool _bagOpen; (float Dist, float Yaw, float Pitch, bool Shoulder) _viewWas;
+    /// <summary>Opens the bag, or shuts it. The view comes round to the front of the figure, whose things these are, and goes back where it was.</summary>
+    void OpenBag(bool open)
+    {
+        if (open == _bagOpen) return; _bagOpen = open; if (!open) { _hud.Bag(null); (_rig.GoalDist, _rig.Yaw, _rig.Pitch, _rig.Shoulder) = _viewWas; return; }
+        if (_longOpen) LongRun(false); if (_guide) Guide(false); _visit.Do("close"); _hud.ClearFlash(); _viewWas = (_rig.GoalDist, _rig.Yaw, _rig.Pitch, _rig.Shoulder);
+        var way = WayOf(_me.Facing); _rig.Shoulder = false; _rig.GoalDist = 6.5f; _rig.Pitch = 12; _rig.Yaw = Mathf.Atan2(way.X, way.Z) + 0.75f;
+    }
+    /// <summary>With the bag open the figure stands to the left of it.</summary>
+    Vector3 BesideTheBag() => _bagOpen ? new Vector3(Mathf.Cos(_rig.Yaw), 0, -Mathf.Sin(_rig.Yaw)) * _rig.Dist * 0.2f + Vector3.Down * 0.15f : Vector3.Zero;
+
+    /// <summary>For trying it without hands: the bare screen, everybody about with what they carry, the bag, a thing picked, and a chest-full laid down.</summary>
+    async System.Threading.Tasks.Task Bagging(Func<double, System.Threading.Tasks.Task> wait, Func<string, System.Threading.Tasks.Task> snap)
+    {
+        async System.Threading.Tasks.Task Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await wait(0.05); }
+        await Till(() => _visit.Bag != null && _visit.Aims.Here.Length > 0, 20); await wait(2); await snap("1-the-screen"); _hud.Peek = true; await wait(0.3); await snap("2-tab-held"); _hud.Peek = false;
+        OpenBag(true); await wait(2); await snap("3-the-bag"); _hud.PickInBag("ware:" + Ware.Cloth); await wait(0.3); await snap("4-something-picked"); if (_visit.Bag!.Has(Ware.Log) > 0) { _visit.Do($"bag:lay:{(int)Ware.Log}:{_visit.Bag.Has(Ware.Log)}"); await Till(() => _visit.Bag!.Has(Ware.Log) == 0, 5); } OpenBag(false);
+        var way = WayOf(_me.Facing); _rig.GoalDist = 7; _rig.Pitch = 14; float back = Mathf.Atan2(-way.X, -way.Z);
+        foreach (var (name, slung, turn) in new (string, Slung?, float)[] { ("5-from-behind", null, 0.5f), ("6-pack-sword-and-bow", new Slung(Arm.SwordAndShield, Arm.Bow, 4), 0.5f), ("7-pack-from-the-side", new Slung(Arm.Maul, Arm.None, 3), 1.4f), ("8-spear-and-axe", new Slung(Arm.Spear, Arm.Axe, 2), 0.3f), ("9-satchel", new Slung(Arm.SwordAndShield, Arm.None, 1), -1.2f) }) { _poseSlung = slung; _rig.Yaw = back + turn; await wait(1); await snap(name); }
+        _poseSlung = null; var near = _folkSeen.Values.Where(b => b.Is.Slung.Bag > 0 && b.Is.Does is Does.Walk or Does.Stand).OrderByDescending(b => Math.Min(9, _frame!.Homes.Min(h => Map.Distance(new Point(b.Is.X, b.Is.Y), h.Place.At))) + (b.Is.Slung.Back != Arm.None ? 4 : 0)).Take(2).ToList();
+        for (int i = 0; i < near.Count; i++) { _tour = near[i].Shown; _rig.GoalDist = 9; _rig.Pitch = 38; var to = WayOf(near[i].Facing); _rig.Yaw = Mathf.Atan2(-to.X, -to.Z) + 0.5f; await wait(1); _tour = near[i].Shown; await wait(0.1); await snap($"10-somebody-else-{i + 1}"); } _tour = null;
+        GD.PrintErr($"bag: {_visit.Bag.Weight} of {_visit.Bag.Limit}, arms {string.Join(",", _visit.Bag.Arms.Select(a => a.Arm))}, seen {string.Join(" ", _visit.About.Values.GroupBy(q => q.Slung).Select(g => $"{g.Key.Back}/{g.Key.Bag}:{g.Count()}"))}; told '{string.Join(" / ", _told)}'");
+    }
+}

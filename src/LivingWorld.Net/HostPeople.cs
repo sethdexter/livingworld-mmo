@@ -44,6 +44,7 @@ public sealed partial class Host
             else if (_o.Kin && Realm.SettleAsChild() is { } born) { who = born; at = Clear(Realm.HomeOf(Realm.KinOf(born)!)); }
             else { who = Realm.Settle(_o.Kin ? 0 : NewcomersCoins); at = Arrival(); }
             Realm.GrowUp(who); if (_o.Acclaimed) { Realm.Acclaim(who); foreach (var p in Realm.Souls) if (Realm.CanAskToFollow(who, p.Id) && _frames.Where(p.Id, _part, _now) is { Indoors: false } stands && !_now.Counters.Any(c => Map.Distance(c.At, stands.At) < 5)) { at = Clear(stands.At); break; } }
+            if (_o.FreeBuilding && who.Has(Ware.Tool) == 0) { who.Take(Ware.Plank, 5); who.Take(Ware.Tool, 1); who.Take(Ware.Bread, 3); }       // enough for a chest on the floor they get for nothing
             // They wake where their body lies, which may not be where they lay down, and hear what befell it.
             if (who.LiesAt is { } lay) at = lay; woke = Realm.Wake(who); _abed.Remove(who);
             // Away long enough, they got up and lived on with their household: they are taken up where the day has them.
@@ -131,14 +132,15 @@ public sealed partial class Host
             foreach (var g in _guests.Values)
             {
                 var d = g.Deals; d.At = g.At; d.Now = _now; d.Part = _part; d.InHand = g.Brawl.Arm; Build(g); bool did = g.Wants.Count > 0; if (!did && !look) continue;
-                while (g.Wants.TryDequeue(out var what)) if (what == "arm") NextArm(g); else if (!g.Brawl.Rooted(_time) && what.StartsWith("/write ")) d.Wrote(what[7..]); else if (!g.Brawl.Rooted(_time)) { d.Do(what, _time); if (what.StartsWith("heart:") || what.StartsWith("way:")) g.AimedAt = -9; }
+                while (g.Wants.TryDequeue(out var what)) if (what == "arm") NextArm(g); else if (what.StartsWith("bag:hold:")) NextArm(g, int.TryParse(what[9..], out int hold) ? hold : -1); else if (!g.Brawl.Rooted(_time) && what.StartsWith("/write ")) d.Wrote(what[7..]); else if (!g.Brawl.Rooted(_time)) { d.Do(what, _time); if (what.StartsWith("heart:") || what.StartsWith("way:")) g.AimedAt = -9; }
                 d.Goes(_time);
                 // Down from a wagon they stand beside it, or where it had them if there is a wall or deep water, and their own screen is told so.
                 bool rides = d.Doing == Busy.Ride; if (g.Rode && !rides) Move(g, Map.Distance(g.At, d.Off) > 4 || Protocol.Deep(Realm.Land, _now, d.Off) || _yards.Between(g.At, d.Off, 0, false, g.Who) || _houses.Between(g.At, d.Off, 0) ? g.At : d.Off); g.Rode = rides;
                 if (did || d.Stale || d.Reading && _time >= g.PagedAt + 1 || !d.Reading && g.Shown != null) { d.Stale = false; ShowPage(g); }
                 if (d.Downed) { d.Downed = false; Tell(g, Blow.TreeDown); } if (d.Barren) { d.Barren = false; Tell(g, Blow.NoTree); } if (d.Bell) { d.Bell = false; Tell(g, Blow.Bell); } if (d.Bettered) { d.Bettered = false; Tell(g, Blow.Better); }
                 if (d.Beside >= 0 && g.Gait == Gait.Stand) for (int i = 0; i < _now.Count; i++) if (_now.Walkers[i].Id == d.Beside) { _now.Walkers[i].Waits(_part, 2 / _o.SecondsPerHour, 1 / (1.4 * _o.SecondsPerHour)); break; }      // whoever is stepped up to stops for them
-                var (looks, looksSeed) = LooksOf(g, Arm.None); var s = d.Stands() with { Looks = looks, Seed = looksSeed, Leads = Leading(g.Deals.Me.Soul) }; if (s != g.Stood) { g.Stood = s; var w = new NetDataWriter(); w.Put((byte)Tells.Stands); w.Put(s.Prompt); w.Put(s.Purse); w.Put(s.Way); w.Put((float)s.To.X); w.Put((float)s.To.Y); w.Put((byte)s.Doing); w.Put(s.Along.Led); w.Put(s.Along.Flags); w.Put(s.Swifter); w.Put((byte)s.Arm); w.Put(s.Limps); w.Put(s.Planks); w.Put(s.Blocks); w.Put(s.Hooded); w.Put(s.Chalk.Plan); w.Put(s.Chalk.Yard); w.Put(s.Chalk.X); w.Put(s.Chalk.Z); w.Put(s.Chalk.Turns); w.Put(s.Pace); w.Put(s.Armour); w.Put((byte)s.Shows); w.Put(s.Arrows); w.Put(s.Limbs); w.Put((float)s.Lies.X); w.Put((float)s.Lies.Y); w.Put((byte)s.Hands); w.Put(s.Torch); w.Put((byte)s.Looks); w.Put((ushort)s.Seed); w.Put(s.Bench); w.Put(s.Leads); Send(g, w); }
+                var (looks, looksSeed) = LooksOf(g, Arm.None); var s = d.Stands() with { Looks = looks, Seed = looksSeed, Holds = HoldOf(g, looksSeed) }; if (s != g.Stood) { g.Stood = s; var w = new NetDataWriter(); w.Put((byte)Tells.Stands); w.Put(s.Prompt); w.Put(s.Purse); w.Put(s.Way); w.Put((float)s.To.X); w.Put((float)s.To.Y); w.Put((byte)s.Doing); w.Put(s.Along.Led); w.Put(s.Along.Flags); w.Put(s.Swifter); w.Put((byte)s.Arm); w.Put(s.Limps); w.Put(s.Planks); w.Put(s.Blocks); w.Put(s.Hooded); w.Put(s.Chalk.Plan); w.Put(s.Chalk.Yard); w.Put(s.Chalk.X); w.Put(s.Chalk.Z); w.Put(s.Chalk.Turns); w.Put(s.Pace); w.Put(s.Armour); w.Put((byte)s.Shows); w.Put(s.Arrows); w.Put(s.Limbs); w.Put((float)s.Lies.X); w.Put((float)s.Lies.Y); w.Put((byte)s.Hands); w.Put(s.Torch); w.Put((byte)s.Looks); w.Put((ushort)s.Seed); w.Put((byte)s.Holds); w.Put(s.Bench); Send(g, w); }
+                var bag = Belongings.Pack(d.Me, g.Brawl.Arm); if (g.Bag == null || !bag.AsSpan().SequenceEqual(g.Bag)) { g.Bag = bag; var w = new NetDataWriter(); w.Put(bag); Send(g, w); }
                 if (_time >= g.PeggedAt + 0.4) TellPegs(g);
                 if (d.Word() is { } word) { var w = new NetDataWriter(); w.Put((byte)Tells.Word); w.Put(word); Send(g, w); }
             }
@@ -170,7 +172,7 @@ public sealed partial class Host
         var all = Realm.Benches.Select(b => { var c = Callings.Of(b.Job)!; double lies = 0; for (int i = 0; i < c.Kit.Length; i++) lies += b.Gear.In[i] / c.Kit[i].N / c.Kit.Length; return new Thing(b.Job, (float)b.At.X, (float)b.At.Y, b.Gear.Ready ? 1 : (float)Math.Min(0.99, 0.12 + 0.3 * lies + 0.57 * b.Gear.Built / c.KitDays), Thing.Lay(Realm.PieceOn(b, _time)), 0); })
             .Concat(Realm.Settlers.Select(Realm.HoldingOf).Where(h => h is { Strips.Count: > 0 }).Select(h => new Thing(Job.None, (float)h!.At.X, (float)h.At.Y, 0, h.Has(Ware.Grain), h.Has(Ware.Log))).Where(t => t.Grain + t.Logs > 0))
             // What somebody dropped lies there as a heap: a sack for so much of it, and one at least.
-            .Concat(Realm.Spills.Select(s => new Thing(Job.None, (float)s.At.X, (float)s.At.Y, 0, 1 + (int)(s.Weight / 5), 0)))
+            .Concat(Realm.Spills.Where(s => s.Has(Ware.Log) > 0).Select(s => new Thing(Job.None, (float)s.At.X, (float)s.At.Y, 0, 0, 2 * s.Has(Ware.Log)))).Concat(Realm.Spills.Where(s => !s.OnlyLogs).Select(s => new Thing(Job.None, (float)s.At.X, (float)s.At.Y, 1, s.Wares, s.Things, Own.Lying)))
             .Concat(Realm.Chests.Select(c => new Thing(Job.None, (float)c.At.X, (float)c.At.Y, 1, 0, 0, Thing.Of(c.Kind))))
             .Concat(_frames.Stores().Select(s => new Thing(Job.None, (float)s.At.X, (float)s.At.Y, 1, 0, 0, Own.Chest)))      // every household's chest, drawn as anybody's is
             .Concat(_frames.Casks().Select(c => new Thing(Job.None, (float)c.X, (float)c.Y, 1, 0, 0, Own.Barrel)))      // an inn's ale, cask by cask

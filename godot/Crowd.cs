@@ -17,11 +17,11 @@ public partial class Crowd : Node3D
         float[] _buffer;
         int _room;
         bool _shown;
-        public int Count;
+        public int Count; public readonly ShaderMaterial? Paint;
 
         public Kind(Node parent, Mesh mesh, Material material, int room)
         {
-            _room = room;
+            _room = room; Paint = material as ShaderMaterial;
             _buffer = new float[room * Stride];
             // People are everywhere, so the batch is told its bounds rather than left to work them out from ten thousand bodies a frame.
             var everywhere = new Aabb(new Vector3(-40000, -50, -40000), new Vector3(80000, 300, 80000));
@@ -106,7 +106,9 @@ public partial class Crowd : Node3D
     Kind[][] _near = System.Array.Empty<Kind[]>(), _mid = System.Array.Empty<Kind[]>(); Kind[] _far = System.Array.Empty<Kind>(); int _full;
     /// <summary>The painted people in full have some eight thousand triangles each, so only so many of those close by are drawn so.</summary>
     const float FullWithin = 30; const int FullAtMost = 110;
-    readonly Dictionary<(string, string), Kind> _armoured = new();
+    readonly Dictionary<(string, string), Kind> _armoured = new(); readonly Dictionary<(Has, int), Kind> _borne = new();
+    /// <summary>How far off the things in hands and on backs are drawn, in metres.</summary>
+    const float ThingsWithin = 70;
     Kind Pick(Dress dress, uint h, bool near, float squared, int armour = 0)
     {
         if (!near) return _far[(int)dress];
@@ -145,7 +147,7 @@ public partial class Crowd : Node3D
     const double TrollStride = 1.7, PorterStride = 1.2, WalkTurns = 2.2, RunTurns = 2.8;
 
     /// <summary>Someone drawn from outside the hour's frame: a troll that has left its ranks to go for the player, or one the player brought down.</summary>
-    public readonly record struct Extra(int Id, Look Look, Job Job, Vector3 At, float Facing, Clip Clip, float Phase, Clip Other = Clip.Idle, float OtherPhase = 0, float Mixed = 0, Arm? Arms = null, int Worn = -1, float Size = 1, bool Hooded = false, int Armour = 0, int Limbs = 0, bool Lit = false, int Bench = -1);       // Bench: the bench of a passenger wagon they ride on
+    public readonly record struct Extra(int Id, Look Look, Job Job, Vector3 At, float Facing, Clip Clip, float Phase, Clip Other = Clip.Idle, float OtherPhase = 0, float Mixed = 0, Arm? Arms = null, int Worn = -1, float Size = 1, bool Hooded = false, int Armour = 0, int Limbs = 0, bool Lit = false, Has[]? Has = null, bool Bare = false, int Bench = -1);       // Bench: the bench of a passenger wagon they ride on
     /// <summary>What armour makes of the colours of the plain figures far off: quilted linen, grey rings, bright plates. Index 0 is nobody's.</summary>
     public static readonly Color[] Clad = { new(1, 1, 1), new(0.42f, 0.35f, 0.22f), new(0.2f, 0.22f, 0.25f), new(0.46f, 0.48f, 0.53f) };
     /// <summary>The number of a dress by its name, for <see cref="Extra.Worn"/>, and those of somebody's whole cart.</summary>
@@ -520,7 +522,13 @@ public partial class Crowd : Node3D
                 bool near = x.At.DistanceSquaredTo(eye) < within;
                 if (near) round++;
                 float scale = Drawn(dress, SizeOf(dress, h), near) * Grown(dress, grow) * x.Size;
-                Pick(dress, h, near, x.At.DistanceSquaredTo(eye), armour).Put(Stand(x.Facing, scale), x.At, armour > 0 && !near ? Clad[armour] : TintOf(dress, h, near), Moving(x.Clip, x.Phase, held, x.Other, x.OtherPhase, x.Mixed, x.Limbs, x.Lit), x.Hooded);
+                if (x.Bare) held = Figures.OwnTool; var body = Pick(dress, h, near, x.At.DistanceSquaredTo(eye), armour); var stands = Stand(x.Facing, scale); var moves = Moving(x.Clip, x.Phase, held, x.Other, x.OtherPhase, x.Mixed, x.Limbs, x.Lit);
+                body.Put(stands, x.At, armour > 0 && !near ? Clad[armour] : TintOf(dress, h, near), moves, x.Hooded); if (x.Has == null || !near || x.At.DistanceSquaredTo(eye) > ThingsWithin * ThingsWithin) continue;
+                foreach (var has in x.Has)
+                {
+                    var key = (has, Things.BuildOf(body.Paint!)); if (!_borne.TryGetValue(key, out var kind)) { var (mesh, paint) = Things.On(has, body.Paint!); _kinds.Add(_borne[key] = kind = new Kind(this, mesh, paint, 16)); }
+                    kind.Put(stands, x.At, TintOf(dress, h, near), moves, x.Hooded);
+                }
             }
         }
         Unhaul(); foreach (var batch in _kinds) batch.Upload();

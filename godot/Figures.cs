@@ -211,6 +211,8 @@ public static class Figures
     const int HoodUp = 15;
     /// <summary>The same for the torch in the left hand, there only while it is lit.</summary>
     const int TorchUp = 14;
+    /// <summary>The same for the tool somebody was modelled with, which is there until something else is in hand: then this is what they hold.</summary>
+    public const int OwnTool = 13;
     static Shader? _shader;
     static readonly Dictionary<string, Texture2D> Atlases = new();
 
@@ -366,7 +368,7 @@ public static class Figures
                     }
                     if (only == null && PartOf(called) == part) pivots[part] = face * place.Origin;
                     // A load on the back is put down when there is nothing to carry.
-                    int when = only == null && called == "load" ? 1 : shownWhen;
+                    int when = only == null && called == "load" ? 1 : only == null && called is "tool_r" or "tool_l" && only == null ? OwnTool : shownWhen;
                     var to = face * place;
                     var square = to.Basis.Inverse().Transposed();       // keeps normals square to their faces if a part is stretched
                     bool mirrored = to.Basis.Determinant() < 0;

@@ -1,5 +1,6 @@
 using Godot;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 namespace LivingWorld.View;
 
@@ -14,7 +15,7 @@ public partial class RealmHud
     ScrollContainer _folkScroll = null!;
     Hud.WayMark _folkMark = null!;
     string _folkWas = ""; TradeBox _trade = null!;
-    const float FolkWide = 440, FolkTall = 520;
+    const float FolkWide = 340, FolkTall = 440;
 
     Pain _pain = null!;
     const string FootHelp = "WASD or a click walks  ·  Shift runs  ·  Space springs aside  ·  F does what is nearest  ·  O what to do next  ·  I what to work towards  ·  J you and your jobs  ·  L land and beasts  ·  G take up arms  ·  Q and E turn  ·  wheel zooms  ·  Tab back up";
@@ -27,9 +28,9 @@ public partial class RealmHud
     {
         root.AddChild(_pain = new Pain { Color = Colors.Transparent, MouseFilter = Control.MouseFilterEnum.Ignore }); _pain.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         var box = new VBoxContainer();
-        box.AddThemeConstantOverride("separation", 8);
-        _folkTitle = new Label();
-        _folkTitle.AddThemeFontSizeOverride("font_size", 22);
+        box.AddThemeConstantOverride("separation", 6);
+        _folkTitle = new Label { HorizontalAlignment = HorizontalAlignment.Center }; _folkTitle.AddThemeColorOverride("font_color", new Color(0.89f, 0.66f, 0.34f));
+        _folkTitle.AddThemeFontSizeOverride("font_size", 20);
         box.AddChild(_folkTitle);
         box.AddChild(_folkNote = Rich(FolkWide));
         box.AddChild(_trade = new TradeBox { Visible = false }); _trade.Say = id => Command?.Invoke(id);
@@ -44,7 +45,7 @@ public partial class RealmHud
             if (Mathf.Abs(_folkScroll.CustomMinimumSize.Y - tall) > 0.5f) { _folkScroll.CustomMinimumSize = new Vector2(FolkWide, tall); _folk.CallDeferred(Control.MethodName.ResetSize); }
         };
         box.AddChild(_folkScroll);
-        box.AddChild(FolkButton("folk:close", "Close", true));
+        var shut = FolkButton("folk:close", "Close", true); shut.SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter; box.AddChild(shut);
         _footHelp = new Label { Text = FootHelp, MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
         _footHelp.AddThemeFontSizeOverride("font_size", 13);
         _footHelp.AddThemeColorOverride("font_color", new Color(0.6f, 0.55f, 0.46f));
@@ -52,7 +53,7 @@ public partial class RealmHud
         _footHelp.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomRight, Control.LayoutPresetMode.Minsize, 8);
         _footHelp.GrowHorizontal = Control.GrowDirection.Begin; _footHelp.GrowVertical = Control.GrowDirection.Begin;
         _folk = Placed(box, Control.LayoutPreset.TopRight, 14);
-        _folk.GrowHorizontal = Control.GrowDirection.Begin;
+        _folk.GrowHorizontal = Control.GrowDirection.Begin; _folk.Theme = Small(); _folk.AddThemeStyleboxOverride("panel", Framed(20));
 
         var line = new HBoxContainer();
         line.AddThemeConstantOverride("separation", 10);
@@ -74,6 +75,17 @@ public partial class RealmHud
         }
     }
 
+    /// <summary>A thing to put in or take out, as its picture; how many there are stands in the corner and what it is under the pointer.</summary>
+    Button Pictured(Texture2D pic, string id, string label, bool can) { string many = label.Split(' ')[0]; var b = Tile(pic, label, many.All(char.IsDigit) ? many : "", 44, 44, false, () => Command?.Invoke(id)); b.Disabled = !can; return b; }
+    /// <summary>The server's grey words, light enough to read on a page the land shows through.</summary>
+    static string Lit(string text) => text.Replace("#998c75", "#c7b596");
+    /// <summary>The look of a page: smaller words and buttons that are little more than words, so that the land shows through.</summary>
+    Theme Small()
+    {
+        var t = (Theme)Look.Duplicate(); t.DefaultFontSize = 15; t.SetFontSize("font_size", "Button", 14); t.SetConstant("outline_size", "RichTextLabel", 3); t.SetColor("font_outline_color", "RichTextLabel", new Color(0, 0, 0, 0.5f)); t.SetConstant("outline_size", "Label", 3); t.SetColor("font_outline_color", "Label", new Color(0, 0, 0, 0.5f)); t.SetStylebox("separator", "HSeparator", new StyleBoxLine { Color = new Color(0.72f, 0.5f, 0.3f, 0.5f), Thickness = 1 });
+        foreach (var (state, fill, edge) in new[] { ("normal", 0.05f, 0.4f), ("hover", 0.2f, 0.9f), ("pressed", 0.3f, 1f), ("disabled", 0f, 0.15f) }) { var s = new StyleBoxFlat { BgColor = new Color(0.9f, 0.68f, 0.4f, fill), BorderColor = new Color(0.72f, 0.5f, 0.3f, edge) }; s.SetBorderWidthAll(1); s.SetCornerRadiusAll(3); s.SetContentMarginAll(3); s.ContentMarginLeft = s.ContentMarginRight = 9; t.SetStylebox(state, "Button", s); }
+        return t;
+    }
     Button FolkButton(string id, string label, bool can)
     {
         var b = new Button { Text = label, Disabled = !can, FocusMode = Control.FocusModeEnum.None };
@@ -103,8 +115,8 @@ public partial class RealmHud
         {
             if (!c.Visible || c.GetParentOrNull<Control>() is not { } all) continue; float room = _folk.Visible && _trade.Visible ? _folk.Position.X : all.Size.X;
             // What is said stands between the panel at the left and whatever is open at the right, and takes more lines where there is less room.
-            if (c == _flash) { float wide = Mathf.Clamp(room - 474 - 12, 300, 620); if (Mathf.Abs(c.CustomMinimumSize.X - wide) > 0.5f) { c.CustomMinimumSize = new(wide, 0); c.Size = new(wide, 0); } }
-            float x = Mathf.Max(c == _folkWay ? 464 : c == _flash ? 474 : 8, (room - c.Size.X) / 2); if (Mathf.Abs(c.Position.X - x) > 0.5f) c.Position = c.Position with { X = x };
+            if (c == _flash) { float wide = Mathf.Clamp(room - (_online ? 40 : 474 + 12), 300, 620); if (Mathf.Abs(c.CustomMinimumSize.X - wide) > 0.5f) { c.CustomMinimumSize = new(wide, 0); c.Size = new(wide, 0); } }
+            float x = Mathf.Max(_online ? 8 : c == _folkWay ? 464 : c == _flash ? 474 : 8, (room - c.Size.X) / 2); if (Mathf.Abs(c.Position.X - x) > 0.5f) c.Position = c.Position with { X = x };
         }
     }
 
@@ -128,17 +140,17 @@ public partial class RealmHud
         bool turned = _folkTitle.Text != title;
         _folkWas = now;
         _folkTitle.Text = title;
-        _folkNote.Text = note; _folkNote.Visible = note != "";
+        _folkNote.Text = Lit(note); _folkNote.Visible = note != "";
         foreach (var child in _folkRows.GetChildren()) { _folkRows.RemoveChild(child); child.QueueFree(); }
         foreach (var r in rows)
         {
             var one = new VBoxContainer();
             one.AddThemeConstantOverride("separation", 4);
-            if (r.Text != "") { var text = Rich(FolkWide - 14); text.Text = r.Text; one.AddChild(text); }
+            if (r.Text != "") { var text = Rich(FolkWide - 14); text.Text = Lit(r.Text); one.AddChild(text); }
             if (r.Buttons.Length > 0)
             {
                 var row = new HFlowContainer { CustomMinimumSize = new Vector2(FolkWide - 14, 0) };
-                foreach (var (id, label, can) in r.Buttons) row.AddChild(FolkButton(id, label, can));
+                foreach (var (id, label, can) in r.Buttons) row.AddChild(PicOf(id) is { } pic ? Pictured(pic, id, label, can) : FolkButton(id, label, can));
                 one.AddChild(row);
             }
             _folkRows.AddChild(one);

@@ -121,9 +121,9 @@ public sealed partial class Host
     }
     void Landed(Guest g, double harm, bool hard = false) => Tell(g, hard || harm > Combat.Of(g.Brawl.Arm).Harm * 1.35 ? Blow.LandsHard : Blow.Lands);
     /// <summary>The next thing they have to fight with, and after the last, nothing.</summary>
-    void NextArm(Guest g)
+    void NextArm(Guest g, int to = -1)
     {
-        var b = g.Brawl; if (b.Rooted(_time) || b.Fray.Swinging) return; int n = (int)b.Arm; do n = (n + 1) % Combat.Weapons.Length; while (!g.Deals.Me.Owns((Arm)n));
+        var b = g.Brawl; if (b.Rooted(_time) || b.Fray.Swinging) return; int n = (int)b.Arm; if (to >= 0) { if (to >= Combat.Weapons.Length || !g.Deals.Me.Owns((Arm)to)) return; n = to; } else do n = (n + 1) % Combat.Weapons.Length; while (!g.Deals.Me.Owns((Arm)n));
         b.Arm = (Arm)n; g.Deals.Say(b.Arm == Arm.None ? "Your hands are empty." : $"You take {Combat.Of(b.Arm).Name}. What it brings: {Combat.Of(b.Arm).Brings}.");
     }
 
@@ -214,7 +214,7 @@ public sealed partial class Host
         // A blow from where they could not see it coming, from somebody they were not fighting, puts them down at once. Armour that takes it saves them.
         bool unseen = !front && !caught && (slept || Math.Abs(Turn(hit.Facing, Math.Atan2(g.At.Y - hit.At.Y, g.At.X - hit.At.X))) > Justice.SightArc) && !Recently(g.Deals.Me, hit.Deals.Me) && !Recently(hit.Deals.Me, g.Deals.Me) && g.Deals.Stirs != Stir.Loud && with.Arm is not (Arm.Bow or Arm.Longbow);
         if (parried) { Tell(hit, Blow.Caught); hit.Deals.Say("You turn it aside."); g.Deals.Say("They turn it aside."); return; }
-        int harm = Math.Max(1, (int)Math.Round(with.Harm * Duel.PersonTakes * (caught ? Combat.ShieldLets : 1))); var me = g.Deals.Me; var them = hit.Deals.Me;
+        int harm = Math.Max(1, (int)Math.Round(with.Harm * Duel.PersonTakes * (caught ? Combat.ShieldLets : 1) * (!front && with.Arm == Arm.Dagger ? 2 : 1))); var me = g.Deals.Me; var them = hit.Deals.Me;
         // Whoever strikes first does wrong, whether or not anybody dies of it. Whoever strikes back does not, nor is every blow of one fight another wrong.
         if (!Recently(them, me) && g.Deals.SoughtHere(them, hit.At) is { } sought)
         {
@@ -533,7 +533,7 @@ public sealed partial class Host
     /// </summary>
     void Gaoled(Guest g, Settlement place)
     {
-        var b = g.Brawl; var (at, inside, faces) = _frames.CellFor(place, 8 + g.Id % 2, _now.Hour is < 9 or >= 17) ?? (Clear(place.Centre), false, g.Facing);
+        var b = g.Brawl; var (at, inside, faces) = _frames.CellFor(place, 8 + g.Id % 2, _now.Hour is < 9 or >= 17 || Realm.HeldNow.Any(i => Realm.Souls[i].Jail == place.Id) || _guests.Values.Any(o => o != g && o.Brawl.HeldUntil > _time && !o.Brawl.Roped)) ?? (Clear(place.Centre), false, g.Facing);
         Move(g, at); g.Facing = (float)faces; b.Cell = inside ? place : null; b.Roped = inside; Tell(g, Blow.Held); if (inside) Tell(g, Blow.Roped);
     }
     void Seize(Guest g, int guard)

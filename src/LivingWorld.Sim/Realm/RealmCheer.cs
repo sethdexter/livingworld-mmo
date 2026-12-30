@@ -93,7 +93,7 @@ public sealed partial class Realm
     /// <summary>Puts what is left of their day into the bar they stand at. Returns the days of work it still wants.</summary>
     public double WorkOnBar(Settler who, Point at) { if (BarOf(who, at) is not { } b) return 0; if (!b.Ready) b.Done = Math.Min(BarDays, b.Done + Strength(who, 1)); who.Touch(); return Math.Max(0, BarDays - b.Done); }
     /// <summary>Takes their bar down. The pots come away whole; two planks are lost to the sawing.</summary>
-    public bool BreakUpBar(Settler who, Point at) { if (BarOf(who, at) is not { } b) return false; _bars.Remove(b); b.Serves = false; who.Take(Ware.Plank, PlanksForABar - 2); who.Take(Ware.Pot, PotsForABar); who.Touch(); return true; }
+    public bool BreakUpBar(Settler who, Point at) { if (BarOf(who, at) is not { } b) return false; _bars.Remove(b); b.Serves = false; Give(who, at, Ware.Plank, PlanksForABar - 2); Give(who, at, Ware.Pot, PotsForABar); who.Touch(); return true; }
 
     /// <summary>Their letting in that village, begun if there is none: the same box and the same door for beds and bar.</summary>
     Hostel HostelFor(Settler who, Settlement s)

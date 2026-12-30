@@ -10,18 +10,10 @@ namespace LivingWorld.View;
 /// <summary>
 /// Work by hand as a thing to see: the piece on the bench as it takes shape, glowing in the forge or browning in the oven, and the
 /// player's own hands at it. Everybody in sight is told the same of it, so all see the same piece.
-/// shortcut: pieces are plain shapes made here; give them models when the art has some.
 /// </summary>
 public partial class OnlineMain
 {
     readonly List<Node3D> _pieces = new(); double _handsSince = -1; bool _handsShown;
-
-    MeshInstance3D Lump(Node3D on, Mesh mesh, Vector3 at, Vector3 size, Color? colour, float glow = 0)
-    {
-        var m = new MeshInstance3D { Mesh = mesh, Position = at, Scale = size }; on.AddChild(m);
-        if (colour is { } c) m.MaterialOverride = new StandardMaterial3D { AlbedoColor = c, Roughness = 0.9f, EmissionEnabled = glow > 0, Emission = new Color(1, 0.35f + 0.4f * glow, 0.1f), EmissionEnergyMultiplier = glow * 3 };
-        return m;
-    }
 
     /// <summary>The oven or the forge that belongs to a bench stands behind it.</summary>
     static readonly Vector3 Behind = new(0, 0, -1.7f);
@@ -35,28 +27,30 @@ public partial class OnlineMain
         {
             if (t.Lies is not { } p || kit.Find(k => k.Name == Callings.Of(t.Craft)!.Bench) is not { } bench) continue;
             var box = bench.Mesh.GetAabb(); var on = new Node3D { Position = Rise.Up(new Vector3(t.X, 0, -t.Y)) }; AddChild(on); _pieces.Add(on); float top = t.Craft == Job.Tailor ? 0.82f : box.End.Y; Vector3 at = new(0, top, 0); if (p.InFire) at = Behind + (t.Craft == Job.Baker ? new Vector3(0, 0.62f, 0.85f) : new Vector3(0, 0.95f, 0.45f));
-            var box1 = new BoxMesh(); var ball = new SphereMesh { Radius = 0.5f, Height = 1 };
+            void Put(string thing, Vector3 where, float turned = 0, float size = 1, Color? tint = null, float glow = 0) => on.AddChild(Item(thing, where, turned, size, tint, glow));
             switch (t.Craft)
             {
                 case Job.Baker:
                     // Pale dough, then loaves that brown and at last blacken.
-                    var crust = p.Heat < 0.65f ? new Color(0.93f, 0.86f, 0.7f).Lerp(new Color(0.72f, 0.43f, 0.16f), p.Heat / 0.65f) : new Color(0.72f, 0.43f, 0.16f).Lerp(new Color(0.08f, 0.05f, 0.04f), (p.Heat - 0.65f) / 0.35f);
-                    if (p.Done < 0.6f) Lump(on, ball, at + new Vector3(0, 0.1f, 0), new Vector3(0.7f - p.Done * 0.3f, 0.26f, 0.5f), crust);
-                    else for (int i = 0; i < 8; i++) Lump(on, ball, at + new Vector3((i % 4 - 1.5f) * (p.InFire ? 0.15f : 0.24f), 0.07f, (i / 4 - 0.5f) * (p.InFire ? 0.16f : 0.26f)), new Vector3(0.21f, 0.17f, 0.19f) * (p.InFire ? 0.7f : 1), crust);
+                    var crust = p.Heat < 0.65f ? Colors.White.Lerp(new Color(0.86f, 0.55f, 0.27f), p.Heat / 0.65f) : new Color(0.86f, 0.55f, 0.27f).Lerp(new Color(0.12f, 0.09f, 0.08f), (p.Heat - 0.65f) / 0.35f); crust = new Color(MathF.Round(crust.R, 1), MathF.Round(crust.G, 1), MathF.Round(crust.B, 1));
+                    if (p.Done < 0.6f) { Put("dough", at, 0.2f, 1.25f - p.Done * 0.4f, crust); Put("rolling_pin", at + new Vector3(0.5f, 0.07f, 0.05f), 0.7f); }
+                    else for (int i = 0; i < 8; i++) Put("loaf", at + new Vector3((i % 4 - 1.5f) * (p.InFire ? 0.15f : 0.24f), 0, (i / 4 - 0.5f) * (p.InFire ? 0.16f : 0.26f)), i * 1.3f, p.InFire ? 0.62f : 0.95f, crust);
                     break;
                 case Job.Weaver:
                     // It grows down the front of the loom.
-                    float woven = 0.15f + 0.95f * p.Done; Lump(on, box1, new Vector3(0, 1.45f - woven / 2, box.End.Z + 0.02f), new Vector3(1.0f, woven, 0.03f), new Color(0.55f, 0.22f, 0.18f)); break;
+                    float woven = 0.15f + 0.85f * p.Done; var web = Item("weaving", new Vector3(0, 1.45f, box.End.Z + 0.02f)); web.Scale = new Vector3(1, woven, 1); on.AddChild(web); break;
                 case Job.Tailor:
                     // Cut cloth that comes together into a coat.
-                    float apart = 0.35f * (1 - p.Done); var dye = new Color(0.2f, 0.34f, 0.5f); Lump(on, box1, at + new Vector3(0, 0.03f, 0), new Vector3(0.42f, 0.05f, 0.62f), dye);
-                    foreach (int side in new[] { -1, 1 }) Lump(on, box1, at + new Vector3(side * (0.3f + apart), 0.03f, -0.2f), new Vector3(0.34f, 0.045f, 0.18f), dye.Lightened(0.08f)); break;
+                    float apart = 0.3f * (1 - p.Done); Put("coat_body", at); foreach (int side in new[] { -1, 1 }) Put("coat_sleeve", at + new Vector3(side * (0.36f + apart), 0, -0.2f), side < 0 ? Mathf.Pi : 0); if (p.Done < 1) Put("shears", at + new Vector3(0.45f, 0.03f, 0.25f), 0.8f); break;
                 case Job.Shoemaker:
-                    foreach (int side in new[] { -1, 1 }) { if (side > 0 && p.Done < 0.4f) { Lump(on, box1, at + new Vector3(0.3f, 0.01f, 0), new Vector3(0.36f, 0.02f, 0.3f), new Color(0.42f, 0.26f, 0.14f)); break; } var hide = new Color(0.42f, 0.26f, 0.14f); Lump(on, ball, at + new Vector3(side * 0.13f, 0.06f, 0.08f), new Vector3(0.14f, 0.12f, 0.36f), hide); Lump(on, box1, at + new Vector3(side * 0.13f, 0.11f, -0.05f), new Vector3(0.11f, 0.05f + 0.15f * p.Done, 0.12f), hide.Darkened(0.15f)); } break;
+                    if (p.Done < 0.4f) { Put("leather_cut", at + new Vector3(-0.12f, 0, 0)); Put("leather_cut", at + new Vector3(0.3f, 0, 0.02f), 2.6f); } else Put(p.Done < 0.9f ? "shoe_half" : "shoes", at + new Vector3(0, 0, 0.04f), 0.3f, 1.15f);
+                    Put("awl", at + new Vector3(0.42f, 0.03f, 0.12f), 1.1f); break;
                 case Job.Smith:
                     // The bar draws out long as it is worked, and glows as hot as it is.
-                    Lump(on, box1, at + new Vector3(0, 0.03f, 0), new Vector3(0.3f + 0.5f * p.Done, 0.06f, 0.1f - 0.04f * p.Done), new Color(0.24f, 0.24f, 0.27f), Mathf.Clamp((p.Heat - 0.25f) / 0.6f, 0, 1)); break;
-                default: Lump(on, box1, at + new Vector3(0, 0.05f, 0), new Vector3(1.1f, 0.05f + 0.08f * p.Done, 0.3f - 0.1f * p.Done), new Color(0.62f, 0.45f, 0.27f)); break;
+                    float hot = MathF.Round(Mathf.Clamp((p.Heat - 0.25f) / 0.6f, 0, 1) * 8) / 8; string iron = p.Done < 0.5f ? "bar" : "blade"; Put(p.Done >= 0.95f && p.Of.Makes != Arm.None ? Things.NameOf(p.Of.Makes) : iron + (hot > 0.1f ? "_hot" : "_iron"), at + new Vector3(0, p.Done >= 0.95f && p.Of.Makes != Arm.None ? 0.04f : 0, 0), Mathf.Pi / 2 * (p.Done >= 0.95f && p.Of.Makes != Arm.None ? 1 : 0), p.Of.Makes == Arm.Dagger && p.Done is >= 0.5f and < 0.95f ? 0.6f : 1, null, hot); break;
+                default:
+                    if (p.Of.Gives == Ware.Furniture) { if (p.Done < 0.7f) Put("plank", at, 0, 1.0f); else Put("furniture", at, 0.4f); } else if (p.Of.Arrows > 0) Put(p.Done < 0.6f ? "plank" : "arrows", at, p.Done < 0.6f ? 0 : 1.5f, p.Done < 0.6f ? 0.8f : 1); else Put("stave", at, 0, p.Of.Makes == Arm.Longbow ? 1.45f : 1);
+                    if (p.Done < 1) Put("plane", at + new Vector3(0.35f, 0.1f, 0.2f), 1.2f); break;
             }
             if (p.InFire) on.AddChild(new OmniLight3D { Position = at + new Vector3(0, 0.1f, 0.3f), OmniRange = 4, LightColor = new Color(1f, 0.55f, 0.22f), LightEnergy = 0.8f, ShadowEnabled = false });
         }

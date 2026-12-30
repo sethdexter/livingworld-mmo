@@ -65,7 +65,7 @@ public sealed partial class Realm
             int planks = who.Has(Ware.Plank); bool bed = _berths.Exists(b => b.Keeper == who);
             all.Add(new("roof", "A roof of your own", "A bed that costs nothing, and a door to shut on what is yours.", new Rung[]
             {
-                new("Timber for it", $"The smallest hut takes {PlanksForAHut} planks. You carry {planks}. {Sold(Ware.Plank, PlanksForAHut - planks)} Or fell trees: every log splits into a plank.", st is { Cells.Count: > 0 } || planks >= PlanksForAHut, planks / (double)PlanksForAHut),
+                new("Timber for it", $"The smallest hut takes {PlanksForAHut} planks. You carry {planks}. {Sold(Ware.Plank, PlanksForAHut - planks)} Or fell trees: every log splits into a plank. A back carries thirteen: put up what you have and come again, or bring a cart.", st is { Cells.Count: > 0 } || planks >= PlanksForAHut, planks / (double)PlanksForAHut),
                 new("Four walls and a door", "Mark a hut out from a plan and raise it, or put up walls of your own with no gap between them.", walls, st is { Cells.Count: > 0 } ? 0.5 : 0),
                 new("A roof over it", "Every square of the room wants covering.", roof),
                 new("A bed in it", BedWants(), bed),

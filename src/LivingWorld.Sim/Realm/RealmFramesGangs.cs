@@ -70,15 +70,17 @@ public sealed partial class RealmFrames
         var r = Realm; var s = r.Places[p.Jail]; var jail = r.JailOf(s); int n = r.HeldNow.TakeWhile(id => id != p.Id).Count(id => r.Souls[id].Jail == p.Jail);
         if (jail == null) { var post = r.Near(s.Centre, 5, 77 + s.Id + n * 13); var b = BeingOf(p.Id, post); b.Hidden = false; b.Day.Enqueue(new Errand { Leaves = 0, To = post, Faces = s.Centre, Pose = Pose.Bound, Says = $"Is held bound on the square of {s.Name}" }); return; }
         var (stocks, _, out_) = CellFor(s, n, false)!.Value; double c = Math.Cos(out_), z = Math.Sin(out_); var cell = CellFor(s, n, true)!.Value.At; var in_ = BeingOf(p.Id, cell);
-        in_.Day.Enqueue(new Errand { Leaves = 0, To = cell, Inside = true, Pose = Pose.Sits, Says = $"Is held in the jail of {s.Name}" }); if (!r.Pours(stocks, day, 12)) { in_.Day.Enqueue(new Errand { Leaves = 9.5, To = stocks, Faces = new(stocks.X + c, stocks.Y + z), Pose = Pose.Stocks, Says = "Stands in the stocks before the jail" }); in_.Day.Enqueue(new Errand { Leaves = 17, To = cell, Inside = true, Pose = Pose.Sits, Says = "Is put back in the jail for the night" }); }
+        in_.Day.Enqueue(new Errand { Leaves = 0, To = cell, Inside = true, Pose = Pose.Sits, Says = $"Is held in the jail of {s.Name}" }); if (n == day % Math.Max(1, r.HeldNow.Count(id => r.Souls[id].Jail == p.Jail)) && !r.Pours(stocks, day, 12)) { in_.Day.Enqueue(new Errand { Leaves = 9.5, To = stocks, Faces = new(stocks.X + c, stocks.Y + z), Pose = Pose.Stocks, Says = "Stands in the stocks before the jail" }); in_.Day.Enqueue(new Errand { Leaves = 17, To = cell, Inside = true, Pose = Pose.Sits, Says = "Is put back in the jail for the night" }); }
     }
 
+    /// <summary>How far before the middle of a jail its stocks stand: the "z" of the stocks in the plan in kit.json.</summary>
+    const double StocksOut = 3.75;
     /// <summary>Where the so many-th of those who are held in a place with a jail is: in one of its two cells, or in the stocks before it. Null where there is none.</summary>
     public (Point At, bool Inside, double Facing)? CellFor(Settlement s, int n, bool night)
     {
         if (Realm.JailOf(s) is not { } jail) return null; double c = Math.Cos(jail.Place.Facing), z = Math.Sin(jail.Place.Facing); var o = jail.Place.At;
-        // As the kit builds it: the cells behind on the left and in the middle, and the stocks before the front, to the left of the door.
-        double across = night ? -2 + 2 * (n % 2) + 0.35 * (n / 2 % 2) : -1.8 + (n + 1) / 2 * (n % 2 == 0 ? 1.7 : -1.7), out_ = night ? -1.1 + 0.4 * (n / 4 % 2) : 2.95; return (new(o.X + out_ * c - across * z, o.Y + out_ * z + across * c), night, jail.Place.Facing);
+        // As the kit builds it: the cells behind on the left and in the middle, and one set of stocks before the front, to the left of the door: they are held in it by turns, a day each.
+        double across = night ? -2 + 2 * (n % 2) + 0.35 * (n / 2 % 2) : -1.8, out_ = night ? -1.1 + 0.4 * (n / 4 % 2) : StocksOut - 1.05; return (new(o.X + out_ * c - across * z, o.Y + out_ * z + across * c), night, jail.Place.Facing);
     }
     /// <summary>Somebody has been taken today: they stay bound where it was until they are led off in the night. And somebody is dead, and has no more hours.</summary>
     public void Binds(int id, Point at) { if (_beings.TryGetValue(id, out var b)) { b.Day.Clear(); b.Going = null; b.At = at; b.Hidden = false; b.Pose = Pose.Bound; b.Day.Enqueue(new Errand { Leaves = _hour, To = at, Pose = Pose.Bound, Says = "Has been taken, and is bound" }); } }
