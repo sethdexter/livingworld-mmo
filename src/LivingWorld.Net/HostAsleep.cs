@@ -46,6 +46,11 @@ public sealed partial class Host
         Realm.MovesOff(sleeper, thief.At); return "They scramble up and are gone into the dark.";
     }
 
+    /// <summary>Those who died for good and still lie where they fell, for a day of the land.
+    /// shortcut: a land that is shut and opened again has forgotten them; keep them with the land when there are graves.</summary>
+    readonly List<(long Key, Figure Figure, ushort Seed, Point At, double Facing, double Until)> _dead = new();
+    void LiesDead(long key, Figure figure, ushort seed, Point at, double facing) => _dead.Add((key, figure, seed, at, facing, _time + 24 * _o.SecondsPerHour));
+
     /// <summary>A blow that lands on a sleeper. Returns true if one was in the way of it.</summary>
     bool StrikesAsleep(Guest g, double toward, Weapon with)
     {
@@ -55,7 +60,7 @@ public sealed partial class Host
         foreach (var o in _guests.Values) if (o != g && Map.Distance(o.At, g.At) < CryCarries) o.Deals.Say("Somebody near by cries out in pain.");
         if (Realm.StrikeAsleep(me, hit, harm))
         {
-            Realm.Fall(hit, lay, _o.Falls, false); string law = Realm.Wronged(CrimeKind.Killing, me, hit, g.At, 0, saw, true).Say;
+            if (_o.DeathIsFinal) { ushort seed = OwnSeed(Realm.Settlers.ToList().IndexOf(hit), hit); LiesDead(++_faces, Folk.With(Arm.None, seed), seed, lay, hit.LiesFacing); Realm.Edge(hit, "a blow in your sleep"); } else Realm.Fall(hit, lay, _o.Falls, false); string law = Realm.Wronged(CrimeKind.Killing, me, hit, g.At, 0, saw, true).Say;
             g.Deals.Say("They will not wake from that. To kill a sleeper is the worst there is. " + law); return true;
         }
         g.Deals.Say("You strike somebody in their sleep. " + Realm.Wronged(CrimeKind.Blows, me, hit, g.At, 0, saw, true).Say); if (!hit.LiesAtHome) Realm.MovesOff(hit, g.At); return true;
