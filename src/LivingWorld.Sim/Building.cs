@@ -31,6 +31,20 @@ public enum Role { Floor, Wall, Beam, Post, Stairs, Roof, Ridge, Gable, Chimney,
 /// </summary>
 public enum RoofCorner { None, Hip, Valley }
 
+/// <summary>Planks, blocks and so many of one other ware: what a piece is made of, what lies by an outline, or what it still lacks.</summary>
+public readonly record struct Makings(int Planks, int Blocks, int Many = 0, Ware Of = default)
+{
+    public bool None => Planks <= 0 && Blocks <= 0 && Many <= 0;
+    public string Said
+    {
+        get
+        {
+            var all = new List<string>(); if (Planks > 0) all.Add(Labour.Count(Stuff.Plank, Planks)); if (Blocks > 0) all.Add(Labour.Count(Stuff.Block, Blocks)); if (Many > 0) all.Add(Realm.Counted(Many, Of));
+            return all.Count == 0 ? "nothing" : all.Count == 1 ? all[0] : $"{string.Join(", ", all.SkipLast(1))} and {all[^1]}";
+        }
+    }
+}
+
 /// <summary>One kind of piece a builder can put up, and what it costs in sawn planks and cut stone.</summary>
 /// <param name="Rise">
 /// For a roof piece, how far it climbs across its cell, in metres: the piece one cell further in sits that much
@@ -43,8 +57,10 @@ public enum RoofCorner { None, Hip, Valley }
 /// <param name="Corner">For a roof piece, whether it turns a corner, and which kind.</param>
 /// <param name="Lift">How far above its floor the piece hangs, in metres: a shop sign is out of reach of heads.</param>
 /// <param name="Hole">For a floor, true if it has a hole for the ladder in the cell below to come up through.</param>
-public sealed record BuildPart(string Piece, string Label, string Group, Fit Fit, Role Role, int Planks = 0, int Blocks = 0, float Rise = -1, string? Mirror = null, RoofCorner Corner = RoofCorner.None, float Lift = 0, bool Hole = false)
+public sealed record BuildPart(string Piece, string Label, string Group, Fit Fit, Role Role, int Planks = 0, int Blocks = 0, float Rise = -1, string? Mirror = null, RoofCorner Corner = RoofCorner.None, float Lift = 0, bool Hole = false, Ware Of = default, int Many = 0)
 {
+    /// <summary>What it is made of, in words.</summary>
+    public string Takes => new Makings(Planks, Blocks, Many, Of).Said;
     /// <summary>How far a roof piece climbs across its cell. Nothing for anything that is not a roof.</summary>
     public float Climbs => Role != Role.Roof ? 0 : Rise >= 0 ? Rise : Lots.RoofRise;
 }
@@ -216,15 +232,15 @@ public sealed class Lots
         new("fireplace_stone", "Fireplace", "Indoors", Fit.Edge, Role.Ledge, Planks: 1, Blocks: 8),
         new("table", "Table", "Indoors", Fit.Loose, Role.Thing, Planks: 3),
         new("bench", "Bench", "Indoors", Fit.Loose, Role.Thing, Planks: 2),
-        new("bed", "Bed", "Indoors", Fit.Loose, Role.Thing, Planks: 4),
+        new("bed", "Bed", "Indoors", Fit.Loose, Role.Thing, Planks: 4, Of: Ware.Cloth, Many: 1),
         new("barrel", "Barrel", "Indoors", Fit.Loose, Role.Thing, Planks: 2),
         new("crate", "Crate", "Indoors", Fit.Loose, Role.Thing, Planks: 2),
-        new("sack", "Sack", "Indoors", Fit.Loose, Role.Thing),
+        new("sack", "Sack", "Indoors", Fit.Loose, Role.Thing, Of: Ware.Cloth, Many: 1),
         new("cupboard", "Cupboard", "Indoors", Fit.Loose, Role.Thing, Planks: 3),
         new("trunk_travel", "Trunk", "Indoors", Fit.Loose, Role.Thing, Planks: 3),
         new("pack_basket", "Basket", "Indoors", Fit.Loose, Role.Thing),
         new("cloth_shelf", "Shelf", "Indoors", Fit.Loose, Role.Thing, Planks: 2),
-        new("hay_bale", "Hay bale", "Indoors", Fit.Loose, Role.Thing),
+        new("hay_bale", "Hay bale", "Indoors", Fit.Loose, Role.Thing, Of: Ware.Grain, Many: 5),
 
         new("sawhorse", "Sawhorse", "Work", Fit.Loose, Role.Thing, Planks: 3),
         new("workbench", "Workbench", "Work", Fit.Loose, Role.Thing, Planks: 5),
@@ -238,17 +254,17 @@ public sealed class Lots
         new("tailor_table", "Cutting table", "Work", Fit.Loose, Role.Thing, Planks: 4),
         new("brewing_vat", "Brewing vat", "Work", Fit.Loose, Role.Thing, Planks: 6),
         new("tanning_vat", "Tanning vat", "Work", Fit.Loose, Role.Thing, Planks: 5),
-        new("bar_counter", "Bar", "Work", Fit.Loose, Role.Thing, Planks: 6),
+        new("bar_counter", "Bar", "Work", Fit.Loose, Role.Thing, Planks: 6, Of: Ware.Pot, Many: Realm.PotsForABar),
         new("writing_desk", "Writing desk", "Work", Fit.Loose, Role.Thing, Planks: 4),
         new("candle_table", "Candle table", "Work", Fit.Loose, Role.Thing, Planks: 3),
         new("chest_ironbound", "Ironbound chest", "Work", Fit.Loose, Role.Thing, Planks: 4),
         new("market_scales", "Scales", "Work", Fit.Loose, Role.Thing, Planks: 2, Blocks: 1),
-        new("log_pile", "Log pile", "Work", Fit.Loose, Role.Thing),
-        new("stone_pile", "Stone pile", "Work", Fit.Loose, Role.Thing),
-        // A stack is made of what it shows, and gives it back when taken down: a way to lay by more than a pack holds.
+        new("log_pile", "Log pile", "Work", Fit.Loose, Role.Thing, Of: Ware.Log, Many: 6),
+        new("stone_pile", "Stone pile", "Work", Fit.Loose, Role.Thing, Of: Ware.Stone, Many: 6),
+        // A pile or a stack is made of what it shows, and gives it back when taken down: a way to lay by more than a pack holds.
         new("plank_stack", "Stack of planks", "Work", Fit.Loose, Role.Thing, Planks: 12),
         new("block_stack", "Stack of blocks", "Work", Fit.Loose, Role.Thing, Blocks: 5),
-        new("ore_lump", "Heap of ore", "Work", Fit.Loose, Role.Thing),
+        new("ore_lump", "Heap of ore", "Work", Fit.Loose, Role.Thing, Of: Ware.Ore, Many: 6),
     };
 
     /// <summary>Pieces that go up without being chosen: the other-handed twin of a gable, which the game picks when it is needed.</summary>

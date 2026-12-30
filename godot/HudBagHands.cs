@@ -13,7 +13,8 @@ public partial class RealmHud
     /// <param name="Use">What it is for: what a double click does, or dropping it on oneself.</param>
     /// <param name="Across">Sends it from the bags to the cart, or from the cart to the bags.</param>
     /// <param name="Lay">Lays it on the ground.</param>
-    sealed record Held(Texture2D? Pic, string Name, int Count, Vector2 Size, Ware? What = null, Packed? In = null, int Slot = -1, string Use = "", Func<int, string>? Across = null, Func<int, string>? Lay = null) { public Vector2I Grab; }
+    /// <param name="Open">It lies in the chest that is open, and not on the player or their cart.</param>
+    sealed record Held(Texture2D? Pic, string Name, int Count, Vector2 Size, Ware? What = null, Packed? In = null, int Slot = -1, string Use = "", Func<int, string>? Across = null, Func<int, string>? Lay = null, bool Open = false) { public Vector2I Grab; }
     Held? _held; PopupMenu? _menu;
 
     List<Packed>? _wished; readonly Dictionary<int, int> _onCart = new(); const string Kept = "user://bags.txt";
@@ -65,16 +66,20 @@ public partial class RealmHud
             var to = new Packed((Bag)bag, x, y, s.W, s.H, w, mine ? h.In!.Value.Count : Math.Min(h.Count, s.Of)); var all = new List<Packed> { to }; all.AddRange(laid.Where(p => p != h.In));
             if (mine && !Bags.Lay(b.Has, b.HasPack, out _, all).Any(p => p.Bag == to.Bag && p.X == x && p.Y == y && p.What == w)) return null; return all;      // it would not all go in again
         }
-        Takes(grid, (h, at) => { bool may = Would(h, at, out var on) != null; grid.Mark(on, may); return may; }, (h, at) => { if (Would(h, at, out _) is not { } all) return; Wished = all; if (h.In != null) Again(); else Command?.Invoke(h.Across!(h.Count)); });
+        // Coins and weapons out of a chest go to the purse and the hand, wherever in the bags they are let go of.
+        Takes(grid, (h, at) => { if (h.Open && h.What == null) return true; bool may = Would(h, at, out var on) != null; grid.Mark(on, may); return may; }, (h, at) => { if (h.Open && h.What == null) { Command?.Invoke(h.Across!(1)); return; } if (Would(h, at, out _) is not { } all) return; Wished = all; if (h.In != null) Again(); else Command?.Invoke(h.Across!(h.Count)); });
     }
-    /// <summary>What the cart's squares take: anything out of the bags, or a heap of its own put elsewhere on it.</summary>
-    void TakesOnCart(Squares bed, int each, Dictionary<int, int> lie)
+    /// <summary>What the squares of a cart or a chest take: anything out of the bags, or a heap of its own put elsewhere in it.</summary>
+    /// <param name="lie">Where each heap lies now, and <paramref name="put"/> where the player has put them.</param>
+    /// <param name="brings">What brings so many of a thing here, or null if it does not go in.</param>
+    void TakesHeaps(Squares bed, int each, Dictionary<int, int> lie, Dictionary<int, int> put, bool cart, Func<Held, int, string?> brings)
     {
+        bool Own(Held h) => h.Slot >= 0 && h.Open != cart;
         int Slot(Vector2 at) => Math.Clamp((int)(at.Y / Sq), 0, bed.High - 1) * (bed.Wide / each) + Math.Clamp((int)(at.X / Sq) / each, 0, bed.Wide / each - 1);
-        Takes(bed, (h, at) => { bool may = h.Slot >= 0 || h.Across != null; int s = Slot(at); bed.Mark(new(s % (bed.Wide / each) * each, s / (bed.Wide / each), each, 1), may); return may; }, (h, at) =>
+        Takes(bed, (h, at) => { bool may = Own(h) || brings(h, h.Count) != null; int s = Slot(at); bed.Mark(new(s % (bed.Wide / each) * each, s / (bed.Wide / each), each, 1), may); return may; }, (h, at) =>
         {
-            int to = Slot(at); if (h.Slot < 0) { if (h.What is { } w && !lie.ContainsKey((int)w) && !lie.ContainsValue(to)) _onCart[(int)w] = to; Command?.Invoke(h.Across!(h.Count)); return; }
-            _onCart.Clear(); foreach (var (what, at0) in lie) _onCart[what] = at0 == h.Slot ? to : at0 == to ? h.Slot : at0; Again();
+            int to = Slot(at); if (!Own(h)) { if (h.What is { } w && !lie.ContainsKey((int)w) && !lie.ContainsValue(to)) put[(int)w] = to; if (brings(h, h.Count) is { } id) Command?.Invoke(id); return; }
+            put.Clear(); foreach (var (what, at0) in lie) put[what] = at0 == h.Slot ? to : at0 == to ? h.Slot : at0; Again();
         });
     }
     void Again() { if (_bagWas is not { } b) return; _bagWas = null; Bag(b, _bagAt); }

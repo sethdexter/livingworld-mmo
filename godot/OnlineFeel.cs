@@ -15,7 +15,7 @@ public partial class OnlineMain
     void StandInTheWay()
     {
         var me = MyPoint; if (_solidFor == _frame && Map.Distance(me, _solidAt) < 120) return; _solidFor = _frame; _solidAt = me;
-        _solid?.QueueFree(); AddChild(_solid = RealmMain.InTheWay(_frame!, me));
+        _solid?.QueueFree(); AddChild(_solid = InTheWay(_frame!, me));
     }
     bool Springing => _time < _springAt + Combat.SpringSeconds;
 
@@ -93,5 +93,41 @@ public partial class OnlineMain
             await wait(0.02);
         }
         _me.Goal = null; for (int i = 0; i < 4; i++) { Dodge(); await wait(0.45); } await snap("5-out-of-breath"); GD.Print($"breath: {Engine.GetFramesPerSecond()} frames a second, {springs} springs, {blows} blows into openings, put back {puts}, felt {string.Join(" ", felt.GroupBy(b => b).Select(g => $"{g.Key} {g.Count()}"))}, health {_visit.Body.Health}");
+    }
+
+    /// <summary>The stalls and wells about somebody, as something to run into.</summary>
+    static StaticBody3D InTheWay(Frame frame, Point me)
+    {
+        var solid = new StaticBody3D { CollisionLayer = Kit.WallLayer, CollisionMask = 0 };
+        void Put(Point at, double facing, Vector3 size)
+        {
+            // Not on top of the player: if one goes up round them they can step out of it.
+            if (Map.Distance(at, me) is < 1.9 or > 300) return;
+            solid.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = size }, Transform = new Transform3D(new Basis(Vector3.Up, (float)facing + Mathf.Pi / 2), Main.V(at, size.Y / 2)) });
+        }
+        foreach (var c in frame.Counters) Put(c.At, c.Facing, new Vector3(2.3f, 2.2f, 1.6f));
+        foreach (var w in frame.Works) if (w.Plan == "well" && w.Standing > 0) Put(w.Place.At, w.Place.Facing, new Vector3(1.7f, 2, 1.7f)); else if (w.Plan == "notice_board" && w.Standing > 0) Put(w.Place.At, w.Place.Facing, new Vector3(1.8f, 2.2f, 0.4f));
+        // A palisade stops whoever is on foot once its stakes stand breast high, and so do the posts of its gates; the gateway between them is open.
+        // It is laid in short lengths, so that the one length somebody is standing in when it goes up can be left out and they can step clear;
+        // leaning on it from outside leaves nothing out.
+        foreach (var run in frame.Wall)
+        {
+            if (run.Raised < 0.35f) continue; double length = Map.Distance(run.A, run.B); if (length < 0.05 || FromRun(me, run.A, run.B) > 300) continue;
+            int parts = Math.Max(1, (int)Math.Ceiling(length / 2.4)); float way = (float)Math.Atan2(run.B.Y - run.A.Y, run.B.X - run.A.X), high = 3.2f * run.Raised;
+            for (int k = 0; k < parts; k++)
+            {
+                var mid = Map.Between(run.A, run.B, (k + 0.5) / parts); if (FromRun(me, Map.Between(run.A, run.B, (double)k / parts), Map.Between(run.A, run.B, (k + 1.0) / parts)) < 0.66) continue;
+                solid.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3((float)(length / parts) + 0.05f, high, 0.62f) }, Transform = new Transform3D(new Basis(Vector3.Up, way), Main.V(mid, high / 2)) });
+            }
+        }
+        foreach (var gate in frame.Gates)
+            foreach (float side in new[] { -2.75f, 2.75f })
+            {
+                var post = new Point(gate.At.X - side * Math.Sin(gate.Facing), gate.At.Y + side * Math.Cos(gate.Facing)); if (Map.Distance(post, me) is < 0.75 or > 300) continue;
+                solid.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(0.6f, 4.6f, 0.6f) }, Transform = new Transform3D(new Basis(Vector3.Up, (float)gate.Facing), Main.V(post, 2.3f)) });
+            }
+        return solid;
+
+        static double FromRun(Point p, Point a, Point b) { double dx = b.X - a.X, dy = b.Y - a.Y, t = Math.Clamp(((p.X - a.X) * dx + (p.Y - a.Y) * dy) / Math.Max(1e-9, dx * dx + dy * dy), 0, 1); return Map.Distance(p, new Point(a.X + t * dx, a.Y + t * dy)); }
     }
 }

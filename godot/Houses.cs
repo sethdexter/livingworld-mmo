@@ -47,9 +47,6 @@ public partial class Houses : Node3D
     Kit _kit = null!;
     /// <summary>The building kit, for anything else that builds with it.</summary>
     public Kit Kit => _kit;
-    KitPlan _long = null!, _inn = null!, _shop = null!;
-    /// <summary>The plans a plot can get, each with its share: toward the edge of town, and in the streets nearer the market.</summary>
-    (KitPlan Plan, float Share)[] _cottages = Array.Empty<(KitPlan, float)>(), _townHouses = Array.Empty<(KitPlan, float)>();
     readonly Dictionary<KitPlan, KitBatch> _whole = new();
     readonly Dictionary<Mesh, KitBatch> _far = new();
     LivingWorld.Sim.Home[] _town = Array.Empty<LivingWorld.Sim.Home>();
@@ -84,25 +81,9 @@ public partial class Houses : Node3D
     public int NearCount { get; private set; }
     public int NearTriangles { get; private set; }
     public int BeingBuilt { get; private set; }
-    /// <summary>How many pieces of furniture stand in the homes the townsfolk built.</summary>
-    public int Furnished
-    {
-        get { int n = 0; for (int i = 0; i < _count; i++) if (_homes[i].Plan.Whole == null) foreach (var p in _homes[i].Up) if (_kit.Pieces[p.Piece].Prop) n++; return n; }
-    }
-
     public override void _Ready()
     {
         _kit = Kit.Shared;
-        _long = _kit.Plans["house_long"]; _inn = _kit.Plans["inn"]; _shop = _kit.Plans["shop"];
-        // A plan the kit does not have is left out, so an older kit still makes a town.
-        (KitPlan, float)[] Shares(params (string Plan, float Share)[] shares)
-        {
-            var have = shares.Where(s => _kit.Plans.ContainsKey(s.Plan)).Select(s => (_kit.Plans[s.Plan], s.Share)).ToArray();
-            return have.Length > 0 ? have : new[] { (_long, 1f) };
-        }
-        _cottages = Shares(("cottage", 50), ("cottage_porch", 30), ("house_leanto", 20));
-        _townHouses = Shares(("house_small", 20), ("house_long", 13), ("house_brick", 10), ("house_shuttered", 9), ("house_tall", 8), ("house_hipped", 9),
-            ("house_L", 10), ("house_T", 6), ("house_outside_stair", 6), ("house_turret", 5), ("hall_L_hipped", 4));
         foreach (var plan in _kit.Plans.Values) _whole[plan] = new KitBatch(this, plan.Whole);
         _pieces = new KitBatch[_kit.Pieces.Count];
         for (int i = 0; i < _pieces.Length; i++) _pieces[i] = new KitBatch(this, _kit.Pieces[i].Mesh);
@@ -122,15 +103,13 @@ public partial class Houses : Node3D
 
     KitBatch Far(Mesh mesh) => _far.TryGetValue(mesh, out var batch) ? batch : _far[mesh] = new KitBatch(this, mesh);
 
-    /// <summary>True in the wider land, where nothing stands that somebody did not build: no inns or landmarks of the old town's plan.</summary>
-    public bool Wider;
     Work[] _works = Array.Empty<Work>();
 
     void Lay()
     {
         var was = new Dictionary<Vector3, bool>(_count);
         for (int i = 0; i < _count; i++) was[_homes[i].Middle] = _homes[i].Near;
-        int most = _town.Length + TownPlan.InnPlots + TownPlan.Landmarks.Length + _works.Length;
+        int most = _town.Length + _works.Length;
         if (_homes.Length < most) _homes = new Home[most + 256];
         _count = 0; BeingBuilt = 0; _pale.Clear();
 
@@ -147,12 +126,6 @@ public partial class Houses : Node3D
             Hang(ref _homes[_count - 1], key);
         }
 
-        for (int i = 0; i < TownPlan.InnPlots && !Wider; i++)       // inns and alehouses stand round the market and are always lit
-        {
-            if (TownPlan.LandmarkAt(TownPlan.Plots[i].At) != null) continue;        // the chapel stands where two of them would
-            var plan = i % 2 == 0 ? _inn : _long;
-            Add(TownPlan.Plots[i], plan, Pal.Hash((uint)i + 9000), plan.All, true, 0, 0);
-        }
         // Every home is the one its family drew up, piece for piece as the simulation has it standing.
         for (int i = 0; i < _town.Length; i++)
         {
@@ -173,13 +146,6 @@ public partial class Houses : Node3D
             if (marked.Length > 0) _pale.Add((Stand(home.Place, plan), hash % Wonk.Seeds, plan.Size, marked, home.Place.At, home.Wanted != null ? home.Standing.Length - shown : -1));
         }
         LayWorks();
-        // The town's own buildings stand from the first day: the market hall, the chapel, towers, waystations, mills and barns.
-        for (int i = 0; i < TownPlan.Landmarks.Length && !Wider; i++)
-        {
-            var mark = TownPlan.Landmarks[i];
-            if (!_kit.Plans.TryGetValue(mark.Plan, out var plan)) continue;      // an older kit without it still makes a town
-            Add(new Plot(mark.At, mark.Facing, 0), plan, Pal.Hash((uint)i + 70000), plan.All, true, 0, mark.Lit ? 0 : 2);
-        }
     }
 
     /// <summary>Whatever the people of the wider land have put up together, as far as they have got with it: a mill, a barn, an inn by the road.</summary>

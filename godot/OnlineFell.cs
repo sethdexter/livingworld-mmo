@@ -28,7 +28,7 @@ public partial class OnlineMain
     {
         if (_tree != null) { Presses(); return true; }
         if (!_visit.Stands.Prompt.StartsWith("F  fell a tree") || _visit.Page != null || Rooted) return false; if (TreeBefore is not { } tree) return true;
-        _treeSide = RealmMain.SideOf(tree, _me.Feet, _rig.Yaw); (_tree, _walksUntil, _atTree, _cut, _needs) = (tree, _time + 9, false, 0, Realm.StrokesFor(tree.Size)); _me.Goal = null; _me.Held = Tool.Axe; return true;
+        _treeSide = SideOf(tree, _me.Feet, _rig.Yaw); (_tree, _walksUntil, _atTree, _cut, _needs) = (tree, _time + 9, false, 0, Realm.StrokesFor(tree.Size)); _me.Goal = null; _me.Held = Tool.Axe; return true;
     }
     void LeaveTree() { if (_tree == null) return; _tree = null; _hud.Stroke(-1, 0, 0, 0); _me.Rest(); if (_visit.Stands.Doing != Busy.Fell) _me.Held = Tool.None; }
 
@@ -45,11 +45,11 @@ public partial class OnlineMain
         // The server hears where they stand a moment after they do, so it is asked once they have stood still.
         if (_asked > 0) { if (_time < _asked + 0.25) return; _asked = -_time; _visit.Do(string.Create(CultureInfo.InvariantCulture, $"tree:{tree.Size:0.000}:{tree.At.X:0.00}:{-tree.At.Z:0.00}")); return; }
         if (_visit.Stands.Doing != Busy.Fell) { if (_cut > 0 || _time > -_asked + 2) LeaveTree(); return; }
-        _strokeAt += delta * _visit.Stands.Pace / (Labour.StrokeSeconds * Realm.FellingEase); float part = (float)_strokeAt; _me.Work(Clip.Chop, Mathf.Min(part, 0.999f)); _hud.Stroke(part, RealmMain.Bites, RealmMain.Near, Mathf.Min(1, _cut / _needs));
-        if (!_bitten && part >= RealmMain.Bites + (_pressed ? 0 : RealmMain.Near * 0.9f)) Bite(tree); if (part >= 1) { _strokeAt = 0; _bitten = _pressed = _clean = false; }
+        _strokeAt += delta * _visit.Stands.Pace / (Labour.StrokeSeconds * Realm.FellingEase); float part = (float)_strokeAt; _me.Work(Clip.Chop, Mathf.Min(part, 0.999f)); _hud.Stroke(part, Bites, Close, Mathf.Min(1, _cut / _needs));
+        if (!_bitten && part >= Bites + (_pressed ? 0 : Close * 0.9f)) Bite(tree); if (part >= 1) { _strokeAt = 0; _bitten = _pressed = _clean = false; }
     }
     double _asked; int _others;
-    void Presses() { if (!_atTree || _pressed || _bitten || _visit.Stands.Doing != Busy.Fell) return; _pressed = true; _clean = Mathf.Abs((float)_strokeAt - RealmMain.Bites) <= RealmMain.Near; if (!_clean) _hud.Mistimed(); else if (_strokeAt >= RealmMain.Bites && _tree is { } tree) Bite(tree); }
+    void Presses() { if (!_atTree || _pressed || _bitten || _visit.Stands.Doing != Busy.Fell) return; _pressed = true; _clean = Mathf.Abs((float)_strokeAt - Bites) <= Close; if (!_clean) _hud.Mistimed(); else if (_strokeAt >= Bites && _tree is { } tree) Bite(tree); }
     void Bite(StandingTree tree) { _bitten = true; _cut += _clean ? 2 : 1; _visit.Do(_clean ? "cut:1" : "cut:0"); _sounds.Play(_clean ? Noise.CleanChop : Noise.Chop, 0.9f); Shake(_clean ? 0.1f : 0.04f); if (_clean) _hud.Clean(); _puffs.Chips(tree, _me.Feet, _clean); }
     /// <summary>The server says that it is down.</summary>
     void TreeDown() { if (_tree is not { } tree) return; _land.Topple(tree, _me.Feet); _sounds.Play(Noise.Creak, 0.9f); LeaveTree(); }
@@ -77,11 +77,20 @@ public partial class OnlineMain
         _rig.Zoom(0.6f); await Till(() => _visit.Stands.Prompt.StartsWith("F  fell"), 25); await wait(0.5); int felled = 0; double took = 0;
         for (int n = 0; n < 2; n++)
         {
-            string prompt = _visit.Stands.Prompt; if (_land.TreeNear(_me.Feet, RealmMain.TreeReach) is { } next) { _me.Goal = RealmMain.SideOf(next, _me.Feet, _rig.Yaw); await Till(() => _me.Goal == null, 9); _me.Goal = null; _me.Face(next.At); }
+            string prompt = _visit.Stands.Prompt; if (_land.TreeNear(_me.Feet, TreeReach) is { } next) { _me.Goal = SideOf(next, _me.Feet, _rig.Yaw); await Till(() => _me.Goal == null, 9); _me.Goal = null; _me.Face(next.At); }
             AtTree(); if (_tree == null) { GD.Print($"axe: no tree, '{prompt}'"); break; } await Till(() => _visit.Stands.Doing == Busy.Fell, 20); double from = _time; int clean = 0; bool shot = n > 0;
-            while (_tree != null && _time < from + 30) { if (!_pressed && !_bitten && _strokeAt > RealmMain.Bites - 0.08) { Presses(); if (_clean) clean++; } if (!shot && _cut >= 4) { shot = true; await snap("1-cutting"); } await wait(0.005); }
+            while (_tree != null && _time < from + 30) { if (!_pressed && !_bitten && _strokeAt > Bites - 0.08) { Presses(); if (_clean) clean++; } if (!shot && _cut >= 4) { shot = true; await snap("1-cutting"); } await wait(0.005); }
             took = _time - from; await wait(1.1); if (n == 0) await snap("2-falling"); await wait(1.5); if (n == 0) await snap("3-down"); felled++; GD.Print($"axe: tree {n + 1} in {took:0.0} s with {clean} clean strokes, told '{string.Join(" / ", _told)}'"); await wait(1);
         }
         await wait(0.5); await snap("4-after"); await Till(() => _others > 0, 30); await wait(1); await snap("5-somebody-else"); GD.Print($"axe: {felled} felled, {_others} seen felled by others, {_visit.Stands.Purse}");
+    }
+
+    /// <summary>Where in a stroke the axe bites, how near to that a press counts as clean, and how far off a tree is still walked up to.</summary>
+    const float Bites = 0.625f, Close = 0.13f, TreeReach = 17, ArmsLength = 1.25f;
+    /// <summary>Where to stand to cut at a tree: on the near side of the trunk as the camera has it, so that it never stands between.</summary>
+    static Vector3 SideOf(StandingTree tree, Vector3 feet, float yaw)
+    {
+        var off = feet - tree.At; off.Y = 0; if (off.LengthSquared() < 0.05f) off = Vector3.Right; off = off.Normalized();
+        var back = new Vector3(Mathf.Sin(yaw), 0, Mathf.Cos(yaw)); var right = new Vector3(back.Z, 0, -back.X); if (off.Dot(back) < 0.3f) off = right * (off.Dot(right) < 0 ? -1 : 1) + back * 0.5f; return tree.At + off.Normalized() * (ArmsLength + 0.2f * tree.Size);
     }
 }

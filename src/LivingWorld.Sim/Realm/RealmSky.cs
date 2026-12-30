@@ -35,6 +35,17 @@ public static class Sky
         double bites = day >= 90 ? 0.4 : day >= 80 ? 0.66 : day < 10 ? 0.74 : day < 24 ? 0.8 : 2; if (bites > 1 || of < 9 || of > 22) return 0;
         return Math.Clamp((Noise(seed, p.X / Valley, p.Y / Valley, night, 307) - bites) / 0.08, 0, 1) * Math.Clamp((of - 9) / 4, 0, 1) * Math.Clamp((22 - of) / 3, 0, 1);
     }
+    /// <summary>How deep the snow lies, from 0 to 1. The first nights of winter whiten the land; what falls from the clouds in winter falls as snow and lies, settling a little every day, and spring melts it within days. It is only seen: nothing in the rules asks for it.</summary>
+    public static double Snow(int seed, Point p, double hour)
+    {
+        double year = World.DaysPerYear * 24.0, of = (hour % year + year) % year, began = hour - of + 90 * 24, now = hour; if (of < 12 * 24) began -= year; else if (of < 90 * 24) return 0;
+        double end = Math.Min(now, began + 30 * 24), lies = 0; for (double h = began; h < end; h += 3) { lies = Math.Min(1, lies + 0.10 * Math.Min(1, At(seed, p, h).Rain * 1.5)); if (lies > 0.55) lies -= 0.0025; }
+        // However dry the winter, the ground is white from its third day.
+        double least = 0.45 * Math.Clamp((end - began) / 72, 0, 1); lies = Math.Max(lies, least); return of < 12 * 24 ? Math.Max(0, lies - of / (9 * 24)) : lies;
+    }
+    /// <summary>Whether what falls just now falls as snow.</summary>
+    public static bool Snows(double hour) => (int)Math.Floor(hour / 24) % World.DaysPerYear >= 90;
+
     /// <summary>In how many hours the next storm breaks here, or -1 if none does within so many.</summary>
     public static double StormIn(int seed, Point p, double hour, double within = 8) { for (double h = 0; h <= within; h += 0.5) if (At(seed, p, hour + h).Storm > 0.5) return h; return -1; }
 

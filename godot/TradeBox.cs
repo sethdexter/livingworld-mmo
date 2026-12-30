@@ -8,7 +8,7 @@ namespace LivingWorld.View;
 
 /// <summary>
 /// The trade box: what you give on the left, what you get on the right, and one button to agree. It is the same window for a villager, a
-/// stall and another player, on a server and in a land played alone. It is handed a <see cref="Box"/> and calls <see cref="Say"/> with what
+/// stall and another player. It is handed a <see cref="Box"/> and calls <see cref="Say"/> with what
 /// the player did ("put:ware:count", "lift:ware:count", "want:pledge", "coins:count", "even", "clear", "shake:stamp"); it knows none of the rules.
 /// </summary>
 public partial class TradeBox : VBoxContainer

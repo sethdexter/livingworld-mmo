@@ -12,6 +12,7 @@ uniform float lit_share = 0.5;      // how many homes have a light on at this ho
 uniform float glow = 1.6;
 uniform vec3 wash : source_color = vec3(1.0);
 uniform vec4 sight = vec4(0.0);     // the player's chest, and how wide a hole to open in whatever hides it from the camera
+global uniform float snow_lies;
 uniform vec4 ghost = vec4(0.0);     // for a piece the builder has not put up yet: its colour, and how strongly it glows
 uniform float cap = 0.0;            // 1 for anything solid: where a wall is cut open, its inside shows as dark fill, not as a hollow shell
 
@@ -19,6 +20,7 @@ varying float height;
 varying float built;
 varying float lit;
 varying vec3 tint;
+varying float up;                   // how far a face looks up, for the snow: below nothing for whatever is under a roof
 
 uint mix_bits(uint x) {
 	x ^= x >> 16u; x *= 2146121005u; x ^= x >> 15u; x *= 2221713035u; x ^= x >> 16u;
@@ -81,6 +83,8 @@ void vertex() {
 	}
 	VERTEX = house.b < 0.0 ? vec3(0.0) : bent + rise_in(MODEL_MATRIX, rise_at(MODEL_MATRIX[3].xz));        // a building drawn some other way just now folds away to nothing
 
+	// Roofs and awnings slope; floors lie flat and are left out, as is all that is low enough to stand indoors.
+	up = (mat3(MODEL_MATRIX) * NORMAL).y / length(MODEL_MATRIX[1].xyz); up = p.y > max(1.9, roof_y - 0.3) && (up < 0.99 || p.y > roof_y + 0.6 && roof_y > 0.0) ? up : -1.0;
 	height = p.y;
 	built = house.b;
 	lit = step(house.a, lit_share);
@@ -103,6 +107,7 @@ void fragment() {
 	vec3 c = texture(tex, UV).rgb;
 	float on = glass * lit;
 	ALBEDO = mix(c * tint * wash, c * vec3(0.16, 0.19, 0.25), glass) * (1.0 - 0.7 * on);
+	if (snow_lies > 0.0 && glass < 0.5 && ghost.a <= 0.0) { float light = dot(c, vec3(0.3, 0.55, 0.15)); ALBEDO = mix(ALBEDO, vec3(0.43, 0.49, 0.57) * (0.80 + 1.4 * min(light, 0.3)), smoothstep(0.42, 0.62, up + 0.30 * snow_lies + 0.5 * light - 0.10)); }
 	ROUGHNESS = mix(rough, 0.35, glass);
 	SPECULAR = 0.6 * glass;     // only window glass shines
 	EMISSION = c * glow * on;

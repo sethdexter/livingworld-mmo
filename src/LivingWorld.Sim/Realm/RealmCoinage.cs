@@ -291,9 +291,9 @@ public sealed partial class Realm
     }
     /// <summary>A quarter of a day in a mine near by: iron, and what silver comes with it.</summary>
     public Land.Seam? SeamAt(Point at) => Land.Seams.Where(s => s.Ore && s.Left > 0 && Map.Distance(s.At, at) < 25).OrderBy(s => Map.Distance(s.At, at)).FirstOrDefault();
-    public string Mines(Settler who, Point at)
+    public string Mines(Settler who, Point at, List<int> saw)
     {
-        if (SeamAt(at) is not { } seam) return "There is no ore here."; if (Strength(who, 0.25) <= 0) return "There is not enough of the day left."; double dug = Math.Min(2, seam.Left); seam.Left -= dug; int ore = who.Take(Ware.Ore, (int)Math.Ceiling(dug)); long silver = Math.Max(1, SilverIn(dug, seam)); who.Pocket(new() { new() { Of = Money.Silver, Count = silver } }); CoinsBrought += silver; who.Touch(); return $"You bring up {Counted(ore, Ware.Ore)}, and silver worth {silver:N0}.";
+        if (SeamAt(at) is not { } seam) return "There is no ore here."; if (Strength(who, 0.25) <= 0) return "There is not enough of the day left."; double dug = Math.Min(2, seam.Left); seam.Left -= dug; int ore = who.Take(Ware.Ore, (int)Math.Ceiling(dug)); long silver = Math.Max(1, SilverIn(dug, seam)); who.Pocket(new() { new() { Of = Money.Silver, Count = silver } }); CoinsBrought += silver; who.Touch(); return $"You bring up {Counted(ore, Ware.Ore)}, and silver worth {silver:N0}." + Poached(who, at, Right.Ore, saw);
     }
 
     // ---- in the ground ----

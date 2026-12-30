@@ -162,7 +162,7 @@ public sealed partial class RealmFrames
                 if (begun && b.Hidden) break;       // indoors until the hour is out
                 b.Day.Dequeue(); b.Coach = next.Coach; if (next.Pace > 0) b.Pace = next.Pace; if (!Readies(w.Id, next)) continue; pace = Math.Max(500, b.Pace * Drags(next));
                 b.Rides = (next.Works || b.Works || next.Path != null) && !next.Cart && next.By == Team.None && next.Coach == 0 && Realm.Rides(Realm.Souls[w.Id]);       // whoever has the cart walks at the shafts or by the beast
-                if (next.Path == null && !next.Inside && Doorway(next.To) == null && Site(next.To) == null) next.To = Realm.Outside(next.To);
+                if (next.Path == null && !next.Inside && Doorway(next.To) == null && Site(next.To) == null) next.To = Realm.Outside(next.To, next.Works ? 0 : 0.3);
                 bool shut = false; if (next.Path is { } road && next.Coach == 0) { next.Path = Realm.Skirt(Part(road, next.From, next.Until)); next.From = 0; next.Until = TownPlan.Length(next.Path); } var way = next.Path ?? (Map.Distance(b.At, next.To) < 1 ? null : Walks(b.At, b.Hidden, next.To, out shut));
                 // A yard with walls all round is no place to spend an hour: whoever only wants to be out of doors stays before the door, or where they are.
                 if (shut && !next.Works && !next.Inside) { if (b.Hidden && Doorway(b.At) is { } mine) { next.To = OutsideOf(mine); way = Walks(b.At, true, next.To, out _); } else { next.To = b.At; way = null; } }
@@ -208,7 +208,7 @@ public sealed partial class RealmFrames
                 float from = (float)Math.Clamp(when - hour, 0, 1); w.Nooks ??= new();
                 if (begun && Doorway(b.At) is { } door) { w.Nooks.Add(new Nook(from, door.Sill, Perch.Floor, 0, Pose.None, false, true)); Crosses(door.Roof, w.Nooks, from, door.Sill, Perch.Floor, place); }
                 else if (w.Nooks.Count > 0 && Doorway(b.At) is { } same) Crosses(same.Roof, w.Nooks, from, w.Nooks[^1].At, w.Nooks[^1].Up, place);
-                else w.Nooks.Add(place with { From = from });
+                else { if (begun && Realm.Souls[w.Id].Clan >= 0) w.Nooks.Add(new Nook(from, b.At, 0, b.Facing, Pose.None, false, true)); w.Nooks.Add(place with { From = from }); }
             }
         }
     }
@@ -355,7 +355,7 @@ public sealed partial class RealmFrames
             if (near == null)
             {
                 if (!_roused.Remove(c.Id)) continue; _cornered.Remove(c.Id);
-                for (int k = 0; k < c.Members.Count; k++) { int id = c.Members[k]; _stays.Remove(id); if (_ran.Remove(id) && _beings.TryGetValue(id, out var back)) back.Day.Enqueue(new Errand { Leaves = _hour + 1, To = c.Huts.Count == 0 ? c.Camp : c.Huts[k / 4 % c.Huts.Count].At, Inside = true }); }
+                for (int k = 0; k < c.Members.Count; k++) { int id = c.Members[k]; _stays.Remove(id); if (_ran.Remove(id) && _beings.TryGetValue(id, out var back)) back.Day.Enqueue(new Errand { Leaves = _hour + 1, To = LairOf(c, k), Inside = true }); }
                 continue;
             }
             if (far < Realm.CampCornered) _cornered.Add(c.Id); else _cornered.Remove(c.Id);
@@ -364,7 +364,7 @@ public sealed partial class RealmFrames
             for (int k = 0; k < c.Members.Count; k++)
             {
                 int id = c.Members[k]; var p = r.Souls[id]; if (p.Calling == Job.Warrior && p.Years(r.Day) >= 14 || c.Lurk?.Members.Contains(id) == true || !_beings.TryGetValue(id, out var b)) continue;
-                var hut = c.Huts.Count == 0 ? c.Camp : c.Huts[k / 4 % c.Huts.Count].At; b.Day.Clear();
+                var hut = LairOf(c, k); b.Day.Clear();
                 if (stand.Contains(id)) { _stays.Add(id); b.Day.Enqueue(new Errand { Leaves = _hour, To = r.Near(hut, 2.5, p.Seed), Inside = false }); }
                 else { _ran.Add(id); double a = away + (World.Own(p.Seed, r.Day, 77) - 0.5) * 1.6, off = 220 + 260 * World.Own(p.Seed, r.Day, 78); b.Day.Enqueue(new Errand { Leaves = _hour, To = new(c.Camp.X + off * Math.Cos(a), c.Camp.Y + off * Math.Sin(a)), Inside = false }); }
             }
@@ -374,7 +374,7 @@ public sealed partial class RealmFrames
     /// <summary>A troll's day: out after food, about the camp, or by the road they are watching.</summary>
     void TrollDay(Clan c, int number, int day)
     {
-        var p = Realm.Souls[c.Members[number]]; double R(int n) => World.Own(p.Seed, day, 60 + n); var hut = c.Huts.Count == 0 ? c.Camp : c.Huts[number / 4 % c.Huts.Count].At;
+        var p = Realm.Souls[c.Members[number]]; double R(int n) => World.Own(p.Seed, day, 60 + n); var hut = LairOf(c, number);
         if (!_beings.TryGetValue(p.Id, out var b)) _beings[p.Id] = b = new Being { At = p.Doing == Doing.Travel ? p.At : hut, Hidden = p.Doing != Doing.Travel }; else b.Day.Clear();
         b.Pace = 2100 + 500 * p.Nature.Brisk; double at = 6 + 4 * R(1);
         void Go(double leaves, Point to, bool inside, bool works = false) => b.Day.Enqueue(new Errand { Leaves = at = Math.Max(at, leaves), To = to, Inside = inside, Works = works });
@@ -573,6 +573,20 @@ public sealed partial class RealmFrames
 
             if (!watch && s.Takings.Count > 0 && s.Takings[^1] is { } took && took.Day == day && took.Who == id) { at = Math.Max(at + 0.2, 9.5); Go(at, s.AtChest, false, "Takes money from the village's chest", false, s.ChestAt, Pose.Talks); at += 0.5; }
             else if (!watch && s.ChestDay > 0 && (s.TaxedOn != day || s.Collector != id && s.Escort != id) && r.Keeping(s) == id) { at = Math.Max(at + 0.2, 9.2); Go(at, s.AtChest, false, $"Looks to {s.Name} for {r.Souls[s.Leader].Name}", false, s.ChestAt, Pose.Talks); at += 1; }
+            // Whoever buys a right does it at the seller's door first thing. Whoever is caught without one is stopped at their work.
+            if (!watch && !r.Collects(s, id) && s.RightCalls(day) is { Count: > 0 } calls)
+            {
+                int buys = calls.Count(c => !c.Caught && c.By == id), turn = 0;
+                if (buys > 0) { var (door, before) = r.StandsFor(calls.First(c => !c.Caught && c.By == id), id); Go(8.6, door, false, "Sells rights to the village's ground at the door", false, before, Pose.Talks); at = Math.Max(at, 9.8 + 0.3 * buys); }
+                foreach (var c1 in calls)
+                {
+                    if (!c1.Caught) turn++; if (c1.Who != id && (!c1.Caught || c1.By != id)) continue; var (own1, their) = r.StandsFor(c1, id);
+                    if (!c1.Caught) { Go(8.8 + 0.3 * turn, own1, false, $"Goes to {r.Souls[c1.By].Name} to buy the {c1.What} right", false, their, Pose.Talks); at += 0.4; continue; }
+                    if (c1.Who == id) { Go(at + 0.3, own1, false, $"Goes to work without the {c1.What} right", true, Map.About(own1, 3, p.Seed + day)); Go(11, own1, false, "", false, their, Pose.Talks); }
+                    else Go(10.2, own1, false, $"Goes after {r.Souls[c1.Who].Name}, who has no {c1.What} right", false, their, Pose.Talks);
+                    at = Math.Max(at + 0.5, 11.6);
+                }
+            }
             // Whoever goes round for the tax calls at every door in turn, and brings what they were given to whoever leads the place.
             if (s.TaxedOn == day && (s.Collector == id || s.Escort == id) && s.TaxCalls.Count > 0)
             {

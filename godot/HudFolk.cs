@@ -5,7 +5,7 @@ using System.Text;
 namespace LivingWorld.View;
 
 // What the player sees written when they are on foot in the wider land: what F would do, the state of their purse and pack,
-// the way to a job, and the page where they deal with people. MainFolk.cs says what is on it; this part only draws it.
+// the way to a job, and the page where they deal with people. The server says what is on it; this part only draws it.
 public partial class RealmHud
 {
     PanelContainer _folk = null!, _folkWay = null!, _prompt = null!, _purse = null!;
@@ -13,14 +13,11 @@ public partial class RealmHud
     RichTextLabel _folkNote = null!;
     VBoxContainer _folkRows = null!;
     ScrollContainer _folkScroll = null!;
-    Hud.WayMark _folkMark = null!;
+    WayMark _folkMark = null!;
     string _folkWas = ""; TradeBox _trade = null!;
     const float FolkWide = 340, FolkTall = 440;
 
     Pain _pain = null!;
-    const string FootHelp = "WASD or a click walks  ·  Shift runs  ·  Space springs aside  ·  F does what is nearest  ·  O what to do next  ·  I what to work towards  ·  J you and your jobs  ·  L land and beasts  ·  G take up arms  ·  Q and E turn  ·  wheel zooms  ·  Tab back up";
-    const string ArmedHelp = "click or V strikes toward the pointer  ·  Space springs aside: do it as the club falls, then strike  ·  right mouse or Ctrl raises a shield  ·  G changes what is in hand  ·  WASD walks  ·  Shift runs";
-    public void SetArmed(bool armed) => _footHelp.Text = armed ? ArmedHelp : FootHelp;
     /// <summary>A wince of red, from 0 to 1, that fades by itself.</summary>
     public void Wince(float strength) => _pain.Left = Mathf.Max(_pain.Left, Mathf.Clamp(strength, 0, 1));
 
@@ -46,7 +43,7 @@ public partial class RealmHud
         };
         box.AddChild(_folkScroll);
         var shut = FolkButton("folk:close", "Close", true); shut.SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter; box.AddChild(shut);
-        _footHelp = new Label { Text = FootHelp, MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
+        _footHelp = new Label { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
         _footHelp.AddThemeFontSizeOverride("font_size", 13);
         _footHelp.AddThemeColorOverride("font_color", new Color(0.6f, 0.55f, 0.46f));
         root.AddChild(_footHelp);
@@ -57,7 +54,7 @@ public partial class RealmHud
 
         var line = new HBoxContainer();
         line.AddThemeConstantOverride("separation", 10);
-        line.AddChild(_folkMark = new Hud.WayMark { CustomMinimumSize = new Vector2(24, 24), MouseFilter = Control.MouseFilterEnum.Ignore });
+        line.AddChild(_folkMark = new WayMark { CustomMinimumSize = new Vector2(24, 24), MouseFilter = Control.MouseFilterEnum.Ignore });
         line.AddChild(_folkWayText = new Label());
         _folkWay = Placed(line, Control.LayoutPreset.CenterTop, 14);
         _prompt = Placed(_promptText = new Label(), Control.LayoutPreset.CenterBottom, 84);
@@ -93,10 +90,7 @@ public partial class RealmHud
         return b;
     }
 
-    /// <summary>What is only of use from above, put away while the player is on foot, and the other way about.</summary>
-    readonly List<Control> _aboveOnly = new();
     Label _footHelp = null!;
-    public void SetAfoot(bool on) { foreach (var c in _aboveOnly) c.Visible = !on; _footHelp.Visible = on; }
     public void SetPrompt(string? text) => Say(_prompt, _promptText, text);
     public void SetPurse(string? text) => Say(_purse, _purseText, text);
     static void Say(PanelContainer panel, Label label, string? text)
@@ -115,14 +109,12 @@ public partial class RealmHud
         {
             if (!c.Visible || c.GetParentOrNull<Control>() is not { } all) continue; float room = _folk.Visible && _trade.Visible ? _folk.Position.X : all.Size.X;
             // What is said stands between the panel at the left and whatever is open at the right, and takes more lines where there is less room.
-            if (c == _flash) { float wide = Mathf.Clamp(room - (_online ? 40 : 474 + 12), 300, 620); if (Mathf.Abs(c.CustomMinimumSize.X - wide) > 0.5f) { c.CustomMinimumSize = new(wide, 0); c.Size = new(wide, 0); } }
-            float x = Mathf.Max(_online ? 8 : c == _folkWay ? 464 : c == _flash ? 474 : 8, (room - c.Size.X) / 2); if (Mathf.Abs(c.Position.X - x) > 0.5f) c.Position = c.Position with { X = x };
+            if (c == _flash) { float wide = Mathf.Clamp(room - 40, 300, 620); if (Mathf.Abs(c.CustomMinimumSize.X - wide) > 0.5f) { c.CustomMinimumSize = new(wide, 0); c.Size = new(wide, 0); } }
+            float x = Mathf.Max(8, (room - c.Size.X) / 2); if (Mathf.Abs(c.Position.X - x) > 0.5f) c.Position = c.Position with { X = x };
         }
     }
 
     /// <summary>Points the way to a job. The turn is as seen on the screen, clockwise from straight up. Null text hides it.</summary>
-    /// <summary>What the arrow's line and the words in the middle say just now, for a play-through to read.</summary>
-    public string WayText => _folkWay.Visible ? _folkWayText.Text : ""; public string FlashText => _flash.Visible ? _flash.Text : "";
     public void SetWay(string? text, float turn = 0) { Say(_folkWay, _folkWayText, text); _folkMark.Turn = turn; }
 
     public void HideFolk() { _folk.Visible = false; _folkWas = ""; }
@@ -130,7 +122,6 @@ public partial class RealmHud
     /// <summary>Shows a page, with the trade box on it if it is with somebody, or brings the open one up to date. Nothing is rebuilt if it says the same as before, so a button is never pulled from under the mouse.</summary>
     public void SetFolk(string title, string note, IReadOnlyList<TownRow> rows, LivingWorld.Net.Box? trade = null)
     {
-        _personPanel.Visible = false;
         // The trade box sees to its own changes, so that typing in it is not cut short when a word beside it changes.
         if (trade != null) _trade.Lay(trade); if (_trade.Visible != (trade != null)) { _trade.Visible = trade != null; _folk.CallDeferred(Control.MethodName.ResetSize); }
         var sum = new StringBuilder(title).Append('|').Append(note);
@@ -166,3 +157,18 @@ public partial class Pain : ColorRect
     public float Left;
     public override void _Process(double delta) { if (Left <= 0 && Color.A <= 0) return; Color = new Color(0.25f, 0.02f, 0.02f, 0.75f * Left); Left = Mathf.Max(0, Left - (float)delta * 1.6f); }
 }
+
+/// <summary>A small arrow.</summary>
+public partial class WayMark : Control
+{
+    float _turn;
+    public float Turn { set { if (Mathf.Abs(value - _turn) < 0.01f) return; _turn = value; QueueRedraw(); } }
+    public override void _Draw()
+    {
+        DrawSetTransform(Size / 2, _turn);
+        DrawColoredPolygon(new Vector2[] { new(0, -11), new(8, 9), new(0, 4), new(-8, 9) }, new Color(0.89f, 0.66f, 0.34f));
+    }
+}
+
+/// <summary>A line of the town panel: some words, and what can be done about them.</summary>
+public sealed record TownRow(string Text, params (string Id, string Label, bool Can)[] Buttons);
