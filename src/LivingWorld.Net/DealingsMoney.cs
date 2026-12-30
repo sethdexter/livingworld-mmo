@@ -6,7 +6,7 @@ namespace LivingWorld.Net;
 sealed partial class Dealings
 {
     /// <summary>They are seen at it only if something came of it.</summary>
-    string Bent(Does work, Func<string> act) { double left = Me.DayLeft(_realm.Day); long had = Me.Coins; string said = act(); if (Me.DayLeft(_realm.Day) < left || Me.Coins != had) Bend(work); return said; }
+    string Bent(Does work, Func<string> act) { double left = Me.DayLeft(_realm.Day); long had = Me.Coins; string said = act(); if (Me.DayLeft(_realm.Day) < left || Me.Coins != had) Bend(work, 4000); return said; }
     /// <summary>Where nobody has struck coin yet people pay in goods, and every price is said so.</summary>
     string InKind(string s) => s.Contains("coin") && !_realm.PaysInCoin(At) ? Told_().Replace(Worth_().Replace(s, "worth"), "$1$2 worth of goods").Replace(" coins", " goods") : s;
     [GeneratedRegex(@"([\d,]+)(\[/color\])? coins\b")] private static partial Regex Told_(); [GeneratedRegex(@"coins' worth")] private static partial Regex Worth_();

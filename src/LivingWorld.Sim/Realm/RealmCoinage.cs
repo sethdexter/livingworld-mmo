@@ -62,7 +62,7 @@ public sealed partial class Settler
     /// <summary>They are given these very coins, and not just so many.</summary>
     internal void Pocket(List<Money> lots) { foreach (var l in lots) { l.Weighed = false; Coins += l.Count; Realm.Pile(Purse, l); } Version++; }
     /// <summary>These very coins leave their purse.</summary>
-    internal List<Money> Unpocket(long coins) { coins = Math.Min(coins, Coins); Coins -= coins; Version++; return Realm.Draw(Purse, coins); }
+    internal List<Money> Unpocket(long coins) { var lots = Realm.Draw(Purse, Math.Min(coins, Coins)); Coins -= lots.Sum(l => l.Count); Version++; return lots; }
     double PurseWeighs { get { double sum = 0; if (_purse != null) foreach (var l in _purse) if (l.Goods) sum += (double)l.Count / Callings.Remembered[l.Of] * Callings.Weighs[l.Of]; return sum; } }
 }
 
@@ -200,7 +200,7 @@ public sealed partial class Realm
     public Point OutfitForge(Settler who, Structure mint)
     {
         Point spot = mint.Place.At;
-        for (int i = 0; i < 4000; i++) { double r = 5 + i * 0.02; var at = new Point(spot.X + r * Math.Cos(i * 2.4), spot.Y + r * Math.Sin(i * 2.4)); if (BeginShop(who, at, Job.Smith) is not { } x) continue; for (int k = 0; k < x.Gear.In.Count; k++) x.Gear.In[k] = Callings.Of(x.Job)!.Kit[k].N; x.Gear.Ready = true; spot = at; break; }
+        for (int i = 0; i < 4000; i++) { double r = 11 + i * 0.02; var at = new Point(spot.X + r * Math.Cos(i * 2.4), spot.Y + r * Math.Sin(i * 2.4)); if (BeginShop(who, at, Job.Smith) is not { } x) continue; for (int k = 0; k < x.Gear.In.Count; k++) x.Gear.In[k] = Callings.Of(x.Job)!.Kit[k].N; x.Gear.Ready = true; spot = new(at.X, at.Y - 1.3); break; }
         who.Take(Ware.Tool, 1); who.Take(Ware.Charcoal, 6); who.Take(Ware.Cloth, 3); SortPurse(who, spot); who.Pocket(new() { new() { Of = Money.Silver, Count = 600 } }); CoinsBrought += 600; who.Touch(); return spot;
     }
 

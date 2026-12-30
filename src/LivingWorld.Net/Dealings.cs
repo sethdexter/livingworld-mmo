@@ -585,7 +585,7 @@ sealed partial class Dealings
     /// <summary>They sat down to their evening's cheer and sit over it still, mug in hand, for all to see.</summary>
     bool _drinks; int _cheered = int.MinValue;
     public Does Handling => _busy == Busy.Sit && _drinks ? Does.Drink : _busy == Busy.Craft ? _realm.ShopAt(Me, At) is { } x ? Folk.AtBench(x.Job) : Does.Knead : _busy == Busy.None && Environment.TickCount64 < _handsUntil && Map.Distance(At, _handsAt) < 0.5 ? _hands : Does.Stand;
-    void Bend(Does work) { _hands = work; _handsAt = At; _handsUntil = Environment.TickCount64 + 1600; }
+    void Bend(Does work, int ms = 1600) { _hands = work; _handsAt = At; _handsUntil = Environment.TickCount64 + ms; }
     static Palm HeldFor(string knob) => knob switch { "redeem" or "pin" or "unpin" or "givepaper" or "tear" or "compare" or "paperput" or "papertake" or "forgepass" or "forgeslip" or "forgewill" or "will" or "slip" => Palm.Paper, "pass" or "permit" or "bribe" => Palm.Coins, "dose" or "brewpoison" => Palm.Vial, _ => Palm.Nothing };
     public List<int> Saw(Stir? how = null)
     {
