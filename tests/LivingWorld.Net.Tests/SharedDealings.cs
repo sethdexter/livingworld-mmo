@@ -110,7 +110,7 @@ public class SharedDealings
             {
                 if (!w.At(0.5, out var there, out _, out _)) continue; t.A.At = new(there.X - 1, there.Y); t.A.Facing = 0; if (r.CheerAt(t.A.Me, t.A.At) is not { Bar: null } inn) continue;
                 t.Do(t.A, "close"); if (Find(t.Do(t.A, "use"), k => k.Id.StartsWith("rob:")) is not { } who) continue; var p = r.Souls[int.Parse(who.Id.Split(':')[1])]; var page = t.A.Write();
-                if (p.Calling != Job.Innkeeper || p.Family != inn.Family) { Assert.False(Hear(page)); others++; continue; }
+                if (p.Calling != Job.Innkeeper || p.Family != inn.Family) { Assert.False(Hear(page)); Assert.True(Find(page, k => k.Id == "beds") == null || p.Calling == Job.Innkeeper || r.Beds(t.A.Me, r.Families[p.Family].Place).Any(b => b.Family == p.Family)); others++; continue; }
                 Assert.True(Hear(page)); keepers++; Assert.False(Hear(t.Do(t.A, "mine"))); t.Do(t.A, "close"); t.Do(t.A, "use"); long had = t.A.Me.Coins; Assert.Equal("What the keeper tells", t.Do(t.A, "hear")?.Title); Assert.True(t.A.Me.Coins < had);
             }
         Assert.True(keepers > 0 && others > 0, $"{keepers} innkeepers and {others} others");
