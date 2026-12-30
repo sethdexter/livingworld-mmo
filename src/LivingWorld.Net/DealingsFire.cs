@@ -12,7 +12,7 @@ sealed partial class Dealings
         return new(burns ? "A fire" : "A dead fire", burns ? $"The wood on it will last about {Math.Max(1, Math.Round(left)):0} hour{(left >= 1.5 ? "s" : "")}. It burns what is put on it and nothing more." : "Ashes. A log would set it going again.", new Line[]
         {
             new($"You carry {Me.Has(Ware.Log)} log{(Me.Has(Ware.Log) == 1 ? "" : "s")}.{(_realm.WhyNotFeed(Me, f, Hour) is { } why ? "\n" + Faint(why) : "")}", new Knob("firefeed", "Put a log on", _realm.WhyNotFeed(Me, f, Hour) == null)),
-            new("A fire keeps wolves at a distance, and an evening by one among people does the heart good.", new Knob("firesit", "Sit down by it", burns)),
+            new("A fire keeps wolves at a distance, and an evening by one among people does the heart good.", new Knob("firesit", "Sit down by it", burns), new Knob("charburn", "Burn a log to charcoal", burns && Me.Has(Ware.Log) > 0)),
         }.Concat(meal).ToArray());
     }
     /// <summary>A fireplace, anybody's: how its fire stands, and logs of their own to put in.</summary>
@@ -43,6 +43,7 @@ sealed partial class Dealings
             case "firelight": _word = _realm.LightFire(Me, At, Hour) != null ? "It catches. It will burn as long as the wood on it lasts." : _realm.WhyNoFire(Me, At) ?? "It will not catch."; if (_realm.FireBy(At) != null) Open("fire"); return true;
             case var feed when feed.StartsWith("hearthfeed:"): { int n = _realm.HearthAt(At) is { } h ? _realm.FeedHearth(Me, h, Hour, what.EndsWith(":1") ? 1 : Realm.HearthHolds) : 0; _word = n == 0 ? "You cannot." : n == 1 ? "You put a log in." : $"You put {n} logs in."; return true; }
             case "firefeed": _word = _realm.FireBy(At) is { } f && _realm.FeedFire(Me, f, Hour) ? "You put a log on." : "You cannot."; return true;
+            case "charburn": if (_realm.FireBy(At) is { } pit && _realm.Burns(pit, Hour)) _word = Bent(Does.Fork, () => _realm.BurnsCharcoal(Me)); return true;
             case "firesit": if (_realm.FireBy(At) is { } by) { _word = _realm.SitBy(Me, by, Saw().Count, Hour); if (_realm.Burns(by, Hour)) { _page = ""; _busy = Busy.Sit; _busyUntil = now + 1e9; _busyAt = At; } } return true;
             case "hear": if (_realm.AskKeeper(Me, At, Now.Hour % 24) is { } told) { _heard = told; Open("heard"); } else _word = "You cannot pay for the drink."; return true;
         }

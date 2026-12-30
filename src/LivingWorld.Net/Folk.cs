@@ -103,7 +103,7 @@ public static class Folk
     {
         Figure.Woodcutter => Does.Chop, Figure.Miner => Does.Mine, Figure.Smith or Figure.Builder => Does.Hammer, Figure.Farmer or Figure.Farmwife => Does.Fork, Figure.Baker => Does.Knead, Figure.Innkeeper => Does.Serve,
         // Trades with no dress of their own, as the art kit's list of trades has them.
-        _ => job switch { Job.Butcher => Does.Chop, Job.Sawyer => Does.Saw, Job.Joiner or Job.Shoemaker => Does.Hammer, Job.Weaver or Job.Tailor or Job.Chandler => Does.Knead, Job.Brewer or Job.Tanner or Job.Miller or Job.Gardener or Job.CharcoalBurner => Does.Fork, Job.Potter => Does.Knead, Job.Quarryman => Does.Mine, Job.Fisher => Does.Stab, Job.Grocer or Job.Merchant => Does.Serve, _ => Does.Stand },
+        _ => job switch { Job.Butcher => Does.Chop, Job.Sawyer => Does.Saw, Job.Joiner or Job.Shoemaker => Does.Hammer, Job.Weaver or Job.Tailor or Job.Chandler => Does.Knead, Job.Brewer or Job.Tanner or Job.Miller or Job.Gardener or Job.CharcoalBurner => Does.Fork, Job.Potter => Does.Knead, Job.Quarryman => Does.Mine, Job.Fisher or Job.Hunter => Does.Stab, Job.Forager => Does.Fork, Job.Healer or Job.Scribe => Does.Knead, Job.Grocer or Job.Merchant or Job.Priest => Does.Serve, _ => Does.Stand },
     };
     /// <summary>What they are seen to do where they stay.</summary>
     internal static Does Of(Pose pose) => pose switch
