@@ -89,7 +89,7 @@ public partial class OnlineMain
                 if (b.Is.Does == Does.Seated && Folk.BenchTold(b.Is.Up) == 6) clip = Clip.Drive; phase = Loop(clip); break;
             case Does.Creep: clip = Clip.Creep; phase = Step(0.9f); break;
             case Does.Sneak: clip = Clip.Sneak; phase = Step(0.9f); break;
-            case Does.Bound: clip = Clip.Bound; phase = Loop(clip); break;
+            case Does.Bound: clip = went > 0.3f * delta ? Clip.BoundWalk : Clip.Bound; phase = clip == Clip.Bound ? Loop(clip) : Step(Crowd.WalkStride * 0.75f); break;      // led off, or standing there
             case Does.Stocks: clip = Clip.Stocks; phase = Loop(clip); break;
             case Does.Sleep: clip = Clip.Sleep; phase = (float)(Time.GetTicksMsec() / 4000.0 % 1); break;
             case Does.Down: clip = Clip.Knockdown; phase = (float)Math.Clamp(b.Is.Through + since / Combat.TrollDown, 0, 1); break;

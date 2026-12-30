@@ -62,7 +62,7 @@ public sealed partial class Host
         /// <summary>Where they were brought in when they went down, and what is said to them of it.</summary>
         public (Settlement Place, string Say)? BroughtTo;
         /// <summary>Robbers who have stopped them, the band that beat them down, and those who walk with them for pay.</summary>
-        public Stopped? Stopped; public int RobbedBy = -1; public readonly Dictionary<int, Chaser> Escort = new(); public Settlement? Cell;
+        public Stopped? Stopped; public int RobbedBy = -1; public readonly Dictionary<int, Chaser> Escort = new(); public Settlement? Cell; public Led? Led;
         public bool Rooted(double now) => DownAt >= 0 || now < HeldUntil;
     }
     /// <summary>A troll this near has no choice but to fight; people this near count as company; from this far they see a fight; from this near those who will not fight run.</summary>
@@ -150,7 +150,7 @@ public sealed partial class Host
             if (me.Reborn is { } born) { BeginsAnew(g, born); continue; } if (b.Over != null) StandsOver(g);
             if (g.Deals.Slowed > 0 && _time >= b.SlowedUntil) g.Deals.Slowed = 0;
             if (b.Guards && b.Arm == Arm.SwordAndShield && b.DownAt < 0 && !me.Riding && !b.Rooted(_time) && !b.Fray.Swinging) b.Fray.Tire(Duel.ShieldTires * delta);
-            if (b.HeldUntil > 0 && _time >= b.HeldUntil) { b.HeldUntil = 0; Tell(g, Blow.Freed); g.Deals.Say(b.Cell == null && b.Roped ? "You work the ropes loose." : b.Cell != null ? "The door is unbarred, and they let you out." : "They let you out of the stocks."); b.Roped = false; if (b.Cell is { } gaol) { b.Cell = null; Move(g, Clear(gaol.Centre)); } }
+            WalksThem(g, delta); if (b.HeldUntil > 0 && _time >= b.HeldUntil) { b.HeldUntil = 0; Tell(g, Blow.Freed); g.Deals.Say(b.Cell == null && b.Roped ? "You work the ropes loose." : b.Cell != null ? "The door is unbarred, and they let you out." : "They let you out of the stocks."); b.Roped = false; if (b.Cell is { } gaol) { b.Cell = null; Move(g, Clear(gaol.Centre)); } }
             me.ArmInHand = b.Arm != Arm.None; if (me.Verdict is { } verdict) { me.Verdict = null; g.Deals.Say(verdict); }
             if (b.DownAt >= 0) { if (_time >= b.DownAt + (b.LaidBy != null ? Duel.Lies : Duel.Dark)) Rise(g); }
             // A blow asked for a moment too soon follows as soon as it can.
@@ -398,7 +398,7 @@ public sealed partial class Host
     void BeginsAnew(Guest g, Point born)
     {
         var b = g.Brawl; var me = g.Deals.Me; if (g.Stood != null) LiesDead(g.Face, g.Worn.Figure, g.Worn.Seed, g.At, g.Facing); NewFace(g);
-        me.Reborn = null; b.LaidBy = null; b.BroughtTo = null; b.TakenBy = b.RobbedBy = b.DownBy = -1; b.Stopped = null; b.DownAt = -1; b.HitBy = null; b.Over = null; b.Tied = b.Roped = false; b.HeldUntil = 0; b.Cell = null; b.Fray.Foes.Clear(); b.Fray.Allies.Clear(); b.Beside.Clear(); b.Chasers.Clear();
+        me.Reborn = null; b.LaidBy = null; b.BroughtTo = null; b.TakenBy = b.RobbedBy = b.DownBy = -1; b.Stopped = null; b.DownAt = -1; b.HitBy = null; b.Over = null; b.Tied = b.Roped = false; b.HeldUntil = 0; b.Cell = null; b.Led = null; b.Fray.Foes.Clear(); b.Fray.Allies.Clear(); b.Beside.Clear(); b.Chasers.Clear();
         foreach (var (id, r) in b.Rivals) Flies(id, r.Goes.At); b.Rivals.Clear(); g.Blow = null; g.Deals.LetGo(); g.Deals.Stop(); Tell(g, Blow.Freed); Move(g, Clear(born)); g.Deals.Dead();
     }
     string Finished(Guest by, Settler victim)
@@ -422,10 +422,10 @@ public sealed partial class Host
     /// <summary>The people they set about have beaten them down. They keep what they carry, and answer for what they did where those people live.</summary>
     void HandedOver(Guest g)
     {
-        var b = g.Brawl; var me = g.Deals.Me; var (place, paid, days) = Realm.HandedOver(me, b.TakenBy); me.ComeRound(); b.TakenBy = -1; b.DownAt = -1; b.HitBy = null; Answers(g); if (days > 0) b.HeldUntil = _time + days * Duel.StocksADay;
-        if (days > 0) Gaoled(g, place); else Move(g, Clear(place.Centre)); g.Deals.Say($"The people of {place.Name} have beaten you down and hold you for what you did. {Answered(paid, days)}");
+        var b = g.Brawl; var me = g.Deals.Me; int by = b.TakenBy; var (place, paid, days) = Realm.HandedOver(me, by); me.ComeRound(); b.TakenBy = -1; b.DownAt = -1; b.HitBy = null; Answers(g); g.Deals.Say($"The people of {place.Name} have beaten you down and hold you for what you did. {Answered(paid, days)}");
+        if (days > 0) LedOff(g, place, by, days * Duel.StocksADay); else Move(g, Clear(place.Centre));
     }
-    static string Answered(long paid, int days) => $"{(paid > 0 ? $"You pay {paid:N0} coins. " : "")}{(days > 0 ? $"For the rest you stand in the stocks: {days * Duel.StocksADay:0} seconds." : "That is the end of it.")}";
+    static string Answered(long paid, int days) => $"{(paid > 0 ? $"You pay {paid:N0} coins. " : "")}{(days > 0 ? $"For the rest you are held for {days * Duel.StocksADay:0} seconds." : "That is the end of it.")}";
     /// <summary>They come round where the nearest people live, badly hurt, and with whatever they were left.</summary>
     void Rise(Guest g)
     {
@@ -440,8 +440,8 @@ public sealed partial class Host
         b.LaidBy = null;
         if (b.BroughtTo is { } to)
         {
-            me.ComeRound(); b.BroughtTo = null; b.DownAt = -1; b.HitBy = null; b.Fray.Foes.Clear(); b.Fray.Allies.Clear(); b.Beside.Clear(); if (b.HeldUntil > _time) Gaoled(g, to.Place); else Move(g, Clear(to.Place.Centre));
-            g.Deals.Say(to.Say + (_o.Falls == Falls.Nothing ? "" : " What else you had on you lies where you fell.")); return;
+            me.ComeRound(); b.BroughtTo = null; b.DownAt = -1; b.HitBy = null; b.Fray.Foes.Clear(); b.Fray.Allies.Clear(); b.Beside.Clear(); g.Deals.Say(to.Say + (_o.Falls == Falls.Nothing ? "" : " What else you had on you lies where you fell."));
+            if (b.HeldUntil > _time) LedOff(g, to.Place, -1, b.HeldUntil - _time); else Move(g, Clear(to.Place.Centre)); return;
         }
         var place = Realm.PlaceAt(g.At, 1e9)!; string lost = _o.Falls == Falls.Nothing ? "" : _o.Falls == Falls.Goods ? "Your coins and goods lie where you fell. " : "All you had on you lies where you fell. ";
         if (b.RobbedBy >= 0) { var (where, coins) = Realm.StrippedBy(Realm.Clans[b.RobbedBy], Realm.Clans[b.RobbedBy].Members.Take(AtOnce).ToList(), me, g.At); b.RobbedBy = -1; b.Stopped = null; place = where; lost = $"The robbers took {coins:N0} coins and most of what you carried. "; }
@@ -516,7 +516,7 @@ public sealed partial class Host
         }
     }
     /// <summary>Whether somebody has already left what the hour had for them.</summary>
-    bool Loose(int id) => _guests.Values.Any(o => o.Brawl.Fray.Side(id) != null || o.Brawl.Chasers.ContainsKey(id) || o.Brawl.Rivals.ContainsKey(id) || o.Brawl.Escort.ContainsKey(id)) || _porters.ContainsKey(id) || AtADoor(id);
+    bool Loose(int id) => _guests.Values.Any(o => o.Brawl.Fray.Side(id) != null || o.Brawl.Chasers.ContainsKey(id) || o.Brawl.Rivals.ContainsKey(id) || o.Brawl.Escort.ContainsKey(id)) || _porters.ContainsKey(id) || AtADoor(id) || Leads(id);
     /// <summary>The hour has turned. Whoever the land no longer has, dead or gone, is let go.</summary>
     void Meet(Brawl b)
     {
@@ -560,19 +560,15 @@ public sealed partial class Host
         while (c.Round.Count > 0 && Map.Distance(c.Round[0], c.At) < 0.5) c.Round.RemoveAt(0);
         var goal = c.Round.Count > 0 ? c.Round[0] : to; double d = Map.Distance(c.At, goal); if (d < 0.01) return; c.Facing = Math.Atan2(goal.Y - c.At.Y, goal.X - c.At.X); c.At = Map.Between(c.At, goal, Math.Min(1, pace * delta / d));
     }
-    /// <summary>
-    /// Where a place has a jail, a player is held in it like anybody: in the stocks before it by day, and behind the bars by night. Where it has none
-    /// they stand in the stocks on the square.
-    /// </summary>
+    /// <summary>Where a place has a jail, a player is held behind its bars like anybody. Where it has none they stand in the stocks on the square.</summary>
     void Gaoled(Guest g, Settlement place)
     {
-        var b = g.Brawl; var (at, inside, faces) = _frames.CellFor(place, 8 + g.Id % 2, _now.Hour is < 9 or >= 17 || Realm.HeldNow.Any(i => Realm.Souls[i].Jail == place.Id) || _guests.Values.Any(o => o != g && o.Brawl.HeldUntil > _time && !o.Brawl.Roped)) ?? (Clear(place.Centre), false, g.Facing);
-        Move(g, at); g.Facing = (float)faces; b.Cell = inside ? place : null; b.Roped = inside; Tell(g, Blow.Held); if (inside) Tell(g, Blow.Roped);
+        var b = g.Brawl; var (at, inside, faces) = BarsOf(g, place); b.Led = null; Move(g, at); g.Facing = (float)faces; b.Cell = inside ? place : null; b.Roped = inside; Tell(g, Blow.Held); if (inside) Tell(g, Blow.Roped);
     }
     void Seize(Guest g, int guard)
     {
         var place = Realm.Places[Realm.Families[Realm.Souls[guard].Family].Place]; long paid; int days; if (g.Brawl.Chasers.TryGetValue(guard, out var by) && by.Struck) (_, paid, days) = Realm.HandedOver(g.Deals.Me, guard); else (paid, days) = Realm.Arrest(g.Deals.Me, place.Id); Answers(g); g.Brawl.Chasers.Clear(); g.Deals.Stop(); g.Deals.Do("close", _time); g.Brawl.Fray.Break(); if (g.Deals.Me.Riding) Realm.Mount(g.Deals.Me, false);
-        if (days > 0) { g.Brawl.Roped = false; g.Brawl.HeldUntil = _time + days * Duel.StocksADay; Gaoled(g, place); }
+        if (days > 0) { g.Deals.Say($"The guards of {place.Name} have you. {Answered(paid, days)}"); LedOff(g, place, guard, days * Duel.StocksADay); return; }
         g.Deals.Say($"The guards of {place.Name} have you. {Answered(paid, days)}");
     }
 }

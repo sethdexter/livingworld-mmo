@@ -60,6 +60,7 @@ public sealed partial class Host
                 loose.Add(id); Put(id, Folk.With(r.Arm, SeedOf(id)), SeedOf(id), r.Goes.At, r.Goes.Facing, does, k, 1);
             }
             foreach (var (id, c) in b.Escort) { loose.Add(id); double since = _time - c.Swings; bool swings = since < 0.9; Put(id, Hired(id), SeedOf(id), c.At, c.Facing, swings ? Does.Strike : c.Asked || b.Stopped is { Blows: true } && _time > c.Swings + 2 ? Does.Walk : Does.Stand, swings ? since / 0.9 : 0, 1); }
+            if (b.Led is { } led) { var (at, facing) = Behind(led); var p = Realm.Souls[led.By]; loose.Add(led.By); Put(led.By, Folk.Of(p.Calling == Job.Guard ? Look.Guard : Look.Commoner, p.Calling, SeedOf(led.By)), SeedOf(led.By), at, facing, Does.Walk, 0, 1); }
             foreach (var (id, c) in b.Chasers) { loose.Add(id); bool reels = _time < c.ReelsUntil; Put(id, Figure.Guard, SeedOf(id), c.At, c.Facing, reels ? Does.Reel : c.Wind.Spent ? Does.Walk : Does.Run, reels ? Combat.Winded - (c.ReelsUntil - _time) : 0, 1); }
         }
         // Whoever was paid to bring a load comes with it on the shoulder.
@@ -86,9 +87,10 @@ public sealed partial class Host
             ushort seed = SeedOf(w.Id);
             // Whoever rides in a wagon sits on its bench, behind the horse the driver is told with.
             if (w.Coach >= 2) { var (bench, high) = Dealings.BenchAt(at, facing, w.Coach - 2); var sitter = Folk.Of(w.Look, w.Job, seed, false); Lay(w.Id, Glimpse.Of(sitter, seed, bench, high, facing, Does.Seated, size: w.Size > 0 ? w.Size : 1, armour: MailOf(sitter)), bench); continue; }
-            var figure = w.Coach == 1 ? Figure.Coach : w.Look == Look.Carter && w.ByHorse ? Figure.HorseWagon : Folk.Of(w.Look, !moving && w.PoseAt(_part) is Pose.Bound or Pose.Stocks ? Job.None : w.Job, seed, w.Fights || w.Look == Look.Commoner && Realm.OnHire(w.Id)); double through = 0; Does does;
+            var figure = w.Coach == 1 ? Figure.Coach : w.Look == Look.Carter && w.ByHorse ? Figure.HorseWagon : Folk.Of(w.Look, Realm.Souls[w.Id].Jail >= 0 || !moving && w.PoseAt(_part) is Pose.Bound or Pose.Stocks ? Job.None : w.Job, seed, w.Fights || w.Look == Look.Commoner && Realm.OnHire(w.Id)); double through = 0; Does does;
             if (_part >= w.FallsAt) { does = Does.Fall; through = (_part - w.FallsAt) * _o.SecondsPerHour; }
             else if (moving && w.RoundAt(_part) is { } round) does = round.Going switch { Going.Runs => Does.Run, Going.Creeps => Does.Creep, _ => Does.Walk };
+            else if (moving && Realm.Souls[w.Id].Jail >= 0) does = Does.Bound;      // whoever is held goes nowhere but with their hands tied
             else if (moving) does = w.Look is not (Look.Troll or Look.TrollWarrior or Look.Carter) && (w.Fights || w.Speed / _o.SecondsPerHour > Hurries) ? Does.Run : Does.Walk;
             else does = w.Fights && _part >= w.Stop ? Does.Fray : w.WorksAt(_part) && Folk.WorkOf(figure, w.Job) is not Does.Stand and var work ? work : Folk.Of(w.PoseAt(_part));
             if (stares && does != Does.Fall) does = Does.Talk;      // they have dropped what they were at, and are calling out
