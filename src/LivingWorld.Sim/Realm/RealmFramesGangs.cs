@@ -54,7 +54,7 @@ public sealed partial class RealmFrames
         if (c.Runner == p.Id && c.RunsTo >= 0) { Go(8 + R(3), p.At, false, $"Goes into {r.Places[c.RunsTo].Name} with their hood up", Pose.Talks); Go(at + 4, seat, false, "Is back from the village", Pose.Sits, c.Camp); }
         else if (p.Doing == Doing.Travel) { var road = c.Lurk?.At ?? p.At; Go(at, p.At, false, "Lies in wait beside the road", Pose.Sits, road); Go(17.8 + 1.2 * R(4), seat, false, "Comes back to the camp for the night", Pose.Eats, c.Camp); }
         else { Go(at, seat, false, "Sits by the fire in the camp", Pose.Sits, c.Camp); Go(at + 2 + 2 * R(3), p.At, false, "Looks for what the woods have to eat"); Go(at + 2 + 2 * R(4), seat, false, "Minds the camp", R(5) < 0.4 ? Pose.Cooks : Pose.Sits, c.Camp); }
-        Go(20.6 + 1.5 * R(6), tent, true, "Sleeps in the camp");
+        Go(20.6 + 1.5 * R(6), r.Near(tent, 1.6, p.Seed), false, "Sleeps in the camp", Pose.Sleeps, c.Camp); b.Hidden = false;      // a shelter of branches is open to the front: whoever comes upon it sees who lies there
     }
 
     /// <summary>They come out of the trees on both sides, stand round whoever it is until it is over, and are gone again.</summary>

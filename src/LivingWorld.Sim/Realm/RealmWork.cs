@@ -135,7 +135,7 @@ public sealed partial class Realm
             if ((c = lie.WoodCell) < 0) return false;
             lie.At[(int)Haunt.Woods] = Land.Middle(c); lie.Far[(int)Haunt.Woods] = Map.Distance(Land.Middle(c), s.Centre);
         }
-        double far = s.Lie.Far[(int)Haunt.Woods], got = Land.Fell(c, most * Hand(p, f, Job.Woodcutter, true) * Tired(far, 5));
+        double far = s.Lie.Far[(int)Haunt.Woods], fells = most * Hand(p, f, Job.Woodcutter, true), got = Land.Fell(c, fells * Tired(far, Carted(p, f, far, fells * Callings.Weighs[(int)Ware.Log], 5)));
         f.Stock[(int)Ware.Log] += (float)got; s.Market.MadeToday[(int)Ware.Log] += got; s.Market.WorkedToday++; WearTool(f);
         p.Doing = Doing.CutWood; p.Acting = Job.Woodcutter; p.AtHome = false; p.At = Near(Land.Middle(c), 14, p.Seed + Day); Learn(p, Job.Woodcutter);
         return got > 0.2;
@@ -166,7 +166,9 @@ public sealed partial class Realm
         var (at, far, plenty) = PlaceFor(s, f, c, m.Hands[(int)job]);
         if (far > 6000 || f.GearFor(job)?.UsedOn == Day && !f.Members.Exists(i => i != p.Id && Souls[i].Calling == job)) return false;          // somebody else has the bench today
         var lent = c.Kit.Length > 0 && f.GearFor(job) == null ? BenchFor(f, c, s) : null;
-        double done = Hand(p, f, job, Tooled(c)) * plenty * Tired(far, c.Loads) * (lent is { } l ? l.Gear.Worn < 1 ? 1 : WornOut : Geared(f, c));
+        // What the wilds and the rock give is brought home on the cart, if there is more of it than an armful.
+        double able = Hand(p, f, job, Tooled(c)) * plenty, walks = c.Site is Haunt.Home or Haunt.Round || job == Job.Woodcutter ? c.Loads : Carted(p, f, far, able * c.Makes.Sum(x => x.N * Callings.Weighs[(int)x.W]), c.Loads);
+        double done = able * Tired(far, walks) * (lent is { } l ? l.Gear.Worn < 1 ? 1 : WornOut : Geared(f, c));
         if (job == Job.Miller && !Mill(f)) done *= 0.25;        // by hand, between two stones
         if (job == Job.Sawyer && Works.Any(w => w.Owner == f.Id && w.Plan == "sawmill" && w.Done)) done *= 1.5;
         // What a day's brewing takes comes off the evenings served, not off the beds: the house is kept either way.
@@ -208,6 +210,8 @@ public sealed partial class Realm
         p.NapOn = Day; p.NapAbed = abed; return NapHours * (!abed ? RoughEasesAnHour : tent ? TentEasesAnHour : BedEasesAnHour);
     }
 
+    /// <summary>What a sheaf weighs beside the corn in it, and what somebody carts out onto the fields in a winter's day, in kilograms.</summary>
+    const double StrawAndAll = 2.2, DungADay = 400;
     bool Farm(Soul p, Family f, Settlement s)
     {
         double left = Hand(p, f, Job.Farmer, true) * (1 - Stormed(s.Centre)); left *= 1 + Nap(p, f, left); double whole = left; Croft? last = null; bool pinched = Larder(f) < Eats(f) * 40;
@@ -242,14 +246,14 @@ public sealed partial class Realm
             {
                 foreach (var x in f.Fields) if (x.Sown > 0 && x.Reaped < 1) { on = x; break; }
                 if (on == null) { if (f.Fields.Find(x => x.Rough > 0) is { } wood) { left = Grub(wood, left, f); last = wood; } break; }
-                double pace = Tired(Map.Distance(on.At, s.Centre), 1.5) / (Croft.ReapDays * on.Size), part = Math.Min(1 - on.Reaped, left * pace), grain = part * YieldOf(on);
+                double out_ = Map.Distance(on.At, s.Centre), pace = Tired(out_, Carted(p, f, out_, StrawAndAll * Math.Min(1 - on.Reaped, left / (Croft.ReapDays * on.Size)) * YieldOf(on), 1.5)) / (Croft.ReapDays * on.Size), part = Math.Min(1 - on.Reaped, left * pace), grain = part * YieldOf(on);
                 on.Reaped = Math.Min(1, on.Reaped + part + 1e-9); left -= part / pace; f.Stock[(int)Ware.Grain] += (float)grain; s.Market.MadeToday[(int)Ware.Grain] += grain; MakeGoodSeed(f, s, grain);
             }
             else
             {
                 // Winter is for clearing, and for carting out the dung.
                 if (f.Fields.Find(x => x.Rough > 0) is { } wood) { left = Grub(wood, left, f); last = wood; }
-                if (left > 0.05 && Spread(f, s, ref left) is { } fed) last = fed;
+                if (left > 0.05 && Spread(f, s, ref left) is { } fed) { last = fed; Carted(p, f, Map.Distance(fed.At, s.Centre), DungADay, LoadsADay, true); }
                 break;
             }
             last = on;

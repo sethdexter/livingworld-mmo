@@ -51,6 +51,7 @@ public sealed partial class RealmFrames
     sealed class Errand
     {
         public double Leaves; public Point To; public bool Inside, Works, Cart; public byte Coach; public Point? Faces; public string Says = ""; public Pose Pose; public double Pace;       // Pace: metres an hour from here on, or 0 to go on as they went
+        public Team By; public int Kg; public bool Fetches, Home;      // with the household's cart; to where it stands; to its place by the house: RealmFramesCarts.cs
         public List<Point>? Path; public double From, Until;       // for a stretch of a longer road
     }
     sealed class Being
@@ -101,7 +102,7 @@ public sealed partial class RealmFrames
             Wall = _still.Wall, Gates = _still.Gates, Camps = _still.Camps, Gallows = _still.Gallows, TaxChests = _still.TaxChests, Herds = _still.Herds, Beds = _still.Beds, Trolls = _trolls, Fights = _fights.Where(x => x.Hour == _hour && !x.CalledOff).ToArray(),
             Fires = Burning(_hour), Smoke = Smoking(_hour), Homes = _still.Homes, HouseStages = _still.HouseStages, HouseWork = _still.HouseWork, HouseLived = _still.HouseLived, Prices = _still.Prices, WarePrices = _still.WarePrices,
         };
-        Rouse(); if (_stirred) { _stirred = false; Apart(_hour); }
+        CartsStand(); Rouse(); if (_stirred) { _stirred = false; Apart(_hour); }
         var walkers = new Walker[_beings.Count]; int n = 0;
         foreach (var (id, b) in _beings)
         {
@@ -109,6 +110,7 @@ public sealed partial class RealmFrames
             bool grown = p.Grown(day), troll = p.Clan >= 0; var job = !grown ? Job.None : p.Doing == Doing.Rest || p.Acting == Job.None ? p.Calling : p.Acting;
             walkers[n++] = Hour(b, _hour, new Walker { Id = id, Job = job, Hooded = r.HoodUp(p, _hour), Look = troll ? p.Calling == Job.Warrior || _stays.Contains(id) && _cornered.Contains(p.Clan) ? Look.TrollWarrior : Look.Troll : !grown ? Look.Child : p.Calling == Job.Guard || r.OnHire(id) ? Look.Guard : Look.Commoner, FallsAt = 2, Lane = true, Size = troll && p.Years(day) < 14 ? 0.4f + 0.6f * p.Years(day) / 14 : 1, Across = (float)((World.Own(p.Seed, 15) - 0.5) * 2.2) }, id == following ? _diary : null);
         }
+        f.Carts = Standing();
         foreach (var x in f.Fights)
         {
             var fell = x.Fallen.ToHashSet(); var sides = new HashSet<int>(x.Trolls.Concat(x.Defenders));
@@ -146,7 +148,7 @@ public sealed partial class RealmFrames
     Walker Hour(Being b, int hour, Walker w, List<string>? diary, bool seen = true)
     {
         w.From = b.At; w.HiddenBefore = b.Hidden; if (seen && b.Hidden && Place(w.Id, b, hour) is { } first) (w.Nooks = new()).Add(first); w.Works = b.Works; w.Facing = b.Facing; w.PoseBefore = b.Going == null ? b.Pose : Pose.None; w.WorksBefore = b.Going == null && b.Works;
-        double t = hour, end = hour + 1; List<Point>? path = null; double walked = 0, pace = Math.Max(500, b.Pace); bool begun = false;
+        double t = hour, end = hour + 1; List<Point>? path = null; double walked = 0, pace = Math.Max(500, b.Pace * Drags(b.Going)), took = 0; bool begun = false; List<(double From, double Until, Errand With, bool Sets, bool Stops)>? hauls = null;
         if (b.Going != null) { path = b.Path; w.Metres0 = b.Gone; begun = true; }
         while (true)
         {
@@ -155,11 +157,11 @@ public sealed partial class RealmFrames
                 if (!b.Day.TryPeek(out var next)) break;
                 double leaves = Math.Max(next.Leaves, t); if (leaves >= end - 0.02) break;
                 if (begun && b.Hidden) break;       // indoors until the hour is out
-                b.Day.Dequeue(); b.Coach = next.Coach; if (next.Pace > 0) { b.Pace = next.Pace; pace = Math.Max(500, b.Pace); }
+                b.Day.Dequeue(); b.Coach = next.Coach; if (next.Pace > 0) b.Pace = next.Pace; if (!Readies(w.Id, next)) continue; pace = Math.Max(500, b.Pace * Drags(next));
                 var way = next.Path ?? (Map.Distance(b.At, next.To) < 1 ? null : Realm.Way(b.At, next.To));
                 if (next.Says != "") b.Says = next.Says; if (next.Says != "") diary?.Add($"{(int)leaves:00}:{(int)(leaves % 1 * 60):00}  {next.Says}");
                 if (way == null || way.Count < 2) { Arrive(next, leaves); if (b.Hidden != w.HiddenBefore && !begun) { w.HiddenBefore = b.Hidden; } continue; }
-                if (b.Pose != Pose.None || b.Works) (w.Stances ??= new()).Add(new Stance((float)(leaves - hour), Pose.None)); b.Going = next; b.Pose = Pose.None; b.Works = false; b.Path = way; b.Gone = next.Path != null ? next.From : 0; b.Until = next.Path != null ? next.Until : TownPlan.Length(way); b.Hidden = false; b.Cart = next.Cart;
+                if (b.Pose != Pose.None || b.Works) (w.Stances ??= new()).Add(new Stance((float)(leaves - hour), Pose.None)); b.Going = next; took = walked; b.Pose = Pose.None; b.Works = false; b.Path = way; b.Gone = next.Path != null ? next.From : 0; b.Until = next.Path != null ? next.Until : TownPlan.Length(way); b.Hidden = false; b.Cart = next.Cart;
                 if (!begun) { path = way; w.Metres0 = b.Gone; w.Start = (float)(leaves - hour); begun = true; }
                 else
                 {
@@ -171,6 +173,7 @@ public sealed partial class RealmFrames
             }
             double can = (end - t) * pace, left = b.Until - b.Gone, step = Math.Min(can, left);
             b.Gone += step; walked += step; t += step / pace;
+            if (b.Going.By != Team.None) (hauls ??= new()).Add((took, walked, b.Going, b.Gone - step <= 1e-6, step >= left - 1e-6)); took = walked;
             if (step < left - 1e-6) { b.At = TownPlan.Along(b.Path!, b.Gone); t = end; break; }
             var there = b.Going; b.At = there.Path != null ? TownPlan.Along(there.Path, there.Until) : there.To; b.Going = null; b.Path = null; Arrive(there, t);
         }
@@ -178,6 +181,7 @@ public sealed partial class RealmFrames
         if (b.Coach > 0) { w.Coach = b.Coach; if (b.Coach == 1) { w.Look = Look.Carter; w.ByHorse = true; } }
         w.To = b.At; w.HiddenAfter = b.Hidden; w.Indoors = b.Hidden; w.Pose = b.Going == null ? b.Pose : Pose.None; if (path == null) { w.Works = b.Works; w.Facing = b.Facing; if (b.Going == null) b.Cart = false; return w; }
         w.Path = path; w.Metres1 = w.Metres0 + walked; w.Stop = (float)Math.Clamp(t - hour, w.Start + 0.001, 1); w.Works = b.Works && b.Going == null; w.Facing = b.Facing;
+        if (hauls != null) Hauled(ref w, hauls);
         return w;
 
         void Arrive(Errand e, double when)
@@ -206,7 +210,7 @@ public sealed partial class RealmFrames
         foreach (var k in _pitches.Where(x => day - x.Value.Day > 25).Select(x => x.Key).ToList()) _pitches.Remove(k);
         var shops = r.Families.Where(f => !f.Gone && f.Members.Exists(i => Sells(r.Souls[i].Calling))).ToLookup(f => f.Place);
         Evenings(day); _company.Clear(); _meets = r.TiesDay < day; if (_meets) r.TiesDay = day;
-        _stages.Clear(); foreach (var f in r.Families) if (!f.Gone) { Plan(f, day, counters, minding, shops); Shelter(f, day); }
+        Carts(day, minding); _stages.Clear(); foreach (var f in r.Families) if (!f.Gone) { Plan(f, day, counters, minding, shops); Shelter(f, day); }
         Outlaws(day);
         _roused.Clear(); _cornered.Clear(); _stays.Clear(); _ran.Clear();
         _trolls = 0; foreach (var c in r.Clans) for (int i = 0; i < c.Members.Count; i++) if (r.Souls[c.Members[i]].Clan >= 0) { _trolls++; TrollDay(c, i, day); }
@@ -285,7 +289,7 @@ public sealed partial class RealmFrames
             if (b.Day.Count == 0 || pinned.Contains(id)) continue; var p = r.Souls[id]; double room = RoomOf(p); var day_ = b.Day.ToArray(); bool behind = fixed_.Contains(id);
             for (int i = 0; i < day_.Length; i++)
             {
-                var e = day_[i]; if (e.Inside || e.Path != null || behind && e.Works) continue; double until = i + 1 < day_.Length ? day_[i + 1].Leaves : 30;
+                var e = day_[i]; if (e.Inside || e.Fetches || e.By != Team.None || e.Path != null || behind && e.Works) continue; double until = i + 1 < day_.Length ? day_[i + 1].Leaves : 30;
                 if (Taken(e.To, e.Leaves, until, room)) e.To = Beside(e.To, e.Leaves, until, room, p.Seed + day * 7 + i);
                 Claim(e.To, e.Leaves, until, room);
             }
@@ -556,8 +560,9 @@ public sealed partial class RealmFrames
             }
             else if (minding.TryGetValue(id, out var c))
             {
-                Go(at + 0.2 + 0.5 * R(7), new(c.At.X - 1.1 * Math.Cos(c.Facing), c.At.Y - 1.1 * Math.Sin(c.Facing)), false, $"Sets up the stall with {c.Sells.ToString().ToLowerInvariant()}", true, new(c.At.X + 3 * Math.Cos(c.Facing), c.At.Y + 3 * Math.Sin(c.Facing)));
-                at = Math.Max(at + 4, 13.5 + 3 * who.Diligent + R(8)); if (f.Trip?.Who == id) { var night = Night(f.Trip, p); Go(at, night.At, night.Inside, night.Says); if (!night.Inside) Rough(b, p, night.At, at, "Sleeps under the cart"); continue; } Home("Packs up and goes home");
+                var behind = new Point(c.At.X - 1.1 * Math.Cos(c.Facing), c.At.Y - 1.1 * Math.Sin(c.Facing)); var brings = OutWithTheCart(b, f, id, at + 0.1 + 0.4 * R(7), behind, day);
+                Go(at + 0.2 + 0.5 * R(7), behind, false, $"Sets up the stall with {c.Sells.ToString().ToLowerInvariant()}", true, new(c.At.X + 3 * Math.Cos(c.Facing), c.At.Y + 3 * Math.Sin(c.Facing)));
+                at = Math.Max(at + 4, 13.5 + 3 * who.Diligent + R(8)); if (f.Trip?.Who == id) { var night = Night(f.Trip, p); Go(at, night.At, night.Inside, night.Says); if (!night.Inside) Rough(b, p, night.At, at, "Sleeps under the cart"); continue; } if (brings) HomeWithTheCart(b, f, at, "Packs up and goes home"); Home(brings ? "" : "Packs up and goes home");
             }
             else if (age < 14) { bool ate = false; double until = h.Supper - 0.6 - R(8); for (int g = 0; g < 9 && at < until; g++) { if (!ate && at > h.Noon - 1.2) { Go(Math.Max(at, h.Noon), seat, !h.Out, "Comes in to eat", faces: h.Fire, pose: Pose.Eats); at += 0.25 + 0.2 * R(9); ate = true; Home(""); } Go(at + (0.2 + 1.5 * R(10 + g)) * (winter ? 2 : 1), Playground(s, p, home, day, g), false, "Plays outside", pose: Pose.Plays); at += (0.5 + 1.8 * R(120 + g)) * (winter ? 0.6 : 1); if (at >= until || R(130 + g) < 0.25 + 0.4 * (1 - who.Restless) + (winter ? 0.3 : 0)) Go(at, seat, !h.Out, "", faces: h.Fire, pose: h.Out ? Pose.Sits : R(150 + g) < 0.3 + 0.5 * who.Restless ? Pose.Plays : Pose.None); } }
             else if (watch) { var stand = r.PostOf(s, id); Go(wake, home, true, "Comes off the night watch", pose: Pose.Sleeps); Go(18.5 + 1.5 * R(7), stand?.At ?? p.At, false, stand != null ? "Keeps the night watch on the road in" : "Goes on the night watch", true, stand?.Looks ?? Map.About(p.At, 9, p.Seed + day)); continue; }
@@ -593,7 +598,9 @@ public sealed partial class RealmFrames
                     if (p.NapOn == day) quits += Realm.NapHours; double sets = at + 0.3 + 0.5 * R(7);
                     // They set out in time to be there when the first piece goes up, and stay until the last.
                     if (todays is { Count: > 0 }) { quits = Math.Max(quits, LivingWorld.Sim.Home.BuildsUntil); sets = Math.Clamp(LivingWorld.Sim.Home.BuildsFrom - 1.3 * Map.Distance(home, spot) / Math.Max(500, b.Pace), Math.Min(at, 5.5), sets); }
-                    Go(sets, spot, false, what, true, face); About(Math.Min(quits, todays is { Count: > 0 } ? LivingWorld.Sim.Home.Rests : 10.5)); Midday(p, b, h, id, day, quits, spot, face, ref at); About(quits); at = Math.Max(at, quits); Home("Comes home");
+                    if (todays is { Count: > 0 }) r.ToTheSite(f, id, Map.Distance(home, spot), todays.Count);
+                    var hauls = post == null && OutWithTheCart(b, f, id, sets, spot, day);
+                    Go(sets, spot, false, what, true, face); About(Math.Min(quits, todays is { Count: > 0 } ? LivingWorld.Sim.Home.Rests : 10.5)); Midday(p, b, h, id, day, quits, spot, face, ref at); About(quits); at = Math.Max(at, quits); if (hauls) HomeWithTheCart(b, f, at, "Brings the cart home"); Home(hauls ? "" : "Comes home");
                 }
             }
             // A day nobody needs them at work is their own, and there is always something about the house.

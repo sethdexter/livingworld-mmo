@@ -79,6 +79,9 @@ public sealed partial class Host
             else if (moving && w.RoundAt(_part) is { } round) does = round.Going switch { Going.Runs => Does.Run, Going.Creeps => Does.Creep, _ => Does.Walk };
             else if (moving) does = w.Look is not (Look.Troll or Look.TrollWarrior or Look.Carter) && (w.Fights || w.Speed / _o.SecondsPerHour > Hurries) ? Does.Run : Does.Walk;
             else does = w.Fights && _part >= w.Stop ? Does.Fray : w.WorksAt(_part) && Folk.WorkOf(figure, w.Job) is not Does.Stand and var work ? work : Folk.Of(w.PoseAt(_part));
+            // Whoever has the household's cart has it as a player has theirs, and nothing else in hand or on the shoulder. What a wagon on the road has aboard is told the same way.
+            if (w.HaulAt(_part) is { } haul && does is Does.Walk or Does.Stand) { Lay(w.Id, Seen(w.Id, figure, seed, at, facing, does, 0, w.Size > 0 ? w.Size : 1, with: new Along(0, haul.By == Team.Horse, false, true, haul.By == Team.Horse, haul.By == Team.Hand, Along.Heaped(haul.Kg))), at); continue; }
+            if (figure is Figure.Wagon or Figure.HorseWagon) { Lay(w.Id, Seen(w.Id, figure, seed, at, facing, does, through, 1, with: new Along(0, false, false, false, false, false, Along.Heaped(CargoOf(w.Id)))), at); continue; }
             Lay(w.Id, Seen(w.Id, figure, seed, at, facing, does, through, w.Size > 0 ? w.Size : 1, does is Does.Fall or Does.Sleep ? default : Slung.Of(figure, w.Job, seed, moving, w.WorksBefore && w.Path != null), w.Fights || does >= Does.Strike ? Hold.None : _gathers.Contains(w.Id) ? Hold.TaxBag : Rules(w.Id, does, Tools.For(w.Job, figure, does, seed, _now.Day, !moving && w.WorksAt(_part), true)),
                 !moving && does == Does.Talk && _gathers.Contains(w.Id) ? Realm.PaysInCoin(at) ? Palm.Coins : Palm.Goods : Palm.Nothing), at);
         }
@@ -97,7 +100,7 @@ public sealed partial class Host
         }
         SeeAsleep((key, g, at) => Lay(key, g, at));
         void Put(long key, Figure figure, ushort seed, Point at, double facing, Does does, double through, double size) => Lay(key, Seen(key, figure, seed, at, facing, does, through, size), at);
-        Glimpse Seen(long key, Figure figure, ushort seed, Point at, double facing, Does does, double through, double size, Slung slung = default, Hold hold = Hold.None, Palm shows = Palm.Nothing) => Glimpse.Of(figure, seed, at, 0, facing, does, through, size: size, shows: shows, hooded: key is >= 0 and <= int.MaxValue && _hoods.Contains((int)key), armour: MailOf(figure), limps: Hurt(key), lit: key is >= 0 and <= int.MaxValue && _torches.Contains((int)key) && HeldUp(does), slung: does is Does.Fall or Does.Sleep || key is < 0 or > int.MaxValue ? slung : slung with { Marks = MarksOn((int)key, at) }, hold: hold);
+        Glimpse Seen(long key, Figure figure, ushort seed, Point at, double facing, Does does, double through, double size, Slung slung = default, Hold hold = Hold.None, Palm shows = Palm.Nothing, Along with = default) => Glimpse.Of(figure, seed, at, 0, facing, does, through, with, size: size, shows: shows, hooded: key is >= 0 and <= int.MaxValue && _hoods.Contains((int)key), armour: MailOf(figure), limps: Hurt(key), lit: key is >= 0 and <= int.MaxValue && _torches.Contains((int)key) && HeldUp(does), slung: does is Does.Fall or Does.Sleep || key is < 0 or > int.MaxValue ? slung : slung with { Marks = MarksOn((int)key, at) }, hold: hold);
         // One of the land who is badly hurt limps like a wounded player, so that a limp does not tell who is played.
         bool Hurt(long key) => key >= 0 && key < Realm.Souls.Count && Realm.Souls[(int)key] is { Alive: true, Clan: < 0, Health: < 0.55f };
         // A guard of the land wears mail (Realm.GuardArmourTakes), and it is seen on them as anybody's is.
@@ -107,6 +110,8 @@ public sealed partial class Host
     /// <summary>Whoever robs has a cloth over their face where they lie in wait, but not by their own fire or on an errand in a village. Whoever is hired to guard has a band on the arm.</summary>
     Marks MarksOn(int id, Point at) { if (id >= Realm.Souls.Count) return Marks.None; var p = Realm.Souls[id]; var band = p.Clan < 0 && p.Jail < 0 ? Realm.GangOf(p) : null; return (band != null && band.Runner != id && _hoods.Contains(id) && Map.Distance(at, band.Camp) > 25 ? Marks.Cloth : 0) | (Realm.OnHire(id) ? Marks.Band : 0); }
     Marks MarksOn(Settler s) => (s.Hooded && Realm.BandOf(s) != null ? Marks.Cloth : 0) | (Realm.Sworn(s) ? Marks.Band : 0);
+    /// <summary>What a trader on the road has aboard, in kilograms.</summary>
+    int CargoOf(int id) { if (Realm.Souls[id].Family is not (>= 0 and var f) || Realm.Families[f].Trip is not { } t) return 0; double kg = 0; for (int w = 0; w < t.Cargo.Length; w++) kg += t.Cargo[w] * Callings.Weighs[w]; return (int)kg; }
     /// <summary>Metres a second above which somebody is running, as the game draws it.</summary>
     const double Hurries = 4.2;
 

@@ -53,6 +53,9 @@ public struct Walker
     public readonly Pose PoseAt(double t) { if (RoundAt(t) is { } round && round.Pose != Pose.None) return round.Pose; var pose = PoseBefore; if (Stances != null) foreach (var s in Stances) { if (s.From > t) break; pose = s.Pose; } return pose; }
     /// <summary>Whether they are at their work at a given part of the hour, wherever they stand then.</summary>
     public readonly bool WorksAt(double t) { if (RoundAt(t) is { } round && round.Pose != Pose.None) return false; bool works = WorksBefore; if (Stances != null) foreach (var s in Stances) { if (s.From > t) break; works = s.Works; } return works; }
+    public List<Haul>? Hauls;               // the stretches of the way they go with a cart, in order
+    /// <summary>The cart they have with them at a part of the hour, if they have one.</summary>
+    public readonly Haul? HaulAt(double t) { if (Hauls != null) foreach (var h in Hauls) if (t >= h.From && t < h.Until) return h; return null; }
     public List<Round>? Rounds;             // how they go to and fro about where they stand, in order; null when they keep still
 
     /// <summary>The leg of their round they are on, if they are on one.</summary>
@@ -151,6 +154,11 @@ public readonly record struct Home(Plot Place, Design Design, Laid[]? Standing, 
     public int StillToGoUp(float hour) { int left = 0; while (left < Today && GoesUpAt(Today - 1 - left, Today) > hour) left++; return left; }
 }
 
+/// <summary>A part of the hour in which somebody has a cart with them: what draws it, and what is on it in kilograms.</summary>
+public readonly record struct Haul(float From, float Until, Team By, int Kg);
+/// <summary>A household's cart where it stands for a part of the hour: its axle, which way its shafts point, what is on it, and what is still before it.</summary>
+public readonly record struct CartStands(int Family, Point At, float Facing, int Kg, Team By, float From, float Until);
+
 /// <summary>Everything visible in the world for one hour, copied out so the simulation can run ahead on another thread.</summary>
 public sealed class Frame
 {
@@ -165,6 +173,8 @@ public sealed class Frame
     public byte[] HouseWork = Array.Empty<byte>();
     public bool[] HouseLived = Array.Empty<bool>();
     public WorldEvent[] News = Array.Empty<WorldEvent>();
+    /// <summary>The land's own carts, wherever one stands and nobody has it by the shafts.</summary>
+    public CartStands[] Carts = Array.Empty<CartStands>();
     public Battle[] Battles = Array.Empty<Battle>();
     public (Point From, Point To, BandGoal Goal, BandState State, int Size)[] Bands = Array.Empty<(Point, Point, BandGoal, BandState, int)>();
     public string[] Diary = Array.Empty<string>();

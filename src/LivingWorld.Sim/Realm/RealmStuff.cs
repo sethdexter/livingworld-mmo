@@ -190,7 +190,7 @@ public sealed partial class Realm
         }
     }
 
-    /// <summary>A trader without a cart makes one as soon as there is the wood for it, and until then goes with a pack.</summary>
+    /// <summary>A trader, or whoever would have used one lately, without a cart makes one as soon as there is the wood for it, and until then goes with a pack.</summary>
     static void Carts(Family f)
     {
         if (f.HasCart || f.Stock[(int)Ware.Plank] < CartPlanks || f.Stock[(int)Ware.Tool] < 1) return;

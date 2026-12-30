@@ -5,7 +5,7 @@ namespace LivingWorld.Net;
 public sealed partial class Host
 {
     /// <summary>Whether this is the hour for it, when a land is let go on for pictures.</summary>
-    bool Shows() => _o.Robbers switch { "camp" => _now.Hour == 19, "stop" => _now.Hour is 11 or 12 && Realm.Clans.Any(Waits), "held" => InStocks() != null, "guard" => _now.Hour == 10, "hanged" => _now.Hour == 11 && Realm.Dooms.Any(d => d.Day == _now.Day && Realm.Places[d.Place].GallowsDay > 0), _ => _frames.Stages.Any(s => (int)s.At == _now.Hour && s.At % 1 is > 0.35 and < 0.7) };
+    bool Shows() => _o.Robbers switch { "camp" => _now.Hour == 19, "stop" => _now.Hour is 11 or 12 && Realm.Clans.Any(Waits), "held" => InStocks() != null, "guard" => _now.Hour == 10, "cart" => Carting() != null, "cell" => _now.Hour == 12 && InACell() != null, "hanged" => _now.Hour == 11 && Realm.Dooms.Any(d => d.Day == _now.Day && Realm.Places[d.Place].GallowsDay > 0), _ => _frames.Stages.Any(s => (int)s.At == _now.Hour && s.At % 1 is > 0.35 and < 0.7) };
     /// <summary>Where somebody stands in the stocks at this hour, if anybody does.</summary>
     Point? InStocks() { for (int i = 0; i < _now.Count; i++) { ref readonly var w = ref _now.Walkers[i]; if (w.Id >= 0 && w.PoseAt(0.5) == Pose.Stocks && w.At(0.5, out var at, out _, out _)) return at; } return null; }
     /// <summary>For a picture of a hired guard: somebody near by who would go is taken on, and the player stands by their door.</summary>
@@ -14,6 +14,9 @@ public sealed partial class Host
         for (int i = 0; i < _now.Count; i++) { int id = _now.Walkers[i].Id; if (id < 0 || !_now.Walkers[i].At(0.5, out var at, out _, out _) || Realm.GuardAsks(who, id).No != null) continue; string said = Realm.HiresGuard(who, id); _log($"robbers: {said}"); if (Realm.OnHire(id)) return new(at.X + 1.5, at.Y - 1.5); }
         return null;
     }
+    /// <summary>For pictures: where somebody goes with a loaded cart at this hour, and where somebody sits in a cell.</summary>
+    Point? Carting() { if (_now.Hour is < 8 or > 17) return null; for (int i = 0; i < _now.Count; i++) { ref readonly var w = ref _now.Walkers[i]; if (w.Hauls is { } all && all[0] is { Kg: > 80, From: < 0.4f } h && w.At(Math.Min(h.From + 0.35, h.Until), out var at, out _, out bool goes) && goes && Realm.PlaceAt(at) != null) { _log($"robbers: {_frames.Busy(w.Id)}, {h.By} {h.Kg} kg, {h.From:0.00} to {h.Until:0.00}"); return at; } } return null; }
+    Point? InACell() { foreach (int i in Realm.HeldNow) if (Realm.JailOf(Realm.Places[Realm.Souls[i].Jail]) is { } j) return j.Place.At; return null; }
     static bool Waits(Clan c) => c is { Folk: true, Living: true, Lurk.Members.Count: > 1 };
     /// <summary>Where there is something of robbers to be seen now or soon: a holdup, a camp, or people who are held.</summary>
     Point? Robbery()
@@ -23,13 +26,14 @@ public sealed partial class Host
         Point? at = _o.Robbers switch
         {
             "stop" => Realm.Clans.Where(Waits).OrderByDescending(c => c.Lurk!.Members.Count).Select(c => (Point?)c.Lurk!.At).FirstOrDefault(),
+            "cart" => Carting(), "cell" => InACell(),
             "guard" => Realm.Places.First(p => p.Living).Centre,
             "hanged" => Realm.Dooms.Where(d => d.Day == _now.Day && Realm.Places[d.Place].GallowsDay > 0).Select(d => Realm.Places[d.Place]).Select(p => (Point?)new Point(p.GallowsAt.X + 5 * Math.Cos(p.GallowsFacing), p.GallowsAt.Y + 5 * Math.Sin(p.GallowsFacing))).FirstOrDefault(),
             "camp" => Realm.Clans.Where(c => c is { Folk: true, Living: true }).OrderByDescending(c => c.Loot.Sum() + c.Members.Count).FirstOrDefault()?.Camp,
             "held" => InStocks() is { } st ? new Point(st.X + 1.5, st.Y + 1.5) : Realm.HeldNow.OrderByDescending(i => Realm.JailOf(Realm.Places[Realm.Souls[i].Jail]) != null).Select(i => (Point?)(Realm.JailOf(Realm.Places[Realm.Souls[i].Jail]) is { } j ? new Point(j.Place.At.X + 6.5 * Math.Cos(j.Place.Facing), j.Place.At.Y + 6.5 * Math.Sin(j.Place.Facing)) : Realm.Places[Realm.Souls[i].Jail].Centre)).FirstOrDefault(),
             _ => _frames.Stages.Where(s => s.At > hour + 0.15).OrderBy(s => s.At).Select(s => (Point?)s.What.At).FirstOrDefault(),
         };
-        return at is { } p ? _o.Robbers is "held" or "hanged" ? p : new Point(p.X + 4, p.Y - 4) : null;
+        return at is { } p ? _o.Robbers is "held" or "hanged" or "cell" ? p : new Point(p.X + 4, p.Y - 4) : null;
     }
 
     /// <summary>Robbers have stepped out in front of a player: which band, where and when, and whether it has come to blows.</summary>

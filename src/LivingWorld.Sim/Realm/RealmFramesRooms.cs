@@ -108,9 +108,12 @@ public sealed partial class RealmFrames
     Nook? Place(int id, Being b, double when)
     {
         var r = Realm; if (id < 0 || id >= r.Souls.Count || r.Souls[id] is not { Clan: < 0 } p) return null;
+        // Whoever is held is in the cell they were put in, and seen there: asleep by night, and sitting it out by day.
+        if (p.Jail >= 0) return new Nook(0, b.At, Rooms.OfPlan("jail") is { Floor: [var low, ..] } ? low.Y : 0, b.Facing, when < 6 || when >= 21.5 ? Pose.Sleeps : Pose.Sits, false);
         if (!_roofsKnown) Roofs();      // a land kept from before rooms knows none until now; without this nobody is seen indoors until its next morning
         if (!_roofs.TryGetValue(b.At, out var roof)) foreach (var (at, o) in _roofs) if (Map.Distance(at, b.At) < 1.6) { roof = o; break; }
-        if (roof == null) return null;
+        // Out of sight with no roof over them, as after a fight by the road: they are on the open ground where they are, and seen there.
+        if (roof == null) return new Nook(0, b.At, 0, b.Facing, b.Pose != Pose.None ? b.Pose : when < 6 || when >= 21.5 ? Pose.Sleeps : Pose.Sits, false);
         var pose = b.Pose; bool works = b.Works; int day = r.Day - 1, slot = roof.Slot(id, out bool dwells);
         if (pose == Pose.None && !works) { bool winter = day % World.DaysPerYear >= 90; if (when >= BedOf(p, day, winter) || when < Hours(p, day, winter).Wake) pose = Pose.Sleeps; }
         bool bench = works && (roof.AtBench < 0 || roof.AtBench == id); if (bench) roof.AtBench = id;
