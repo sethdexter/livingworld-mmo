@@ -77,6 +77,7 @@ public sealed partial class RealmFrames
     void HeldDay(Soul p, int day)
     {
         var r = Realm; var s = r.Places[p.Jail]; var jail = r.JailOf(s); int n = r.HeldNow.TakeWhile(id => id != p.Id).Count(id => r.Souls[id].Jail == p.Jail);
+        if (p.JailedOn == day && LedIn(p, s, n, day)) return;
         if (jail == null) { var post = r.Near(s.Centre, 5, 77 + s.Id + n * 13); var b = BeingOf(p.Id, post); b.Hidden = false; b.Day.Enqueue(new Errand { Leaves = 0, To = post, Faces = s.Centre, Pose = Pose.Bound, Says = $"Is held bound on the square of {s.Name}" }); return; }
         var (stocks, _, out_) = CellFor(s, n, false)!.Value; double c = Math.Cos(out_), z = Math.Sin(out_); var cell = CellFor(s, n, true)!.Value.At; var in_ = BeingOf(p.Id, cell);
         in_.Day.Enqueue(new Errand { Leaves = 0, To = cell, Inside = true, Pose = Pose.Sits, Says = $"Is held in the jail of {s.Name}" }); if (n == day % Math.Max(1, r.HeldNow.Count(id => r.Souls[id].Jail == p.Jail)) && !r.Pours(stocks, day, 12)) { in_.Day.Enqueue(new Errand { Leaves = 9.5, To = stocks, Faces = new(stocks.X + c, stocks.Y + z), Pose = Pose.Stocks, Says = "Stands in the stocks before the jail" }); in_.Day.Enqueue(new Errand { Leaves = 17, To = cell, Inside = true, Pose = Pose.Sits, Says = "Is put back in the jail for the night" }); }
@@ -91,8 +92,53 @@ public sealed partial class RealmFrames
         // As the kit builds it: the cells behind on the left and in the middle, and one set of stocks before the front, to the left of the door: they are held in it by turns, a day each.
         double across = night ? -2 + 2 * (n % 2) + 0.35 * (n / 2 % 2) : -1.8, out_ = night ? -1.1 + 0.4 * (n / 4 % 2) : StocksOut - 1.05; return (new(o.X + out_ * c - across * z, o.Y + out_ * z + across * c), night, jail.Place.Facing);
     }
-    /// <summary>Somebody has been taken today: they stay bound where it was until they are led off in the night. And somebody is dead, and has no more hours.</summary>
-    public void Binds(int id, Point at) { if (_beings.TryGetValue(id, out var b)) { b.Day.Clear(); b.Going = null; b.At = at; b.Hidden = false; b.Pose = Pose.Bound; b.Day.Enqueue(new Errand { Leaves = _hour, To = at, Pose = Pose.Bound, Says = "Has been taken, and is bound" }); } }
+    /// <summary>
+    /// The way on foot into the so many-th place in a jail: by the lanes to its door, over the floor before the bars and in at the door of the cell, as the kit builds it.
+    /// Null where there is no jail.
+    /// </summary>
+    public List<Point>? WayIn(Point from, Settlement s, int n)
+    {
+        if (Realm.JailOf(s) is not { } jail || CellFor(s, n, true) is not { } cell) return null; double c = Math.Cos(jail.Place.Facing), z = Math.Sin(jail.Place.Facing), at = n % 2 == 0 ? -2 : 0; var o = jail.Place.At; Point On(double x, double out_) => new(o.X + out_ * c - x * z, o.Y + out_ * z + x * c);
+        var way = new List<Point>(Realm.Way(from, On(2, 3.4))); if (Map.Distance(way[^1], On(2, 3.4)) > 0.1) way.Add(On(2, 3.4)); way.Add(On(2, 0.9)); way.Add(On(at, 0.9)); way.Add(cell.At); return way;
+    }
+    /// <summary>Those who walk somebody to the jail today.</summary>
+    readonly HashSet<int> _takesIn = new(); int _takesInOn = -1;
+    /// <summary>
+    /// The day somebody is taken they stand bound where it was, and a guard of the place comes for them and walks them in, a step behind with the rope in hand:
+    /// through the lanes, in at the door of the jail and into the cell, or to the square where there is no jail. False if there is nobody to do it.
+    /// </summary>
+    /// <param name="now">From what hour, for somebody taken while the day goes on; otherwise in the morning.</param>
+    bool LedIn(Soul p, Settlement s, int n, int day, double? now = null)
+    {
+        var r = Realm; if (_takesInOn != day) { _takesInOn = day; _takesIn.Clear(); }
+        int by = s.Families.SelectMany(i => r.Families[i].Members).Where(i => r.Souls[i] is { Alive: true, Played: false, Sick: false } o && o.Grown(day) && !r.Away(o) && !r.OnHire(i) && r.TrodToday(i) == null && o.Doing != Doing.Travel && !_takesIn.Contains(i) && _beings.ContainsKey(i))
+            .OrderBy(i => r.Souls[i].Calling == Job.Guard ? 0 : 1).ThenBy(i => r.NightWatch(r.Souls[i], day)).ThenByDescending(i => r.Souls[i].Nature.Restless).FirstOrDefault(-1); if (by < 0) return false; _takesIn.Add(by);
+        var jail = r.JailOf(s); var end = jail != null ? CellFor(s, n, true)!.Value.At : r.Near(s.Centre, 5, 77 + s.Id + n * 13);
+        // From where they are, if that is not too far for a morning. Those who were brought from farther off come in by the way into the place.
+        var from = _beings.TryGetValue(p.Id, out var was) && (now != null || Map.Distance(was.At, end) is > 25 and < 2500 && !Realm.Land.Wet(was.At)) ? was.At : r.Near(s.Centre, 90, p.Seed + day); var way = WayIn(from, s, n) ?? r.Way(from, end); double all = TownPlan.Length(way); if (way.Count < 2 || all < 5) return false;
+        double pace = Math.Min(DayPace, Map.WalkMetresPerHour), at = now ?? 8.5 + 0.7 * (n % 6); string whose = r.Souls[by].Name; var b = BeingOf(p.Id, from); b.At = from; b.Hidden = false; b.Going = null; b.Pose = Pose.Bound; b.Works = false; b.Pace = pace;
+        b.Day.Enqueue(new Errand { Leaves = now ?? 0, To = from, Pose = Pose.Bound, Says = "Has been taken, and stands bound" });
+        b.Day.Enqueue(new Errand { Leaves = at, Path = new(way), From = Math.Min(Rope, all / 2), Until = all, To = end, Pose = Pose.Bound, Pace = pace, Says = $"Is walked to {(jail != null ? "the jail" : "the square")} of {s.Name} by {whose}, their hands tied" });
+        b.Day.Enqueue(jail != null ? new Errand { Leaves = at, To = end, Inside = true, Pose = Pose.Sits, Says = $"Is held in the jail of {s.Name}" } : new Errand { Leaves = at, To = end, Faces = s.Centre, Pose = Pose.Bound, Says = $"Is held bound on the square of {s.Name}" });
+        // The guard's own day goes on when it is done.
+        var g = _beings[by]; double over = at + all / pace + 0.2; var day_ = g.Day.ToArray(); g.Day.Clear(); foreach (var e in day_) if (e.Leaves < at - 1) g.Day.Enqueue(e); double own = g.Pace;
+        g.Day.Enqueue(new Errand { Leaves = Math.Max(0.5, at - 0.1 - TownPlan.Length(r.Way(g.At, from)) / own), To = from, Faces = TownPlan.Along(way, 3), Says = $"Goes to fetch {p.Name}, who has been taken" });
+        g.Day.Enqueue(new Errand { Leaves = at, Path = new(way), From = 0, Until = Math.Max(0.1, all - Rope), To = TownPlan.Along(way, Math.Max(0, all - Rope)), Pace = pace, Says = $"Walks {p.Name} to {(jail != null ? "the jail" : "the square")}" });
+        if (jail != null) g.Day.Enqueue(new Errand { Leaves = at, To = way[^3], Inside = true, Says = $"Locks {p.Name} in" });
+        bool resumed = false; Errand? late = null; foreach (var e in day_) { if (e.Leaves < at - 1) continue; if (e.Leaves < over) { late = e; continue; } if (!resumed) { resumed = true; if (late != null) { late.Leaves = over; late.Pace = own; g.Day.Enqueue(late); } else e.Pace = e.Pace > 0 ? e.Pace : own; } g.Day.Enqueue(e); }
+        if (!resumed) { var home = late ?? new Errand { To = r.HomeOf(r.Families[r.Souls[by].Family]), Inside = true, Says = "Comes home" }; home.Leaves = over; home.Pace = own; g.Day.Enqueue(home); }
+        return true;
+    }
+    /// <summary>How far ahead of the guard whoever is led walks.</summary>
+    const double Rope = 1.2;
+
+    /// <summary>Somebody has been taken today: they stay bound where it was until a guard has come for them and walks them in. And somebody is dead, and has no more hours.</summary>
+    public void Binds(int id, Point at)
+    {
+        if (!_beings.TryGetValue(id, out var b)) return; b.Day.Clear(); b.Going = null; b.At = at; b.Hidden = false; b.Pose = Pose.Bound; var p = Realm.Souls[id];
+        if (_hour < 21 && p.Jail >= 0 && Realm.Places[p.Jail] is var s && Map.Distance(at, s.Centre) < 4000 && LedIn(p, s, Realm.HeldNow.TakeWhile(i => i != id).Count(i => Realm.Souls[i].Jail == p.Jail), Realm.Day - 1, _hour + 0.6)) { p.JailedOn = -1; return; }
+        b.Day.Enqueue(new Errand { Leaves = _hour, To = at, Pose = Pose.Bound, Says = "Has been taken, and is bound" });
+    }
     public void Forget(int id) => _beings.Remove(id);
     /// <summary>Blows on the road, and those who fall there or are put to death on a square today.</summary>
     void Blood(Walker[] walkers, int n, int day)

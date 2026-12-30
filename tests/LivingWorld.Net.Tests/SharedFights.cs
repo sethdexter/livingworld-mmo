@@ -419,10 +419,12 @@ public class SharedFights
     {
         var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; var realm = host.Realm; var now = Of<Frame>(host, "_now"); long all = realm.CountCoins();
         Until(host, both, () => { a.Strike(0); return bob.Health <= 0; }, 15); Finish(host, both, a, bob); var wrong = Assert.Single(realm.Wrongs); var guard = realm.Souls.First(p => p.Alive && p.Clan < 0 && p.Family >= 0 && realm.Families[p.Family].Place == wrong.Place && p.Years(realm.Day) > 20); wrong.Named.Add(wrong.Place);
-        int i = Enumerable.Range(0, now.Count).FirstOrDefault(i => now.Walkers[i].Id == guard.Id, 0); var at = new Point(a.At.X, a.At.Y + 9); now.Walkers[i] = new Walker { Id = guard.Id, Look = Look.Guard, Job = Job.Guard, From = at, To = at, FallsAt = 2 }; var felt = new List<Blow>(); a.Felt += felt.Add; Point? put = null; a.Put += p => put = p;
+        int i = Enumerable.Range(0, now.Count).FirstOrDefault(i => now.Walkers[i].Id == guard.Id, 0); var at = new Point(a.At.X, a.At.Y + 9); now.Walkers[i] = new Walker { Id = guard.Id, Look = Look.Guard, Job = Job.Guard, From = at, To = at, FallsAt = 2 }; var felt = new List<Blow>(); a.Felt += felt.Add; Point? put = null; var way = new List<Point>(); a.Put += p => { put = p; way.Add(p); };
         Assert.True(Until(host, both, () => Soul(host, a, guard.Id)?.Does == Does.Run, 5)); Assert.True(Until(host, both, () => felt.Contains(Blow.Held) && put != null, 10)); Assert.Equal(0, ann.Coins); Assert.Empty(realm.Wrongs); Assert.Equal(all, realm.CountCoins());
-        // They stay where they were put, whatever their game says.
-        a.Stand(new(put!.Value.X + 2, put.Value.Y), 0, 0, Gait.Walk); Until(host, both, () => false, 0.5); if (Mate(host, b, a) is { } m) Assert.True(Map.Distance(new(m.X, m.Y), put.Value) < 0.1);
+        // They go where the guard walks them, whatever their game says: a step at a time, tied, with the guard behind them, and to the end of it.
+        Assert.True(Until(host, both, () => { a.Stand(new(put!.Value.X + 2, put.Value.Y), 0, 0, Gait.Walk); return way.Count > 6; }, 5)); for (int k = 1; k < way.Count; k++) Assert.True(Map.Distance(way[k - 1], way[k]) < 1.5, $"put {Map.Distance(way[k - 1], way[k]):0.0} m on");
+        var by = Assert.IsType<Seen>(Soul(host, a, guard.Id)); Assert.Equal(Does.Walk, by.Does); Assert.InRange(Map.Distance(new(by.X, by.Y), put!.Value), 0.5, 2.5); object me = Guest(host, a), brawl = Of2<object>(me, "Brawl"); Assert.True((bool)brawl.GetType().GetField("Roped")!.GetValue(brawl)!);
+        Assert.True(Until(host, both, () => brawl.GetType().GetField("Led")!.GetValue(brawl) == null, 300)); Assert.True((double)brawl.GetType().GetField("HeldUntil")!.GetValue(brawl)! > Of<double>(host, "_time") + 20);
     }
 
     static void Purse(Settler who, long coins) => typeof(Settler).GetMethod("Pay", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(who, new object[] { coins - who.Coins });
@@ -451,7 +453,7 @@ public class SharedFights
         Assert.True(Until(host, both, () => { a.Strike(0); return bob.Coins == 0; }, 15)); Assert.Equal(0, r.FineOn(bob, place.Id)); Assert.Empty(r.Wrongs); Assert.Equal(1, r.BroughtIn); Assert.Equal(all, r.CountCoins());
         Assert.Equal(purse == 1000 ? 500 : 0, ann.Coins - had); Assert.Equal(1000 + Math.Min(purse, 200), harmed.Coins); var lies = r.Spills.SingleOrDefault(s => s.Of == bob); Assert.Equal(purse == 1000 ? 300 : 0, lies?.Coins ?? 0); if (lies != null) Assert.False(lies.Free);
         Assert.True(Until(host, both, () => told.Any(t => t.Contains($"{place.Name} takes them")), 2)); Assert.True(Until(host, both, () => heard.Any(t => t.Contains("you have been brought in")), 6)); Assert.Equal(100 > bob.Health && bob.Health > 0, true);
-        Assert.Equal(purse == 150, felt.Contains(Blow.Held)); Assert.Equal(purse == 150, heard.Any(t => t.Contains("you stand in the stocks: 60 seconds"))); if (purse == 150) { var at = b.At; b.Stand(new(at.X + 2, at.Y), 0, 0, Gait.Walk); Until(host, both, () => false, 0.6); Assert.True(Mate(host, a, b) is not { } m || Map.Distance(new(m.X, m.Y), at) < 0.2); }
+        Assert.Equal(purse == 150, felt.Contains(Blow.Held)); Assert.Equal(purse == 150, heard.Any(t => t.Contains("you are held for 60 seconds"))); if (purse == 150) { var at = b.At; b.Stand(new(at.X + 2, at.Y), 0, 0, Gait.Walk); Until(host, both, () => false, 0.6); Assert.True(Mate(host, a, b) is not { } m || Map.Distance(new(m.X, m.Y), b.At) < 1); }
     }
 
     /// <summary>A hood hides who they are, from whoever would have the price as from anybody: striking them is a wrong like any other until they are down and seen.</summary>

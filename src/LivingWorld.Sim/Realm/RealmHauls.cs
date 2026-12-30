@@ -21,8 +21,12 @@ public sealed partial class Realm
     /// <summary>Days with the cart to work or to market since the beginning.</summary>
     public int CartDays { get; private set; }
 
-    /// <summary>How much slower somebody goes with a cart than free, as they go for a player (<see cref="Settler.ShaftsSlow"/>).</summary>
-    public static double CartPace(Team by, double kg) => by switch { Team.Ox => 1 - Settler.OxCartSlow, Team.Horse => 1 - Settler.HorseCartSlow, Team.Hand => 1 - Settler.ShaftsSlow - Settler.ShaftsLaden * Math.Clamp(kg / Settler.ByHandOnTheCart, 0, 1), _ => 1 };
+    /// <summary>
+    /// The part of a free walker's pace somebody keeps with a cart. It is what a player keeps: theirs is reckoned from a rider's walk (<see cref="Settler.Swifter"/>,
+    /// RideWalk in godot/Player.cs), which is over twice a walker's, and whoever leads a beast goes no faster than they walk.
+    /// </summary>
+    public static double CartPace(Team by, double kg) => by == Team.None ? 1 : Math.Min(1, RidersWalk / Map.WalksASecond * (1 - by switch { Team.Ox => Settler.OxCartSlow, Team.Horse => Settler.HorseCartSlow, _ => Settler.ShaftsSlow + Settler.ShaftsLaden * Math.Clamp(kg / Settler.ByHandOnTheCart, 0, 1) }));
+    const double RidersWalk = 4.2;
     /// <summary>Who has the household's cart out on a day, or -1.</summary>
     public static int HasTheCart(Family f, int day) => f.HaulDay == day ? f.HaulsWho : -1;
 
@@ -53,6 +57,9 @@ public sealed partial class Realm
 
     /// <summary>Whoever builds away from home brings what goes up that day on the cart. A piece of a house weighs some 25 kilograms.</summary>
     internal void ToTheSite(Family f, int who, double far, int pieces) => Carted(Souls[who], f, far, 25 * pieces, 25 * pieces / PackLoad, true, Day - 1);
+
+    /// <summary>A household whose cart is at home that day fetches the day's water in a barrel on it, if that saves them walking with the yoke.</summary>
+    internal void ToTheWater(Family f, int who, double far) => Carted(Souls[who], f, far, WaterAHead * f.Members.Count, WaterAHead * f.Members.Count / Pails, false, Day - 1);
 
     /// <summary>Whoever minds the household's stall brings what they have to sell there on the cart, if it is more than an armful and the cart is at home.</summary>
     internal void ToTheStall(Family f, int who, double far)

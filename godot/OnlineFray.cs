@@ -50,10 +50,19 @@ public partial class OnlineMain
         }
     }
 
+    Vector3? _ledTo; float _ledPhase;
+    /// <summary>A guard has them on the rope: they walk to where the server says they are by now, with their hands tied. False while they are not being moved.</summary>
+    bool Led(float delta)
+    {
+        if (_ledTo is not { } to) return false; var here = _me.Feet; var way = new Vector2(to.X - here.X, to.Z - here.Z); float far = way.Length(); if (far < 0.02f) { _ledTo = null; return false; }
+        float step = Mathf.Min(far, delta * (float)LivingWorld.Sim.Map.WalksASecond * (far > 0.6f ? 1.5f : 1)); way *= step / far; var next = new Vector3(here.X + way.X, 0, here.Z + way.Y);
+        _me.Teleport(next, Mathf.LerpAngle(_me.Facing, Mathf.Atan2(-way.Y, way.X), Mathf.Min(1, delta * 8))); _ledPhase = (_ledPhase + step / (Crowd.WalkStride * 0.75f)) % 1; _me.Work(Clip.BoundWalk, _ledPhase); return true;
+    }
+
     /// <summary>The player's own body: down, striking, reeling or behind a shield.</summary>
     void Fighting(float delta)
     {
-        _folk ??= Moves.Of("human"); var arm = _visit.Stands.Arm; _me.Wounded = _visit.Stands.Limps; _me.Pulls = _visit.Stands.Along.ByHand; _me.Carts = _visit.Stands.Along.Cart;
+        _folk ??= Moves.Of("human"); var arm = _visit.Stands.Arm; _me.Wounded = _visit.Stands.Limps; _me.Health = _visit.Body.Health; _me.Pulls = _visit.Stands.Along.ByHand; _me.Carts = _visit.Stands.Along.Cart;
         bool up = arm != Arm.None && _downAt < 0 && !_held && !_speak.Visible && !_building && (_shield || _shots == null && (Input.IsMouseButtonPressed(MouseButton.Right) || Input.IsKeyPressed(Key.Ctrl))); if (up != _guarding) { _guarding = up; _visit.Guard(up); } _me.Slow = up;
         if (_poseBow >= -1) { if (_poseBow >= 0) _me.Work(Clip.Draw, _poseBow); else _me.Rest(); return; }   // only the picture run sets it
         bool posed = true;
@@ -61,6 +70,7 @@ public partial class OnlineMain
         else if (Swinging) { var (clip, share) = SwingOf(_swung); _me.Work(clip, (float)((_time - _swungAt) / _visit.Body.Seconds) * share); }
         else if (_time < _reelAt + _folk.Length(Clip.Hit)) _me.Work(Clip.Hit, (float)((_time - _reelAt) / _folk.Length(Clip.Hit)));
         else if (up) _me.Work(Clip.Guard, (float)(_time / _folk.Length(Clip.Guard) % 1));
+        else if (_held && Led(delta)) { }
         else if (_held) { var bound = _roped ? Clip.Bound : Clip.Stocks; _me.Work(bound, (float)(_time / _folk.Length(bound) % 1)); }
         else if (_visit.Stands.Shows != Palm.Nothing) _me.Work(Clip.Serve, 0.5f);
         else if (AtTheBench()) { }

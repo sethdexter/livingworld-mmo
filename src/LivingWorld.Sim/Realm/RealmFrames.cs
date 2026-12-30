@@ -44,6 +44,8 @@ public readonly record struct Camp(int Id, string Name, Point Centre, int Trolls
 public sealed partial class RealmFrames
 {
     public readonly Realm Realm;
+    /// <summary>Who of the land is eating what somebody shared with them, and until when by the machine's clock.</summary>
+    public readonly Dictionary<int, (Ware What, long Until)> Meals = new();
     /// <summary>The person whose diary to keep. A view may set this from its own thread: each hour reads it once.</summary>
     public volatile int Follow = -1;
 
@@ -511,13 +513,15 @@ public sealed partial class RealmFrames
     {
         var r = Realm; var s = r.Places[f.Place]; var home = r.HomeOf(f); bool feast = day % 7 == Realm.MarketDay(s.Market), winter = day % World.DaysPerYear >= 90; var h = Hearth(f, day);
         // One of them does the buying, and one fetches the water.
-        bool near = s.Market.Seat == s.Id, market = near || f.Marketed == day && Map.Distance(s.Centre, r.Places[s.Market.Seat].Centre) < 9000; int buyer = -1, water = -1; double b0 = 9, w0 = 9;
+        bool near = s.Market.Seat == s.Id, market = near || f.Marketed == day && Map.Distance(s.Centre, r.Places[s.Market.Seat].Centre) < 9000; int buyer = -1, water = -1, grown = -1; double b0 = 9, w0 = 9, g0 = 9;
         foreach (int id in f.Members)
         {
             var p = r.Souls[id]; if (p.Sick || r.Away(p) || r.OnHire(id) || f.Went?.Who == id || f.Trip?.Who == id || minding.ContainsKey(id)) continue; int age = p.Years(day);
-            double idle = (p.Doing == Doing.Rest ? 0 : p.AtHome ? 1 : 2) + World.Own(p.Seed, day, 74); if (age >= 14 && idle < b0) { b0 = idle; buyer = id; } if (age is >= 8 and < 75 && idle - (age < 14 ? 1 : 0) < w0) { w0 = idle - (age < 14 ? 1 : 0); water = id; }
+            double idle = (p.Doing == Doing.Rest ? 0 : p.AtHome ? 1 : 2) + World.Own(p.Seed, day, 74); if (age >= 14 && idle < b0) { b0 = idle; buyer = id; } if (age is >= 14 and < 70 && idle < g0 && !r.NightWatch(p, day)) { g0 = idle; grown = id; } if (age is >= 8 and < 75 && idle - (age < 14 ? 1 : 0) < w0) { w0 = idle - (age < 14 ? 1 : 0); water = id; }
         }
         if (!market || World.Own(f.Id, day, 75) > 0.8) buyer = -1;
+        // With the cart it is one of the grown who goes for it.
+        var well = f.WaterFrom != Spring.None && f.WaterFar < 1600 ? f.WaterAt : s.Works.Exists(w => w.Plan == "well" && w.Done) ? s.Centre : s.Lie.Far[(int)Haunt.Water] < 900 ? s.Lie.At[(int)Haunt.Water] : s.Centre; if (grown >= 0 && Realm.HasTheCart(f, day) < 0) { r.ToTheWater(f, grown, Map.Distance(home, well)); if (Realm.HasTheCart(f, day) == grown) water = grown; }
         foreach (int id in f.Members)
         {
             var p = r.Souls[id]; if (r.Away(p)) continue; double R(int n) => World.Own(p.Seed, day, 80 + n);
@@ -568,7 +572,7 @@ public sealed partial class RealmFrames
             // The day begins at the fire, with something to eat.
             if (!watch) Breakfast(b, h, id, wake, ref at);
 
-            if (id == water) { var well = f.WaterFrom != Spring.None && f.WaterFar < 1600 ? f.WaterAt : s.Works.Exists(w => w.Plan == "well" && w.Done) ? s.Centre : s.Lie.Far[(int)Haunt.Water] < 900 ? s.Lie.At[(int)Haunt.Water] : s.Centre; Go(at + 0.1, Map.About(well, 2.2, p.Seed + day), false, "Goes for water", faces: well); at += 0.05 + 0.1 * R(3); Home(""); }
+            if (id == water) { if (OutWithTheCart(b, f, id, at + 0.1, well, day)) { Go(at + 0.1, Map.About(well, 2.2, p.Seed + day), false, "Fills the barrel on the cart", faces: well, pose: Pose.Reaches); at = Math.Max(at, wake + 0.6) + 0.15 + Map.Distance(home, well) / b.Pace / Realm.CartPace(f.HaulsBy, 0); HomeWithTheCart(b, f, at, "Brings water home on the cart"); } else { Go(at + 0.1, Map.About(well, 2.2, p.Seed + day), false, "Goes for water", faces: well); at += 0.05 + 0.1 * R(3); } Home(""); }
             if (feast && age > 6 && !winter | R(4) < 0.7 && s.Works.FirstOrDefault(w => w.Plan == "chapel" && w.Done) is { } chapel && R(5) < 0.75 - 0.4 * who.Restless) { Go(8.6 + 0.6 * R(6), chapel.Place.At, true, "Goes to chapel"); at += 1.2; }
 
             if (!watch && s.Takings.Count > 0 && s.Takings[^1] is { } took && took.Day == day && took.Who == id) { at = Math.Max(at + 0.2, 9.5); Go(at, s.AtChest, false, "Takes money from the village's chest", false, s.ChestAt, Pose.Talks); at += 0.5; }
@@ -611,16 +615,17 @@ public sealed partial class RealmFrames
                 if (p.For >= 0 && r.Families[p.For] is { Gone: false } boss) what = $"Goes to {(p.Doing == Doing.CutWood ? "cut wood" : p.Acting == Job.Healer ? "sit with the sick" : p.Acting != Job.Farmer ? $"work as a {Callings.NameOf(p.Acting)}" : day % World.DaysPerYear < 30 ? "plough" : "harvest")} for the {r.NameOf(boss)} family";
                 // Whoever an innkeeper has taken on for the day serves at their bar, through the evening as they do.
                 if (p.For >= 0 && p.For != f.Id && p.Acting == Job.Innkeeper && r.Works.Find(w => w.Owner == p.For && w.Done && w.Plan is "inn" or "waystation") is { } tap) { Go(at + 0.5, tap.Place.At, true, $"Serves at the bar for the {r.NameOf(r.Families[p.For])} family", true); at = Math.Max(quits, 22.5); Home("Comes home"); }
-                else if (p.AtHome) { var own = r.Works.Find(w => w.Owner == f.Id && w.Done && w.Plan is "windmill" or "inn" or "waystation" or "sawmill" or Realm.MintPlan); if (p.Acting == Job.Priest) own = s.Works.Find(w => w.Plan == "chapel" && w.Done); if (own != null) { Go(at + 0.5, own.Place.At, true, own.Plan is "inn" or "waystation" ? "Keeps the bar at the inn" : what, true); at = own.Plan is "inn" or "waystation" ? Math.Max(quits, 22.5) : quits; Home("Comes home"); }       // an inn is kept through the evening, when its guests come else
+                else if (p.AtHome) { var own = r.Works.Find(w => w.Owner == f.Id && w.Done && w.Plan is "windmill" or "inn" or "waystation" or "sawmill" or Realm.MintPlan); if (p.Acting == Job.Priest) own = s.Works.Find(w => w.Plan == "chapel" && w.Done); if (p.Acting == Job.Sawyer && own is { Plan: not "sawmill" }) own = null; if (own != null) { Go(at + 0.5, own.Place.At, true, own.Plan is "inn" or "waystation" ? "Keeps the bar at the inn" : what, true); at = own.Plan is "inn" or "waystation" ? Math.Max(quits, 22.5) : quits; Home("Comes home"); }       // an inn is kept through the evening, when its guests come else
                     {
-                        // Whoever works at the door goes in now and then to the chest for what they need next, and comes out with it.
-                        void Fetches(double until, (Point At, Point Faces) d) { if (HourSeconds >= 60 && !b.Day.Last().Inside) for (int k = 0; at + 0.6 < until; k++) { Go(at + 0.2 + 0.25 * World.Own(p.Seed, day, 260 + k), seat, true, "", true); at += 0.05; Go(at, d.At, false, "", true, d.Faces); } }
+                        // Whoever works at the door goes in now and then to the chest for what they need next, and comes out with it. Who has gone in stays in until the hour is out, so they go in at the end of one.
+                        void Fetches(double until, (Point At, Point Faces) d) { if (HourSeconds >= 60 && !b.Day.Last().Inside) for (double turns = Math.Floor(at) + 1; turns + 0.1 < until; turns++) if (World.Own(p.Seed, day, 260 + (int)turns) < 0.6) { Go(turns - 0.06, seat, true, "", true); Go(turns, d.At, false, "", true, d.Faces); } }
                         // Work that needs no hearth is taken to the door for the light while the days are mild, by those who like to see who goes by.
-                        var door = !h.Out && !winter && !ByTheHearth(p.Acting) && R(53) < 0.25 + 0.6 * who.Sociable ? Doorstep(f, id) : null; string by = what.StartsWith("Goes to work as ") ? what[16..] : "";
-                        if (h.Out) Go(at + 0.2, seat, false, by != "" ? "Works by the tent as " + by : what, true, h.Fire); else if (door is { } d1 && R(54) < 0.7) Go(at + 0.2 + 0.8 * R(55), d1.At, false, by != "" ? "Takes the work to the door for the light" : what, true, d1.Faces);
+                        // Timber is too long to saw in the house: a sawyer is out in the yard at it all day, whatever the season.
+                        bool yard = p.Acting == Job.Sawyer; var door = !h.Out && (yard || !winter && !ByTheHearth(p.Acting) && R(53) < 0.25 + 0.6 * who.Sociable) ? Doorstep(f, id) : null; string by = what.StartsWith("Goes to work as ") ? what[16..] : "";
+                        if (h.Out) Go(at + 0.2, seat, false, by != "" ? "Works by the tent as " + by : what, true, h.Fire); else if (door is { } d1 && (yard || R(54) < 0.7)) Go(at + 0.2 + 0.8 * R(55), d1.At, false, by != "" && !yard ? "Takes the work to the door for the light" : what, true, d1.Faces);
                         else Go(at + 0.2, seat, true, what, true);
                         if (door is { } d3) Fetches(Math.Min(h.Noon, quits), d3);        // within doors, at the bench of their trade
-                        if (h.Noon > at + 0.5 && quits > h.Noon + 1) { Go(h.Noon, seat, !h.Out, "Eats at midday", faces: h.Fire, pose: Pose.Eats); at += 0.3 + 0.2 * R(52); if (door is { } d2 && R(57) < 0.7) { Go(at, d2.At, false, "Works at the door", true, d2.Faces); Fetches(quits, d2); } else Go(at, seat, !h.Out, "", true, h.Fire); }
+                        if (h.Noon > at + 0.5 && quits > h.Noon + 1) { Go(h.Noon, seat, !h.Out, "Eats at midday", faces: h.Fire, pose: Pose.Eats); at += 0.3 + 0.2 * R(52); if (door is { } d2 && (yard || R(57) < 0.7)) { Go(at, d2.At, false, "Works at the door", true, d2.Faces); Fetches(quits, d2); } else Go(at, seat, !h.Out, "", true, h.Fire); }
                         at = Math.Max(at, quits); Home("");
                     }
                 }

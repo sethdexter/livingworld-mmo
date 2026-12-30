@@ -161,7 +161,9 @@ public sealed partial class Realm
         double tools = f.Members.Any(i => Callings.Of(Souls[i].Calling) is { } c && Tooled(c)) ? 1.2 - f.Stock[(int)Ware.Tool] : 0; if (tools > 0 && Day % 3 == f.Id % 3) Buy(f, null, m, Ware.Tool, Math.Ceiling(tools), m.Worth[(int)Ware.Tool] * (1.5 + rich));
         Wants(Ware.Pot, 0.008 + 0.003 * head, 1, !pressed); Wants(Ware.Candle, 0.12, 0.7, !pressed && rich > 0.4);
         Wants(Ware.Furniture, 0.0016 * head, 0.6, rich > 1 && Roofed(f)); Wants(Ware.Ale, (0.12 + 0.35 * who.Sociable) * adults, 0.8, !pressed && rich > 0.3);
-        Wants(Ware.Cheer, CheerWanted(who.Sociable) * adults, 0.8, !pressed && rich > 0.4); Wants(Ware.Blessing, 0.04 * head, 1, !pressed); Wants(Ware.Writing, 0.0025 * adults, 0.8, rich > 0.8);
+        Wants(Ware.Cheer, CheerWanted(who.Sociable) * adults, 0.8, !pressed && rich > 0.4); Wants(Ware.Blessing, 0.04 * head, 1, !pressed); 
+        // Whoever deals for a living has their books and bills written up, and everybody else a letter now and then.
+        int books = f.Members.Count(i => Souls[i].Calling is Job.Merchant or Job.Grocer or Job.Innkeeper); Wants(Ware.Writing, 0.0025 * adults + 0.05 * books, 0.8, books > 0 ? !pressed : rich > 0.8);
         f.Wants += 0.02 * (lacks / asked - f.Wants);          // how much of all that a household needs they are doing without
         if (sick > 0 && f.Coins > bill * 2) { double got = Buy(f, null, m, Ware.Healing, sick, m.Worth[(int)Ware.Healing] * (1 + rich)); foreach (int i in f.Members) if (Souls[i].Sick && got >= 0.9) { got--; if (_rng.Chance(0.45)) Souls[i].Sick = false; Souls[i].Health = Math.Min(1, Souls[i].Health + 0.1); } }
 

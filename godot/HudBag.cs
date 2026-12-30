@@ -111,6 +111,7 @@ public partial class RealmHud
         (string, string, bool)[] Can(Ware w)
         {
             var can = new List<(string, string, bool)>(); int n = b.Has(w);
+            if (Realm.Eatable(w)) { can.Add(($"bag:eat:{(int)w}", "Eat one", true)); can.Add(($"bag:share:{(int)w}", "Share it round the fire", Total(w) > 1)); }
             if (w == Ware.Clothes) can.Add(("bag:coat", "Put them on", true)); if (w == Ware.Herb) can.Add(("bag:bind", "Bind a wound", b.Hurt)); if (w == Ware.Cloth && !b.HasHood) can.Add(("bag:makehood", "Cut a hood", true)); if (w == Ware.Leather) foreach (var one in Bags.Each) if (!b.On.HasFlag(one) && (one != Slings.Saddlebags || b.HasHorse)) can.Add(($"bag:sew:{(int)one}", $"Sew {(one == Slings.Saddlebags ? "" : "a ")}{Bags.Named(one)} ({Bags.Leather(one)})", Total(w) >= Bags.Leather(one))); if (w == Ware.Log) can.Add(("split", "Split them into planks", true));
             if (w == Ware.Beast) return can.ToArray(); if (b.Open?.Takes(w) == true) Some(can, n, $"bag:in:{(int)w}:", "", "Put", $"in the {Holder.Of(b.Open.Kind).Name}"); if (Carted) Some(can, n, $"bag:load:{(int)w}:", "", "Put", "on the cart"); Some(can, n, $"bag:lay:{(int)w}:", "", "Lay", "down"); return can.ToArray();
         }
@@ -119,7 +120,7 @@ public partial class RealmHud
         {
             if (n < 2) { can.Add(($"{id}1{end}", $"{verb} it {where}", true)); return; } can.Add(($"{id}1{end}", $"{verb} one {where}", true)); if (n > 3) can.Add(($"{id}{n / 2}{end}", $"{verb} half {where} ({n / 2})", true)); can.Add(($"{id}{n}{end}", $"{verb} all {where} ({n})", true));
         }
-        string UseOf(Ware w) => w switch { Ware.Clothes => "bag:coat", Ware.Herb when b.Hurt => "bag:bind", Ware.Cloth when !b.HasHood => "bag:makehood", Ware.Leather when !b.On.HasFlag(Slings.Pack) && Total(w) >= Bags.Leather(Slings.Pack) => $"bag:sew:{(int)Slings.Pack}", _ => "" };
+        string UseOf(Ware w) => Realm.Eatable(w) ? $"bag:eat:{(int)w}" : w switch { Ware.Clothes => "bag:coat", Ware.Herb when b.Hurt => "bag:bind", Ware.Cloth when !b.HasHood => "bag:makehood", Ware.Leather when !b.On.HasFlag(Slings.Pack) && Total(w) >= Bags.Leather(Slings.Pack) => $"bag:sew:{(int)Slings.Pack}", _ => "" };
         // A weapon or armour in a bag.
         Button Gear(Ware w, float wide, float high, Packed? at)
         {

@@ -6,7 +6,7 @@ using System.Collections.Generic;
 namespace LivingWorld.View;
 
 /// <summary>Where on a body a thing is held or worn.</summary>
-public enum Where { Right, Left, Pole, PoleDown, Palm, Hip, Pack, Strap, Belt, Pouch, Quiver, Back, BackOther, BackPole, BackPoleOther, BackShield, Shoulder, Face, Wrists, Band }
+public enum Where { Right, Left, Pole, PoleDown, Palm, Hip, Pack, Strap, Belt, Pouch, Quiver, Back, BackOther, BackPole, BackPoleOther, BackShield, Shoulder, Face, Wrists, Band, Morsel }
 
 /// <summary>One thing on somebody: which model, and where.</summary>
 public readonly record struct Has(string Thing, Where Where);
@@ -93,6 +93,8 @@ public static class Things
         return has.Where switch
         {
             Where.Right => (ForearmR, new(Basis.Identity, new(0.012f, -0.355f, 0))), Where.Left => (ForearmL, new(Basis.Identity, new(-0.012f, -0.355f, 0))),
+            // Food is modelled as it lies on a table, a whole loaf or cheese: in the hand it is a piece of one.
+            Where.Morsel => (ForearmR, new(Basis.Identity.Scaled(Vector3.One * 0.45f), new(0, -0.40f, 0.02f))),
             // A pole stands beside the hand with its foot on the ground, whichever end its head is at.
             Where.Pole => (ForearmR, new(Basis.Identity, new(-0.125f, -0.84f - low, 0.10f))), Where.PoleDown => (ForearmR, new(Turn(0, 0, 180), new(-0.125f, -0.1f, 0.10f))),
             Where.Palm => (ForearmR, new(Turn(140, 0, 0), new(0, -0.40f, 0.02f))),
@@ -123,7 +125,7 @@ public static class Things
         else if (hold is not (Hold.None or Hold.TaxBag) && !lies)
         {
             bool pole = hold is Hold.Hoe or Hold.Spade or Hold.Rake or Hold.Scythe or Hold.Crook or Hold.FishSpear or Hold.MashPaddle or Hold.GrainShovel or Hold.StaffLeader or Hold.Fork; bool works = does is Does.Fork or Does.Stab;
-            _has.Add(new(Named[(int)hold], hold == Hold.Ledger ? Where.Left : pole ? works && hold is Hold.Fork or Hold.FishSpear && works ? Where.PoleDown : Where.Pole : Where.Right));
+            _has.Add(new(Named[(int)hold], hold == Hold.Ledger ? Where.Left : hold >= Hold.Bread ? Where.Morsel : pole ? works && hold is Hold.Fork or Hold.FishSpear && works ? Where.PoleDown : Where.Pole : Where.Right));
             string? other = lit ? null : hold switch { Hold.HammerSmith => "tongs", Hold.Mallet => "chisel", Hold.Quill => "ledger", Hold.KnifeTable => "bread", _ => null }; if (other is not (null or "bread")) _has.Add(new(other, Where.Left));
         }
         if (inHand is Arm.Bow or Arm.Longbow && !lies) { string bow = NameOf(inHand); _has.Add(new(bow, Where.Left)); _has.Add(new($"{bow}_string{(drawn > 0 ? Math.Clamp((int)(drawn * Pulls), 1, Pulls - 1) : 0)}", Where.Left)); _has.Add(new("quiver", Where.Quiver)); }

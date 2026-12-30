@@ -16,6 +16,8 @@ public partial class OnlineMain
         public readonly List<(double At, Seen Is)> Heard = new(); public Seen Is; public Vector3 Shown; public float Facing, Phase; public double Behind; public Train? Train; public bool Placed, Fresh = true; public Treads.Trail Trail;
         /// <summary>What they do now and since when, and what they did before, which gives way to it.</summary>
         public Clip Clip, Before; public float BeforePhase, LastPhase; public double Since = -9;
+        /// <summary>The sawhorse they were last seen sawing at out of doors, and when.</summary>
+        public Transform3D Trestle; public double Sawed = double.NegativeInfinity;
     }
     readonly Dictionary<int, Body> _folkSeen = new(); readonly Dictionary<int, double> _going = new(); int _spoke = -1; Moves? _trolls;
     static readonly int[] Worn = Enum.GetValues<Looks>().Select(f => f switch { Looks.Wagon => Crowd.Wagon, Looks.HorseWagon => Crowd.HorseWagon, Looks.Coach => Crowd.Coach, Looks.Wolf or Looks.Boar => 0, Looks.Archer or Looks.Longbowman => Crowd.WornOf(nameof(Looks.Townsman)), _ => Crowd.WornOf(f.ToString()) }).ToArray();
@@ -46,7 +48,16 @@ public partial class OnlineMain
     {
         if (_visit.Stands.Along.Riding || _visit.Stands.Doing == Busy.Drive) _trail.Begun = false; else _land.Treads.Goes(ref _trail, _me.Feet, _me.Feet, _crouch || _sneak || Crawling ? 0.45f : Crowd.WalkStride / 2);
         foreach (var (id, at) in _going) if (_time >= at) { if (_folkSeen.Remove(id, out var b)) b.Train?.QueueFree(); _going.Remove(id); }
-        _extras.Clear(); foreach (var b in _folkSeen.Values) if (b.Heard.Count > 0) Show(b, delta); if (_poseArmour > 0) InArmour(); _extras.AddRange(_poseThings); if (_visit.Stands.Doing == Busy.Drive) _extras.Add(new Crowd.Extra(OwnWagon, Look.Commoner, Job.None, _me.Feet + Vector3.Up * 0.02f, _me.Facing, Clip.Idle, 0, Worn: Crowd.Coach, Bare: true)); Wilds(); BowsAndArrows(delta); Bearing(); Torches();
+        _extras.Clear(); _trestles?.Clear(); foreach (var b in _folkSeen.Values) if (b.Heard.Count > 0) Show(b, delta); _trestles?.Upload(); if (_poseArmour > 0) InArmour(); _extras.AddRange(_poseThings); if (_visit.Stands.Doing == Busy.Drive) _extras.Add(new Crowd.Extra(OwnWagon, Look.Commoner, Job.None, _me.Feet + Vector3.Up * 0.02f, _me.Facing, Clip.Idle, 0, Worn: Crowd.Coach, Bare: true)); Wilds(); BowsAndArrows(delta); Bearing(); Torches();
+    }
+
+    KitBatch? _trestles;
+    /// <summary>A sawyer out of doors has a sawhorse with a log on it before them. It stays while they fetch the next one; under a roof the bench of the house is there already.</summary>
+    void Saws(Body b)
+    {
+        if (b.Is.Does == Does.Saw && b.Is.Hold == Hold.Saw && !_houses.Roofs(b.Shown)) { b.Sawed = _time; b.Trestle = new(new Basis(Vector3.Up, b.Facing - Mathf.Pi / 2), b.Shown + WayOf(b.Facing) * 0.8f); }
+        if (_time - b.Sawed > 120) return;
+        (_trestles ??= new KitBatch(this, _houses.Kit.Pieces[_houses.Kit.PieceId("sawhorse")].Mesh)).Put(b.Trestle, 1, 2 + 32, Kit.AllBuilt, 2);
     }
 
     void Show(Body b, float delta)
@@ -89,7 +100,7 @@ public partial class OnlineMain
                 if (b.Is.Does == Does.Seated && Folk.BenchTold(b.Is.Up) == 6) clip = Clip.Drive; phase = Loop(clip); break;
             case Does.Creep: clip = Clip.Creep; phase = Step(0.9f); break;
             case Does.Sneak: clip = Clip.Sneak; phase = Step(0.9f); break;
-            case Does.Bound: clip = Clip.Bound; phase = Loop(clip); break;
+            case Does.Bound: clip = went > 0.3f * delta ? Clip.BoundWalk : Clip.Bound; phase = clip == Clip.Bound ? Loop(clip) : Step(Crowd.WalkStride * 0.75f); break;      // led off, or standing there
             case Does.Stocks: clip = Clip.Stocks; phase = Loop(clip); break;
             case Does.Sleep: clip = Clip.Sleep; phase = (float)(Time.GetTicksMsec() / 4000.0 % 1); break;
             case Does.Down: clip = Clip.Knockdown; phase = (float)Math.Clamp(b.Is.Through + since / Combat.TrollDown, 0, 1); break;
@@ -99,7 +110,7 @@ public partial class OnlineMain
         if (b.Is.Shows != Palm.Nothing && !b.Is.Along.Riding && b.Is.Does < Does.Strike && b.Is.Does != Does.Sleep) (clip, phase) = (Clip.Serve, 0.5f);
         var bow = b.Is.Arm; float drawn = bow is Arm.Bow or Arm.Longbow ? Draws(b.Is.Id, b.Shown, b.Facing, b.Is.Does == Does.Strike, b.Is.Does == Does.Strike ? phase : 0, (float)Combat.Of(bow).Reach) : 0;
         var has = troll || worn >= Crowd.Wagon ? null : Things.Of(b.Is.Hold, bow, b.Is.Slung, b.Is.Shows, b.Is.Does, drawn, b.Is.Lit);
-        if (clip != b.Clip) { b.Before = b.Clip; b.BeforePhase = b.LastPhase; b.Since = b.Fresh ? -9 : _time; b.Clip = clip; } b.LastPhase = phase; b.Fresh = false;
+        Saws(b); if (clip != b.Clip) { b.Before = b.Clip; b.BeforePhase = b.LastPhase; b.Since = b.Fresh ? -9 : _time; b.Clip = clip; } b.LastPhase = phase; b.Fresh = false;
         if (worn < Crowd.Wagon) b.Train = Follow(b.Train, delta, b.Shown, was, b.Is.Along, b.Facing); float mixed = b.Is.Does >= Does.Strike ? 0 : 1 - (float)(_time - b.Since) / Gives;
         _extras.Add(new Crowd.Extra(worn >= Crowd.Wagon ? b.Is.Id : b.Is.Seed, Look.Commoner, Job.None, b.Shown + new Vector3(0, 0.02f + (b.Is.Along.Riding ? Saddle : 0), 0), b.Facing, clip, phase, b.Before, b.BeforePhase, Math.Max(0, mixed), Worn: worn, Size: b.Is.Size, Hooded: b.Is.Hooded, Armour: b.Is.Armour, Limbs: b.Is.Limbs, Lit: b.Is.Lit, Has: has, Bare: worn >= Crowd.Wagon ? b.Is.Does == Does.Seated : b.Is.Hold != Hold.None || b.Is.Shows != Palm.Nothing, Bench: b.Is.Does == Does.Seated ? Folk.BenchTold(b.Is.Up) : -1, Load: b.Is.Along.Load)); if (b.Is.Lit) Lights(b.Shown, b.Facing, b.Is.Id);
     }
@@ -109,6 +120,6 @@ public partial class OnlineMain
     {
         Does.Chop => (Clip.Chop, (float)(gone / Labour.StrokeSeconds % 1)), Does.Mine => (Clip.Mine, (float)(gone / Labour.StrokeSeconds % 1)), Does.Hammer => (Clip.Hammer, (float)(gone / 1.5 % 1)),
         Does.Fork => (Clip.Fork, (float)(gone / 1.6 % 1)), Does.Saw => (Clip.Saw, (float)(gone / 1.6 % 1)), Does.Knead => (Clip.Knead, (float)(gone / 1.5 % 1)), Does.Serve => (Clip.Serve, (float)(gone / 2.5 % 1)),
-        Does.Stab when gone % 3.2 > 2.4 => (Clip.Thrust, (float)((gone % 3.2 - 2.4) / 0.8)), Does.Sleep => (Clip.Sleep, (float)(gone / 4 % 1)), Does.Talk => (Clip.Talk, (float)(gone / 4 % 1)), Does.Drink => (Clip.Drink, (float)(gone / 4 % 1)), Does.Sit => (Clip.SitGround, (float)(gone / 4 % 1)), Does.Seated => (Clip.Sit, (float)(gone / 4 % 1)), _ => (Clip.Idle, (float)(gone / 4 % 1)),
+        Does.Stab when gone % 3.2 > 2.4 => (Clip.Thrust, (float)((gone % 3.2 - 2.4) / 0.8)), Does.Sleep => (Clip.Sleep, (float)(gone / 4 % 1)), Does.Talk => (Clip.Talk, (float)(gone / 4 % 1)), Does.Drink => (Clip.Drink, (float)(gone / 4 % 1)), Does.Eat => (Clip.EatGround, (float)(gone / 4 % 1)), Does.Dine => (Clip.Eat, (float)(gone / 4 % 1)), Does.Sit => (Clip.SitGround, (float)(gone / 4 % 1)), Does.Seated => (Clip.Sit, (float)(gone / 4 % 1)), _ => (Clip.Idle, (float)(gone / 4 % 1)),
     };
 }

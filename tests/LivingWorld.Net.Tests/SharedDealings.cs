@@ -100,6 +100,22 @@ public class SharedDealings
         Assert.Fail("no house going up that wanted a day's building, in six lands");
     }
 
+    /// <summary>Standing them a drink and asking is for innkeepers alone: on their page by their own inn, on nobody else's there, and not on the page about oneself.</summary>
+    [Fact]
+    public void OnlyAnInnkeeperIsStoodADrinkAndAsked()
+    {
+        var t = new Two(); var r = t.Realm; int keepers = 0, others = 0; bool Hear(Sheet? s) => Find(s, k => k.Id == "hear") != null;
+        for (int hour = 0; hour < 24 && (keepers == 0 || others == 0); hour++, t.Turn())
+            foreach (var w in t.A.Now.Walkers.Take(t.A.Now.Count).ToList())
+            {
+                if (!w.At(0.5, out var there, out _, out _)) continue; t.A.At = new(there.X - 1, there.Y); t.A.Facing = 0; if (r.CheerAt(t.A.Me, t.A.At) is not { Bar: null } inn) continue;
+                t.Do(t.A, "close"); if (Find(t.Do(t.A, "use"), k => k.Id.StartsWith("rob:")) is not { } who) continue; var p = r.Souls[int.Parse(who.Id.Split(':')[1])]; var page = t.A.Write();
+                if (p.Calling != Job.Innkeeper || p.Family != inn.Family) { Assert.False(Hear(page)); others++; continue; }
+                Assert.True(Hear(page)); keepers++; Assert.False(Hear(t.Do(t.A, "mine"))); t.Do(t.A, "close"); t.Do(t.A, "use"); long had = t.A.Me.Coins; Assert.Equal("What the keeper tells", t.Do(t.A, "hear")?.Title); Assert.True(t.A.Me.Coins < had);
+            }
+        Assert.True(keepers > 0 && others > 0, $"{keepers} innkeepers and {others} others");
+    }
+
     [Fact]
     public void WhoeverKeepsAStallCanBeSpokenToThereAndNobodyIsOnceTheyHaveGone()
     {
@@ -408,7 +424,7 @@ public class SharedDealings
     {
         var said = new List<string>(); for (int nth = 5; nth >= 0; nth--)      // two lands, three markets in each: a stall does not pay everywhere, and some places want a permit first
         {
-            var t = new Two(8, nth < 3 ? 2 : 6); var r = t.Realm; var d = t.A; var me = d.Me; me.Lodges = true; var home = r.Places.Where(p => p.Living && p.Market.Seat == p.Id).OrderByDescending(p => p.People).ElementAt(nth % 3); d.At = home.Centre; d.Aims();
+            var t = new Two(8, nth < 3 ? 2 : 3); var r = t.Realm; var d = t.A; var me = d.Me; me.Lodges = true; var home = r.Places.Where(p => p.Living && p.Market.Seat == p.Id).OrderByDescending(p => p.People).ElementAt(nth % 3); d.At = home.Centre; d.Aims();
             t.Do(d, "heart:stall"); r.Bring(me, 1500); me.Take(Ware.Tool, 2); me.Take(Ware.Grain, 20); Bench? oven = null;
             for (int i = 0; i < 900 && oven == null; i++) { double q = 6 + i * .3; oven = r.BeginShop(me, new Point(home.Centre.X + q * Math.Cos(i * 2.4), home.Centre.Y + q * Math.Sin(i * 2.4)), Job.Baker); }
             if (oven == null) continue; foreach (var (w, n) in Callings.Of(Job.Baker)!.Kit) me.Take(w, (int)Math.Ceiling(n));

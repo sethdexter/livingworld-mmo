@@ -296,6 +296,19 @@ public sealed partial class Realm
         if (SeamAt(at) is not { } seam) return "There is no ore here."; if (Strength(who, 0.25) <= 0) return "There is not enough of the day left."; double dug = Math.Min(2, seam.Left); seam.Left -= dug; int ore = who.Take(Ware.Ore, (int)Math.Ceiling(dug)); long silver = Math.Max(1, SilverIn(dug, seam)); who.Pocket(new() { new() { Of = Money.Silver, Count = silver } }); CoinsBrought += silver; who.Touch(); return $"You bring up {Counted(ore, Ware.Ore)}, and silver worth {silver:N0}." + Poached(who, at, Right.Ore, saw);
     }
 
+    /// <summary>A quarter of a day at a quarry face near by.</summary>
+    public Land.Seam? RockAt(Point at) => Land.Seams.Where(s => !s.Ore && s.Left > 0 && Map.Distance(s.At, at) < 6).OrderBy(s => Map.Distance(s.At, at)).FirstOrDefault();
+    public string Quarries(Settler who, Point at, List<int> saw)
+    {
+        if (RockAt(at) is not { } rock) return "There is no stone to be had here."; if (who.RoomFor(Ware.Stone) <= 0) return "You cannot carry any more."; if (Strength(who, 0.25) <= 0) return "There is not enough of the day left.";
+        int stone = who.Take(Ware.Stone, (int)Math.Min(2, Math.Ceiling(rock.Left))); rock.Left = Math.Max(0, rock.Left - stone); who.Touch(); return $"You break out {Counted(stone, Ware.Stone)}." + Poached(who, at, Right.Stone, saw);
+    }
+    /// <summary>A log burnt slowly under turf at a fire comes out as two measures of charcoal, in a quarter of a day.</summary>
+    public string BurnsCharcoal(Settler who)
+    {
+        if (who.Has(Ware.Log) < 1) return "You have no log to burn."; if (Strength(who, 0.25) <= 0) return "There is not enough of the day left."; who.Spend(Ware.Log, 1); int got = who.Take(Ware.Charcoal, 2); who.Touch(); return $"You bank the fire and draw out {got} charcoal.";
+    }
+
     // ---- in the ground ----
 
     public const double DigsWithin = 1.6; public const int EarthShows = 6;

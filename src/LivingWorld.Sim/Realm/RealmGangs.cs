@@ -9,7 +9,7 @@ public sealed partial class Soul
     /// <summary>What they have taken from people and not answered for, in coins, how many they have killed at it, and how often they have been caught stealing.</summary>
     public long Owes; public int Killings, Thief;
     /// <summary>The place that holds them, or -1; the day they are let go; and the day they are heard, where there is something to hear.</summary>
-    public int Jail = -1, FreeOn, HeardOn = -1;
+    public int Jail = -1, FreeOn, HeardOn = -1, JailedOn = -1;
 }
 
 public sealed partial class Clan
@@ -398,7 +398,7 @@ public sealed partial class Realm
     void Jails(Soul p, Settlement by)
     {
         if (p.Gang >= 0) GangLoses(p); var to = Places.Where(s => s.Living && Map.Distance(s.Centre, by.Centre) < TakesThem && JailOf(s) != null).OrderBy(s => Map.Distance(s.Centre, by.Centre)).FirstOrDefault() ?? by; var f = Families[p.Family];
-        long paid = Math.Min(p.Owes, Math.Max(0, f.Coins) / 2); f.Coins -= paid; by.Treasury += paid; p.Owes -= paid; p.Jail = to.Id; _held.Add(p.Id); p.Taken = Day; Jailed++;
+        long paid = Math.Min(p.Owes, Math.Max(0, f.Coins) / 2); f.Coins -= paid; by.Treasury += paid; p.Owes -= paid; p.Jail = to.Id; p.JailedOn = Day; _held.Add(p.Id); p.Taken = Day; Jailed++;
         int days = Math.Clamp(LeastHeld + (int)(p.Owes / (WorksOff * by.Market.DaysPay)), LeastHeld, MostHeld); p.FreeOn = Day + days; p.HeardOn = p.Killings > 0 || p.Owes > 10 * by.Market.DaysPay ? Day + 3 : -1;
         Tell("jail", $"{p.Name} of {Places[f.Place].Name} is taken for robbery and held in {to.Name}{(p.HeardOn > 0 ? ", to be heard" : $" for {days} days")}.");
     }
