@@ -64,7 +64,7 @@ public sealed partial class Host : IDisposable
         /// <summary>How far they may still go before they have gone too fast, in metres.</summary>
         public double Leave = 4; public int Puts, Stepped; public double Says = 4, NotedAt = -99;
         /// <summary>Up to where their steps have worn the ground.</summary>
-        public Point? Trod;
+        public Point? Trod; public Treading.Stride Stride = new();
         /// <summary>Whether there was no way out on foot from where they are, when that was last looked at.</summary>
         public bool ShutIn; public double ShutInAt = -9;
         /// <summary>The last hour they have been sent.</summary>

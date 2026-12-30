@@ -299,7 +299,9 @@ public sealed partial class Realm
             var e = x.Edge; int along = Math.Max(2, (int)(x.Spread.Along / Treading.Fine)), across = Math.Max(2, (int)Math.Ceiling(x.Spread.Across / Treading.Fine)), bare = 0;
             for (int i = 0; i < along; i++) for (int k = 0; k < across; k++) if (Tread.At(Map.Between(Map.Between(e[0], e[1], (i + 0.5) / along), Map.Between(e[3], e[2], (i + 0.5) / along), (k + 0.5) / across)) > Path) bare++;
             // A little is always left, so that nothing divides by a strip of no size.
-            double worn = Math.Min(0.9, (double)bare / (along * across)); if (worn != x.Worn) { x.Worn = worn; x.Measure(); }
+            double worn = Math.Min(0.9, (double)bare / (along * across)); if (worn == x.Worn) continue; double had = x.Size; x.Worn = worn; x.Measure();
+            // What comes back from under a path has nothing sown on it.
+            if (x.Size > had) x.Sown *= had / x.Size;
         }
     }
     /// <summary>What a year has done to the ground.</summary>
