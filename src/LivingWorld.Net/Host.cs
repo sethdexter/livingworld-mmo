@@ -54,6 +54,8 @@ public sealed class HostOptions
     public bool Rules, Acclaimed, Helps;
     /// <summary>With Rules: a morning when a guard goes with whoever gathers it. Acclaimed: they stand by somebody they could take on as a guard.</summary>
     public bool Guarded;
+    /// <summary>For pictures: the land has somebody who leads a village and is away, and whoever comes new stands by its chest while the steward looks to it.</summary>
+    public bool Steward;
     /// <summary>Whether death is for good: on in every land that is played, off in the tests. Off: what would have been a death is counted and they come round.</summary>
     public bool DeathIsFinal;
 }
@@ -137,6 +139,7 @@ public sealed partial class Host : IDisposable
             _now = _frames.Next(); if (_o.Horses) for (int h = 0; h < 72 && !(_now.Hour is > 8 and < 14 && _now.Walkers.Any(w => w is { Rides: true, Works: true })); h++) _now = _frames.Next();
             if (_o.Rules) for (int h = 0; h < 60 * 24 && !(_now.Hour == 9 && Realm.Places.Any(LedInSight)); h++) _now = _frames.Next();
             if (_o.Acclaimed) while (_now.Hour != 10) _now = _frames.Next();
+            if (_o.Steward) LeavesASteward();
             if (_o.Helps && !_o.Acclaimed) for (int h = 0; h < 960 * 24 && !Realm.Places.Any(AtIt); h++) _now = _frames.Next();
             if (_o.Robbers != "") for (int h = 0; h < 24 * (_o.Robbers == "hanged" ? 1200 : 20) && !Shows(); h++) _now = _frames.Next();
         }

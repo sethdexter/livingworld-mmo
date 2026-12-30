@@ -326,6 +326,7 @@ sealed partial class Dealings
         if (Me.Doses > 0 && Behind(them)) lines.Add(new("Their back is to you. A dose could go into what they carry to eat.", new Knob($"dose:{id}", "Slip them the poison", true)));
         if (them.Bound) lines.Add(new("They are bound hand and foot.", new Knob($"loose:{id}", "Cut them loose", true)));
         if (Behind(them)) lines.Add(new("Their back is to you, and their purse hangs at their belt.", new Knob($"pick:{id}", "Try for their purse", true)));
+        StewardRow(lines, them.Me.Soul);
         PeaceRows(lines, id, them);
         if (Partner is { } laid && laid._swap.Coins > 0) lines.Add(new("They have put money down.", new Knob($"weighs:{id}", "Weigh and bite it first", true)));
         return new("Somebody stands before you", "", lines.ToArray(), BoxWith(them));
@@ -347,9 +348,10 @@ sealed partial class Dealings
         {
             if (_realm.CanLetGo(Me, id)) lines.Add(new($"They guard {mine_.Name}, and answer to you while you lead it.", new Knob($"guardgo:{id}", "Let them go", true)));
             else if (_realm.GuardPay(Me, id) is { } wage) lines.Add(new($"They would guard {mine_.Name} for {wage:N0} a day out of its chest.", new Knob($"guardhire:{id}", "Take them on as a guard", mine_.Treasury >= wage * Realm.GuardDays)));
-            lines.Add(new($"You lead {mine_.Name}. Tell them what each household is to pay: {Realm.InAHundred(mine_.HouseTax)} of what it has coming in now.", new Knob($"tax:{id}:0:-5", "Less", mine_.HouseTax > 0), new Knob($"tax:{id}:0:5", "More", mine_.HouseTax < 1)));
-            lines.Add(new($"And of every sale: {(mine_.SaleTax < 0 ? $"what the place needs, {Realm.InAHundred(mine_.Dues)} just now" : $"{Realm.InAHundred(mine_.SaleTax)}")}.", new Knob($"tax:{id}:1:-5", "Less", mine_.SaleTax != 0), new Knob($"tax:{id}:1:5", "More", mine_.SaleTax < 1), new Knob("standdown", "Lead them no more", true)));
+            lines.Add(new($"You {(mine_.Leader == Me.Soul ? "lead" : "keep")} {mine_.Name}{(mine_.Leader == Me.Soul ? "" : $" for {_realm.Souls[mine_.Leader].Name}, who is away")}. Tell them what each household is to pay: {Realm.InAHundred(mine_.HouseTax)} of what it has coming in now.", new Knob($"tax:{id}:0:-5", "Less", mine_.HouseTax > 0), new Knob($"tax:{id}:0:5", "More", mine_.HouseTax < 1)));
+            lines.Add(new($"And of every sale: {(mine_.SaleTax < 0 ? $"what the place needs, {Realm.InAHundred(mine_.Dues)} just now" : $"{Realm.InAHundred(mine_.SaleTax)}")}.", new Knob($"tax:{id}:1:-5", "Less", mine_.SaleTax != 0), new Knob($"tax:{id}:1:5", "More", mine_.SaleTax < 1), new Knob("standdown", "Lead them no more", mine_.Leader == Me.Soul)));
         }
+        StewardRow(lines, id);
         if (_realm.TollAsked(Me, id) is { } toll && _realm.PassFor(Me, f.Place) == null) lines.Add(new(Faint("This place is wary of strangers just now. Its guards ask a toll of whoever is not of the place."), new Knob($"pass:{id}", $"Pay the toll of {toll:N0} for a pass", Me.Coins >= toll)));
         if (_realm.PermitAsked(Me, id) is { } permit) lines.Add(new(Faint("No stranger keeps a stall here without a permit just now."), new Knob($"permit:{id}", $"Pay {permit:N0} for a permit to trade", Me.Coins >= permit)));
         if (_realm.WorksFor(id) is { } office) lines.Insert(0, new(office));
@@ -411,7 +413,7 @@ sealed partial class Dealings
     Sheet MyPage()
     {
         var pack = Enum.GetValues<Ware>().Where(w => Me.Has(w) > 0).Select(w => $"{Realm.Counted(Me.Has(w), w)}").ToList(); var lines = new List<Line>();
-        if (_realm.WhoIs(Me) is { } who) lines.Add(new(who));
+        if (_realm.WhoIs(Me) is { } who) lines.Add(new(who)); if (_realm.StewardInWords(Me.Soul) is { } keeps) lines.Add(new(keeps + ".", new Knob($"nosteward:{Me.Soul}", "Give it up", true)));
         lines.Add(new("What your money is made of, whose stamp is on it, and what you owe.", new Knob("purse", "Your purse", true)));
         if (Me.Health < 100) lines.Add(new($"You are hurt, {Me.Health} of 100. It mends by itself if you eat, slowly, and faster with herbs on it.", new Knob("bind", "Bind it with a bundle of herbs", Me.Has(Ware.Herb) > 0)));
         lines.Add(new($"To fight with you have {string.Join(", ", Combat.Weapons.Where(w => w.Arm != Arm.None && Me.Owns(w.Arm)).Select(w => w.Name).DefaultIfEmpty("nothing"))}. Each is a thing with its own maker and wear.", Combat.Weapons.Where(w => w.Arm != Arm.None && Me.Owns(w.Arm)).Select(w => new Knob("look:" + w.Arm, "Look over the " + w.Name, true)).ToArray()));
@@ -511,6 +513,8 @@ sealed partial class Dealings
             case "guardgo": _word = Person(N(1)) == null ? "They have gone." : _realm.LetGuardGo(Me, N(1)); break;
             case "taxtake": Hold(_realm.PaysInCoin(At) ? Palm.Coins : Palm.Goods); _word = _realm.ChestBy(At) is { } keeps && keeps.Id == N(1) ? _realm.TakeFromChest(Me, keeps, N(2) / 100.0, Saw(), Now.Hour) : "You are not at it."; break;
             case "tax": _word = Person(N(1)) == null ? "They have gone." : _realm.OrderTax(Me, N(1), N(2) == 1, N(3)); break;
+            case "steward": _word = StandsBy(N(1)) ? _realm.NameSteward(Me, N(1)) : "They have gone."; break;
+            case "nosteward": _word = N(1) == Me.Soul || StandsBy(N(1)) ? _realm.EndSteward(Me, N(1)) : "They have gone."; break;
             case "standdown": _word = _realm.StandDown(Me); break;
             case "permit": _word = Person(N(1)) == null ? "They have gone." : _realm.BuyPermit(Me, N(1)).Say; Open(""); break;
             case "lookinto": _word = Person(N(1)) == null ? "They have gone." : _realm.LookInto(Me, _realm.Families[_realm.Souls[N(1)].Family].Place).Say; Open(""); break;
