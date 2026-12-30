@@ -549,10 +549,13 @@ public sealed partial class RealmFrames
 
             if (!watch && s.Takings.Count > 0 && s.Takings[^1] is { } took && took.Day == day && took.Who == id) { at = Math.Max(at + 0.2, 9.5); Go(at, s.AtChest, false, "Takes money from the village's chest", false, s.ChestAt, Pose.Talks); at += 0.5; }
             // Whoever goes round for the tax calls at every door in turn, and brings what they were given to whoever leads the place.
-            if (s.TaxedOn == day && s.Collector == id && s.TaxCalls.Count > 0)
+            if (s.TaxedOn == day && (s.Collector == id || s.Escort == id) && s.TaxCalls.Count > 0)
             {
-                at = Math.Max(at + 0.2, 8.5); var last = home; for (int k = 0; k < s.TaxCalls.Count && at < 19; k++) { var c0 = s.TaxCalls[k]; Go(at, c0.At, false, k == 0 ? "Goes from door to door for the tax" : "", false, c0.Faces, Pose.Talks); at += 0.1 + 1.3 * Map.Distance(last, c0.At) / b.Pace; last = c0.At; }
-                if (s.ChestDay > 0) Go(at, s.AtChest, false, "Puts what was gathered into the village's chest", false, s.ChestAt, Pose.Talks); else Go(at, r.HomeOf(r.Families[r.Souls[s.Leader].Family]), true, $"Takes what was gathered to {r.Souls[s.Leader].Name}"); at += 0.3; Home("Comes home");
+                // A guard who goes with them leaves each door when they do, and stands a step behind.
+                bool beside = s.Escort == id; double walk = s.Escort >= 0 ? Map.WalkMetresPerHour * 0.8 : b.Pace; at = s.Escort >= 0 ? Math.Max(at, 9) : Math.Max(at + 0.2, 8.5); var last = r.HomeOf(r.Families[r.Souls[s.Collector].Family]);
+                Point By(Point p, Point faces) { double far = Map.Distance(p, faces); return !beside || far < 0.1 ? p : new(p.X + (p.X - faces.X) / far * 0.5 - (p.Y - faces.Y) / far * 1.2, p.Y + (p.Y - faces.Y) / far * 0.5 + (p.X - faces.X) / far * 1.2); }
+                for (int k = 0; k < s.TaxCalls.Count && at < 19; k++) { var c0 = s.TaxCalls[k]; Go(at, By(c0.At, c0.Faces), false, k > 0 ? "" : beside ? $"Goes with {r.Souls[s.Collector].Name} for the tax" : "Goes from door to door for the tax", false, c0.Faces, Pose.Talks); at += 0.1 + 1.3 * Map.Distance(last, c0.At) / walk; last = c0.At; }
+                if (s.ChestDay > 0) Go(at, By(s.AtChest, s.ChestAt), false, "Puts what was gathered into the village's chest", false, s.ChestAt, Pose.Talks); else Go(at, r.HomeOf(r.Families[r.Souls[s.Leader].Family]), true, $"Takes what was gathered to {r.Souls[s.Leader].Name}"); at += 0.3; Home("Comes home");
             }
             else if (minding.TryGetValue(id, out var c))
             {
