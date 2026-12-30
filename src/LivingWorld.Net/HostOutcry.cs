@@ -9,7 +9,8 @@ public sealed partial class Host
     /// <summary>What is still to be called out, one voice after another, and by whom.</summary>
     readonly List<(double When, int Soul, string Text, byte Loud)> _cries = new();
     /// <summary>Whoever runs for a guard: which guard, about whom, where it happened, and when they are there.</summary>
-    readonly List<(int Soul, int Guard, Guest Thief, Point Where, double There)> _runners = new();
+    sealed class Runner { public int Soul, Guard, Hour, Tries; public required Guest Thief; public Point Where, At; public double There; }
+    readonly List<Runner> _runners = new();
     /// <summary>For how many seconds they stare, how long after one voice the next is heard, and how far somebody runs for a guard.</summary>
     const double StaresFor = 14, VoiceAfter = 0.7, RunsForGuard = 400, Warns = 3;
 
@@ -27,9 +28,18 @@ public sealed partial class Host
         for (int i = _cries.Count - 1; i >= 0; i--) if (_time >= _cries[i].When) { var c = _cries[i]; _cries.RemoveAt(i); if (Realm.Souls[c.Soul].Alive && Whereabouts(c.Soul) is { } at) Says(c.Soul, at, c.Text, c.Loud); }
         for (int i = _runners.Count - 1; i >= 0; i--)
         {
-            var r = _runners[i]; if (!Realm.Souls[r.Soul].Alive || !Realm.Souls[r.Guard].Alive || !_guests.ContainsValue(r.Thief)) { _runners.RemoveAt(i); continue; }
-            if (Whereabouts(r.Soul) is not { } at || Whereabouts(r.Guard) is not { } to || Map.Distance(at, to) > 6 && _time < r.There) continue;
-            _runners.RemoveAt(i); Says(r.Soul, at, "Come quick! There's a thief!", 2); if (Loose(r.Guard)) continue; Realm.TellsGuard(r.Thief.Deals.Me, r.Soul, r.Guard); Sends(r.Thief, r.Guard, to, r.Where); if (Map.Distance(at, to) < 6) _stares[r.Soul] = (r.Thief, _time + 3, true);
+            var r = _runners[i]; if (!Realm.Souls[r.Soul].Alive) { _runners.RemoveAt(i); continue; }
+            // A new hour lays everybody out afresh: whoever is still running goes on from where they were.
+            if (r.Hour != _now.Hour) { Bolts(r.Soul, r.At, Whereabouts(r.Guard)); r.Hour = _now.Hour; }
+            if (Whereabouts(r.Soul) is not { } at) { _runners.RemoveAt(i); continue; } r.At = at;
+            if (!Realm.Souls[r.Guard].Alive || !_guests.ContainsValue(r.Thief) || r.Thief.Brawl.Rooted(_time) || Loose(r.Guard) || Whereabouts(r.Guard) is not { } to) { _runners.RemoveAt(i); Flies(r.Soul, at); continue; }
+            if (Map.Distance(at, to) > 6)
+            {
+                // The guard has moved on: after them, but not for ever.
+                if (_time < r.There) continue; if (++r.Tries > 3) { _runners.RemoveAt(i); Flies(r.Soul, at); continue; }
+                Bolts(r.Soul, at, to); r.There = _time + TownPlan.Length(Realm.Way(at, to)) / Runs + 1; continue;
+            }
+            _runners.RemoveAt(i); Says(r.Soul, at, "Come quick! There's a thief!", 2); Realm.TellsGuard(r.Thief.Deals.Me, r.Soul, r.Guard); Sends(r.Thief, r.Guard, to, r.Where); Stays(r.Soul, at, 0); _stares[r.Soul] = (r.Thief, _time + 3, true);
         }
     }
     Point? Whereabouts(int id) { foreach (var g in _guests.Values) if (g.Brawl.Chasers.TryGetValue(id, out var c)) return c.At; else if (g.Brawl.Rivals.TryGetValue(id, out var r)) return r.Goes.At; return _frames.Where(id, _part, _now)?.At; }
@@ -38,10 +48,11 @@ public sealed partial class Host
     void Outcry(Guest g, List<int> saw, bool dip)
     {
         var b = g.Brawl; var me = g.Deals.Me; if (b.Rooted(_time)) return; var where = g.At; int with = Beside(g), voice = 0; var theirs = Realm.Wrongs.Where(c => c.By == me && c.Day == Realm.Day && c.Family >= 0).Select(c => c.Family).ToHashSet();
+        var fetching = _runners.ConvertAll(r => r.Soul);
         var here = new List<(int Id, Point At, double Facing, Look Look, Job Job, bool Moving, bool Out)>();
         for (int i = 0; i < _now.Count; i++)
         {
-            ref readonly var w = ref _now.Walkers[i]; if (!saw.Contains(w.Id) || _part >= w.FallsAt || Loose(w.Id) || Realm.Souls[w.Id] is not { Alive: true, Clan: < 0, Gang: < 0, Jail: < 0, Family: >= 0 }) continue;
+            ref readonly var w = ref _now.Walkers[i]; if (!saw.Contains(w.Id) || _part >= w.FallsAt || Loose(w.Id) || _stares.ContainsKey(w.Id) || fetching.Contains(w.Id) || Realm.Souls[w.Id] is not { Alive: true, Clan: < 0, Gang: < 0, Jail: < 0, Family: >= 0 }) continue;
             bool outside = w.At(_part, out var at, out double facing, out bool moving); if (!outside && w.Inside(_part, 0, out var nook, out _)) at = nook.At; here.Add((w.Id, at, facing, w.Look, w.Job, moving, outside));
         }
         void Cry(int id, string[] of, byte loud) { _cries.Add((_time + 0.2 + VoiceAfter * voice, id, of[(id + voice) % of.Length], loud)); voice++; }
@@ -58,7 +69,7 @@ public sealed partial class Host
             else if (nerve < Realm.Falters && !ours) { Cry(w.Id, CriesHelp, 2); if (w.Out) Flies(w.Id, w.At); }
             else { Cry(w.Id, ours ? CriesKin : CriesThief, 2); Stares(w); }
         }
-        if (dip || called.Count == 0) return; g.Deals.Say(called.Count == 1 ? "Somebody cries out." : "People cry out.");
+        if (dip || called.Count == 0) return;
         // A guard who hears the cry comes to where it is. Only if no guard saw or hears it does somebody run for one.
         bool comes = here.Any(w => w.Look == Look.Guard); (int Id, Point At, double Far)? near = null;
         for (int j = 0; j < _now.Count; j++)
@@ -70,7 +81,7 @@ public sealed partial class Host
         if (comes || near is not { } guard) return;
         foreach (var w in here.Where(w => w.Out && _stares.ContainsKey(w.Id)).OrderBy(w => Map.Distance(w.At, guard.At)).Take(1))
         {
-            _stares.Remove(w.Id); Bolts(w.Id, w.At, guard.At); _runners.Add((w.Id, guard.Id, g, where, _time + TownPlan.Length(Realm.Way(w.At, guard.At)) / Runs + 1)); _cries.Add((_time + 0.3 + VoiceAfter * voice, w.Id, "I'm fetching the guard!", 2));
+            _stares.Remove(w.Id); Bolts(w.Id, w.At, guard.At); _runners.Add(new() { Soul = w.Id, Guard = guard.Id, Thief = g, Where = where, At = w.At, Hour = _now.Hour, There = _time + TownPlan.Length(Realm.Way(w.At, guard.At)) / Runs + 1 }); _cries.Add((_time + 0.3 + VoiceAfter * voice, w.Id, "I'm fetching the guard!", 2));
         }
         void Stares((int Id, Point At, double Facing, Look Look, Job Job, bool Moving, bool Out) w) { if (w.Out && w.Moving) Stays(w.Id, w.At, Math.Atan2(where.Y - w.At.Y, where.X - w.At.X)); _stares[w.Id] = (g, _time + StaresFor, w.Out && w.Moving); _turned[w.Id] = where; }
     }

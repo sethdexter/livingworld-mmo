@@ -7,9 +7,9 @@ public sealed partial class Realm
 {
     /// <summary>What was seen since whoever shows the land last looked. They take them out and have the onlookers do something about it.</summary>
     public List<Caught>? Caughts;
-    void Catches(Settler who, IEnumerable<int> saw, CrimeKind kind, bool dip = false)
+    void Catches(Settler who, IEnumerable<int> saw, CrimeKind kind, bool dip = false, int but = -1)
     {
-        var all = saw.ToList(); if (all.Count == 0) return; Caughts ??= new(); if (Caughts.Count >= 16) Caughts.RemoveAt(0);        // where nobody looks they do not heap up
+        var all = saw.Where(i => i != but).ToList(); if (all.Count == 0) return; Caughts ??= new(); if (Caughts.Count >= 16) Caughts.RemoveAt(0);        // where nobody looks they do not heap up
         Caughts.Add(new() { Who = who, Saw = all, Kind = kind, Dip = dip });
     }
     /// <summary>One who saw a wrong has called a guard to it. The guard's place is told what they can tell: a name if they have one, and otherwise the clothes.</summary>
