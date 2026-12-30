@@ -121,7 +121,7 @@ public partial class OnlineMain : Node3D
         if (_time >= _stoodAt + 1 / 15.0)
         {
             float went = new Vector2(_me.Feet.X - before.X, _me.Feet.Z - before.Z).Length() / Mathf.Max((float)delta, 0.001f); _stoodAt = _time;
-            _visit.Stand(MyPoint, _me.Feet.Y, _me.Facing, _me.Climbing ? Gait.Climb : _crouch ? _sneak ? Gait.Creep : Gait.Crouch : _sneak ? Gait.Sneak : went > (Player.WalkSpeed + Player.RunSpeed) / 2 ? Gait.Run : went > 0.5f ? Gait.Walk : Gait.Stand);
+            _visit.Stand(MyPoint, _me.Feet.Y, _me.Facing, _me.Climbing ? Gait.Climb : _crouch ? _sneak ? Gait.Creep : Gait.Crouch : _sneak ? Gait.Sneak : went > (_me.Seat > 0 || _me.Carts ? 5.85f : (Player.WalkSpeed + Player.RunSpeed) / 2) ? Gait.Run : went > 0.5f ? Gait.Walk : Gait.Stand);
         }
         if (_levelled != (_frame, _built.Raised)) { _levelled = (_frame, _built.Raised); Rise.Level(_houses.Grounds().Concat(_built.Grounds()), _frame.Crossings); } Rise.Look(_rig.Goal);
         Everybody((float)delta); _train = Follow(_train, (float)delta, _me.Feet, before, _poseAlong ?? _visit.Stands.Along, _me.Facing); PoseWagons((float)delta); LayOut();
