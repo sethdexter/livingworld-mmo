@@ -16,7 +16,7 @@ public partial class TradeBox : VBoxContainer
     public const float Wide = 560; const float Side = 272, Tall = 270;
     public Action<string>? Say;
 
-    static readonly Color Dim = new(0.6f, 0.55f, 0.46f), Gold = new(0.89f, 0.66f, 0.34f), Agreed = new(0.62f, 0.76f, 0.45f), Plain = new(0.88f, 0.83f, 0.73f);
+    static readonly Color Dim = new(0.78f, 0.71f, 0.59f), Gold = new(0.89f, 0.66f, 0.34f), Agreed = new(0.62f, 0.76f, 0.45f), Plain = new(0.88f, 0.83f, 0.73f);
     sealed class Row { public Control All = null!; public Label Name = null!, Worth = null!; public LineEdit Count = null!; public Button Less = null!, More = null!, Every = null!; public long Most, Want, Told; public ulong At; public string Does = ""; }
     readonly Dictionary<string, Row> _rows = new(); readonly Dictionary<string, Button> _pledges = new(); string _kinds = ""; int _stamp;
     readonly VBoxContainer[] _sides = new VBoxContainer[2]; readonly ScrollContainer[] _scrolls = new ScrollContainer[2]; readonly Label[] _heads = new Label[2]; Label _wants = null!, _says = null!, _you = null!, _they = null!; Button _even = null!, _clear = null!, _shake = null!;

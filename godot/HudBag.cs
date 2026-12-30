@@ -94,8 +94,13 @@ public partial class RealmHud
         foot.AddChild(weight); foot.AddChild(Line($"{b.Weight} of {b.Limit} kg", 14, Dim, 0));
         // The foot keeps its height, so that nothing jumps when something is picked.
         var picked = new VBoxContainer { CustomMinimumSize = new Vector2(0, 56) }; foot.AddChild(picked); picked.AddChild(Line(said == "" ? "Click a thing to see what it is and what you can do with it." : said, 15, said == "" ? Dim : Ink, Foot)); var knobs = new HFlowContainer(); foreach (var (id, label, can) in does.DistinctBy(d => d.Id)) knobs.AddChild(FolkButton(id, label, can)); picked.AddChild(knobs);
-        _bag = Panel(all); _bag.Theme = Small(); _bag.AddThemeStyleboxOverride("panel", new StyleBoxEmpty()); _prompt.GetParent().AddChild(_bag); var bag_ = _bag; void Lie() { bag_.Size = bag_.GetCombinedMinimumSize(); var room = bag_.GetViewportRect().Size; bag_.Scale = Vector2.One * Math.Min(1, (room.Y - 32) / bag_.Size.Y); bag_.Position = new Vector2(room.X - bag_.Size.X * bag_.Scale.X - 32, (room.Y - bag_.Size.Y * bag_.Scale.Y) / 2); }
-        Lie(); Callable.From(() => { if (IsInstanceValid(bag_)) Lie(); }).CallDeferred();      // the words take their height only once they are laid out
+        _bag = Panel(all); _bag.Theme = Small(); _bag.AddThemeStyleboxOverride("panel", new StyleBoxEmpty()); _prompt.GetParent().AddChild(_bag); AtRight(_bag);
+    }
+    /// <summary>Lays a page half way up at the right, smaller if it would not fit.</summary>
+    static void AtRight(Control page)
+    {
+        void Lie() { page.Size = page.GetCombinedMinimumSize(); var room = page.GetViewportRect().Size; page.Scale = Vector2.One * Math.Min(1, (room.Y - 32) / page.Size.Y); page.Position = new Vector2(room.X - page.Size.X * page.Scale.X - 32, (room.Y - page.Size.Y * page.Scale.Y) / 2); }
+        Lie(); Callable.From(() => { if (IsInstanceValid(page)) Lie(); }).CallDeferred();      // the words take their height only once they are laid out
     }
     static string Large(string s) => s.Length == 0 ? s : char.ToUpper(s[0]) + s[1..];
 
