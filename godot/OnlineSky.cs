@@ -10,18 +10,21 @@ namespace LivingWorld.View;
 // The weather where the player stands. Nothing about it is sent: this game works it out from the land's seed and the hour as the server does.
 public partial class OnlineMain
 {
-    float _wet, _flash; bool _flashHeld; double _boltAt = -1, _thunderAt = -1; int _parchedOf = -2; double? _poseSky; Point? _poseAt;
+    float _wet, _flash; bool _flashHeld; double _snowedAt = -1e9; float _snow; Point _snowedOn; double _boltAt = -1, _thunderAt = -1; int _parchedOf = -2; double? _poseSky; Point? _poseAt;
 
     void Skies(float hour, float delta)
     {
         int seed = _visit.Seed; var here = _poseAt ?? MyPoint; double now = _poseSky ?? _frame!.Day * 24.0 + hour; var s = Sky.At(seed, here, now); float rain = (float)s.Rain, storm = (float)s.Storm;
+        // Snow is reckoned again every hour, or when the player has gone far.
+        if (Math.Abs(now - _snowedAt) >= 1 || Map.Distance(here, _snowedOn) > 300) { _snowedAt = now; _snowedOn = here; _snow = (float)Sky.Snow(seed, here, now); RenderingServer.GlobalShaderParameterSet("snow_lies", _snow); }
+        bool snows = Sky.Snows(now); float wets = snows ? 0 : rain;
         // The ground takes a while to get wet and longer to dry.
-        _wet = Mathf.MoveToward(_wet, rain, delta * (rain > _wet ? 0.05f : 0.01f));
+        _wet = Mathf.MoveToward(_wet, wets, delta * (wets > _wet ? 0.05f : 0.01f));
         if (storm < 0.3f) _boltAt = -1; else if (_boltAt < 0) _boltAt = _time + GD.RandRange(1.0, 6.0);
         if (_boltAt >= 0 && _time >= _boltAt) { _flash = 1; _thunderAt = _time + GD.RandRange(0.4, 3.0); _boltAt = _time + GD.RandRange(5.0, 22.0); }
         if (_thunderAt >= 0 && _time >= _thunderAt) { _thunderAt = -1; _sounds.Play(Noise.Thunder, 0.9f); }
         _flash = _flash < 0.01f ? 0 : _flash * Mathf.Exp(-7 * delta);
-        if (_flashHeld) _flash = 1; _rig.Weathered(rain, (float)s.Cloud, storm, _flash); _sounds.Raining = rain + storm;
+        if (_flashHeld) _flash = 1; _rig.Weathered(rain, (float)s.Cloud, storm, _flash, snows); _sounds.Raining = wets + storm;
         _land.Weathered(_wet, (float)s.Frost, (float)s.Drought); _land.Huddles = Sky.StormIn(seed, here, now, 4) >= 0;
         int day = (int)(now / 24), year = day / World.DaysPerYear, of = day % World.DaysPerYear / 30 == 1 ? year : -1;
         if (of != _parchedOf) { _parchedOf = of; _land.Parch(of < 0 ? null : (Point at) => Sky.Kind(seed, at, of) < Sky.Dry); }

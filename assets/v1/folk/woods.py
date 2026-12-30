@@ -1,4 +1,4 @@
-# Trees, bushes and what grows under them: chunky, crooked, with big painted leaves, in the manner of the people and the houses.
+# Trees, bushes, what grows under them and the stones that lie about: chunky, crooked, with big painted leaves, in the manner of the people and the houses.
 #   python3 woods.py <out dir>      writes <out>/woods.gltf and woods_atlas.webp; copy both to godot/woods and run Godot --import
 # Every model stands on y = 0. The colour of a corner tells the shader: r how light it is painted (dark within and below), g how far the
 # wind moves it, b 1 for leaves that turn in autumn and fall, a 0 for leaves. The second uv is a number of its own for every spray of leaves.
@@ -6,7 +6,7 @@ import sys,json,base64,numpy as np
 from PIL import Image,ImageDraw,ImageFilter
 out=sys.argv[1]; C=512; SS=2; A=lambda *v: np.array(v,float)
 # ---- the picture: 4 x 4 squares
-CELL={n:(i%4,i//4) for i,n in enumerate(['oak_a','oak_b','birch','pine','bush','gorse','frond','grass','reeds','flowers','mass','massp','bark','barkp','barkb','spare'])}
+CELL={n:(i%4,i//4) for i,n in enumerate(['oak_a','oak_b','birch','pine','bush','gorse','frond','grass','reeds','flowers','mass','massp','bark','barkp','barkb','rock','rings'])}
 OAK=[(26,40,24),(50,72,34),(80,102,46),(122,136,66)]; BIRCH=[(40,52,24),(78,96,40),(118,132,56),(160,164,84)]; PINE=[(16,32,28),(34,58,44),(56,86,60),(92,118,80)]; BUSH=[(24,40,26),(44,70,40),(70,98,52),(108,130,72)]
 GORSE=[(28,42,22),(46,66,32),(70,90,42),(98,112,54)]; FERN=[(38,50,22),(72,88,34),(108,118,48),(146,140,66)]; STRAW=[(78,72,36),(126,114,58),(166,150,84),(196,180,112)]; REED=[(48,58,30),(84,92,46),(124,122,66),(160,150,92)]
 class Cell:
@@ -73,9 +73,24 @@ def bark(seed,pal,n=150,scars=0,white=False):
     for i in range(scars):
         x,y=r.random(2); w=.04+.10*r.random(); h=.006+.014*r.random(); u=np.linspace(0,np.pi*2,12); [c.poly(np.c_[x+ox+w*np.cos(u),y+h*np.sin(u)+.01*np.cos(u*2)],(44,38,34)) for ox in (-1,0,1)]
     return c.done()
+def rings(seed):
+    c=Cell(seed); r=c.r; c.poly([(0,0),(1,0),(1,1),(0,1)],(150,112,70)); t=np.linspace(0,2*np.pi,60)
+    for k in range(13): R=.50-.037*k; w=1+.05*np.sin(t*3+k*.3)+.03*np.sin(t*7+k); c.poly(np.c_[.5+R*w*np.cos(t),.5+R*w*np.sin(t)],[(176,134,84),(144,104,62),(190,150,98)][k%3] if k else (74,56,40))
+    for i in range(7): a=r.random()*6.28; c.line([(.5+.06*np.cos(a),.5+.06*np.sin(a)),(.5+.42*np.cos(a+.1),.5+.42*np.sin(a+.1))],(98,68,42),.006)
+    return c.done()
+def stone(seed):                            # broad flat strokes, a few cracks, moss in dabs toward the top
+    c=Cell(seed); r=c.r; pal=[(52,54,56),(88,90,88),(112,112,106),(142,140,130)]; c.poly([(0,0),(1,0),(1,1),(0,1)],pal[1])
+    for i in range(260):
+        p=r.random(2)*1.1-.05; a=r.normal()*.5+.5; d=A(np.cos(a),np.sin(a)); e=A(-d[1],d[0]); l=.05+.10*r.random(); w=.016+.026*r.random(); col=A(*pal[[1,2,0,2,1,3][i%6]])*(.92+.16*r.random()); c.poly([p-d*l-e*w*.5,p-d*l*.6+e*w,p+d*l*.7+e*w*.8,p+d*l,p+d*l*.5-e*w,p-d*l*.5-e*w*.9],col)
+    for i in range(9):
+        p=r.random(2); q=[p]; a=r.random()*6.28
+        for _ in range(5): a+=r.normal()*.6; q.append(q[-1]+A(np.cos(a),np.sin(a))*.05)
+        c.line(q,(34,35,38),.007); c.line([v+A(.004,.006) for v in q],(150,148,138),.003)
+    for i in range(130): p=A(r.random(),abs(r.normal())*.13); c.leaf(p,r.random()*6.28,.035,.014,[(38,48,26),(60,74,36),(84,98,48),(108,120,62)],.6+r.random()*1.2)
+    return c.done()
 cells=dict(oak_a=spray(1,OAK,64,.150,.040,2.5),oak_b=spray(2,OAK,54,.165,.043,2.5),birch=spray(3,BIRCH,70,.115,.036),pine=fan(4,PINE,15),bush=spray(5,BUSH,66,.135,.036),gorse=spray(6,GORSE,54,.17,.020,0,.36,yellow),frond=frond(7,FERN),grass=blades(8,STRAW,17,.88,.014),reeds=blades(9,REED,13,.96,.016,heads,.16),
-  flowers=blades(10,[(34,50,24),(60,84,36),(92,114,50),(126,142,72)],13,.72,.014,petals),mass=mass(11,OAK),massp=mass(12,PINE),bark=bark(13,[(38,30,24),(74,60,47),(106,88,68),(134,114,88)]),barkp=bark(14,[(44,28,22),(84,56,42),(118,80,58),(144,106,78)]),barkb=bark(15,[(120,114,104),(172,166,152),(196,190,176),(212,208,196)],70,42),spare=bark(16,[(60,60,60),(90,90,90),(120,120,120),(140,140,140)]))
-atlas=np.zeros((C*4,C*4,4),np.uint8)
+  flowers=blades(10,[(34,50,24),(60,84,36),(92,114,50),(126,142,72)],13,.72,.014,petals),mass=mass(11,OAK),massp=mass(12,PINE),bark=bark(13,[(38,30,24),(74,60,47),(106,88,68),(134,114,88)]),barkp=bark(14,[(44,28,22),(84,56,42),(118,80,58),(144,106,78)]),barkb=bark(15,[(120,114,104),(172,166,152),(196,190,176),(212,208,196)],70,42),rock=stone(16),rings=rings(17))
+ROWS=5; atlas=np.zeros((C*ROWS,C*4,4),np.uint8)
 for n,(x,y) in CELL.items(): atlas[y*C:(y+1)*C,x*C:(x+1)*C]=cells[n]
 Image.fromarray(atlas).save(out+'/woods_atlas.webp',lossless=False,quality=92,exact=True)
 # ---- the shapes
@@ -83,7 +98,7 @@ class M:
     def __init__(s,seed): s.V,s.N,s.U,s.U2,s.C,s.I=[],[],[],[],[],[]; s.n=0; s.r=np.random.default_rng(seed)
     def add(s,V,N,U,col,I,own=0.):
         V=np.asarray(V,float); N=np.asarray(N,float); N/=np.maximum(np.linalg.norm(N,axis=1,keepdims=True),1e-6); col=np.broadcast_to(np.asarray(col,float),(len(V),4)); s.V.append(V); s.N.append(N); s.U.append(U); s.C.append(col); s.U2.append(np.full((len(V),2),own)); s.I.append(np.asarray(I)+s.n); s.n+=len(V)
-    def uv(s,cell,u,v,pad=.012): x,y=CELL[cell]; return np.c_[(x+pad+(1-2*pad)*np.clip(u,0,1))/4,(y+pad+(1-2*pad)*np.clip(v,0,1))/4]
+    def uv(s,cell,u,v,pad=.012): x,y=CELL[cell]; return np.c_[(x+pad+(1-2*pad)*np.clip(u,0,1))/4,(y+pad+(1-2*pad)*np.clip(v,0,1))/5]
     # a trunk or a branch: a crooked tube through points, its foot spread into roots
     def tube(s,P,R,cell,k=8,roots=0.,light=1.,v=(0,1),sway=0.,top=True):
         P=np.asarray(P,float); n=len(P); T=np.gradient(P,axis=0); T/=np.linalg.norm(T,axis=1,keepdims=True); e=np.cross(T[0],A(0,0,1) if abs(T[0][2])<.8 else A(1,0,0)); V=[];N=[];U=[];Cc=[]; ph=s.r.random()*6
@@ -174,6 +189,18 @@ tuft('reeds',14,'reeds',5,.62,2.0,.30); tuft('grass',15,'grass',4,.52,.80,.20); 
 m=M(17)
 for i in range(9): a=6.283*(i+m.r.random()*.6)/9; m.strip(A(0,.02,0),A(np.cos(a),0,np.sin(a)),.80+.35*m.r.random(),.30,'frond',.85,.95,.80,None,1.,.6,3)
 S['bracken']=m
+# stones: lumps with their sides knocked flat, sunk a little in the ground
+def rocks(name,seed,L,sub=2):
+    m=M(seed); r=m.r
+    for i,(c,R,sq) in enumerate(L):
+        V,I=ico(sub if i==0 else 1); q=V*A(1,sq,1)*(1+.10*np.sin(V@A(3,5,4)+r.random()*6))[:,None]
+        for _ in range(11): n=r.normal(size=3)*A(1,.8,1); n/=np.linalg.norm(n); k=(.62+.22*r.random())*np.linalg.norm(n*A(1,sq,1)); q-=np.maximum(0,q@n-k)[:,None]*n
+        T=(q*R)[I].reshape(-1,3,3); fn=np.cross(T[:,1]-T[:,0],T[:,2]-T[:,0]); fn/=np.maximum(np.linalg.norm(fn,axis=1,keepdims=True),1e-9); fn*=np.sign((fn*T.mean(1)).sum(1,keepdims=True)); P=T.reshape(-1,3); N=np.repeat(fn,3,0)*.75+(P/np.linalg.norm(P,axis=1,keepdims=True))*.25
+        th=np.arctan2(T.mean(1)[:,2],T.mean(1)[:,0]); u=(np.arctan2(P[:,2],P[:,0])-np.repeat(th,3)+np.pi)%(2*np.pi)-np.pi+np.repeat(th,3); h=P[:,1]/(R*sq)*.5+.5; m.add(P+A(*c),N,m.uv('rock',np.abs(u/np.pi),1-h),np.c_[.58+.50*h+.06*np.repeat(r.normal(size=len(T)),3),0*h,0*h,1+0*h],np.arange(len(P)))
+    S[name]=m
+rocks('stone_1',21,[((0,.34,0),.92,.80),((.98,.14,.32),.46,.75),((-.72,.08,.66),.30,.8)]); rocks('stone_2',22,[((0,.26,0),1.02,.52),((-.70,.40,-.35),.60,.95)]); rocks('stone_3',23,[((0,.16,0),.44,.8),((.62,.10,.20),.32,.75),((-.35,.09,.55),.27,.7),((.20,.07,-.62),.22,.8),((-.66,.06,-.20),.18,.8)],1); rocks('stone_4',24,[((0,.62,0),.66,1.55),((.52,.22,.40),.50,.85),((-.50,.10,.42),.30,.7)])
+# what is left of a felled tree: the foot of it, and its rings
+m=M(25); m.tube([(0,0,0),(.02,.16,0),(.03,.34,.01)],[.40,.36,.345],'bark',10,1.0,v=(.0,.35)); th=np.linspace(0,2*np.pi,11)[:-1]; m.add(np.r_[[(.03,.375,.01)],np.c_[.03+.34*np.cos(th),np.full(10,.335)+.03*np.sin(th*3),.01+.34*np.sin(th)]],[(0,1,0)]*11,m.uv('rings',np.r_[.5,.5+.49*np.cos(th)],np.r_[.5,.5+.49*np.sin(th)]),(1.,0,0,1),[[0,1+i,1+(i+1)%10][k] for i in range(10) for k in (0,2,1)]); S['stump']=m
 # ---- written down
 buf=b''; acc=[]; views=[]; meshes=[]; nodes=[]
 def put(a,t,ct,target):

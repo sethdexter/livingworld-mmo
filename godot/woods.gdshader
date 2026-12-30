@@ -11,15 +11,18 @@ uniform vec3 sky_on = vec3(0.0);        // how wet, how white with frost, how bu
 // Whatever stands between the walker and the camera is left out: where the walker is, and how far round the line of sight it is clear.
 uniform vec4 sight = vec4(0.0);
 // For a tree that falls: where it stands and how far its leaves have come back, as in solid.gdshader.
+global uniform float snow_lies;
 uniform vec4 clearing = vec4(0.0);
 varying vec3 spot;
 varying flat float whose;       // each plant's own number, for its own colour
 varying float gone;
+varying float up;                // how far a face looks up
 
 float grain(vec2 at) { return fract(52.9829189 * fract(dot(at, vec2(0.06711056, 0.00583715)))); }
 
 void vertex() {
 	vec3 foot = MODEL_MATRIX[3].xyz; spot = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; whose = fract(sin(dot(floor(foot.xz * 4.0), vec2(12.9898, 78.233))) * 43758.5453);
+	up = normalize(mat3(MODEL_MATRIX) * NORMAL).y;
 	// The whole crown leans with a gust that travels over the land, and every spray shivers by itself.
 	float gust = sin(TIME * 0.9 + foot.x * 0.05 + foot.z * 0.07 + whose * 2.0) * 0.6 + sin(TIME * 0.37 + foot.x * 0.021) * 0.4;
 	vec3 blown = vec3(0.10 * gust + 0.035 * sin(TIME * 2.6 + UV2.x * 40.0), 0.03 * sin(TIME * 3.1 + UV2.x * 60.0), 0.06 * gust + 0.03 * cos(TIME * 2.2 + UV2.x * 50.0)) * COLOR.g * wind;
@@ -51,6 +54,11 @@ void fragment() {
 	} else c *= 0.92 + 0.16 * whose;
 	c *= COLOR.r * 1.3 * shade; float grey = dot(c, vec3(0.3, 0.5, 0.2));
 	c = mix(c, grey * vec3(1.5, 1.2, 0.65), sky_on.z * 0.6) * (1.0 - 0.25 * sky_on.x); c = mix(c, vec3(0.62, 0.68, 0.74), sky_on.y * (leaf ? 0.45 : 0.25));
+	// Snow lies on whatever looks up, thickest on the strokes that catch the light, so that leaves still show dark between.
+	if (snow_lies > 0.0) {
+		float lies = leaf ? smoothstep(0.75, 0.15, up + 0.55 * COLOR.r + 1.6 * light - 1.55 * (1.0 - snow_lies) - 0.12) : smoothstep(0.70, 0.45, up + 0.25 * snow_lies + 0.4 * light - 0.10);
+		c = mix(vec3(0.60, 0.66, 0.74) * (0.80 + 0.9 * light), c, lies);
+	}
 	// Leaves are lit as the crown they belong to is, from whichever side they are seen.
 	if (leaf && !FRONT_FACING) NORMAL = -NORMAL;
 	ALBEDO = c; ROUGHNESS = 0.95; SPECULAR = 0.0;

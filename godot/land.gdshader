@@ -19,6 +19,7 @@ uniform float season = 0.0;
 uniform float shade = 0.6;                                      // how light the bare paint of the ground is: dark, to go with the houses and the people on it
 uniform vec4 eyes = vec4(0.0);                                 // where somebody on foot stands, and how much they need eyes used to the dark
 uniform float dots = 2.0;         // how far apart the net's dots are close by
+global uniform float snow_lies;
 uniform vec3 sky_on = vec3(0.0);                                // how wet the ground is, how white with frost, and how burnt by a dry summer
 varying vec3 world;
 varying float deep;
@@ -139,6 +140,11 @@ void fragment() {
 	float puddle = sky_on.x * road * (1.0 - water) * smoothstep(0.6, 0.7, noise(p * 0.55 + 3.0));
 	col = mix(col * (1.0 - 0.3 * sky_on.x * (1.0 - water)), vec3(0.3, 0.34, 0.4), puddle * 0.7);
 	col = mix(col, vec3(0.55, 0.62, 0.68), sky_on.y * (1.0 - water) * (0.2 + 0.4 * tuft));
+	// Winter's snow: in patches while it is thin, less under trees and on steep ground, and trodden to slush where people go.
+	if (snow_lies > 0.0) {
+		float under = inside ? smoothstep(0.05, 0.4, texture(trees, uv).r) : 0.0, lies = smoothstep(0.0, 0.30, snow_lies * 1.35 - 0.42 * grain(p * 0.09) - 0.22 * tuft - 0.22 * under - 0.75 * smoothstep(0.45, 0.85, steep) - road * mix(0.75, 0.45, snow_lies));
+		vec3 white = vec3(0.58, 0.64, 0.72) * (0.84 + 0.12 * tuft + 0.14 * patchy); col = mix(col, white, lies * (1.0 - water)); col = mix(col, vec3(0.30, 0.31, 0.33) * (0.8 + 0.4 * tuft), 0.45 * road * snow_lies * (1.0 - lies) * (1.0 - water));
+	}
 	// At night the ground close about whoever is on foot can be made out, and past that there is only the dark.
 	if (eyes.w > 0.0) col = max(col, vec3(0.0)) + vec3(0.055, 0.07, 0.065) * (0.6 + 0.8 * tuft) * eyes.w * smoothstep(24.0, 5.0, distance(world.xz, eyes.xz)) * (1.0 - road);
 	ALBEDO = col;
