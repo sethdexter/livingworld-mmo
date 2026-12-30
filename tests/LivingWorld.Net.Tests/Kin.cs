@@ -30,7 +30,7 @@ public class Kin
     public void NobodyUnderFourteenIsStruckOrStrikes()
     {
         using var host = new Host(new HostOptions { Port = 0, Years = 3, Kin = true }); using var a = new Visit("127.0.0.1", host.Port); Assert.True(Until(host, new[] { a }, () => a.Now != null, 60)); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b };
-        Assert.True(Until(host, both, () => b.Now != null && a.Stands.Purse != "" && b.Stands.Purse != "", 40)); var r = host.Realm; var (ann, bob) = (r.Settlers[0], r.Settlers[1]); foreach (var c in new[] { ann, bob }) { r.PersonOf(c)!.BornDay += 5 * World.DaysPerYear; } Assert.True(r.Child(ann) && r.Child(bob));
+        Assert.True(Until(host, both, () => b.Now != null && a.Stands.Purse != "" && b.Stands.Purse != "", 40)); var r = host.Realm; Assert.True(Map.Distance(a.At, b.At) < 1, "whoever joins appears beside the player already there"); var (ann, bob) = (r.Settlers[0], r.Settlers[1]); foreach (var c in new[] { ann, bob }) { r.PersonOf(c)!.BornDay += 5 * World.DaysPerYear; } Assert.True(r.Child(ann) && r.Child(bob));
         var field = Field(host); Place(host, a, field); Place(host, b, new(field.X + 1.5, field.Y)); a.Do("arm"); b.Do("arm"); Assert.True(Until(host, both, () => a.Stands.Arm != Arm.None && b.Stands.Arm != Arm.None, 5));
         // To each other they look what they are: a boy or a girl, like the land's own children.
         Assert.True(Until(host, both, () => a.About.Values.Any(s => s.Figure is Figure.Boy or Figure.Girl && Map.Distance(new Point(s.X, s.Y), b.At) < 0.5), 5));
@@ -74,7 +74,7 @@ public class Kin
     public void AFinishingBlowKillsForGoodAndTheNextLifeCanWalk()
     {
         using var host = new Host(new HostOptions { Port = 0, Years = 3, SecondsPerHour = 600, Kin = true, DeathIsFinal = true }); using var a = new Visit("127.0.0.1", host.Port); Assert.True(Until(host, new[] { a }, () => a.Now != null, 60)); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b };
-        Assert.True(Until(host, both, () => b.Now != null && a.Stands.Purse != "" && b.Stands.Purse != "", 40)); var r = host.Realm; var (ann, bob) = (r.Settlers[0], r.Settlers[1]); var was = r.PersonOf(bob)!; bob.Take(Ware.Bread, 2);
+        Assert.True(Until(host, both, () => b.Now != null && a.Stands.Purse != "" && b.Stands.Purse != "", 40)); var r = host.Realm; Assert.True(Map.Distance(a.At, b.At) < 1, "whoever joins appears beside the player already there"); var (ann, bob) = (r.Settlers[0], r.Settlers[1]); var was = r.PersonOf(bob)!; bob.Take(Ware.Bread, 2);
         var field = Field(host); Place(host, a, field); Place(host, b, new(field.X + 1.5, field.Y)); a.Do("arm"); Assert.True(Until(host, both, () => a.Stands.Arm != Arm.None, 5)); Assert.True(Until(host, both, () => { a.Strike(0); return bob.Health <= 0; }, 15)); var fell = b.At;
         string finish = $"finish:{r.Settlers.ToList().IndexOf(bob)}"; void Asks() { Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("struck down"), 4)); a.Do("use"); Assert.True(Until(host, both, () => a.Page?.Title == "Somebody struck down", 4)); a.Do(finish); }
         // Moved off, it comes to nothing. Held, it takes its time and is seen.
