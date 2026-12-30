@@ -47,7 +47,7 @@ public sealed partial class Realm
     /// <summary>How strong they take the trolls to be. They go by what somebody saw from a hill, and it may be a good way off.</summary>
     double Rumour(Muster m) => Against(m).Sum(i => Strength(Souls[i])) * (0.6 + 0.7 * Own(m.Clan * 61 + m.Place, m.Begun, 98));
     /// <summary>How many trolls people say there are.</summary>
-    public int SaidToBe(Muster m) => (int)Math.Ceiling(Rumour(m) / TrollStrength);
+    public int SaidToBe(Muster m) => (int)Math.Ceiling(Rumour(m) / BladeOf(Clans[m.Clan]));
     Point TargetOf(Muster m) => m.Road ? Clans[m.Clan].Lurk?.At ?? default : Clans[m.Clan].Camp;
     IEnumerable<int> Against(Muster m) { var clan = Clans[m.Clan]; return m.Road ? clan.Lurk?.Members ?? new() : clan.Members.Where(i => Fit(i) && clan.Lurk?.Members.Contains(i) != true); }
 
@@ -163,7 +163,7 @@ public sealed partial class Realm
             }
             if (party.Count == 0) continue;
             m.Party.AddRange(party.Select(p => p.P.Id)); m.Owed.AddRange(party.Select(p => p.Asks)); m.Out = Day + 1; m.Hour = (int)Math.Clamp(8 + Over.Way(Places[m.Place].Centre, TargetOf(m)).Metres / Map.WalkMetresPerHour + 1, 11, 17);
-            Tell("battle", $"{party.Count} will go out from {Places[m.Place].Name} in the morning against {(m.Road ? "the trolls on the road" : $"{clan.Name}'s camp")}{(m.Purse > 0 ? $", for {m.Purse:N0} coins between them" : "")}.");
+            Tell("battle", $"{party.Count} will go out from {Places[m.Place].Name} in the morning against {(m.Road ? $"the {They(clan)} on the road" : $"{clan.Name}'s camp")}{(m.Purse > 0 ? $", for {m.Purse:N0} coins between them" : "")}.");
         }
     }
     /// <summary>Whether somebody is on the march today.</summary>
@@ -210,10 +210,12 @@ public sealed partial class Realm
         if (absent.Count > 0 && trolls.Count > 0 && party.Sum(Strength) + there.Sum(Might) < Rumour(m) * 1.1)
         {
             int away = absent.Count; m.With.RemoveAll(absent.Contains); fight.CalledOff = true; m.Party.Clear(); m.Owed.Clear(); m.Out = -1; m.At = -1; MarchesTurnedBack++; Reckon(m);
-            string against = m.Road ? "the trolls on the road" : $"{clan.Name}'s camp", stayed = away == 1 ? "One who said they would be there is not" : $"{away} who said they would be there are not";
+            string against = m.Road ? $"the {They(clan)} on the road" : $"{clan.Name}'s camp", stayed = away == 1 ? "One who said they would be there is not" : $"{away} who said they would be there are not";
             Tell("battle", party.Count + there.Count == 0 ? $"Nobody goes out from {s.Name} against {against}. {stayed}." : $"{party.Count + there.Count} from {s.Name} go out against {against}. {stayed}, and they turn back without a blow struck.", fight.Hour + 1, day); return;
         }
-        int breaks = fight.Trolls.Count * 2 / 3; double folk = party.Sum(Strength); var went = party.ToList();
+        double folk = party.Sum(Strength); int breaks = fight.Trolls.Count * 2 / 3;
+        // Robbers are no soldiers. When more come for them than they could beat they make off through the trees, each for themselves.
+        if (clan.Folk && folk + there.Sum(Might) > trolls.Sum(Strength)) breaks = fight.Trolls.Count; var went = party.ToList();
         bool lost = trolls.Count > breaks && (party.Count == 0 || Blows(trolls, party, 1 + there.Sum(Might) / Math.Max(0.1, folk), fallen, breaks)); fight.TrollsWon = lost; int slain = fight.Trolls.Count(i => _downed.Contains(i)); Bury(fallen, day); _musters.Remove(m);
         int heads = went.Count + there.Count; long purse = m.Purse; string who = $"{went.Count} from {s.Name}{(there.Count > 0 ? there.Count == 1 ? " and a stranger" : $" and {there.Count} strangers" : "")}";
         void Give(Soul p, long coins) { var f = Families[p.Family]; if (f.Gone) s.Treasury += coins; else { f.Coins += coins; f.Took += coins; } }
@@ -222,16 +224,19 @@ public sealed partial class Realm
         {
             // The dead are paid for. What is left goes back to whoever put it up.
             long paid = 0; foreach (var p in went) if (!p.Alive) { long each = Owed(p); Give(p, each); paid += each; } Return(m, purse - paid); MarchesLost++; Alarm(s, 0.1);
-            Tell("battle", $"{who} go out against {(m.Road ? "the trolls on the road" : $"{clan.Name}'s camp")} and are thrown back. {fallen.Count + slain} lie dead.", fight.Hour + 1, day); return;
+            Tell("battle", $"{who} go out against {(m.Road ? $"the {They(clan)} on the road" : $"{clan.Name}'s camp")} and are thrown back. {fallen.Count + slain} lie dead.", fight.Hour + 1, day); return;
         }
         long hoard = m.Road ? 0 : clan.Coins; clan.Coins -= hoard; long all = purse + hoard - went.Sum(Owed), share = all / heads; foreach (var p in went) Give(p, Owed(p) + share); foreach (var w in there) { w.Pay(share); w.Touch(); } s.Treasury += all - share * heads; MarchesWon++;
         clan.Wary[s.Id] = Math.Max(0.8, clan.Wary.GetValueOrDefault(s.Id)); foreach (var w in there) clan.Fears[w] = Math.Min(1, clan.Fears.GetValueOrDefault(w) + 0.1);
-        if (m.Road) { clan.Lurk = null; clan.StruckDay = day + 15; Soothe(s, 0.12); foreach (var k in _peril.Keys.ToArray()) if (k.Item1 == s.Id || k.Item2 == s.Id) _peril[k] *= 0.4; Tell("battle", $"{who} clear the road of trolls. {fallen.Count + slain} lie dead.", fight.Hour + 1, day); return; }
+        int taken = clan.Folk ? Rounds(clan, s, fight.Trolls, trolls) : 0; string held = taken > 0 ? $" {taken} {(taken == 1 ? "is" : "are")} brought back bound." : "";
+        if (clan.Folk) { if (went.FirstOrDefault(p => p.Alive) is { } bears) { var home = Families[bears.Family]; double part = m.Road ? 0.3 : 1; for (int w = 0; w < Callings.Wares; w++) { float n = (float)(clan.Loot[w] * part); clan.Loot[w] -= n; home.Stock[w] += n; } } }
+        if (m.Road) { clan.Lurk = null; clan.StruckDay = day + 15; Soothe(s, 0.12); foreach (var k in _peril.Keys.ToArray()) if (k.Item1 == s.Id || k.Item2 == s.Id) _peril[k] *= 0.4; Tell("battle", $"{who} clear the road of {They(clan)}. {fallen.Count + slain} lie dead.{held}", fight.Hour + 1, day); return; }
         // What the trolls had laid in goes home on people's backs, as far as it can be carried.
         // Those who ran took what they could carry. The rest of the store is there for the taking.
         int ran = clan.Members.Count(i => !fight.Trolls.Contains(i) && Souls[i].Years(day) >= 14 && clan.Lurk?.Members.Contains(i) != true); double saved = Math.Min(clan.Food, ran * CarriesOff);
         double food = Math.Min((clan.Food - saved) * 0.7, heads * 20.0); clan.Food -= food; if (went.Count > 0) foreach (var p in went) { var f = Families[p.Family]; if (!f.Gone) f.Stock[(int)Ware.Grain] += (float)(food / went.Count / Callings.Feeds[0]); }
-        Tell("battle", $"{who} fall on {clan.Name}'s camp and burn it. {fallen.Count + slain} lie dead.", fight.Hour + 1, day); s.Dread *= 0.35; clan.Lurk = null; if (clan.Members.Count == 0) return;
+        Tell("battle", $"{who} fall on {clan.Name}'s camp and burn it. {fallen.Count + slain} lie dead.{held}", fight.Hour + 1, day); s.Dread *= 0.35; clan.Lurk = null; if (clan.Members.Count == 0) return;
+        if (clan.Folk) { MovesOn(clan); return; }
         // Those who are left go where nobody will follow.
         var left = clan.Members.ToList(); if (SettleClan(left, clan.Camp, 0) is { } far) { far.Food = clan.Food; far.Wary[s.Id] = 1; far.StruckDay = day + 60; clan.Members.Clear(); clan.Huts.Clear(); clan.Food = 0; }
     }

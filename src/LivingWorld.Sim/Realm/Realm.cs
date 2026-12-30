@@ -181,9 +181,9 @@ public sealed partial class Realm
     public static bool Roofed(Family f) => f.Home is { Stage: House.Finished };
     public bool InATent(Family f) => !Roofed(f) && (f.LodgesWith < 0 || Families[f.LodgesWith].Gone || !Roofed(Families[f.LodgesWith]));
 
-    double Eats(Family f) { double sum = 0; foreach (int i in f.Members) { int y = Souls[i].Years(Day); sum += y < 3 ? 0.3 : y < 14 ? 0.65 : 1; } return Math.Max(0.3, sum); }
+    double Eats(Family f) { double sum = 0; foreach (int i in f.Members) { if (Away(Souls[i])) continue; int y = Souls[i].Years(Day); sum += y < 3 ? 0.3 : y < 14 ? 0.65 : 1; } return Math.Max(0.3, sum); }
     static double Larder(Family f) { double sum = 0; for (int w = 0; w <= (int)Ware.Cheese; w++) sum += f.Stock[w] * Callings.Feeds[w]; return sum; }
-    int Adults(Family f) => f.Members.Count(i => Souls[i].Grown(Day));
+    int Adults(Family f) => f.Members.Count(i => Souls[i].Grown(Day) && !Away(Souls[i]));
 
     void CountPeople()
     {
@@ -203,11 +203,11 @@ public sealed partial class Realm
         if (DayOfYear == 0) { TiesYear(); foreach (var x in Fields) { if (Day > 0) Spend(x); x.Sown = x.Tended = x.Reaped = x.Dunged = 0; } }
         foreach (var m in Markets) Array.Clear(m.Hands);
         // Whoever stands an unpaid turn at the watch is counted at their own trade, which they still follow: the market reckons guards as those it pays.
-        foreach (var f in Families) if (!f.Gone) foreach (int i in f.Members) { var p = Souls[i]; Places[f.Place].Market.Hands[(int)(p.Calling == Job.Guard && p.Pay == 0 ? p.Before : p.Calling)]++; }
+        foreach (var f in Families) if (!f.Gone) foreach (int i in f.Members) { var p = Souls[i]; if (Away(p)) continue; Places[f.Place].Market.Hands[(int)(p.Calling == Job.Guard && p.Pay == 0 ? p.Before : p.Calling)]++; }
         Outspan();
         WaterDay();
         foreach (var s in Places) if (s.Living) Drive(s);
-        KnowsKin(); RoadsDay();
+        GangsRise(); KnowsKin(); RoadsDay();
         HireOut();
         foreach (var f in Families) if (!f.Gone) Work(f);
         foreach (var f in Families) if (f.Trip != null) Travel(f);

@@ -94,12 +94,13 @@ public sealed partial class Structure
     public int Standing => Done ? Pieces : (int)(Pieces * Share);
 
     /// <summary>What each asks for: cells across and deep, pieces, planks, blocks and days.</summary>
+    internal const int JailPieces = 60;
     internal static readonly Dictionary<string, (int Wide, int Deep, int Pieces, double Planks, double Stone, double Days)> Plans = new()
     {
         ["well"] = (1, 1, 1, 6, 30, 24), ["windmill"] = (3, 3, 44, 140, 30, 24), ["barn"] = (3, 2, 57, 90, 0, 12), ["inn"] = (4, 4, 183, 380, 60, 60), ["waystation"] = (4, 2, 140, 260, 40, 40),
         // Planks as the pieces of each take them.
         ["byre_small"] = (2, 2, 37, 78, 0, 8), ["byre"] = (3, 2, 49, 102, 0, 10), ["byre_long"] = (4, 2, 61, 126, 0, 13),
-        ["sawmill"] = (3, 2, 58, 90, 0, 12), ["market_hall"] = (4, 2, 113, 260, 40, 40), ["chapel"] = (4, 2, 129, 170, 160, 60), ["watchtower"] = (1, 1, 61, 110, 20, 18), ["bridge"] = (3, 4, 6, 90, 40, 20), ["wall"] = (0, 0, 1, 0, 0, 0), ["notice_board"] = (1, 1, 1, 3, 0, 1),
+        ["sawmill"] = (3, 2, 58, 90, 0, 12), ["market_hall"] = (4, 2, 113, 260, 40, 40), ["chapel"] = (4, 2, 129, 170, 160, 60), ["watchtower"] = (1, 1, 61, 110, 20, 18), ["jail"] = (2, 2, JailPieces, 50, 110, 26), ["bridge"] = (3, 4, 6, 90, 40, 20), ["wall"] = (0, 0, 1, 0, 0, 0), ["notice_board"] = (1, 1, 1, 3, 0, 1),
     };
 }
 
@@ -113,6 +114,8 @@ public sealed class Journey
     public int Stays = -1; public bool Homeward, Packed;
     /// <summary>The last day they had a bed for the night at the far market, the household that gave it (none: an inn) and what it asked.</summary>
     public int BedDay = -1, Host = -1, BedCost;
+    /// <summary>Those hired to walk beside the cart to where it goes and home again, and what each is paid for a day of it.</summary>
+    public readonly List<int> Guards = new(); public long GuardPay;
     /// <summary>What they mean to load, and how much.</summary>
     internal readonly float[] Means = new float[Callings.Wares];
 }
@@ -196,7 +199,7 @@ public sealed partial class Settlement
     public int People;
     internal Lie Lie = new();
     public bool Living => Families.Count > 0;
-    internal Structure? Project => Works.FirstOrDefault(w => w is { Owner: < 0, Done: false, Plan: "well" or "market_hall" or "chapel" or "bridge" or "watchtower" or "wall" });
+    internal Structure? Project => Works.FirstOrDefault(w => w is { Owner: < 0, Done: false, Plan: "well" or "market_hall" or "chapel" or "bridge" or "watchtower" or "jail" or "wall" });
     internal bool Has(string plan) => Works.Any(w => w.Plan == plan && w.Done);
 }
 

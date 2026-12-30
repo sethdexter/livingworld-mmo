@@ -7,7 +7,7 @@ public enum Look { Commoner, Child, Guard, Carter, Troll, TrollWarrior }
 /// Reaches: they have their hands in a chest, a barrel or a heap of goods. Hammers to Serves: at one particular bench or counter, whatever their own trade is seen to do.
 /// Sits, Eats and Talks are done on the ground or standing, as out of doors. Whoever has a bench under them is Seated, Dines or Chats instead, and Drinks with a mug in hand.
 /// </summary>
-public enum Pose : byte { None, Sits, Cooks, Eats, Sleeps, Talks, Warms, Plays, Tends, Drinks, Seated, Dines, Chats, Reaches, Hammers, Saws, Chops, Kneads, Serves }
+public enum Pose : byte { None, Sits, Cooks, Eats, Sleeps, Talks, Warms, Plays, Tends, Drinks, Seated, Dines, Chats, Reaches, Hammers, Saws, Chops, Kneads, Serves, Bound, Stocks }
 
 /// <summary>
 /// Somebody's own place under a roof from a part of the hour on: where it is on the map, how high its floor or bed lies, which way they face there,

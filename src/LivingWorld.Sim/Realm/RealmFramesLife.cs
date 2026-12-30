@@ -33,7 +33,7 @@ public sealed partial class RealmFrames
     }
     /// <summary>When somebody goes to bed: late risers late, children early, and everybody earlier in the dark of the year.</summary>
     static double BedOf(Soul p, int day, bool winter) => 20.4 + 1.9 * (1 - p.Nature.Early) + 0.6 * World.Own(p.Seed, day, 138) - (winter ? 0.6 : 0) - (p.Years(day) < 12 ? 1.2 : 0);
-    bool Away(Family f, int id) => f.Went?.Who == id || f.Trip?.Who == id;
+    bool Away(Family f, int id) => Realm.Away(Realm.Souls[id]) || Realm.EscortOf(id) != null || f.Went?.Who == id || f.Trip?.Who == id;
 
     /// <summary>The household's fireside today: where it is, whether there is wood, who cooks, and when they eat.</summary>
     Hearthside Hearth(Family f, int day)
@@ -163,7 +163,7 @@ public sealed partial class RealmFrames
         var r = Realm; var home = r.HomeOf(f); if (r.StormOn(home, day) is not { } storm) return;
         foreach (int id in f.Members)
         {
-            if (!_beings.TryGetValue(id, out var b) || r.Souls[id].Acting == Job.Guard || b.Going != null || b.Day.Any(e => e.Path != null || e.Cart)) continue;
+            if (!_beings.TryGetValue(id, out var b) || r.Away(r.Souls[id]) || r.Souls[id].Acting == Job.Guard || b.Going != null || b.Day.Any(e => e.Path != null || e.Cart)) continue;
             var all = b.Day.ToList(); var last = all.LastOrDefault(e => e.Leaves < storm.From); if (last is null or { Inside: true } && !all.Exists(e => e.Leaves >= storm.From && e.Leaves < storm.Until && !e.Inside)) continue;
             var wet = all.Where(e => e.Leaves >= storm.From && e.Leaves < storm.Until).ToList(); var after = wet.LastOrDefault() ?? last; b.Day.Clear();
             foreach (var e in all) if (e.Leaves < storm.From) b.Day.Enqueue(e);
