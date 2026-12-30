@@ -27,7 +27,7 @@ public sealed partial class Realm
         foreach (int i in s.Families) { var f = Families[i]; if (f.Gone) continue; first ??= f; if (e.Text.Contains(NameOf(f))) { NewsTo(f, e); any = true; } }
         if (!any && first != null) NewsTo(first, e);
     }
-    void NewsTo(Family f, WorldEvent e) { var n = f.News; if (n.Contains(e)) return; n.RemoveAll(x => Day - x.Day > NewsStale); n.Add(e); if (n.Count > NewsKept) n.RemoveAt(0); }
+    void NewsTo(Family f, WorldEvent e) { var n = f.News; if (n.Contains(e)) return; n.RemoveAll(x => Day - x.Day > NewsStale); n.Add(e); if (n.Count > NewsKept) n.RemoveAt(0); if (e.Kind == "took") HearsOfTaking(f, e); }
     /// <summary>Two households have had a while of each other's company: each hears the newest thing the other knows and they do not.</summary>
     public void Gossip(Family a, Family b) { if (a == b || a.Gone || b.Gone) return; Relays(a, b); Relays(b, a); }
     void Relays(Family from, Family to)

@@ -72,7 +72,8 @@ public class SharedLand
     {
         using var host = Land(); using var a = new Visit("127.0.0.1", host.Port); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b };
         Assert.True(Until(host, both, () => Met(host, a, b), 40));
-        // They may have arrived out of earshot of each other, so one walks up to the other.
+        // They may have arrived with a house between them, so they begin in a field, and one walks up to the other.
+        var field = SharedFights.Field(host); SharedFights.Place(host, a, field); SharedFights.Place(host, b, new(field.X + 6, field.Y)); Until(host, both, () => false, 0.5);
         var from = a.At; var to = b.At; double all = Map.Distance(from, to); string? heard = null; b.Said += (who, text) => heard = $"{who}:{text}"; var t = System.Diagnostics.Stopwatch.StartNew();
         Assert.True(Until(host, both, () => { a.Stand(Map.Between(from, to, Math.Min(1, t.Elapsed.TotalSeconds * 4 / Math.Max(all, 0.1))), 0, 1, Gait.Run); return Mate(host, b, a) is { } m && Map.Distance(new(m.X, m.Y), to) < 0.03; }));
         int number = Mate(host, b, a)!.Value.Id; a.Say("Well met."); Assert.True(Until(host, both, () => heard != null)); Assert.Equal($"{number}:Well met.", heard);

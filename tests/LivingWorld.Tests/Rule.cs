@@ -34,4 +34,15 @@ public class Rule
         r.RunDays(40); Assert.NotEqual(i, home.Leader); Assert.Equal(r.CoinsBrought, r.CountCoins());
         r.Acclaim(me); r.StandDown(me); Assert.Null(r.LedBy(me));
     }
+
+    [Fact]
+    public void WhoeverLeadsMayTakeFromTheChestAndThoseWhoKnowThinkLessOfThem()
+    {
+        var r = Grown(); var me = r.SettleAsChild()!; r.Acclaim(me); var home = r.LedBy(me)!; Assert.True(home.ChestDay > 0); Assert.Same(home, r.ChestBy(home.AtChest)); home.Treasury += 100; r.CoinsBrought += 100; long all = home.Treasury, had = me.Coins;
+        var heads = home.Families.Where(f => f != r.Souls[me.Soul].Family).Select(f => r.Head(r.Families[f])!).ToList(); var saw = heads[0]; double felt = r.FeelingAbout(saw, me.Soul), other = r.FeelingAbout(heads[1], me.Soul);
+        Assert.Contains("Nobody", r.TakeFromChest(me, home, 0.1, new int[0], 12)); Assert.Equal(felt, r.FeelingAbout(saw, me.Soul)); Assert.Contains("will tell", r.TakeFromChest(me, home, 0.5, new[] { saw.Id }, 12));
+        Assert.Equal(had + all, me.Coins + home.Treasury); Assert.True(r.FeelingAbout(saw, me.Soul) < felt); Assert.Equal(other, r.FeelingAbout(heads[1], me.Soul)); double now = r.FeelingAbout(saw, me.Soul);
+        r.Gossip(r.Families[saw.Family], r.Families[heads[1].Family]); r.Gossip(r.Families[heads[1].Family], r.Families[saw.Family]); Assert.True(r.FeelingAbout(heads[1], me.Soul) < other); Assert.Equal(now, r.FeelingAbout(saw, me.Soul));
+        r.StandDown(me); Assert.Equal("It is not yours to open.", r.TakeFromChest(me, home, 1, new int[0], 12)); Assert.Equal(r.CoinsBrought, r.CountCoins());
+    }
 }

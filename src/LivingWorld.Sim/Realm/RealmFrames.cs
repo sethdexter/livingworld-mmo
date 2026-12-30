@@ -98,7 +98,7 @@ public sealed partial class RealmFrames
         {
             Day = day, Hour = _hour, Season = day % World.DaysPerYear / 30, Population = r.People, DiaryOf = following,
             Places = _still.Places, Wear = _still.Wear, Trees = _still.Trees, Tents = _still.Tents, Crossings = _still.Crossings, Works = _still.Works, Fields = _still.Fields, Commons = _still.Commons,
-            Wall = _still.Wall, Gates = _still.Gates, Camps = _still.Camps, Gallows = _still.Gallows, Herds = _still.Herds, Beds = _still.Beds, Trolls = _trolls, Fights = _fights.Where(x => x.Hour == _hour && !x.CalledOff).ToArray(),
+            Wall = _still.Wall, Gates = _still.Gates, Camps = _still.Camps, Gallows = _still.Gallows, TaxChests = _still.TaxChests, Herds = _still.Herds, Beds = _still.Beds, Trolls = _trolls, Fights = _fights.Where(x => x.Hour == _hour && !x.CalledOff).ToArray(),
             Fires = Burning(_hour), Smoke = Smoking(_hour), Homes = _still.Homes, HouseStages = _still.HouseStages, HouseWork = _still.HouseWork, HouseLived = _still.HouseLived, Prices = _still.Prices, WarePrices = _still.WarePrices,
         };
         Rouse(); if (_stirred) { _stirred = false; Apart(_hour); }
@@ -547,11 +547,12 @@ public sealed partial class RealmFrames
             if (id == water) { var well = f.WaterFrom != Spring.None && f.WaterFar < 1600 ? f.WaterAt : s.Works.Exists(w => w.Plan == "well" && w.Done) ? s.Centre : s.Lie.Far[(int)Haunt.Water] < 900 ? s.Lie.At[(int)Haunt.Water] : s.Centre; Go(at + 0.1, Map.About(well, 2.2, p.Seed + day), false, "Goes for water", faces: well); at += 0.05 + 0.1 * R(3); Home(""); }
             if (feast && age > 6 && !winter | R(4) < 0.7 && s.Works.FirstOrDefault(w => w.Plan == "chapel" && w.Done) is { } chapel && R(5) < 0.75 - 0.4 * who.Restless) { Go(8.6 + 0.6 * R(6), chapel.Place.At, true, "Goes to chapel"); at += 1.2; }
 
+            if (!watch && s.Takings.Count > 0 && s.Takings[^1] is { } took && took.Day == day && took.Who == id) { at = Math.Max(at + 0.2, 9.5); Go(at, s.AtChest, false, "Takes money from the village's chest", false, s.ChestAt, Pose.Talks); at += 0.5; }
             // Whoever goes round for the tax calls at every door in turn, and brings what they were given to whoever leads the place.
             if (s.TaxedOn == day && s.Collector == id && s.TaxCalls.Count > 0)
             {
                 at = Math.Max(at + 0.2, 8.5); var last = home; for (int k = 0; k < s.TaxCalls.Count && at < 19; k++) { var c0 = s.TaxCalls[k]; Go(at, c0.At, false, k == 0 ? "Goes from door to door for the tax" : "", false, c0.Faces, Pose.Talks); at += 0.1 + 1.3 * Map.Distance(last, c0.At) / b.Pace; last = c0.At; }
-                Go(at, r.HomeOf(r.Families[r.Souls[s.Leader].Family]), true, $"Takes what was gathered to {r.Souls[s.Leader].Name}"); at += 0.3; Home("Comes home");
+                if (s.ChestDay > 0) Go(at, s.AtChest, false, "Puts what was gathered into the village's chest", false, s.ChestAt, Pose.Talks); else Go(at, r.HomeOf(r.Families[r.Souls[s.Leader].Family]), true, $"Takes what was gathered to {r.Souls[s.Leader].Name}"); at += 0.3; Home("Comes home");
             }
             else if (minding.TryGetValue(id, out var c))
             {
@@ -805,7 +806,7 @@ public sealed partial class RealmFrames
             _wall = up.SelectMany(w => w.Runs.Select((run, i) => new WallRun(run.A, run.B, (float)Math.Clamp(w.Works.Share * w.Runs.Count - i, 0, 1)))).ToArray();
         }
         _still.Wall = _wall; _still.Gates = _gates;
-        _still.Camps = r.Clans.Where(c => c.Living).Select(c => new Camp(c.Id, c.Name, c.Camp, c.Members.Count, c.Huts.ToArray(), c.Folk, Hoard(c))).ToArray(); _still.Gallows = r.Places.Where(s => s.Living && s.GallowsDay > 0).Select(s => new Plot(s.GallowsAt, s.GallowsFacing, 0)).ToArray();
+        _still.Camps = r.Clans.Where(c => c.Living).Select(c => new Camp(c.Id, c.Name, c.Camp, c.Members.Count, c.Huts.ToArray(), c.Folk, Hoard(c))).ToArray(); _still.Gallows = r.Places.Where(s => s.Living && s.GallowsDay > 0).Select(s => new Plot(s.GallowsAt, s.GallowsFacing, 0)).ToArray(); _still.TaxChests = r.Places.Where(s => s.Living && s.ChestDay > 0).Select(s => new Plot(s.ChestAt, s.ChestFacing, 0)).ToArray();
         _still.Herds = Herds();
         _still.Beds = r.Families.Where(f => !f.Gone && f.Garden is { Size: >= 4 }).Select(f => new Bed(f.Garden!.At, f.Garden.Facing, (float)f.Garden.Size, (byte)(f.Garden.Sown < f.Garden.Size * 0.3 ? 0 : r.Season == 3 ? 3 : f.Garden.Grown < 0.5 ? 1 : 2), f.Id)).ToArray();
         if (_bedsWere.AsSpan().SequenceEqual(_still.Beds)) _still.Beds = _bedsWere; else _bedsWere = _still.Beds;
