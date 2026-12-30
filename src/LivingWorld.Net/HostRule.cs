@@ -26,7 +26,7 @@ public sealed partial class Host
             // The next door is the first one here they have not asked at. Two households under one roof are asked one after the other.
             if (!_asked.TryGetValue(s.Id, out var a) || a.Day != _now.Day) a = (_now.Day, -1, 0, true); int door = a.Call; if (!Here(door) || a.Answered && _time > a.Since + 8) for (int k = door + 1; k < s.TaxCalls.Count; k++) if (Here(k)) { door = k; break; }
             if (!Here(door)) continue; var call = s.TaxCalls[door];
-            if (a.Call != door) { _asked[s.Id] = (_now.Day, door, _time, false); Says(s.Collector, at, $"The tax for {s.Name}: {call.Asked:N0} from this house.", 1); continue; }
+            if (a.Call != door) { _asked[s.Id] = (_now.Day, door, _time, false); Says(s.Collector, at, $"The tax for {s.Name}: {call.Asked:N0}{(realm.PaysInCoin(at) ? "" : ", in goods,")} from this house.", 1); continue; }
             if (a.Answered || _time < a.Since + 3) continue; _asked[s.Id] = a with { Answered = true };
             if (call.Family < 0 || realm.Families[call.Family] is not { Gone: false } f) continue;
             if (_frames.AtHome(f, _part, _now) is not (>= 0 and var who) || _frames.Where(who, _part, _now) is not { } by) { Says(s.Collector, at, call.Said switch { TaxSaid.Refuses => "Nobody comes to the door. They will not pay, then.", _ => "Nobody in. They have left it out for me." }, 1); continue; }

@@ -38,7 +38,7 @@ public static class Protocol
     /// <summary>Raise this when a message changes its meaning and not only its shape.</summary>
     /// <summary>The longest password a land can have, in letters.</summary>
     public const int PasswordAtMost = 64;
-    const int Version = 46;
+    const int Version = 48;
     /// <summary>How many of the last steps a player's game tells of each time.</summary>
     internal const int Steps = 6;
 
@@ -91,7 +91,7 @@ public static class Protocol
             foreach (var l in page.Lines) { to.Write(l.Text); to.Write((byte)l.Knobs.Length); foreach (var k in l.Knobs) { to.Write(k.Id); to.Write(k.Label); to.Write(k.Can); } }
             to.Write(page.Box != null); if (page.Box is not { } b) return Done();
             foreach (var side in new[] { b.Yours, b.Theirs }) { to.Write((byte)side.Length); foreach (var g in side) { to.Write((byte)g.What); to.Write(g.Have); to.Write(g.Put); to.Write(g.Worth); } }
-            foreach (long n in new[] { b.Purse, b.Coins, b.TheirPurse, b.TheirCoins }) to.Write(n); foreach (bool y in new[] { b.Take, b.Even, b.Can, b.Shook, b.TheyShook }) to.Write(y); to.Write(b.Named); to.Write(b.Says); to.Write(b.Stamp); to.Write((byte)b.Pledges.Length); foreach (var p in b.Pledges) { to.Write(p.Id); to.Write(p.Name); to.Write(p.Worth); to.Write(p.Yours); to.Write(p.Put); }
+            foreach (long n in new[] { b.Purse, b.Coins, b.TheirPurse, b.TheirCoins }) to.Write(n); foreach (bool y in new[] { b.Take, b.Even, b.Can, b.Shook, b.TheyShook }) to.Write(y); to.Write(b.Named); to.Write(b.InKind); to.Write(b.Says); to.Write(b.Stamp); to.Write((byte)b.Pledges.Length); foreach (var p in b.Pledges) { to.Write(p.Id); to.Write(p.Name); to.Write(p.Worth); to.Write(p.Yours); to.Write(p.Put); }
             return Done();
             byte[] Done() { to.Flush(); zip.Dispose(); return bytes.ToArray(); }
         }
@@ -102,8 +102,8 @@ public static class Protocol
         var lines = new Line[n]; for (int i = 0; i < n; i++) { string text = from.ReadString(); var knobs = new Knob[from.ReadByte()]; for (int k = 0; k < knobs.Length; k++) knobs[k] = new(from.ReadString(), from.ReadString(), from.ReadBoolean()); lines[i] = new(text, knobs); }
         if (!from.ReadBoolean()) return new(title, note, lines);
         Good[] Side() { var side = new Good[from.ReadByte()]; for (int i = 0; i < side.Length; i++) side[i] = new((Ware)from.ReadByte(), from.ReadInt32(), from.ReadInt32(), from.ReadString()); return side; }
-        var yours = Side(); var theirs = Side(); long purse = from.ReadInt64(), coins = from.ReadInt64(), theirPurse = from.ReadInt64(), theirCoins = from.ReadInt64(); bool take = from.ReadBoolean(), even = from.ReadBoolean(), can = from.ReadBoolean(), shook = from.ReadBoolean(), theyShook = from.ReadBoolean(), named = from.ReadBoolean();
-        return new(title, note, lines, new(yours, theirs, purse, coins, theirPurse, theirCoins, take, from.ReadString(), even, can, shook, theyShook, from.ReadInt32(), Pledges(), named));
+        var yours = Side(); var theirs = Side(); long purse = from.ReadInt64(), coins = from.ReadInt64(), theirPurse = from.ReadInt64(), theirCoins = from.ReadInt64(); bool take = from.ReadBoolean(), even = from.ReadBoolean(), can = from.ReadBoolean(), shook = from.ReadBoolean(), theyShook = from.ReadBoolean(), named = from.ReadBoolean(), inKind = from.ReadBoolean();
+        return new(title, note, lines, new(yours, theirs, purse, coins, theirPurse, theirCoins, take, from.ReadString(), even, can, shook, theyShook, from.ReadInt32(), Pledges(), named, inKind));
         Pledge[] Pledges() { var all = new Pledge[from.ReadByte()]; for (int i = 0; i < all.Length; i++) all[i] = new(from.ReadString(), from.ReadString(), from.ReadString(), from.ReadBoolean(), from.ReadBoolean()); return all; }
     }
     internal static MemoryStream Open(ReadOnlyMemory<byte> packed)

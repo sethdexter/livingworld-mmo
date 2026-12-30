@@ -32,8 +32,12 @@ public sealed class HostOptions
     public bool Outfit;
     /// <summary>For the same: the first who comes is a grown stranger with finished workshops in a village and stuff for a piece at each, and the others stand by.</summary>
     public bool Benches;
+    /// <summary>For pictures: the first village has a mint open, and whoever comes has a forge beside it and silver.</summary>
+    public bool Mint;
     /// <summary>For trying things out and for pictures: somebody new has a day's building agreed on a house that is going up, and comes to stand at its door.</summary>
     public bool Builds;
+    /// <summary>For the picture run: a newcomer stands by a passenger wagon with the whole wagon paid for, so that it goes in the morning.</summary>
+    public bool Rides;
     /// <summary>For trying things out and for pictures: whoever is new carries what a tent takes, is hurt enough for sleep to mend, and stands on free ground at a village's edge, the next of them beside the first.</summary>
     public bool Camps;
     /// <summary>For pictures: the land goes on, a day at a time, to a night that somebody spends beside a road for want of an inn, and whoever is new stands by them.</summary>
@@ -57,7 +61,7 @@ public sealed partial class Host : IDisposable
     /// <summary>A player who is here now.</summary>
     sealed class Guest
     {
-        public required NetPeer Peer; public required int Id; public required Sealed Line;
+        public required NetPeer Peer; public required int Id; public required Sealed Line; public bool Rode;
         /// <summary>Their line is gone, and there is nobody left to tell anything.</summary>
         public bool Gone;
         /// <summary>The open doors of the land's own buildings they were last told of.</summary>
@@ -105,7 +109,15 @@ public sealed partial class Host : IDisposable
             var realm = new Realm(new RealmOptions { Seed = _o.Seed, Island = _o.Island, Wolves = _o.Wolves, Coaches = _o.Travel }); _frames = new RealmFrames(realm); _log($"A new land, seed {_o.Seed}. Letting {_o.Years} years go by.");
             _frames.HourSeconds = _o.SecondsPerHour; _frames.Skip(_o.Years * World.DaysPerYear * 24 + _o.Opens);
             // A first day lived hour by hour, so that everybody is where their days have taken them, and then on until the dark finds somebody on the road.
+            // For the picture run: the whole wagon is paid for by whoever comes first, and the land goes on to the hour before it leaves.
+            if (_o.Rides && Realm.CoachList.FirstOrDefault(c => Realm.CoachAt(c.Stand, 0.1) == c && c.At == c.Home && Realm.CoachGoes(c).Any()) is { } idle)
+            {
+                var goes = Realm.CoachGoes(idle).First(); _rider = Realm.Settle(Math.Max(goes.Whole, goes.Seat) + 100); _riderAt = new Point(idle.Stand.X + 2.5 * Math.Cos(idle.Facing + Math.PI / 2), idle.Stand.Y + 2.5 * Math.Sin(idle.Facing + Math.PI / 2)); string? no = Realm.TakeSeat(_rider, idle, goes.To, true); Frame? f = null;
+                for (int h = 0; h < 96 && !(f != null && Realm.RodeToday(idle.Driver) is { } run && run.Day == f.Day && f.Hour % 24 >= run.Hour - 2); h++) f = _frames.Next();
+                _log($"rides: the wagon of {Realm.Places[idle.Home].Name} stood at {idle.Stand.X:0}, {idle.Stand.Y:0}, paid to {Realm.Places[goes.To].Name}, {goes.Metres:0} m ({no ?? "paid"}); it leaves at {Realm.RodeToday(idle.Driver)?.Hour}, now hour {f?.Hour % 24}; {Realm.CoachList.Count} wagons in the land");
+            }
             if (_o.Roughs) for (int d = 0; d < 60 && (d == 0 || RoughTonight() == null); d++) for (int h = 0; h < 24; h++) _frames.Next();
+            if (_o.Mint) Realm.OutfitMint();
             _now = _frames.Next(); if (_o.Rules) for (int h = 0; h < 60 * 24 && !(_now.Hour == 9 && Realm.Places.Any(LedInSight)); h++) _now = _frames.Next();
         }
         if (_o.Wolves) Realm.Wolves = true; if (_o.Travel) Realm.Coaches = true; Realm.DeathIsFinal = _o.DeathIsFinal; _self = Self(); _salt = SHA256.HashData(_self.ExportECPrivateKey()); _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000, BroadcastReceiveEnabled = true, UnconnectedMessagesEnabled = true };
@@ -250,11 +262,13 @@ public sealed partial class Host : IDisposable
     /// </summary>
     bool Steps(Guest g, Point at, float up)
     {
+        // In a wagon they are carried.
+        if (g.Deals.Doing == Busy.Ride) return true;       // the server has them where the bench is (HostFolk); their own screen follows as it can
         double far = Map.Distance(at, g.At); g.Leave -= far; _houses.Take(_now.Homes); up = Bears(g, at, up); double feet = Math.Min(up, g.Up);
         if (g.Leave >= 0 && !(Protocol.Deep(Realm.Land, _now, at) && !Protocol.Deep(Realm.Land, _now, g.At)) && !_yards.Between(g.At, at, feet, false, g.Who) && !_houses.Between(g.At, at, feet)) { g.At = at; g.Up = Math.Clamp(up, 0, 40); return true; }
         g.Leave = Math.Max(g.Leave + far, 0); g.Puts++; g.Stepped = 0; PutBack++; var w = new NetDataWriter(); w.Put((byte)Tells.Put); w.Put(g.Puts); w.Put((float)g.At.X); w.Put((float)g.At.Y); Send(g, w); return false;
     }
-    readonly HouseWalls _houses = new();
+    readonly HouseWalls _houses = new(); Settler? _rider; Point _riderAt;       // the picture run's rider, until they come
     /// <summary>As high as anybody gets in the open, on a step or a stone; how far from the middle of a building of the land's it may still bear them; and how far from a piece somebody built.</summary>
     const float OnFoot = 0.65f; const double WorkBears = 24, PieceBears = 3;
     /// <summary>

@@ -108,7 +108,7 @@ public sealed partial class Realm
     {
         if (!_settlers.Contains(by) || !_settlers.Contains(from) || by == from || Child(by) || Child(from)) return ("", 0);
         var price = Nearest(at).Market.Price; long value = 0; string what = "";
-        if (purse) { value = from.Coins; if (value > 0) { from.Pay(-value); by.Pay(value); what = $"{value:N0} coins"; note($"Your purse was emptied of {value:N0} coins."); } }
+        if (purse) { value = from.Coins; if (value > 0) { Passes(from, by, value); what = $"{value:N0} coins"; note($"Your purse was emptied of {value:N0} coins."); } }
         else
         {
             int best = -1; double worth = 0;

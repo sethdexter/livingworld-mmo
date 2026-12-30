@@ -138,7 +138,7 @@ public partial class OnlineMain : Node3D
         Words();
     }
 
-    readonly List<string> _told = new(); double _busySince = -1;
+    readonly List<string> _told = new(); double _busySince = -1; bool _alights; Yard? _wagons; readonly List<Hauled> _stood = new();
     /// <summary>Shows them at what the server says they are busy with. A step away ends it, here at once and there a moment later.</summary>
     void Busying(Vector3 wish)
     {
@@ -146,6 +146,13 @@ public partial class OnlineMain : Node3D
         // Asleep, the eyes are shut: the screen goes dim, and only the words at the bottom say how to get up.
         if (_dark.Visible != (doing == Busy.Lie)) { _dark.Color = new Color(0.035f, 0.032f, 0.028f, 0.6f); _dark.Visible = doing == Busy.Lie; }
         if (_tree != null) return;
+        // In a wagon they sit on its bench and go where it goes. A step gets them down. Players take the back benches; the land's people fill from the front.
+        if (doing == Busy.Ride)
+        {
+            if (wish != Vector3.Zero) { if (!_alights) { _alights = true; _visit.Do("alight"); } }
+            else if ((_crowd.BenchBy(_me.Feet, 5) ?? _stood.Where(s => s.Body.Origin.DistanceTo(_me.Feet) < 16).OrderBy(s => s.Body.Origin.DistanceTo(_me.Feet)).Select(s => Crowd.BenchOf(s, 5)).FirstOrDefault()) is { } bench) { var feet = new Vector3(bench.At.X, 0, bench.At.Z); _me.Teleport(feet, _me.Facing); _me.Face(feet + Trailing.Way(bench.Facing)); _me.Aside = Vector3.Up * (bench.At.Y - Rise.At(bench.At)); }       // feet are kept on the flat; the drawing lifts them onto the hill
+        }
+        else _alights = false;
         if (doing == Busy.None) { if (_busySince != -1) { _busySince = -1; _me.Rest(); _me.Held = Tool.None; } return; }
         if (_busySince == -1) { _busySince = _time; _hammered = 0; _me.Goal = null; _me.Held = doing switch { Busy.Fell or Busy.Clear or Busy.Split => Tool.Axe, Busy.Raise => Tool.Hammer, Busy.Fish or Busy.Hunt => Tool.Spear, Busy.Craft => HeldAt(_visit.Stands.Hands), _ => Tool.None }; }
         if (wish != Vector3.Zero || _me.Goal != null) { _busySince = -2; _me.Rest(); _me.Held = Tool.None; }
@@ -197,20 +204,22 @@ public partial class OnlineMain : Node3D
     readonly List<OmniLight3D> _fireLights = new();
     void LayOut()
     {
-        if (_laid == _visit.Things && _laidOn == Rise.Version) return; _laidOn = Rise.Version; _laid = _visit.Things; foreach (var batch in _gear.Values) batch.Clear(); int heaps = 0;
+        if (_laid == _visit.Things && _laidOn == Rise.Version) return; _laidOn = Rise.Version; _laid = _visit.Things; _stood.Clear(); foreach (var batch in _gear.Values) batch.Clear(); int heaps = 0;
         foreach (var t in _laid)
         {
             var at = new Vector3(t.X, 0, -t.Y);
             if (t.Craft == Job.None && t.Own == Own.None) { if (heaps == _heaps.Count) { var heap = new Train(); AddChild(heap); _heaps.Add(heap); } _heaps[heaps++].Heap((at, t.Grain, t.Logs)); continue; }
+            // A passenger wagon that stands idle: the vehicle itself, unhitched, pointing the way it was drawn up.
+            if (t.Own == Own.Wagon) { var kind = Vehicle.Named("coach_open"); var stood = new Hauled(); float way = Mathf.DegToRad(t.Grain); stood.Go(kind, at, way, kind.Pull); stood.Draw(kind, (mesh, xf) => (_wagons ??= new Yard(this)).Put(mesh, stood.OnGround * xf)); _stood.Add(stood); continue; }
             int piece = t.Own != Own.None ? _houses.Kit.Pieces.FindIndex(p => p.Name == Thing.Kit[(int)t.Own]) : Callings.Of(t.Craft) is { } c ? _houses.Kit.Pieces.FindIndex(p => p.Name == c.Bench) : -1; if (piece < 0) continue;
-            if (t.Own is not (Own.None or Own.Fire or Own.Ashes or Own.Tent)) at.Y = Houses.Footing;       // the things of a home stand on its floor, a footing above the ground
+            if (t.Own is not (Own.None or Own.Fire or Own.Ashes or Own.Tent or Own.Dug or Own.Scales)) at.Y = Houses.Footing;       // the things of a home stand on its floor, a footing above the ground
             if (!_gear.TryGetValue(piece, out var batch)) _gear[piece] = batch = new KitBatch(this, _houses.Kit.Pieces[piece].Mesh);
             // A tent somebody pitched stands as a family's does (Land.Props): on the ground, opening the way it was turned.
             if (t.Own == Own.Tent) { batch.Put(new Transform3D(new Basis(Vector3.Up, Mathf.DegToRad(t.Grain) + Mathf.Pi / 2), at), 1, 2 + 32, Kit.AllBuilt, 2); continue; }
             batch.Put(new Transform3D(Basis.Identity, at), 0.5f, 1, t.Built >= 1 ? Kit.AllBuilt : t.Built, 1);
             if (t.Craft != Job.None && HearthOf(t.Craft) is { } hearth && _houses.Kit.Pieces.FindIndex(p => p.Name == hearth) is >= 0 and var h) { if (!_gear.TryGetValue(h, out var fires)) _gear[h] = fires = new KitBatch(this, _houses.Kit.Pieces[h].Mesh); fires.Put(new Transform3D(Basis.Identity, at + Behind), 0.5f, 1, t.Built >= 1 ? Kit.AllBuilt : t.Built, 1); }
         }
-        while (heaps < _heaps.Count) _heaps[heaps++].Heap(null); foreach (var batch in _gear.Values) batch.Upload(); LayPieces();
+        while (heaps < _heaps.Count) _heaps[heaps++].Heap(null); foreach (var batch in _gear.Values) batch.Upload(); _wagons?.Upload(); LayPieces();
         var lit = _laid.Where(t => t.Own == Own.Fire || t.Own == Own.Hearth && t.Logs > 0).Take(6).ToList();       // a hearth burns while there are logs in it        // light from the fires in sight
         while (_fireLights.Count < lit.Count) { var l = new OmniLight3D { OmniRange = 9, LightColor = new Color(1f, 0.58f, 0.26f), OmniAttenuation = 1.3f, LightEnergy = 2.2f, ShadowEnabled = false }; AddChild(l); _fireLights.Add(l); }
         for (int i = 0; i < _fireLights.Count; i++) { _fireLights[i].Visible = i < lit.Count; if (i < lit.Count) _fireLights[i].Position = Rise.Up(new Vector3(lit[i].X, 0.9f, -lit[i].Y)); }
@@ -269,6 +278,7 @@ public partial class OnlineMain : Node3D
         if (OS.GetCmdlineUserArgs().Contains("--nap")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Napping(Wait, Snap, OS.GetCmdlineUserArgs().Contains("--watch")); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--torches")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await ByTorchlight(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--rule")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Ruling(Wait, Snap); GetTree().Quit(0); return; }
+        if (OS.GetCmdlineUserArgs().Contains("--rides")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Riding(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--wagons")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Hauling(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--island")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Touring(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--weather")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Weathers(Wait, Snap); GetTree().Quit(0); return; }
@@ -276,6 +286,7 @@ public partial class OnlineMain : Node3D
         if (OS.GetCmdlineUserArgs().Contains("--taps")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(6); _rig.Zoom(0.3f); _rig.Zoom(1.3f); await Wait(3); GD.PrintErr($"taps: {_frame!.Hour}h, in sight: {string.Join(" ", _visit.About.Values.Select(q => q.Does).GroupBy(d => d).Select(g => $"{g.Key} {g.Count()}"))}; heard '{string.Join(" / ", _told.TakeLast(2))}'"); await Snap("1-evening-in-the-inn"); _rig.Yaw += Mathf.Pi; await Wait(4); await Snap("2-the-other-side-of-the-room"); _rig.Yaw += Mathf.Pi / 2; await Wait(4); await Snap("3-from-the-third-side"); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--sounds")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Listening(Wait, Snap, dir); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--roughs")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Roughing(Wait, Snap); GetTree().Quit(0); return; }
+        if (OS.GetCmdlineUserArgs().Contains("--money")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Paying(Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--camps")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Camping(Wait, Snap, OS.GetCmdlineUserArgs().Contains("--shows")); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--builds")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Building(Wait, Snap); await Pointing(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--folk")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await AmongFolk(Wait, Snap); GetTree().Quit(0); return; }

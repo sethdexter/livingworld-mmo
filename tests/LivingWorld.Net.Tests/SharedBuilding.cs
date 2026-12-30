@@ -197,6 +197,21 @@ public class SharedBuilding
 
     /// <summary>A bar put up from the build menu, finished over some days, and cheer served over it out of the ale in a chest beside it.</summary>
     [Fact]
+    public void ASeatInAPassengerWagonIsAskedForPaidAndSatIn()
+    {
+        using var host = new Host(new HostOptions { Port = 0, Years = 10, Seed = 3, Island = true, Wolves = true, Travel = true }); using var a = new Visit("127.0.0.1", host.Port); var all = new[] { a }; Assert.True(Until(host, all, () => a.Now != null && a.Stands.Purse != "", 60));
+        var r = host.Realm; var ann = r.Settlers[0]; Coach? wagon = null;
+        lock (Lock(host)) for (int d = 0; d < 6 * World.DaysPerYear && wagon == null; d++) { wagon = r.CoachList.FirstOrDefault(c => !c.OnTheRoad && c.At == c.Home && r.CoachAt(c.Stand, 0.1) == c && r.CoachGoes(c).Any()); if (wagon == null) r.StepDay(); }
+        Assert.True(wagon != null, "nobody has a wagon on the road"); var goes = r.CoachGoes(wagon!).First(); long whole = Math.Max(goes.Whole, goes.Seat); r.Bring(ann, whole + 50); long had = ann.Coins;
+        Place(host, a, new(wagon!.Stand.X + 2, wagon.Stand.Y), wagon.Stand); Assert.True(Until(host, all, () => a.Stands.Prompt.Contains("wagon")), a.Stands.Prompt);
+        Assert.True(Until(host, all, () => a.Things.Any(t => t.Own == Own.Wagon && Map.Distance(new(t.X, t.Y), wagon.Stand) < 0.5)), "the standing wagon is not told to the player");
+        a.Do("use"); Assert.True(Until(host, all, () => a.Page?.Title.Contains("wagon") == true && a.Page.Lines.Any(l => l.Knobs.Any(k => k.Id == $"wagon:{goes.To}" && k.Can))), a.Page?.Title);
+        a.Do($"wagon:{goes.To}"); Assert.True(Until(host, all, () => ann.Coins == had - whole && a.Page!.Lines.Any(l => l.Knobs.Any(k => k.Id == "board"))), $"{ann.Coins} of {had}, less {whole}");
+        a.Do("board"); Assert.True(Until(host, all, () => a.Stands.Doing == Busy.Ride)); Assert.True(r.SeatOf(ann)!.Aboard);
+        a.Do("alight"); Assert.True(Until(host, all, () => a.Stands.Doing == Busy.None));
+    }
+
+    [Fact]
     public void CheerIsServedOverABarOfOnesOwn()
     {
         var (host, a, b, both, ann, bob, _, _) = Site(); using var h = host; using var p = a; using var q = b; var r = host.Realm; bool Can(string id) => a.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id == id && k.Can)) == true; Point? spot = null;

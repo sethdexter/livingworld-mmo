@@ -139,7 +139,7 @@ public sealed partial class Realm
     }
 
     /// <summary>A tax as anybody would say it.</summary>
-    public static string InAHundred(double part) => $"{Math.Round(part * 100):0} coins in every hundred";
+    public static string InAHundred(double part) => $"{Math.Round(part * 100):0} in every hundred";
 
     // ---- what a played person can do about it, face to face ----
 
