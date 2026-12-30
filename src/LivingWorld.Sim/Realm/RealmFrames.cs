@@ -570,6 +570,13 @@ public sealed partial class RealmFrames
 
             if (!watch && s.Takings.Count > 0 && s.Takings[^1] is { } took && took.Day == day && took.Who == id) { at = Math.Max(at + 0.2, 9.5); Go(at, s.AtChest, false, "Takes money from the village's chest", false, s.ChestAt, Pose.Talks); at += 0.5; }
             else if (!watch && s.ChestDay > 0 && (s.TaxedOn != day || s.Collector != id && s.Escort != id) && r.Keeping(s) == id) { at = Math.Max(at + 0.2, 9.2); Go(at, s.AtChest, false, $"Looks to {s.Name} for {r.Souls[s.Leader].Name}", false, s.ChestAt, Pose.Talks); at += 1; }
+            // Whoever buys a right does it at the seller's door first thing. Whoever is caught without one is stopped at their work.
+            if (!watch && r.Collects(s, id) == false) for (int k = 0, bought = 0; k < s.RightCalls(day).Count; k++)
+            {
+                var c1 = s.RightCalls(day)[k]; if (!c1.Caught) bought++; if (c1.Who != id && c1.By != id) continue; var (own1, their) = r.StandsFor(c1, id); double from = c1.Caught ? 11 : 8.2 + 0.3 * bought;
+                if (c1.Caught && c1.Who == id) Go(at + 0.3, own1, false, $"Goes to work without the {c1.What} right", true, Map.About(own1, 3, p.Seed + day)); if (at > from + 0.3 && c1.By != id) continue;
+                Go(c1.By == id ? from - (c1.Caught ? 0.8 : 0.3) : from, own1, false, c1.Caught ? c1.By == id ? $"Goes after {r.Souls[c1.Who].Name}, who has no {c1.What} right" : "" : c1.By == id ? $"Sells {c1.What} rights at the door" : $"Goes to {r.Souls[c1.By].Name} to buy the {c1.What} right", false, their, Pose.Talks); at = Math.Max(at, from + 0.3);
+            }
             // Whoever goes round for the tax calls at every door in turn, and brings what they were given to whoever leads the place.
             if (s.TaxedOn == day && (s.Collector == id || s.Escort == id) && s.TaxCalls.Count > 0)
             {

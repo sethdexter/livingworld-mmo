@@ -33,7 +33,7 @@ public sealed partial class Host
             }
             g.Deals.Watched = wary; Stops(g);
         }
-        StopsTravellers(); AsksForTax();
+        StopsTravellers(); AsksForTax(); SpeaksOfRights();
         // Whoever a child has crept up on turns round and says what they think of it.
         foreach (var prank in _now.Pranks ?? Array.Empty<Prank>())      // a land kept from before has none
         {
