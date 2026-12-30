@@ -96,7 +96,7 @@ public sealed partial class Host
             // On a horse of their household's, as a player on theirs. Where they get down to eat or talk it stands by them.
             bool sits = w.Rides && (does is Does.Stand or Does.Walk or Does.Run or Does.Creep); var along = w.Rides && does < Does.Strike ? new Along(0, true, sits, false, false) : default;
             Lay(w.Id, Seen(w.Id, figure, seed, at, facing, does, through, w.Size > 0 ? w.Size : 1, does is Does.Fall or Does.Sleep ? default : Slung.Of(figure, w.Job, seed, moving && !w.Rides, w.WorksBefore && w.Path != null), w.Fights || does >= Does.Strike ? Hold.None : _gathers.Contains(w.Id) ? Hold.TaxBag : Rules(w.Id, does, Tools.For(w.Job, figure, does, seed, _now.Day, !moving && w.WorksAt(_part), true)),
-                !moving && does == Does.Talk && _gathers.Contains(w.Id) ? Realm.PaysInCoin(at) ? Palm.Coins : Palm.Goods : Palm.Nothing, along), at);
+                !moving && does == Does.Talk && _gathers.Contains(w.Id) ? Realm.PaysInCoin(at) ? Palm.Coins : Palm.Goods : !moving && does == Does.Talk ? RightIn(w.Id, at) : Palm.Nothing, along), at);
         }
         SeeWild(Put);
         // The dead lie as they fell, in what they wore. One who fell this hour is among the walkers still.
