@@ -45,6 +45,7 @@ public partial class OnlineMain
         // The server hears where they stand a moment after they do, so it is asked once they have stood still.
         if (_asked > 0) { if (_time < _asked + 0.25) return; _asked = -_time; _visit.Do(string.Create(CultureInfo.InvariantCulture, $"tree:{tree.Size:0.000}:{tree.At.X:0.00}:{-tree.At.Z:0.00}")); return; }
         if (_visit.Stands.Doing != Busy.Fell) { if (_cut > 0 || _time > -_asked + 2) LeaveTree(); return; }
+        if (Spent()) { _me.Rest(); return; }       // the axe waits until they have their breath back
         _strokeAt += delta * _visit.Stands.Pace / (Labour.StrokeSeconds * Realm.FellingEase); float part = (float)_strokeAt; _me.Work(Clip.Chop, Mathf.Min(part, 0.999f)); _hud.Stroke(part, Bites, Close, Mathf.Min(1, _cut / _needs));
         if (!_bitten && part >= Bites + (_pressed ? 0 : Close * 0.9f)) Bite(tree); if (part >= 1) { _strokeAt = 0; _bitten = _pressed = _clean = false; }
     }

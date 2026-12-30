@@ -114,7 +114,7 @@ public partial class OnlineMain : Node3D
         if (!_begun) Begin(); if (_shots == null) Outside();
 
         if (Typing || Rooted) _runOn = false;
-        var before = _me.Feet; var wish = Typing || Rooted && !Crawling ? Vector3.Zero : Wish(); bool run = !Typing && (Keys.Down(Keys.Run) || _runOn) || _blunders;
+        var before = _me.Feet; var wish = Typing || Rooted && !Crawling ? Vector3.Zero : Wish(); bool run = !Typing && Keys.Down(Keys.Run) || _blunders;
         if (_walkHeld) { if (!Input.IsMouseButtonPressed(MouseButton.Left) || _visit.Stands.Arm != Arm.None || Rooted || _building) _walkHeld = false; else if (Keys.Ground(_rig.Cam, GetViewport().GetMousePosition(), _me.Feet.Y) is { } on && on.DistanceTo(_me.Feet) is > 0.6f and < 400) WalkAfter(on); }
         Busying(wish); Fighting((float)delta); _me.Swifter = _visit.Stands.Swifter; if (_visit.Stands.Along.Cart) run = false; if (_crouch || _sneak) { _me.Swifter = Math.Max(-0.9f, (1 + _me.Swifter) * (float)Protocol.SlyPace * 0.9f - 1); run = false; } if (Crawling) { _me.Swifter = -0.9f; run = false; } if (run && Spent()) run = false; _me.Seat = _visit.Stands.Along.Riding ? Saddle : _visit.Stands.Doing == Busy.Drive ? 0.001f : 0;
         StandInTheWay(); Felling((float)delta, ref wish, ref run); Feeling((float)delta, ref wish, ref run); if (_visit.Gone == null) _me.Step((float)delta, wish, run, Springing ? null : Aim(), Springing);
@@ -279,7 +279,7 @@ public partial class OnlineMain : Node3D
         else if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click && _visit.Stands.Arm != Arm.None) { _runOn = false; StrikeAt(Pointer(click.Position)); }
         else if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } walk && !Rooted && _visit.Gone == null && Input.MouseMode != Input.MouseModeEnum.Captured) { if (Keys.Ground(_rig.Cam, Pointer(walk.Position), _me.Feet.Y) is { } hit && hit.DistanceTo(_me.Feet) < 400) { WalkTo(hit); _walkHeld = true; _runOn = false; } }
         else if (e is InputEventMouseMotion drag && (drag.ButtonMask & MouseButtonMask.Middle) != 0) { _dragged += drag.Relative.Length(); _rig.Yaw -= drag.Relative.X * 0.006f; _rig.Tilt(drag.Relative.Y * 0.2f); }
-        // The middle button held and moved turns the view; clicked, it runs on until a walking key is touched.
+        // The middle button held and moved turns the view; clicked, they walk on (and run with Shift held) until a walking key is touched.
         else if (e is InputEventMouseButton { ButtonIndex: MouseButton.Middle } mid) { if (mid.Pressed) _dragged = 0; else if (_dragged < 6 && !Typing) { _runOn = !_runOn && !Rooted; _me.Goal = null; } }
         else if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp }) _rig.Zoom(1 / 1.12f);
         else if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelDown }) _rig.Zoom(1.12f);
