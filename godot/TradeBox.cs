@@ -13,10 +13,10 @@ namespace LivingWorld.View;
 /// </summary>
 public partial class TradeBox : VBoxContainer
 {
-    public const float Wide = 640; const float Side = 312, Tall = 270;
+    public const float Wide = 560; const float Side = 272, Tall = 270;
     public Action<string>? Say;
 
-    static readonly Color Dim = new(0.6f, 0.55f, 0.46f), Gold = new(0.89f, 0.66f, 0.34f), Agreed = new(0.62f, 0.76f, 0.45f), Plain = new(0.88f, 0.83f, 0.73f);
+    static readonly Color Dim = new(0.78f, 0.71f, 0.59f), Gold = new(0.89f, 0.66f, 0.34f), Agreed = new(0.62f, 0.76f, 0.45f), Plain = new(0.88f, 0.83f, 0.73f);
     sealed class Row { public Control All = null!; public Label Name = null!, Worth = null!; public LineEdit Count = null!; public Button Less = null!, More = null!, Every = null!; public long Most, Want, Told; public ulong At; public string Does = ""; }
     readonly Dictionary<string, Row> _rows = new(); readonly Dictionary<string, Button> _pledges = new(); string _kinds = ""; int _stamp;
     readonly VBoxContainer[] _sides = new VBoxContainer[2]; readonly ScrollContainer[] _scrolls = new ScrollContainer[2]; readonly Label[] _heads = new Label[2]; Label _wants = null!, _says = null!, _you = null!, _they = null!; Button _even = null!, _clear = null!, _shake = null!;
@@ -47,7 +47,7 @@ public partial class TradeBox : VBoxContainer
             _kinds = kinds; var had = _rows.ToDictionary(r => r.Key, r => r.Value); _rows.Clear(); _pledges.Clear(); foreach (var side in _sides) foreach (var c in side.GetChildren()) { side.RemoveChild(c); c.QueueFree(); }
             Add(0, "coins", "coins", !box.Named, had); foreach (var p in box.Pledges) if (p.Yours) Pledge(p); foreach (var g in box.Yours) if (g.Have > 0) Add(0, $"put:{(int)g.What}", Large(Realm.Named(g.What)), true, had);
             Add(1, "theirs", "coins", box.Take, had); foreach (var p in box.Pledges) if (!p.Yours) Pledge(p); foreach (var g in box.Theirs) Add(1, $"lift:{(int)g.What}", Large(Realm.Named(g.What)), box.Take, had);
-            _sides[0].AddChild(_wants = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(200, 0) }); _wants.AddThemeFontSizeOverride("font_size", 13); _wants.AddThemeColorOverride("font_color", Dim);
+            _sides[0].AddChild(_wants = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(150, 0) }); _wants.AddThemeFontSizeOverride("font_size", 13); _wants.AddThemeColorOverride("font_color", Dim);
         }
         foreach (var p in box.Pledges) if (_pledges.TryGetValue(p.Id, out var at)) { at.Text = p.Put ? "✓" : p.Yours ? "do it" : "take it"; at.GetNode<Label>("../Words/Name").AddThemeColorOverride("font_color", p.Put ? Gold : Plain); }
         _heads[0].Text = "You give"; _heads[1].Text = "You get"; _stamp = box.Stamp;
@@ -64,7 +64,7 @@ public partial class TradeBox : VBoxContainer
     {
         var line = new HBoxContainer(); line.AddThemeConstantOverride("separation", 4); _sides[p.Yours ? 0 : 1].AddChild(line);
         var words = new VBoxContainer { Name = "Words", SizeFlagsHorizontal = SizeFlags.ExpandFill }; words.AddThemeConstantOverride("separation", -4); line.AddChild(words);
-        words.AddChild(new Label { Name = "Name", Text = Large(p.Name), AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(200, 0) }); var worth = new Label { Text = p.Worth, AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(200, 0) }; worth.AddThemeFontSizeOverride("font_size", 12); worth.AddThemeColorOverride("font_color", Dim); words.AddChild(worth);
+        words.AddChild(new Label { Name = "Name", Text = Large(p.Name), AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(150, 0) }); var worth = new Label { Text = p.Worth, AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(150, 0) }; worth.AddThemeFontSizeOverride("font_size", 12); worth.AddThemeColorOverride("font_color", Dim); words.AddChild(worth);
         var knob = Knob("", () => Say?.Invoke($"want:{p.Id}")); knob.CustomMinimumSize = new Vector2(70, 0); knob.SizeFlagsVertical = SizeFlags.ShrinkCenter; line.AddChild(knob); _pledges[p.Id] = knob;
     }
 
@@ -74,10 +74,10 @@ public partial class TradeBox : VBoxContainer
     {
         var r = new Row { Does = does }; if (had.TryGetValue(does, out var was)) (r.Want, r.Told, r.At) = (was.Want, was.Told, was.At); _rows[does] = r;
         var line = new HBoxContainer(); line.AddThemeConstantOverride("separation", 4); r.All = line; _sides[side].AddChild(line);
-        var words = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; words.AddThemeConstantOverride("separation", -4); var pic = does is "coins" or "theirs" ? RealmHud.Pic("coins") : int.TryParse(does.Split(':')[^1], out int ware) ? RealmHud.Pic((Ware)ware) : null; if (pic != null) line.AddChild(new TextureRect { Texture = pic, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, CustomMinimumSize = new Vector2(34, 34), MouseFilter = MouseFilterEnum.Ignore });
+        var words = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; words.AddThemeConstantOverride("separation", -4); var pic = does is "coins" or "theirs" ? RealmHud.Pic("coins") : int.TryParse(does.Split(':')[^1], out int ware) ? RealmHud.Pic((Ware)ware) : null; if (pic != null) line.AddChild(new TextureRect { Texture = pic, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, CustomMinimumSize = new Vector2(28, 28), MouseFilter = MouseFilterEnum.Ignore });
         line.AddChild(words); words.AddChild(r.Name = new Label { Text = name }); words.AddChild(r.Worth = new Label { ClipText = true, CustomMinimumSize = new Vector2(90, 0) }); r.Worth.AddThemeFontSizeOverride("font_size", 12); r.Worth.AddThemeColorOverride("font_color", Dim);
         long Step() => Input.IsKeyPressed(Key.Shift) ? 10 : 1;
-        line.AddChild(r.Less = Knob("−", () => Ask(r, r.Want - Step()))); line.AddChild(r.Count = new LineEdit { CustomMinimumSize = new Vector2(48, 0), Alignment = HorizontalAlignment.Right, FocusMode = FocusModeEnum.Click, MaxLength = 7, ContextMenuEnabled = false }); line.AddChild(r.More = Knob("+", () => Ask(r, r.Want + Step()))); line.AddChild(r.Every = Knob("all", () => Ask(r, r.Most)));
+        line.AddChild(r.Less = Knob("−", () => Ask(r, r.Want - Step()))); line.AddChild(r.Count = new LineEdit { CustomMinimumSize = new Vector2(40, 0), Alignment = HorizontalAlignment.Right, FocusMode = FocusModeEnum.Click, MaxLength = 7, ContextMenuEnabled = false }); line.AddChild(r.More = Knob("+", () => Ask(r, r.Want + Step()))); line.AddChild(r.Every = Knob("all", () => Ask(r, r.Most)));
         foreach (var b in new[] { r.Less, r.More, r.Every }) b.Visible = mine; r.Count.Editable = mine; if (does is "coins" or "theirs") r.Every.Visible = false;
         void Typed() { if (long.TryParse(r.Count.Text.Replace(",", "").Trim(), out long n)) Ask(r, n); else r.Count.Text = r.Want.ToString(); }
         r.Count.TextSubmitted += _ => { Typed(); r.Count.ReleaseFocus(); }; r.Count.FocusExited += () => { if (r.Count.Editable) Typed(); };

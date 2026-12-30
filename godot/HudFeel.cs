@@ -10,12 +10,12 @@ namespace LivingWorld.View;
 public partial class RealmHud
 {
     BodyMarks _marks = null!; PanelContainer _aims = null!; VBoxContainer _aimRows = null!; string _aimsWas = ""; Action<string> _picks = _ => { };
-    static readonly Color Dim = new(0.66f, 0.6f, 0.5f);
+    static readonly Color Dim = new(0.78f, 0.71f, 0.59f);
 
     public void AddFeel(Action<string> picks)
     {
         _picks = picks; var root = _prompt.GetParent<Control>(); root.AddChild(_marks = new BodyMarks { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false }); _marks.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect); root.MoveChild(_marks, 0);
-        _aimRows = new VBoxContainer(); _aimRows.AddThemeConstantOverride("separation", 3); _aims = Panel(_aimRows); _aims.Visible = false; root.GetChildren().OfType<VBoxContainer>().First().AddChild(_aims);
+        _aimRows = new VBoxContainer(); _aimRows.AddThemeConstantOverride("separation", 3); _aims = Panel(_aimRows); _aims.Theme = Small(); _aims.AddThemeStyleboxOverride("panel", Framed(18)); _aims.Visible = false; root.GetChildren().OfType<VBoxContainer>().First().AddChild(_aims);
     }
 
     public void Body(float health, bool limps, float breath, bool showBreath, float opening) { _marks.Visible = true; _marks.Health = health; _marks.Limps = limps; _marks.Breath = breath; _marks.ShowBreath = showBreath; _marks.Opening = opening; }
@@ -33,14 +33,14 @@ public partial class RealmHud
         foreach (var c in _aimRows.GetChildren()) { _aimRows.RemoveChild(c); c.QueueFree(); }
         if (jobs.Count > 0) { Head("In hand"); foreach (var j in jobs) Row(j.Id, j.What, j.Why, j.On, new Color(0.84f, 0.72f, 0.44f)); }
         if (all.Count > 0) { Head("Worth doing here"); foreach (var p in all) Row(p.Id, p.What, $"{p.Why}{(p.Metres > 60 ? $" {Far(p.Metres)} off." : "")}", p.Id == picked, p.Kind switch { ProspectKind.Need => new Color(0.86f, 0.62f, 0.42f), ProspectKind.Fight => new Color(0.82f, 0.4f, 0.34f), ProspectKind.Gain => new Color(0.66f, 0.74f, 0.8f), _ => new Color(0.84f, 0.76f, 0.5f) }); }
-        if (longer is { Next: { } next }) { Head($"In the long run ({(_online ? "Y" : "I")})"); Row("longer", longer.What, $"{next.What}. {next.How}", false, Steel); _aimRows.AddChild(new StepBar { Aim = longer, CustomMinimumSize = new Vector2(430, 9), MouseFilter = Control.MouseFilterEnum.Ignore }); }
+        if (longer is { Next: { } next }) { Head($"In the long run ({(_online ? "Y" : "I")})"); Row("longer", longer.What, $"{next.What}. {next.How}", false, Steel); _aimRows.AddChild(new StepBar { Aim = longer, CustomMinimumSize = new Vector2(330, 9), MouseFilter = Control.MouseFilterEnum.Ignore }); }
         _aims.CallDeferred(Control.MethodName.ResetSize);
         void Head(string text) { var l = new Label { Text = text }; l.AddThemeFontSizeOverride("font_size", 14); l.AddThemeColorOverride("font_color", Dim); _aimRows.AddChild(l); }
         void Row(string id, string what, string why, bool on, Color colour)
         {
-            var b = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Stop, CustomMinimumSize = new Vector2(430, 0), MouseDefaultCursorShape = Control.CursorShape.PointingHand }; var box = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore }; box.AddThemeConstantOverride("separation", -2);
+            var b = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Stop, CustomMinimumSize = new Vector2(330, 0), MouseDefaultCursorShape = Control.CursorShape.PointingHand }; var box = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore }; box.AddThemeConstantOverride("separation", -2);
             var plain = new StyleBoxFlat { BgColor = on ? new Color(0.3f, 0.21f, 0.1f, 0.75f) : Colors.Transparent }; plain.SetCornerRadiusAll(3); plain.SetContentMarginAll(5); var under = (StyleBoxFlat)plain.Duplicate(); under.BgColor = new Color(0.36f, 0.27f, 0.15f, 0.8f); b.AddThemeStyleboxOverride("panel", plain); b.MouseEntered += () => b.AddThemeStyleboxOverride("panel", under); b.MouseExited += () => b.AddThemeStyleboxOverride("panel", plain);
-            Label Text(string t, int size, Color c) { var l = new Label { Text = t, AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(420, 0), MouseFilter = Control.MouseFilterEnum.Ignore }; l.AddThemeFontSizeOverride("font_size", size); l.AddThemeColorOverride("font_color", c); return l; }
+            Label Text(string t, int size, Color c) { var l = new Label { Text = t, AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(320, 0), MouseFilter = Control.MouseFilterEnum.Ignore }; l.AddThemeFontSizeOverride("font_size", size); l.AddThemeColorOverride("font_color", c); return l; }
             box.AddChild(Text(char.ToUpper(what[0]) + what[1..], 16, colour)); box.AddChild(Text(why, 13, Dim)); b.AddChild(box); b.GuiInput += e => { if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) { b.AcceptEvent(); _picks(id); } }; _aimRows.AddChild(b);
         }
     }
