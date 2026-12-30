@@ -11,21 +11,19 @@ public partial class Land
 {
     const int GrowsWithin = 9;      // cells
     MultiMesh[] _growth = Array.Empty<MultiMesh>(); Vector3 _grownAt = new(1e9f, 0, 0); int _grownOn = -1;
-    enum Grows { Boulder, Bush, Thicket, Gorse, Reeds, Grass, Bracken, Flowers }
-    static readonly string[] Plants = { "bush_1", "bush_2", "gorse", "reeds", "grass", "bracken", "flowers" };
+    enum Grows { Boulder, Slab, Stones, Crag, Bush, Thicket, Gorse, Reeds, Grass, Bracken, Flowers }
+    static readonly string[] Plants = { "stone_1", "stone_2", "stone_3", "stone_4", "bush_1", "bush_2", "gorse", "reeds", "grass", "bracken", "flowers" };
 
     readonly List<ShaderMaterial> _growthLooks = new();
     void Undergrowth()
     {
-        MeshBuilder Lump(Color col, params (float R, float Y)[] rings) { var b = new MeshBuilder(); b.Lathe(new Vector3(0, -0.15f, 0), 6, col, rings); return b; }
-        var boulder = Lump(new Color(0.31f, 0.31f, 0.3f), (0.95f, 0), (0.85f, 0.55f), (0.45f, 0.95f), (0, 1.05f)); boulder.Lathe(new Vector3(0.9f, -0.1f, 0.35f), 5, new Color(0.27f, 0.27f, 0.265f), (0.5f, 0), (0.38f, 0.4f), (0, 0.55f));
-        var all = new Mesh[] { boulder.Build() }.Concat(Plants.Select(Woods.Of)).ToArray();
+        var all = Plants.Select(Woods.Of).ToArray();
         // Each stands whole on its own spot, as the trees do, and is not bent over the slope.
-        var look = (ShaderMaterial)_solid.Duplicate(); look.SetShaderParameter("rises", 0f); var painted = Woods.Paint(); _growthLooks.Add(look); _growthLooks.Add(painted);
+        var look = Woods.Paint(); _growthLooks.Add(look);
         _growth = all.Select(b =>
         {
             var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = b };
-            AddChild(new MultiMeshInstance3D { Multimesh = mm, MaterialOverride = b == all[0] ? look : painted, ExtraCullMargin = Rise.Most, CastShadow = Array.IndexOf(all, b) <= (int)Grows.Gorse ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off }); return mm;
+            AddChild(new MultiMeshInstance3D { Multimesh = mm, MaterialOverride = look, ExtraCullMargin = Rise.Most, CastShadow = Array.IndexOf(all, b) <= (int)Grows.Gorse ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off }); return mm;
         }).ToArray();
     }
 
@@ -52,9 +50,9 @@ public partial class Land
                         Biome.Fen => die < 0.55f ? Grows.Reeds : die < 0.7f ? Grows.Bush : Grows.Flowers, _ => die < 0.14f ? Grows.Bush : Grows.Flowers,
                     },
                 };
-                if (what == Grows.Bush && (h >> 21 & 1) == 0) what = Grows.Thicket;
-                if (Rise.Taken(px, -py) || Trodden(px, py) > 24 || Rise.Steepness(px, -py) > (what == Grows.Boulder ? 0.75f : 0.6f) || tilled.Any(e => Within(e, px, py))) continue;
-                float size = (what == Grows.Boulder ? 0.35f + 1.5f * Mathf.Pow(Pal.Unit(h >> 13), 2.5f) : (what is Grows.Bush or Grows.Thicket or Grows.Gorse ? 1.3f : 1) * (0.7f + 0.6f * Pal.Unit(h >> 13))), turn = Pal.Unit(h >> 3) * Mathf.Tau, cs = Mathf.Cos(turn) * size, sn = Mathf.Sin(turn) * size;
+                if (what == Grows.Bush && (h >> 21 & 1) == 0) what = Grows.Thicket; bool stony = what == Grows.Boulder; if (stony) what = (Grows)(h >> 19 & 3);
+                if (Rise.Taken(px, -py) || Trodden(px, py) > 24 || Rise.Steepness(px, -py) > (stony ? 0.75f : 0.6f) || tilled.Any(e => Within(e, px, py))) continue;
+                float size = (stony ? 0.35f + 1.5f * Mathf.Pow(Pal.Unit(h >> 13), 2.5f) : (what is Grows.Bush or Grows.Thicket or Grows.Gorse ? 1.3f : 1) * (0.7f + 0.6f * Pal.Unit(h >> 13))), turn = Pal.Unit(h >> 3) * Mathf.Tau, cs = Mathf.Cos(turn) * size, sn = Mathf.Sin(turn) * size;
                 into[(int)what].AddRange(new[] { cs, 0, sn, px, 0, size, 0, Rise.At(px, -py), -sn, 0, cs, -py });
             }
         }

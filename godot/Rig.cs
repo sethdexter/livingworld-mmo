@@ -8,8 +8,8 @@ public partial class Rig : Node3D
     public Camera3D Cam = null!;
     DirectionalLight3D _sun = null!;
     Godot.Environment _env = null!;
-    GpuParticles3D _rain = null!;
-    QuadMesh _drop = null!;
+    GpuParticles3D _rain = null!, _flakes = null!; bool _snows;
+    QuadMesh _drop = null!, _flake = null!;
 
     /// <summary>Where the camera is heading. It glides there.</summary>
     public Vector3 Goal;
@@ -72,6 +72,14 @@ public partial class Rig : Node3D
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
         };
         AddChild(_rain);
+        // In winter flakes come down in its stead, slowly and drifting.
+        _flakes = new GpuParticles3D
+        {
+            Amount = 3000, Lifetime = 9, Preprocess = 9, LocalCoords = true, VisibilityAabb = new Aabb(new Vector3(-80, -40, -80), new Vector3(160, 80, 160)), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            ProcessMaterial = new ParticleProcessMaterial { EmissionShape = ParticleProcessMaterial.EmissionShapeEnum.Box, EmissionBoxExtents = new Vector3(60, 2, 60), Direction = new Vector3(0.25f, -1, 0.1f), Spread = 14, InitialVelocityMin = 2.4f, InitialVelocityMax = 4.2f, Gravity = Vector3.Zero, ScaleMin = 0.6f, ScaleMax = 1.5f },
+            DrawPass1 = _flake = new QuadMesh { Size = Vector2.One * 0.07f, Material = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, Transparency = BaseMaterial3D.TransparencyEnum.Alpha, AlbedoColor = new Color(0.86f, 0.9f, 0.96f, 0.85f), BillboardMode = BaseMaterial3D.BillboardModeEnum.Particles, AlbedoTexture = new GradientTexture2D { Width = 16, Height = 16, Fill = GradientTexture2D.FillEnum.Radial, FillFrom = new Vector2(0.5f, 0.5f), FillTo = new Vector2(0.5f, 0), Gradient = new Gradient { Offsets = new[] { 0f, 0.55f, 1f }, Colors = new[] { Colors.White, Colors.White, new Color(1, 1, 1, 0) } } } } },
+        };
+        AddChild(_flakes);
         Jump(Vector3.Zero, 420, 0.5f, false);
     }
 
@@ -146,7 +154,7 @@ public partial class Rig : Node3D
         _sun.DirectionalShadowMaxDistance = Mathf.Clamp(Dist * 2.6f, 120, 6000);
         _sun.ShadowEnabled = Dist < 3200;
         float box = Mathf.Clamp(Dist / 110f, 0.3f, 6);
-        _rain.Visible = Dist < 700 && _raining > 0.02f;
+        bool falls = Dist < 700 && _raining > 0.02f; _rain.Visible = falls && !_snows; _flakes.Visible = falls && _snows; _flakes.Position = over + new Vector3(0, 20 * box, 0); _flakes.Scale = Vector3.One * box; _flake.Size = Vector2.One * Mathf.Lerp(0.09f, 0.28f, Mathf.Clamp(Dist / 150f, 0, 1)); _flakes.AmountRatio = Mathf.Clamp(_raining, 0.15f, 1);
         _rain.Position = over + new Vector3(0, 26 * box, 0);
         _rain.Scale = Vector3.One * box;
         // Seen from close by, the same streaks would be as long as a person is tall: draw them finer and fewer.
@@ -161,9 +169,9 @@ public partial class Rig : Node3D
 
     float _raining = 1, _cloud = 1, _storm, _flash;
     /// <summary>What the sky does, each from 0 to 1, and how bright a flash of lightning is just now. Until somebody says, it is overcast and rains.</summary>
-    public void Weathered(float raining, float cloud, float storm, float flash)
+    public void Weathered(float raining, float cloud, float storm, float flash, bool snows = false)
     {
-        _raining = raining; _cloud = cloud; _storm = storm; _flash = flash;
+        _snows = snows; _raining = raining; _cloud = cloud; _storm = storm; _flash = flash;
         ((StandardMaterial3D)_drop.Material).AlbedoColor = new Color(0.72f, 0.78f, 0.9f, 0.14f + 0.16f * storm);
     }
     static readonly Color SkyClear = new(0.42f, 0.56f, 0.74f), SunClear = new(1f, 0.93f, 0.78f), SkyStorm = new(0.13f, 0.15f, 0.19f);

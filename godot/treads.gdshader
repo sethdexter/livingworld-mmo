@@ -10,6 +10,7 @@ uniform float span = 16000.0;
 uniform float now = 0.0;
 uniform float lasts = 150.0;
 uniform float wet = 0.0;
+global uniform float snow_lies;
 varying float deep;               // how dark it is
 varying vec2 kind;                // a left foot; a bare one, with toes
 
@@ -18,7 +19,7 @@ void vertex() {
 	vec2 p = vec2(middle.x, -middle.z), at = (p - near_box.xy) / max(near_box.zw, vec2(1.0));
 	float bare = near_box.z > 0.0 && all(greaterThan(at, vec2(0.0))) && all(lessThan(at, vec2(1.0))) ? smoothstep(0.07, 0.42, textureLod(worn_near, at, 0.0).r) : 0.0;
 	float dry = 1.0 - smoothstep(0.2, 0.26, textureLod(land, (p + span * 0.5) / span, 0.0).a);
-	deep = dry * mix(0.18, 0.32 + 0.12 * wet, bare) * smoothstep(lasts, lasts * 0.4, now - INSTANCE_CUSTOM.x);
+	deep = dry * mix(0.18 + 0.4 * snow_lies, 0.32 + 0.12 * wet, bare) * smoothstep(lasts, lasts * 0.4, now - INSTANCE_CUSTOM.x);
 	kind = INSTANCE_CUSTOM.yz;
 	VERTEX += rise_in(MODEL_MATRIX, rise_at(world.xz) + 0.03);
 	if (deep <= 0.0) VERTEX = vec3(0.0);
@@ -34,7 +35,7 @@ void fragment() {
 		print = max(oval(p, vec2(0.0, 0.1), vec2(0.72, 0.5)), oval(p, vec2(-0.05, -0.5), vec2(0.58, 0.45)));
 		for (int i = 0; i < 4; i++) print = max(print, oval(p, vec2(0.6 - 0.4 * float(i), 0.82 - 0.05 * float(i * i)), vec2(0.2, 0.16)));
 	}
-	ALBEDO = vec3(0.06, 0.045, 0.032);
+	ALBEDO = mix(vec3(0.06, 0.045, 0.032), vec3(0.16, 0.20, 0.28), snow_lies);
 	ROUGHNESS = 1.0;
 	ALPHA = print * deep;
 }
