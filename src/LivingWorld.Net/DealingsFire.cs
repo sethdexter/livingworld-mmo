@@ -8,17 +8,17 @@ sealed partial class Dealings
 
     Sheet? FirePage()
     {
-        if (_realm.FireBy(At) is not { } f) return HearthPage(); double left = _realm.HoursLeft(f, Hour); bool burns = left > 0;
+        if (_realm.FireBy(At) is not { } f) return HearthPage(); double left = _realm.HoursLeft(f, Hour); bool burns = left > 0; var meal = new List<Line>(); MealRow(meal);
         return new(burns ? "A fire" : "A dead fire", burns ? $"The wood on it will last about {Math.Max(1, Math.Round(left)):0} hour{(left >= 1.5 ? "s" : "")}. It burns what is put on it and nothing more." : "Ashes. A log would set it going again.", new Line[]
         {
             new($"You carry {Me.Has(Ware.Log)} log{(Me.Has(Ware.Log) == 1 ? "" : "s")}.{(_realm.WhyNotFeed(Me, f, Hour) is { } why ? "\n" + Faint(why) : "")}", new Knob("firefeed", "Put a log on", _realm.WhyNotFeed(Me, f, Hour) == null)),
             new("A fire keeps wolves at a distance, and an evening by one among people does the heart good.", new Knob("firesit", "Sit down by it", burns)),
-        });
+        }.Concat(meal).ToArray());
     }
     /// <summary>A fireplace, anybody's: how its fire stands, and logs of their own to put in.</summary>
     Sheet? HearthPage()
     {
-        if (_realm.HearthAt(At) is not { } h) return null; var lines = new List<Line>(); HearthRow(lines, h);
+        if (_realm.HearthAt(At) is not { } h) return null; var lines = new List<Line>(); HearthRow(lines, h); MealRow(lines);
         return new(_realm.Burns(h, Hour) ? "A fire on the hearth" : "A cold hearth", h.Keeper == Me ? "The hearth is yours." : "It is somebody's hearth. Wood is wood, whoever brings it.", lines.ToArray());
     }
     void HearthRow(List<Line> rows, Hearth h)
