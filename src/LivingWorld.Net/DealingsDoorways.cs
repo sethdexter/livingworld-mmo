@@ -37,11 +37,22 @@ sealed partial class Dealings
         if (!Houses!.Open.Remove(key)) Houses.Open.Add(key); else if (InDoorway(d.At)) { Houses.Open.Add(key); _word = "Somebody is standing in the doorway."; return; } Swung();
     }
     /// <summary>Knocks at the household's door they stand at, whoever else stands near.</summary>
-    void Knock()
+    void Knock(double now)
     {
+        if (_busy != Busy.None) return;
+        if (Knocks != null)
+        {
+            int key = Doorway() is { Household: >= 0 } way ? way.Key : _realm.Houses.FindIndex(h => h is { Household: >= 0, Stage: House.Finished } && AtDoor(h)); if (key < 0) { _word = "There is no door here to knock at."; return; } if (InsideOf(key)) { _word = "You are inside."; return; }
+            _knocksAt = (key, _realm.Houses[key].Household, Doorway() is { } door && door.Key == key ? door.At : _realm.Houses[key].Pitch.Door); Begin(Busy.Knock, now, KnockSeconds); return;
+        }
         int at = Doorway() is { Household: >= 0 } d ? d.Household : _realm.Houses.Find(h => h is { Household: >= 0, Stage: House.Finished } && AtDoor(h))?.Household ?? -1;
         if (at < 0) _word = "There is no door here to knock at."; else Open("trade:" + at);
     }
+    /// <summary>Two raps. What comes of it is the host's (HostKnocks.cs); null in tests of the pages alone, where the household's page is opened at once.</summary>
+    const double KnockSeconds = 3; (int Key, int Household, Point At) _knocksAt; public Action<int, int, Point>? Knocks;
+    /// <summary>Who has come to the door for them, or -1.</summary>
+    public int Answering = -1;
+    public void Unanswered(int household) => _word = "Nobody answers." + (_frames.OutOfDoors(_realm.Families[household], At, Part, Now) is { } o ? $" {_realm.Souls[o.Who].Name} is out, {Map.Distance(o.At, At):N0} m from here." : "");
     Sheet? BarredPage(int key)
     {
         if (Doorway() is not { Household: >= 0 } d || d.Key != key || !Barred(key, d.Household)) return null; string? no = _realm.WhyNotForce(Me);

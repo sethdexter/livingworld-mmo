@@ -6,7 +6,7 @@ using System.Linq;
 using System.Text;
 namespace LivingWorld.View;
 
-// How the player's own body is, written small at the foot of the screen, what is worth doing near by, and the card the game opens with. Nothing here hangs over anybody's head.
+// How the player's own body is, written small at the foot of the screen, and what is worth doing near by. Nothing here hangs over anybody's head.
 public partial class RealmHud
 {
     BodyMarks _marks = null!; PanelContainer _aims = null!; VBoxContainer _aimRows = null!; string _aimsWas = ""; Action<string> _picks = _ => { };
@@ -33,7 +33,7 @@ public partial class RealmHud
         foreach (var c in _aimRows.GetChildren()) { _aimRows.RemoveChild(c); c.QueueFree(); }
         if (jobs.Count > 0) { Head("In hand"); foreach (var j in jobs) Row(j.Id, j.What, j.Why, j.On, new Color(0.84f, 0.72f, 0.44f)); }
         if (all.Count > 0) { Head("Worth doing here"); foreach (var p in all) Row(p.Id, p.What, $"{p.Why}{(p.Metres > 60 ? $" {Far(p.Metres)} off." : "")}", p.Id == picked, p.Kind switch { ProspectKind.Need => new Color(0.86f, 0.62f, 0.42f), ProspectKind.Fight => new Color(0.82f, 0.4f, 0.34f), ProspectKind.Gain => new Color(0.66f, 0.74f, 0.8f), _ => new Color(0.84f, 0.76f, 0.5f) }); }
-        if (longer is { Next: { } next }) { Head($"In the long run ({(_online ? "Y" : "I")})"); Row("longer", longer.What, $"{next.What}. {next.How}", false, Steel); _aimRows.AddChild(new StepBar { Aim = longer, CustomMinimumSize = new Vector2(330, 9), MouseFilter = Control.MouseFilterEnum.Ignore }); }
+        if (longer is { Next: { } next }) { Head($"In the long run (Y)"); Row("longer", longer.What, $"{next.What}. {next.How}", false, Steel); _aimRows.AddChild(new StepBar { Aim = longer, CustomMinimumSize = new Vector2(330, 9), MouseFilter = Control.MouseFilterEnum.Ignore }); }
         _aims.CallDeferred(Control.MethodName.ResetSize);
         void Head(string text) { var l = new Label { Text = text }; l.AddThemeFontSizeOverride("font_size", 14); l.AddThemeColorOverride("font_color", Dim); _aimRows.AddChild(l); }
         void Row(string id, string what, string why, bool on, Color colour)
@@ -47,36 +47,7 @@ public partial class RealmHud
     static string Far(double metres) => metres < 1000 ? $"{Math.Round(metres / 25) * 25:0} m" : $"{metres / 1000:0.0} km";
     /// <summary>Put away while they are not on foot, or have a wide page open.</summary>
     void ShowFeel() { if (_aims == null) return;     // before the player is there
-        bool on = _online || _footHelp.Visible; if (_online) _footHelp.Visible = Peek; _aims.Visible = on && (!_online || Peek) && _aimRows.GetChildCount() > 0; if (!on) { _marks.Visible = false; Aims(null, ""); } }
-
-    // ---- the card the game opens with ----
-
-    /// <summary>Lays a card over everything, with a few ways to go on. Whoever is asked for one of them takes the card away.</summary>
-    public Control Card(string title, string note, params (string Label, string Note, Action Do)[] ways)
-    {
-        var over = new ColorRect { Color = new Color(0.02f, 0.02f, 0.02f, 0.72f), MouseFilter = Control.MouseFilterEnum.Stop }; _prompt.GetParent().AddChild(over); over.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect); var middle = new CenterContainer(); over.AddChild(middle); middle.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
-        var box = new VBoxContainer { CustomMinimumSize = new Vector2(560, 0) }; box.AddThemeConstantOverride("separation", 10); var head = new Label { Text = title, HorizontalAlignment = HorizontalAlignment.Center }; head.AddThemeFontSizeOverride("font_size", 36); box.AddChild(head);
-        var say = new Label { Text = note, AutowrapMode = TextServer.AutowrapMode.WordSmart, HorizontalAlignment = HorizontalAlignment.Center, CustomMinimumSize = new Vector2(540, 0) }; say.AddThemeColorOverride("font_color", Dim); box.AddChild(say);
-        foreach (var (label, about, act) in ways)
-        {
-            var b = new Button { Text = label, FocusMode = Control.FocusModeEnum.None, CustomMinimumSize = new Vector2(0, 46) }; b.AddThemeFontSizeOverride("font_size", 20); b.Pressed += act; box.AddChild(b);
-            var l = new Label { Text = about, AutowrapMode = TextServer.AutowrapMode.WordSmart, HorizontalAlignment = HorizontalAlignment.Center, CustomMinimumSize = new Vector2(540, 0) }; l.AddThemeFontSizeOverride("font_size", 14); l.AddThemeColorOverride("font_color", Dim); box.AddChild(l);
-        }
-        middle.AddChild(Panel(box)); return over;
-    }
-    PanelContainer? _tale; Label _taleHead = null!, _taleText = null!;
-    /// <summary>What is said while the years go by before a life begins. Null puts it away.</summary>
-    public void Tale(string? head, string text = "")
-    {
-        if (head == null) { _tale?.QueueFree(); _tale = null; return; }
-        if (_tale == null)
-        {
-            var box = new VBoxContainer { CustomMinimumSize = new Vector2(620, 0) }; foreach (var l in new[] { _taleHead = new Label { HorizontalAlignment = HorizontalAlignment.Center }, _taleText = new Label { HorizontalAlignment = HorizontalAlignment.Center, AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(600, 0) } }) box.AddChild(l);
-            _taleHead.AddThemeFontSizeOverride("font_size", 26); _tale = Panel(box); _prompt.GetParent().AddChild(_tale); _tale.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterBottom, Control.LayoutPresetMode.Minsize, 60); _tale.GrowHorizontal = Control.GrowDirection.Both; _tale.GrowVertical = Control.GrowDirection.Begin;
-        }
-        _taleHead.Text = head; _taleText.Text = text;
-    }
-    public void Plain(bool on) { foreach (var c in _aboveOnly) c.Visible = !on; if (on) _wait.Visible = false; }
+        _footHelp.Visible = Peek; _aims.Visible = Peek && _aimRows.GetChildCount() > 0; }
 }
 
 /// <summary>How the player is: health and breath as two thin bars at the foot of the screen, and the swing of an axe while they are cutting.</summary>

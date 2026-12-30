@@ -47,7 +47,9 @@ public sealed partial class Realm
     static readonly Livelihood Innkeeping = Callings.Of(Job.Innkeeper)!;
     static double KitOf(Ware w) { foreach (var (k, n) in Innkeeping.Kit) if (k == w) return n; return 0; }
     /// <summary>What a bar takes, as an innkeeper's does: planks, pots to drink from, and days of work.</summary>
-    public static readonly int PlanksForABar = (int)KitOf(Ware.Plank), PotsForABar = (int)KitOf(Ware.Pot); public static readonly double BarDays = Innkeeping.KitDays;
+    public static readonly int PlanksForABar = (int)KitOf(Ware.Plank);
+    // A constant: Lots.Parts reads it, and Realm in turn reads Lots, so a value worked out at the start would have each wait on the other.
+    public const int PotsForABar = 8; public static readonly double BarDays = Innkeeping.KitDays;
     /// <summary>Evenings of cheer one person serves in a day, and the ale that goes into one: an innkeeper's measure.</summary>
     public static readonly double CheerADay = Innkeeping.Makes[0].N, AleInCheer = Innkeeping.Takes[0].N / Innkeeping.Makes[0].N;
 
