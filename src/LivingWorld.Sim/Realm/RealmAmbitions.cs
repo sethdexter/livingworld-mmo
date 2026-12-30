@@ -179,10 +179,10 @@ public sealed partial class Realm
         {
             all.Add(new("unseen", "Going unseen", "People see what is in front of them and hear what is close. Whoever goes low and quiet gets where others do not. Nothing tells you that you were noticed: watch whether they turn.", new Rung[]
             {
-                new("Gone low", "C goes low and slow, and C again stands up. You are heard from less far, and in the dark seen from less far. Mail and plate are heard whatever you do.", who.Done.Contains("low")),
-                new("At somebody's back, unnoticed", "Low, come within two steps of somebody from behind.", who.Done.Contains("crept")),
+                new("Gone low", "C crouches, and C again stands up: in the dark you are seen from less far. R sneaks, crouched or standing: you are heard from less far. Mail and plate are heard whatever you do.", who.Done.Contains("low")),
+                new("At somebody's back, unnoticed", "Sneak with R, and come within two steps of somebody from behind.", who.Done.Contains("crept")),
                 new("A hood up", "J, then make a hood of a length of cloth and put it up: from afar nobody knows your face.", Once("hood", who.Hooded)),
-                new("Something taken from a household, unseen", "It is theft, and whoever sees or hears it will say so. Their chest is under their roof: go low, at an hour when they sleep or are out, F at it.", who.Done.Contains("stole")),
+                new("Something taken from a household, unseen", "It is theft, and whoever sees or hears it will say so. Their chest is under their roof: crouch and sneak, at an hour when they sleep or are out, F at it.", who.Done.Contains("stole")),
             }));
         }
 

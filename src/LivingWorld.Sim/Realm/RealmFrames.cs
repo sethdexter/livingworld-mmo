@@ -851,24 +851,24 @@ public sealed partial class RealmFrames
         return (null, saw);
     }
     /// <summary>Whoever of the land could see or hear what is done at a spot at that part of the hour: for wrongs done to nobody of the land's own.</summary>
-    public List<int> Onlookers(Point at, double hourPart = 1, Frame? shown = null, Stir tread = Stir.Plain, bool lit = false)
+    public List<int> Onlookers(Point at, double hourPart = 1, Frame? shown = null, Stir tread = Stir.Plain, bool lit = false, bool low = false)
     {
         var saw = new List<int>(); if ((shown ?? _last) is not { } f) return saw;
-        for (int i = 0; i < f.Count; i++) { ref var w = ref f.Walkers[i]; var p = Realm.Souls[w.Id]; if (!p.Alive || p.Clan >= 0 || p.Years(Realm.Day) < 6) continue; if (Notices(in w, hourPart, at, f.Hour, tread, lit)) saw.Add(w.Id); }
+        for (int i = 0; i < f.Count; i++) { ref var w = ref f.Walkers[i]; var p = Realm.Souls[w.Id]; if (!p.Alive || p.Clan >= 0 || p.Years(Realm.Day) < 6) continue; if (Notices(in w, hourPart, at, f.Hour, tread, lit, low)) saw.Add(w.Id); }
         return saw;
     }
     /// <summary>
     /// Whether one of the land's people could see or hear what is done at a spot. They see what is in front of them, as far as the light lets them,
     /// and not through a wall. What is behind them, through a wall, or outside while they are indoors, they can only hear, and how far that carries
-    /// depends on how whoever does it is moving. It is the one rule for every wrong.
+    /// depends on how loud whoever does it is. Crouching hides from the eye in the dark, sneaking from the ear. It is the one rule for every wrong.
     /// </summary>
-    public bool Notices(in Walker w, double part, Point at, int hour, Stir tread, bool lit = false)
+    public bool Notices(in Walker w, double part, Point at, int hour, Stir tread, bool lit = false, bool low = false)
     {
         bool outside = w.At(part, out var q, out double facing, out _); if (!outside && w.Inside(part, 0, out var nook, out _)) q = nook.At;       // indoors they are where they sit, not at the door
         double d = Map.Distance(at, q), hears = Justice.HearsIndoors * (tread == Stir.Loud ? Justice.LoudCarries : tread == Stir.Soft ? Justice.SoftCarries : 1);
         if (d <= hears) return true; if (!outside || WallBetween(at, q)) return false; bool day = hour is >= 7 and < 19;
         double turn = (Math.Atan2(at.Y - q.Y, at.X - q.X) - facing) % (2 * Math.PI); if (turn > Math.PI) turn -= 2 * Math.PI; else if (turn < -Math.PI) turn += 2 * Math.PI;
-        return Math.Abs(turn) <= Justice.SightArc && d <= (day || lit ? Justice.SeesByDay : Justice.SeesByNight * (tread == Stir.Soft ? Justice.LowInTheDark : 1));
+        return Math.Abs(turn) <= Justice.SightArc && d <= (day || lit ? Justice.SeesByDay : Justice.SeesByNight * (low ? Justice.LowInTheDark : 1));
     }
     /// <summary>Takes the best of what a family has, where one of them is or at their house.</summary>
     public Deed Steal(Settler who, int victim, int count, Point at, double hourPart = 1, Frame? shown = null)

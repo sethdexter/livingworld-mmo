@@ -17,7 +17,7 @@ public enum Palm : byte { Nothing, Paper, Coins, Vial, Goods }
 /// <summary>What shows of limbs lost for good: 1 a leg, on a wooden peg, 2 an arm, 3 both. The first lost is the leg.</summary>
 public static class Lost { public static int Bits(int limbs) => limbs <= 0 ? 0 : limbs == 1 ? 1 : 3; }
 
-public enum Does : byte { Stand, Walk, Run, Climb, Chop, Mine, Hammer, Fork, Knead, Serve, Saw, Cook, Eat, Talk, Warm, Play, Seated, Dine, Chat, Drink, Stab, Fray, Guard, Strike, Reel, Fall, Down, Sleep, Sit, Creep, Bound, Stocks }
+public enum Does : byte { Stand, Walk, Run, Climb, Chop, Mine, Hammer, Fork, Knead, Serve, Saw, Cook, Eat, Talk, Warm, Play, Seated, Dine, Chat, Drink, Stab, Fray, Guard, Strike, Reel, Fall, Down, Sleep, Sit, Creep, Bound, Stocks, Sneak }      // the first 32 go in five bits; from Sneak on a sixth goes in the byte that follows (Glimpse.More)
 
 /// <summary>
 /// Somebody in sight. Players, the land's own people and trolls all come like this and nothing in it says which they are.
@@ -37,7 +37,9 @@ public readonly record struct Seen(int Id, Figure Figure, int Seed, float X, flo
 readonly record struct Glimpse(Figure Figure, ushort Seed, int X, int Y, short Up, byte Facing, Does Does, ushort Through, byte Led, byte Flags, byte Size = 100, bool Hooded = false, byte Armour = 0, Palm Shows = Palm.Nothing, byte Limbs = 0, bool Limps = false, bool Lit = false, bool Leads = false)
 {
     /// <summary>Places are told to two centimetres.</summary>
-    const double Fine = 50; const int Rises = 32, Goes = 64, Far = 128;
+    const double Fine = 50; const int Rises = 32, Goes = 64, Far = 128, More = 128;
+    /// <summary>Told where what is held out goes, by whoever leads a village and has nothing else in that hand: their staff.</summary>
+    const int Staff = 5;
     /// <summary>Told along with the figure.</summary>
     const int Hood = 128, Clad = 32, Shape = 31;     // five bits say the figure, two what armour is worn (0 none, 1 padded, 2 mail, 3 plate), one the hood
     public static int Whole(double metres) => (int)Math.Round(metres * Fine);
@@ -49,14 +51,14 @@ readonly record struct Glimpse(Figure Figure, ushort Seed, int X, int Y, short U
     public const int Most = 18;
     public void Write(NetDataWriter to, int id, int x, int y)
     {
-        to.Put((ushort)id); to.Put((byte)((int)Does | (Up != 0 ? Rises : 0) | (Led != 0 || Flags != 0 ? Goes : 0) | (Shows != Palm.Nothing || Limbs != 0 || Limps || Lit || Leads ? Far : 0))); to.Put((byte)((int)Figure | Armour * Clad | (Hooded ? Hood : 0))); to.Put(Seed); to.Put((short)(X - x)); to.Put((short)(Y - y)); to.Put(Facing); if (Sized(Figure)) to.Put(Size);
-        if (Does >= Does.Strike) to.Put(Through); if (Up != 0) to.Put(Up); if (Led != 0 || Flags != 0) { to.Put(Led); to.Put(Flags); } if (Shows != Palm.Nothing || Limbs != 0 || Limps || Lit || Leads) to.Put((byte)((int)Shows & 3 | ((int)Shows & 4) << 4 | Limbs << 2 | (Limps ? 16 : 0) | (Lit ? 32 : 0) | (Leads ? 128 : 0)));     // two bits and the seventh what is held out, two what limbs are lost, one a limp, one a lit torch, the last the staff of whoever leads a village
+        bool more = (int)Does > 31; int held = Shows == Palm.Nothing && Leads ? Staff : (int)Shows; bool far = held != 0 || Limbs != 0 || Limps || Lit || more; to.Put((ushort)id); to.Put((byte)((int)Does & 31 | (Up != 0 ? Rises : 0) | (Led != 0 || Flags != 0 ? Goes : 0) | (far ? Far : 0))); to.Put((byte)((int)Figure | Armour * Clad | (Hooded ? Hood : 0))); to.Put(Seed); to.Put((short)(X - x)); to.Put((short)(Y - y)); to.Put(Facing); if (Sized(Figure)) to.Put(Size);
+        if (Does >= Does.Strike && !more) to.Put(Through); if (Up != 0) to.Put(Up); if (Led != 0 || Flags != 0) { to.Put(Led); to.Put(Flags); } if (far) to.Put((byte)(held & 3 | (held & 4) << 4 | Limbs << 2 | (Limps ? 16 : 0) | (Lit ? 32 : 0) | (more ? More : 0)));     // two bits and the seventh what is held out, two what limbs are lost, one a limp, one a lit torch, and the eighth, the sixth bit of what they do
     }
     public static Seen Read(NetDataReader from, int x, int y)
     {
         int id = from.GetUShort(), what = from.GetByte(); var does = (Does)(what & 31); byte looks = from.GetByte(); var figure = (Figure)(looks & Shape); int seed = from.GetUShort(); int ex = x + from.GetShort(), ey = y + from.GetShort(); float facing = (float)(from.GetByte() / 256.0 * 2 * Math.PI), size = Sized(figure) ? from.GetByte() / 100f : 1;
-        float through = does >= Does.Strike ? from.GetUShort() / 1000f : 0, up = (what & Rises) != 0 ? from.GetShort() / 100f : 0; var along = (what & Goes) != 0 ? Along.Of(from.GetByte(), from.GetByte()) : default; int more = (what & Far) != 0 ? from.GetByte() : 0; var shows = (Palm)(more & 3 | more >> 4 & 4);
-        return new(id, figure, seed, (float)(ex / Fine), (float)(ey / Fine), up, facing, does, through, along, size, (looks & Hood) != 0, (byte)(looks / Clad & 3), shows, (byte)(more >> 2 & 3), (more & 16) != 0, (more & 32) != 0, (more & 128) != 0);
+        float through = does >= Does.Strike ? from.GetUShort() / 1000f : 0, up = (what & Rises) != 0 ? from.GetShort() / 100f : 0; var along = (what & Goes) != 0 ? Along.Of(from.GetByte(), from.GetByte()) : default; int more = (what & Far) != 0 ? from.GetByte() : 0; int held = more & 3 | more >> 4 & 4; var shows = held == Staff ? Palm.Nothing : (Palm)held; if ((more & More) != 0) does += 32;
+        return new(id, figure, seed, (float)(ex / Fine), (float)(ey / Fine), up, facing, does, through, along, size, (looks & Hood) != 0, (byte)(looks / Clad & 3), shows, (byte)(more >> 2 & 3), (more & 16) != 0, (more & 32) != 0, held == Staff);
     }
 }
 

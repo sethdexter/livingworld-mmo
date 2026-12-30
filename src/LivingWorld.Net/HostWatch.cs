@@ -12,7 +12,7 @@ public sealed partial class Host
     readonly Dictionary<int, Point> _turned = new();
 
     /// <summary>
-    /// Nobody is found out at a stroke. Whoever notices somebody going low turns to look; if it goes on they ask who is there; if it
+    /// Nobody is found out at a stroke. Whoever notices somebody crouching or sneaking turns to look; if it goes on they ask who is there; if it
     /// still goes on they call out, and from then they are on their guard and miss little of what that one does. Looked away from for a
     /// while, they let it go. There is no sign of any of it but what they do and say.
     /// </summary>
@@ -21,12 +21,12 @@ public sealed partial class Host
         var realm = _frames.Realm; _turned.Clear();
         foreach (var g in _guests.Values)
         {
-            bool creeps = g.Deals.Stirs == Stir.Soft && !g.Brawl.Rooted(_time); var wary = new HashSet<int>();
+            bool creeps = (g.Deals.Low || g.Deals.Stirs == Stir.Soft) && !g.Brawl.Rooted(_time); var wary = new HashSet<int>();
             for (int i = 0; i < _now.Count; i++)
             {
                 ref readonly var w = ref _now.Walkers[i]; var key = (w.Id, g.Who); _watch.TryGetValue(key, out var k); if (k != null && _time > k.Seen + Duel.LooksAway) { _watch.Remove(key); k = null; } if (!creeps && k == null) continue;
                 if (w.Id < 0 || w.Id >= realm.Souls.Count || realm.Souls[w.Id] is not { Alive: true, Clan: < 0, Family: >= 0 } p || p.Years(realm.Day) < 6 || !w.At(_part, out var at, out _, out bool moving)) continue;
-                if (creeps && (_frames.Notices(in w, _part, g.At, _now.Hour, Stir.Soft, g.Deals.Me.TorchLit) || k != null && Map.Distance(at, g.At) <= Duel.KeepsWatch && !_frames.WallBetween(at, g.At))) { if (k == null) _watch[key] = k = new() { Since = _time }; k.Seen = _time; k.At = g.At; }
+                if (creeps && (_frames.Notices(in w, _part, g.At, _now.Hour, g.Deals.Stirs, g.Deals.Me.TorchLit, g.Deals.Low) || k != null && Map.Distance(at, g.At) <= Duel.KeepsWatch && !_frames.WallBetween(at, g.At))) { if (k == null) _watch[key] = k = new() { Since = _time }; k.Seen = _time; k.At = g.At; }
                 if (k == null || _time > k.Seen + Duel.LooksAway) continue; if (!moving) _turned[w.Id] = k.At; if (k.Step == 2) wary.Add(w.Id);
                 if (k.Step == 0 && k.Seen >= k.Since + Duel.AsksAfter) { k.Step = 1; Says(w.Id, at, "Who's there?", 1); }
                 else if (k.Step == 1 && k.Seen >= k.Since + Duel.CallsAfter) { k.Step = 2; wary.Add(w.Id); Says(w.Id, at, "You there! What are you creeping about for?", 2); Fetches(g, at, k.At); }
@@ -54,13 +54,13 @@ public sealed partial class Host
     {
         var realm = _frames.Realm; var me = g.Deals.Me; if (g.Brawl.Rooted(_time)) return;
         if (_stopped.TryGetValue(g.Who, out var s)) { if (_time < s.Since + Duel.PassWait) return; _stopped.Remove(g.Who);
-            if (s.Curfew || s.Arms) { for (int i = 0; i < _now.Count; i++) { ref readonly var w = ref _now.Walkers[i]; if (w.Id == s.Guard && !Loose(w.Id) && (s.Arms || !_frames.SameRoof(g.At, g.At)) && w.At(_part, out var from, out _, out _) && Map.Distance(from, g.At) <= 2 * Duel.StopsWithin && _frames.Notices(in w, _part, g.At, _now.Hour, g.Deals.Stirs) && (s.Arms ? realm.ArmedStill(me, s.Guard) : realm.OutAfterDark(me, s.Guard, _now.Hour)) is { Say.Length: > 0 } told) Says(s.Guard, from, told.Say, 1); } return; }
+            if (s.Curfew || s.Arms) { for (int i = 0; i < _now.Count; i++) { ref readonly var w = ref _now.Walkers[i]; if (w.Id == s.Guard && !Loose(w.Id) && (s.Arms || !_frames.SameRoof(g.At, g.At)) && w.At(_part, out var from, out _, out _) && Map.Distance(from, g.At) <= 2 * Duel.StopsWithin && _frames.Notices(in w, _part, g.At, _now.Hour, g.Deals.Stirs, low: g.Deals.Low) && (s.Arms ? realm.ArmedStill(me, s.Guard) : realm.OutAfterDark(me, s.Guard, _now.Hour)) is { Say.Length: > 0 } told) Says(s.Guard, from, told.Say, 1); } return; }
             bool near = _frames.Where(s.Guard, _part, _now) is { } by && Map.Distance(by.At, g.At) <= 2 * Duel.StopsWithin;
             // Whoever walked off without paying is held to it; a pass is only looked at by a guard who is there to look.
             if (near || realm.TollAsked(me, s.Guard) != null && realm.PassFor(me, realm.Families[realm.Souls[s.Guard].Family].Place) == null) { var seen = realm.ShowPass(me, s.Guard); if (near && seen.Say.Length > 0) Says(s.Guard, _frames.Where(s.Guard, _part, _now)!.Value.At, seen.Say, 1); } return; }
         for (int i = 0; i < _now.Count; i++)
         {
-            ref readonly var w = ref _now.Walkers[i]; if (w.Look != Look.Guard || Loose(w.Id) || realm.TollAsked(me, w.Id) == null && !realm.Curfew(me, w.Id, _now.Hour) && !realm.BansArms(me, w.Id) || !w.At(_part, out var at, out _, out _) || Map.Distance(at, g.At) > Duel.StopsWithin || !_frames.Notices(in w, _part, g.At, _now.Hour, g.Deals.Stirs)) continue;
+            ref readonly var w = ref _now.Walkers[i]; if (w.Look != Look.Guard || Loose(w.Id) || realm.TollAsked(me, w.Id) == null && !realm.Curfew(me, w.Id, _now.Hour) && !realm.BansArms(me, w.Id) || !w.At(_part, out var at, out _, out _) || Map.Distance(at, g.At) > Duel.StopsWithin || !_frames.Notices(in w, _part, g.At, _now.Hour, g.Deals.Stirs, low: g.Deals.Low)) continue;
             if (realm.Curfew(me, w.Id, _now.Hour)) { if (_frames.SameRoof(g.At, g.At)) continue; _stopped[g.Who] = (_time, w.Id, true, false); Says(w.Id, at, "It is past dark, and you are not of this place. Get indoors.", 1); return; }
             if (realm.TollAsked(me, w.Id) == null) { if (!realm.BansArms(me, w.Id)) continue; _stopped[g.Who] = (_time, w.Id, false, true); Says(w.Id, at, "No stranger goes armed here. Put that away.", 1); return; }   // the toll first: a weapon drawn and put up again puts nothing off
             var place = realm.Families[realm.Souls[w.Id].Family].Place;

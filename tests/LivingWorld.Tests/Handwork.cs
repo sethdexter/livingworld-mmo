@@ -243,7 +243,8 @@ public class SightAndHearing
         for (int i = 0; i < f.Count && found < 0; i++) if (frames.Realm.Souls[f.Walkers[i].Id] is { Alive: true, Clan: < 0 } && f.Walkers[i].At(1, out q, out facing, out _) && !frames.WallBetween(q, q)) found = i;
         Assert.True(found >= 0); ref var w = ref f.Walkers[found]; Point Off(double turn, double far) => new(q.X + Math.Cos(facing + turn) * far, q.Y + Math.Sin(facing + turn) * far);
         Assert.True(frames.Notices(in w, 1, Off(0, 12), 12, Stir.Plain) || frames.WallBetween(Off(0, 12), q)); Assert.False(frames.Notices(in w, 1, Off(Math.PI, 12), 12, Stir.Plain)); Assert.True(frames.Notices(in w, 1, Off(Math.PI, 10), 12, Stir.Loud));
-        Assert.True(frames.Notices(in w, 1, Off(Math.PI, 4), 12, Stir.Plain)); Assert.False(frames.Notices(in w, 1, Off(Math.PI, 4), 12, Stir.Soft)); Assert.False(frames.Notices(in w, 1, Off(0, 7), 23, Stir.Soft) && !frames.Notices(in w, 1, Off(0, 7), 23, Stir.Plain));
+        Assert.True(frames.Notices(in w, 1, Off(Math.PI, 4), 12, Stir.Plain)); Assert.False(frames.Notices(in w, 1, Off(Math.PI, 4), 12, Stir.Soft)); Assert.False(frames.Notices(in w, 1, Off(0, 7), 23, Stir.Soft, low: true)); Assert.True(frames.Notices(in w, 1, Off(Math.PI, 4), 12, Stir.Plain, low: true));      // low hides from the eye in the dark, quiet from the ear, and neither does the other's work
+        Assert.True(frames.Notices(in w, 1, Off(0, 7), 23, Stir.Soft) || frames.WallBetween(Off(0, 7), q));
     }
 }
 

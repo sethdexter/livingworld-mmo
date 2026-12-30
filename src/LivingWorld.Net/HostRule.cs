@@ -22,7 +22,7 @@ public sealed partial class Host
         {
             if (!Gathering(s) || Loose(s.Collector)) continue; Point? stands = null;
             for (int i = 0; i < _now.Count; i++) { ref readonly var w = ref _now.Walkers[i]; if (w.Id != s.Collector) continue; if (w.At(_part, out var spot, out _, out bool moving) && !moving && w.PoseAt(_part) == Pose.Talks) stands = spot; break; }
-            if (stands is not { } at) continue; bool Here(int k) => k >= 0 && k < s.TaxCalls.Count && Map.Distance(s.TaxCalls[k].At, at) < 1;
+            if (stands is not { } at) continue; bool Here(int k) => k >= 0 && k < s.TaxCalls.Count && Map.Distance(s.TaxCalls[k].At, at) < 2.5;     // they step aside for whoever is at the door already
             // The next door is the first one here they have not asked at. Two households under one roof are asked one after the other.
             if (!_asked.TryGetValue(s.Id, out var a) || a.Day != _now.Day) a = (_now.Day, -1, 0, true); int door = a.Call; if (!Here(door) || a.Answered && _time > a.Since + 8) for (int k = door + 1; k < s.TaxCalls.Count; k++) if (Here(k)) { door = k; break; }
             if (!Here(door)) continue; var call = s.TaxCalls[door];

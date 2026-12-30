@@ -255,6 +255,14 @@ public class SharedFights
     }
 
     [Fact]
+    public void SneakingAndCrouchingAreTwoThingsAndEachIsSeen()
+    {
+        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; var guest = Guest(host, a); var deals = (Dealings)(guest.GetType().GetField("Deals")?.GetValue(guest) ?? guest.GetType().GetProperty("Deals")!.GetValue(guest))!;
+        foreach (var (gait, does, tread, low) in new[] { (Gait.Sneak, Does.Sneak, Stir.Soft, false), (Gait.Crouch, Does.Creep, Stir.Plain, true), (Gait.Creep, Does.Creep, Stir.Soft, true), (Gait.Stand, Does.Stand, Stir.Plain, false) })
+            Assert.True(Until(host, both, () => { a.Stand(a.At, 0, 0, gait); return Mate(host, b, a)?.Does == does && deals.Tread == tread && deals.Low == low; }, 4), $"{gait}: seen {Mate(host, b, a)?.Does}, {deals.Tread}, low {deals.Low}");
+    }
+
+    [Fact]
     public void WhoeverSeesSomebodyCreepingAsksThenCallsOutAndIsOnTheirGuard()
     {
         var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; var r = host.Realm; var now = Of<Frame>(host, "_now"); var heard = new List<(int Loud, string Text)>(); a.Spoke += (who, loud, text) => heard.Add((loud, text));
@@ -262,7 +270,7 @@ public class SharedFights
         lock (Of<object>(host, "_gate")) now.Walkers[i] = new Walker { Id = now.Walkers[i].Id, Look = now.Walkers[i].Look, Job = now.Walkers[i].Job, From = new(field.X - 5, field.Y), To = new(field.X - 5, field.Y), FallsAt = 2 };      // stands looking along +X, at them
         int j = Enumerable.Range(0, now.Count).First(n => n != i && now.Walkers[n].Look == Look.Commoner && r.Souls[now.Walkers[n].Id] is { Alive: true, Clan: < 0, Family: >= 0 }); lock (Of<object>(host, "_gate")) now.Walkers[j] = new Walker { Id = now.Walkers[j].Id, Look = Look.Guard, Job = Job.Guard, From = new(field.X - 25, field.Y + 10), To = new(field.X - 25, field.Y + 10), FallsAt = 2 };
         var guest = Guest(host, a); var deals = (Dealings)(guest.GetType().GetField("Deals")?.GetValue(guest) ?? guest.GetType().GetProperty("Deals")!.GetValue(guest))!; bool day = host.Clock.Hour is >= 7 and < 19;
-        Until(host, both, () => { a.Stand(a.At, 0, 0, Gait.Crouch); return heard.Count >= 2 || !day && heard.Count >= 1; }, 14);
+        Until(host, both, () => { a.Stand(a.At, 0, 0, Gait.Creep); return heard.Count >= 2 || !day && heard.Count >= 1; }, 14);
         Assert.Contains(a.About.Values, q => q.Figure == LivingWorld.Net.Figure.Guard && q.Armour == (byte)Armour.Mail);      // a guard of the land is seen in mail
         if (!day) return;      // by night somebody low is not seen from five metres
         Assert.Equal(1, heard[0].Loud); Assert.Contains("Who's there", heard[0].Text); Assert.Equal(2, heard[1].Loud); Assert.Contains(now.Walkers[i].Id, deals.Watched); Assert.Contains(now.Walkers[i].Id, deals.Saw());
