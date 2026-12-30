@@ -64,7 +64,7 @@ public partial class OnlineMain : Node3D
 
         _lands = new(Kept, name, host, port); _visit = new Visit(host, port, password: password, who: key => _lands.For(key, Anyway));
         _visit.Turned += f => { bool again = _frame is { } was && was.Day == f.Day && was.Hour == f.Hour, tilled = again && !ReferenceEquals(_frame!.Commons, f.Commons); _frame = f; if (_begun) { _houses.Take(f); if (!again) _land.Take(f); else if (tilled) _land.Fields(f); } };
-        _visit.Put += at => { if (!_begun) return; if (_downAt >= 0) { _downAt = -1; _me.Rest(); } _me.Teleport(Main.V(at), _me.Facing); };
+        _visit.Put += at => { if (!_begun) return; if (_downAt >= 0) { _downAt = -1; _me.Rest(); } if (_held && _roped && _me.Feet.DistanceTo(Main.V(at, _me.Feet.Y)) < 4) { _ledTo = Main.V(at); return; } _ledTo = null; _me.Teleport(Main.V(at), _me.Facing); };
         _visit.Said += (who, text) => { if (who > 0) _spoke = who; _talk.Add((_time, text)); };
         _visit.Spoke += Bubble;
         _visit.Paged += page => { if (page == null && _guide) return; if (page != null && _opened && _visit.Bag?.Open != null) { _hud.SetOpen(page); return; } _guide = false; if (page != null) OpenBag(false); if (page != null && _longOpen) { _longOpen = false; _hud.Aims(null, ""); } _hud.SetSheet(page); }; _visit.Told += text => { _hud.Flash(text); _told.Add(text); };
