@@ -346,7 +346,7 @@ public sealed partial class Realm
             Arrive(s, 25); Family f = Families[^1]; var road = RoadIn(s); f.CameBy = road; if (road != null) Tread.Walk(road, 0.12f);
         }
         if ((Day + s.Id) % 10 == 0) { Together(s); Alms(s); MarchOut(s); PutsUpABoard(s); }
-        Guard(s);
+        Guard(s); RuleDay(s);
         OwnMarket(s);
     }
 

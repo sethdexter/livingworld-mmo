@@ -19,20 +19,20 @@ public sealed partial class Realm
     public const int BoardHolds = 12;
 
     /// <summary>
-    /// A place that holds strangers to rules puts up a board to say so, for three planks and a day's work out of its chest. It takes
+    /// A place that somebody leads, or that holds strangers to rules, puts up a board to say so, for three planks and a day's work out of its chest. It takes
     /// ground of its own as near the middle as there is room, like any other work of the place, so that no house is built over it.
     /// shortcut: it goes up in a day with nobody seen building it, and stays when the fear has passed; make it one of the works the
     /// place builds together when small things are built that way.
     /// </summary>
     void PutsUpABoard(Settlement s)
     {
-        if (s.Works.Exists(w => w.Plan == NoticeBoard) || FearOfStrangers(s) <= AsksPassesAbove || GuardOf(s.Id) < 0) return;
+        if (s.Works.Exists(w => w.Plan == NoticeBoard) || s.Leader < 0 && (FearOfStrangers(s) <= AsksPassesAbove || GuardOf(s.Id) < 0)) return;
         long cost = (long)Math.Ceiling(CostOf(NoticeBoard, s.Market)); if (s.Treasury < cost) return;
         if (s.Streets.Look(ref _rng, Nature.Middling, new[] { s.Centre }, null, 2, 2, true, p => 4 * Map.Distance(p, s.Centre)) is not { } pitch || Map.Distance(pitch.Middle, s.Centre) > 60) return;
         // The price is paid to the household that makes it, a builder's if the place has one and else the one with least, so that no coin is lost.
         if (s.Families.Select(i => Families[i]).Where(f => !f.Gone).OrderBy(f => f.Members.Exists(m => Souls[m].Calling == Job.Builder) ? 0 : 1).ThenBy(f => f.Coins).ThenBy(f => f.Id).FirstOrDefault() is not { } makes) return;
         TakeGround(pitch, s); s.Treasury -= cost; makes.Coins += cost; var b = Start(s, NoticeBoard, -1, new Plot(pitch.Middle, pitch.Place.Facing, 0)); b.Planks = b.NeedPlanks; b.Days = b.NeedDays;
-        Tell("board", $"{s.Name} puts up a notice board, so that strangers know what is asked of them.");
+        Tell("board", $"{s.Name} puts up a notice board, so that everybody knows what is asked of them.");
     }
 
     /// <summary>The notice board somebody stands at, if any.</summary>

@@ -43,7 +43,7 @@ public sealed partial class Host
         foreach (var some in _about.Values) some.Clear(); if (_seeds.Count > 100_000) _seeds.Clear(); var loose = new HashSet<int>();
         // Whoever is played is shown as their player moves them, never as the hour's frame last walked them.
         foreach (var played in _guests.Values) if (Realm.PersonOf(played.Deals.Me) is { } inPerson) loose.Add(inPerson.Id);
-        if (_hoodsOf != _now) { _hoodsOf = _now; _hoods.Clear(); for (int i = 0; i < _now.Count; i++) if (_now.Walkers[i].Hooded) _hoods.Add(_now.Walkers[i].Id); }
+        WhoRules(); if (_hoodsOf != _now) { _hoodsOf = _now; _hoods.Clear(); for (int i = 0; i < _now.Count; i++) if (_now.Walkers[i].Hooded) _hoods.Add(_now.Walkers[i].Id); }
         foreach (var g in _guests.Values)
         {
             var b = g.Brawl;
@@ -79,7 +79,8 @@ public sealed partial class Host
             else if (moving && w.RoundAt(_part) is { } round) does = round.Going switch { Going.Runs => Does.Run, Going.Creeps => Does.Creep, _ => Does.Walk };
             else if (moving) does = w.Look is not (Look.Troll or Look.TrollWarrior or Look.Carter) && (w.Fights || w.Speed / _o.SecondsPerHour > Hurries) ? Does.Run : Does.Walk;
             else does = w.Fights && _part >= w.Stop ? Does.Fray : w.WorksAt(_part) && Folk.WorkOf(figure, w.Job) is not Does.Stand and var work ? work : Folk.Of(w.PoseAt(_part));
-            Lay(w.Id, Seen(w.Id, figure, seed, at, facing, does, through, w.Size > 0 ? w.Size : 1, does is Does.Fall or Does.Sleep ? default : Slung.Of(figure, w.Job, seed, moving), w.Fights || does >= Does.Strike ? Hold.None : Tools.For(w.Job, figure, does, seed, _now.Day, !moving && w.WorksAt(_part), true)), at);
+            Lay(w.Id, Seen(w.Id, figure, seed, at, facing, does, through, w.Size > 0 ? w.Size : 1, does is Does.Fall or Does.Sleep ? default : Slung.Of(figure, w.Job, seed, moving), w.Fights || does >= Does.Strike ? Hold.None : _gathers.Contains(w.Id) ? Hold.TaxBag : Rules(w.Id, does, Tools.For(w.Job, figure, does, seed, _now.Day, !moving && w.WorksAt(_part), true)),
+                !moving && does == Does.Talk && _gathers.Contains(w.Id) ? Realm.PaysInCoin(at) ? Palm.Coins : Palm.Goods : Palm.Nothing), at);
         }
         SeeWild(Put);
         // The dead lie as they fell, in what they wore. One who fell this hour is among the walkers still.
@@ -87,7 +88,7 @@ public sealed partial class Host
         foreach (var g in _guests.Values)
         {
             if (g.Deals.Bench(_now, _part) is { } carried) g.At = carried;
-            var hands = g.Deals.Handling; var arm = hands != Does.Stand ? hands == Does.Hammer ? Arm.Hammer : Arm.None : g.Deals.Doing is Busy.Fell or Busy.Clear or Busy.Split ? Arm.Axe : g.Deals.Doing == Busy.Raise ? Arm.Hammer : g.Deals.Doing is Busy.Fish or Busy.Hunt ? Arm.Spear : g.Brawl.Arm; var held = g.Deals.Holds(g.Brawl.Arm, LooksOf(g, Arm.None).Item2); if (held is not (Hold.None or Hold.Dagger)) arm = Arm.None; var (worn, seed) = LooksOf(g, arm); var act = ActOf(g, out float through); var along = g.Stood?.Along ?? default;
+            var hands = g.Deals.Handling; var arm = hands != Does.Stand ? hands == Does.Hammer ? Arm.Hammer : Arm.None : g.Deals.Doing is Busy.Fell or Busy.Clear or Busy.Split ? Arm.Axe : g.Deals.Doing == Busy.Raise ? Arm.Hammer : g.Deals.Doing is Busy.Fish or Busy.Hunt ? Arm.Spear : g.Brawl.Arm; var held = HoldOf(g, LooksOf(g, Arm.None).Item2); if (held is not (Hold.None or Hold.Dagger)) arm = Arm.None; var (worn, seed) = LooksOf(g, arm); var act = ActOf(g, out float through); var along = g.Stood?.Along ?? default;
             var does = act != Does.Stand ? act : hands != Does.Stand ? hands : g.Deals.Doing != Busy.None ? Folk.At(g.Deals.Doing) : g.Gait switch { Gait.Walk => Does.Walk, Gait.Run => Does.Run, Gait.Climb => Does.Climb, Gait.Crouch or Gait.Creep => Does.Creep, Gait.Sneak => Does.Sneak, _ => Does.Stand };
             // Whoever passes for a guard is seen in a guard's mail, whatever is under it.
             // Whoever lies down to sleep is seen where they lie: on the bed, if it is one, and on the ground along their tent, head inside.
@@ -96,7 +97,7 @@ public sealed partial class Host
         }
         SeeAsleep((key, g, at) => Lay(key, g, at));
         void Put(long key, Figure figure, ushort seed, Point at, double facing, Does does, double through, double size) => Lay(key, Seen(key, figure, seed, at, facing, does, through, size), at);
-        Glimpse Seen(long key, Figure figure, ushort seed, Point at, double facing, Does does, double through, double size, Slung slung = default, Hold hold = Hold.None) => Glimpse.Of(figure, seed, at, 0, facing, does, through, size: size, hooded: key is >= 0 and <= int.MaxValue && _hoods.Contains((int)key), armour: MailOf(figure), limps: Hurt(key), lit: key is >= 0 and <= int.MaxValue && _torches.Contains((int)key) && HeldUp(does), slung: does is Does.Fall or Does.Sleep || key is < 0 or > int.MaxValue ? slung : slung with { Marks = MarksOn((int)key, at) }, hold: hold);
+        Glimpse Seen(long key, Figure figure, ushort seed, Point at, double facing, Does does, double through, double size, Slung slung = default, Hold hold = Hold.None, Palm shows = Palm.Nothing) => Glimpse.Of(figure, seed, at, 0, facing, does, through, size: size, shows: shows, hooded: key is >= 0 and <= int.MaxValue && _hoods.Contains((int)key), armour: MailOf(figure), limps: Hurt(key), lit: key is >= 0 and <= int.MaxValue && _torches.Contains((int)key) && HeldUp(does), slung: does is Does.Fall or Does.Sleep || key is < 0 or > int.MaxValue ? slung : slung with { Marks = MarksOn((int)key, at) }, hold: hold);
         // One of the land who is badly hurt limps like a wounded player, so that a limp does not tell who is played.
         bool Hurt(long key) => key >= 0 && key < Realm.Souls.Count && Realm.Souls[(int)key] is { Alive: true, Clan: < 0, Health: < 0.55f };
         // A guard of the land wears mail (Realm.GuardArmourTakes), and it is seen on them as anybody's is.

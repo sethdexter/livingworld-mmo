@@ -24,7 +24,7 @@ public class WhatPeopleNeed
             var pays = r.Markets.Where(m => r.Places[m.Seat].Living && r.Places[m.Seat].Market == m && r.Places[m.Seat].People > 30).Select(m => m.DaysPay).ToList();
             Assert.NotEmpty(pays); Assert.All(pays, p => Assert.InRange(p, 40, 2500));
             Assert.All(r.Places, s => Assert.InRange(s.Dues, 0, 0.25));
-            Assert.All(r.Souls.Where(p => p.Alive && p.Calling == Job.Guard), g => Assert.True(g.Pay > 0));
+            Assert.All(r.Souls.Where(p => p.Alive && p.Calling == Job.Guard).GroupBy(g => r.Families[g.Family].Place), on => Assert.True(on.All(g => g.Pay > 0) || on.Count() == 1));     // whoever keeps the watch by turns does it alone and for nothing
         }
     }
 

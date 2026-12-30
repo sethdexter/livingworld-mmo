@@ -117,7 +117,8 @@ public static class Things
         _has.Clear(); bool lies = does is Does.Sleep or Does.Fall or Does.Down or Does.Bound or Does.Stocks, sits = does is Does.Sit or Does.Seated or Does.Dine or Does.Chat or Does.Drink or Does.Eat or Does.Warm or Does.Play or Does.Cook;
         if (does == Does.Bound) _has.Add(new("rope_wrists", Where.Wrists)); if ((slung.Marks & Marks.Cloth) != 0) _has.Add(new("face_cloth", Where.Face)); if ((slung.Marks & Marks.Band) != 0) _has.Add(new("arm_band", Where.Band));
         if (shows != Palm.Nothing && !lies) _has.Add(new(shows switch { Palm.Paper => "paper", Palm.Coins => "coins", Palm.Vial => "dose", _ => "bundle" }, Where.Palm));
-        else if (hold != Hold.None && !lies)
+        if (hold == Hold.TaxBag && !lies) _has.Add(new(Named[(int)hold], Where.Left));
+        else if (hold is not (Hold.None or Hold.TaxBag) && !lies)
         {
             bool pole = hold is Hold.Hoe or Hold.Spade or Hold.Rake or Hold.Scythe or Hold.Crook or Hold.FishSpear or Hold.MashPaddle or Hold.GrainShovel or Hold.StaffLeader or Hold.Fork; bool works = does is Does.Fork or Does.Stab;
             _has.Add(new(Named[(int)hold], hold == Hold.Ledger ? Where.Left : pole ? works && hold is Hold.Fork or Hold.FishSpear && works ? Where.PoleDown : Where.Pole : Where.Right));

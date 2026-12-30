@@ -1,0 +1,40 @@
+using LivingWorld.Sim;
+namespace LivingWorld.Net;
+
+// Who leads and who gathers the tax, as anybody near by sees and hears it. The rules are Realm's (RealmRule.cs).
+public sealed partial class Host
+{
+    readonly HashSet<int> _leaders = new(), _gathers = new();
+    /// <summary>The door each place's gatherer was last heard at, on what day and since when, and whether the household has answered.</summary>
+    readonly Dictionary<int, (int Day, int Call, double Since, bool Answered)> _asked = new();
+    bool Leading(int soul) => soul >= 0 && _leaders.Contains(soul);
+    /// <summary>Whoever leads walks and talks with the staff in hand, and puts it by for any tool.</summary>
+    Hold Rules(int soul, Does does, Hold has) => Leading(soul) && does is Does.Stand or Does.Walk or Does.Run or Does.Talk && has == Hold.None ? Hold.StaffLeader : has;
+    Hold HoldOf(Guest g, int seed) { var has = g.Deals.Holds(g.Brawl.Arm, seed); return g.Brawl.Arm == Arm.None && g.Deals.Doing == Busy.None && g.Deals.Shows == Palm.Nothing ? Rules(g.Deals.Me.Soul, Does.Stand, has) : has; }
+    void WhoRules() { _leaders.Clear(); _gathers.Clear(); foreach (var s in Realm.Places) { if (s.Leader >= 0) _leaders.Add(s.Leader); if (Gathering(s)) _gathers.Add(s.Collector); } }
+    bool Gathering(Settlement s) => s.Collector >= 0 && s.TaxedOn == _now.Day && s.TaxCalls.Count > 0;
+
+    /// <summary>For pictures: the tax is being gathered, and whoever leads is out of doors near where it begins.</summary>
+    bool LedInSight(Settlement s) => Gathering(s) && s.TaxCalls.Count > 5 && s.Collector != s.Leader && _frames.Where(s.Leader, 0, _now) is { Indoors: false } at && Map.Distance(at.At, s.TaxCalls[0].At) < 60;
+
+    /// <summary>At each door the tax is asked for aloud, and whoever is at home answers. Once a second.</summary>
+    void AsksForTax()
+    {
+        var realm = _frames.Realm;
+        foreach (var s in realm.Places)
+        {
+            if (!Gathering(s) || Loose(s.Collector)) continue; Point? stands = null;
+            for (int i = 0; i < _now.Count; i++) { ref readonly var w = ref _now.Walkers[i]; if (w.Id != s.Collector) continue; if (w.At(_part, out var spot, out _, out bool moving) && !moving && w.PoseAt(_part) == Pose.Talks) stands = spot; break; }
+            if (stands is not { } at) continue; bool Here(int k) => k >= 0 && k < s.TaxCalls.Count && Map.Distance(s.TaxCalls[k].At, at) < 2.5;     // they step aside for whoever is at the door already
+            // The next door is the first one here they have not asked at. Two households under one roof are asked one after the other.
+            if (!_asked.TryGetValue(s.Id, out var a) || a.Day != _now.Day) a = (_now.Day, -1, 0, true); int door = a.Call; if (!Here(door) || a.Answered && _time > a.Since + 8) for (int k = door + 1; k < s.TaxCalls.Count; k++) if (Here(k)) { door = k; break; }
+            if (!Here(door)) continue; var call = s.TaxCalls[door];
+            if (a.Call != door) { _asked[s.Id] = (_now.Day, door, _time, false); Says(s.Collector, at, $"The tax for {s.Name}: {call.Asked:N0}{(realm.PaysInCoin(at) ? "" : ", in goods,")} from this house.", 1); continue; }
+            if (a.Answered || _time < a.Since + 3) continue; _asked[s.Id] = a with { Answered = true };
+            if (call.Family < 0 || realm.Families[call.Family] is not { Gone: false } f) continue;
+            if (_frames.AtHome(f, _part, _now) is not (>= 0 and var who) || _frames.Where(who, _part, _now) is not { } by) { Says(s.Collector, at, call.Said switch { TaxSaid.Refuses => "Nobody comes to the door. They will not pay, then.", _ => "Nobody in. They have left it out for me." }, 1); continue; }
+            string leads = s.Leader >= 0 ? realm.Souls[s.Leader].Name : "anybody";
+            Says(who, by.At, call.Said switch { TaxSaid.Pays => "Here it is, all of it.", TaxSaid.Poor => call.Paid > 0 ? $"Take {call.Paid:N0}. We must eat on the rest." : "We have nothing to spare. Look for yourself.", TaxSaid.Hides => $"{call.Paid:N0} is all there is in the house.", _ => $"Not a coin. We do not answer to {leads}." }, 1);
+        }
+    }
+}

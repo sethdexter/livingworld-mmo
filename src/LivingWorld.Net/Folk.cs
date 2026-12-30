@@ -28,6 +28,8 @@ public enum Does : byte { Stand, Walk, Run, Climb, Chop, Mine, Hammer, Fork, Kne
 /// <param name="Through">Of a blow or a troll knocked down, the share that is done; of a stagger or a fall, seconds.</param>
 public readonly record struct Seen(int Id, Figure Figure, int Seed, float X, float Y, float Up, float Facing, Does Does, float Through, Along Along, float Size = 1, bool Hooded = false, byte Armour = 0, Palm Shows = Palm.Nothing, byte Limbs = 0, bool Limps = false, bool Lit = false, Slung Slung = default, Hold Hold = Hold.None)
 {
+    /// <summary>They lead a village: nobody else carries its staff.</summary>
+    public bool Leads => Hold == Hold.StaffLeader;
     /// <summary>What they would strike with.</summary>
     public Arm Arm => Hold == Hold.Dagger ? Arm.Dagger : Folk.Holds(Figure);
     public bool Troll => Figure is Figure.Troll or Figure.TrollWarrior;

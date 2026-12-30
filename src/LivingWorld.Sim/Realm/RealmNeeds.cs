@@ -96,7 +96,7 @@ public sealed partial class Realm
         }
         // What the market pays towards all this is what all this needs, and no more.
         double needs = on.Sum(p => p.Pay) + s.Keeps + Math.Max(0, s.Wish + on.Sum(p => p.Pay) * 20 - s.Treasury) / 60;
-        s.Dues += 0.25 * (Math.Clamp(needs / Math.Max(1, s.Market.Turnover), 0, 0.25) - s.Dues);
+        s.Dues += 0.25 * ((s.SaleTax >= 0 ? s.SaleTax : Math.Clamp(needs / Math.Max(1, s.Market.Turnover), 0, 0.25)) - s.Dues);
         void Dismiss(Soul p) { if (p.Armed) { p.Armed = false; s.Racked++; } p.Calling = p.Spare = Job.None; p.ThinkDay = 0; p.Pay = 0; }
     }
 
