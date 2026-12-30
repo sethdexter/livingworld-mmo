@@ -30,10 +30,12 @@ public sealed class Treading
 
     public void Clear(Point p) { if (Find(p, out int t, out int c) && _patches.TryGetValue(t, out var patch)) { patch.Worn[c] = 0; patch.Version++; } }
 
+    /// <summary>Where a walk that is told of bit by bit has got to, so that no spot counts again with every bit.</summary>
+    public sealed class Stride { internal int Cell = -1, Tile = -1, Broad = -1; }
     /// <summary>So much wear along a way.</summary>
-    public void Walk(List<Point> path, float wears)
+    public void Walk(List<Point> path, float wears, Stride? on = null)
     {
-        int last = -1, lastTile = -1, lastBroad = -1; Patch? patch = null;
+        int last = on?.Cell ?? -1, lastTile = on?.Tile ?? -1, lastBroad = on?.Broad ?? -1; Patch? patch = null;
         for (int i = 1; i < path.Count; i++)
         {
             double d = Map.Distance(path[i - 1], path[i]);
@@ -41,12 +43,13 @@ public sealed class Treading
             {
                 var p = Map.Between(path[i - 1], path[i], at / d);
                 if (!Find(p, out int t, out int c)) continue;
-                if (t != lastTile) { lastTile = t; last = -1; if (!_patches.TryGetValue(t, out patch)) _patches[t] = patch = new(); patch.Version++; }
+                if (t != lastTile || patch == null) { if (t != lastTile) last = -1; lastTile = t; if (!_patches.TryGetValue(t, out patch)) _patches[t] = patch = new(); patch.Version++; }
                 if (c == last) continue;
                 last = c; ref float worn = ref patch!.Worn[c]; worn += (1 - worn) * wears;
                 int b = Land.At(p); if (b != lastBroad) { lastBroad = b; _broad[b] += (1 - _broad[b]) * wears; }
             }
         }
+        if (on != null) (on.Cell, on.Tile, on.Broad) = (last, lastTile, lastBroad);
     }
 
     /// <summary>So many days of growing grass.</summary>

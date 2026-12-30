@@ -87,6 +87,7 @@ public class RealmTests : IClassFixture<GrownRealm>
         var (p, q) = (Map.Between(e[0], e[1], 0.5), Map.Between(e[3], e[2], 0.5));
         for (int i = 0; i < 10; i++) r.Tread.Walk(new() { p, q }, 0.2f);
         r.RunDays(10); Assert.InRange(x.Worn, 0.01, 0.5); Assert.Equal(whole * (1 - x.Worn), x.Size, 6);
+        double sown = 0, was = x.Worn; while (x.Worn >= was) { sown = x.Size * x.Sown; r.RunDays(1); } Assert.True(r.Season > 0 && sown > 0); Assert.Equal(sown, x.Size * x.Sown, 6);
         r.RunDays(80); Assert.Equal(0, x.Worn); Assert.Equal(whole, x.Size, 6);
         // From end to end, until there is no field left: whoever had it lets it go in spring, and nobody takes it.
         while (r.Day % World.DaysPerYear != 45) { if (r.Day % 5 == 0) for (double t = 0.05; t < 1; t += 0.1) for (int i = 0; i < 10; i++) r.Tread.Walk(new() { Map.Between(e[0], e[3], t), Map.Between(e[1], e[2], t) }, 0.2f); r.RunDays(1); }

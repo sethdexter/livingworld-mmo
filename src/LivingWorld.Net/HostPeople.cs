@@ -65,7 +65,7 @@ public sealed partial class Host
     void Treads(Guest g)
     {
         double far = g.Trod is { } from ? Map.Distance(from, g.At) : 99; if (far < Treading.Fine) return;
-        if (far < 12 && g.Up < 0.5) Realm.Tread.Walk(new() { g.Trod!.Value, g.At }, StepWears); g.Trod = g.At;
+        if (far < 12 && g.Up < 0.5) Realm.Tread.Walk(new() { g.Trod!.Value, g.At }, StepWears, g.Stride); g.Trod = g.At;
     }
     void Leaves(Guest g) { lock (_gate) { Quits(g); _stopped.Remove(g.Who); g.Deals.Forsake(); g.Deals.Me.Lodges = true; g.At = Realm.LieDown(g.Deals.Me, g.At, g.Facing); Note(g); } }
     void Note(Guest g) => _known[g.Secret] = new(Realm.Settlers.ToList().IndexOf(g.Deals.Me), g.At.X, g.At.Y, Math.Max(0, g.Brawl.HeldUntil - _time), g.Brawl.Roped);
