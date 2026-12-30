@@ -5,7 +5,7 @@ namespace LivingWorld.Net;
 /// <summary>What somebody looks like: their clothes and the tool in their hand, or the cart they drive. The names are those the game draws by.</summary>
 public enum Figure : byte
 {
-    Townsman, Townswoman, Boy, Girl, Militia, MilitiaSword, MilitiaMaul, Guard, Builder, Smith, Baker, Innkeeper, Healer, Merchant, Farmer, Farmwife, Woodcutter, Miner, Troll, TrollWarrior, Wagon, HorseWagon, Wolf, Boar, Archer, Longbowman,
+    Townsman, Townswoman, Boy, Girl, Militia, MilitiaSword, MilitiaMaul, Guard, Builder, Smith, Baker, Innkeeper, Healer, Merchant, Farmer, Farmwife, Woodcutter, Miner, Troll, TrollWarrior, Wagon, HorseWagon, Wolf, Boar, Archer, Longbowman, Coach,
 }
 /// <summary>
 /// What somebody is seen to do. From Strike on it is told how far they are through it. Cook to Drink are what people are at where they stay
@@ -105,5 +105,5 @@ public static class Folk
     };
     /// <summary>What somebody at a bench of this trade is seen to do, whoever they are.</summary>
     internal static Does AtBench(Job job) => WorkOf(Of(Look.Commoner, job, 0), job) is not Does.Stand and var work ? work : Does.Knead;
-    public static Does At(Busy what) => what switch { Busy.Fell or Busy.Clear or Busy.Split => Does.Chop, Busy.Raise => Does.Hammer, Busy.Gather or Busy.Till => Does.Fork, Busy.Mind or Busy.Craft => Does.Knead, Busy.Fish or Busy.Hunt => Does.Stab, Busy.Sit => Does.Sit, Busy.Lie => Does.Sleep, _ => Does.Stand };
+    public static Does At(Busy what) => what switch { Busy.Fell or Busy.Clear or Busy.Split => Does.Chop, Busy.Raise => Does.Hammer, Busy.Gather or Busy.Till => Does.Fork, Busy.Mind or Busy.Craft => Does.Knead, Busy.Fish or Busy.Hunt => Does.Stab, Busy.Sit => Does.Sit, Busy.Ride => Does.Seated, Busy.Lie => Does.Sleep, _ => Does.Stand };
 }
