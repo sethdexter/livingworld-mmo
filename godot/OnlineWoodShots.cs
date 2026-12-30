@@ -39,5 +39,7 @@ public partial class OnlineMain
         await Shows(town, "1-village", 45, 32, clear, 0.5f); await Shows(town, "2-village-close", 20, 26, clear, 2.2f); await Shows(town, "3-snow-falling", 26, 26, falls, 0.5f); await Shows(wood, "4-wood", 26, 24, clear); await Shows(wood, "5-from-above", 90, 38, clear);
         await Shows(town, "6-first-days", 45, 32, When(91.4, 94, (s, d) => d < 0.35), 0.5f); if (wood is { } among && _land.TreeNear(among, 25) is { } felled) { _land.Topple(felled, felled.At + new Vector3(-1, 0, -1)); await wait(6); await Shows(felled.At, "6d-stump", 7, 38, summer, 0.8f + Mathf.Pi); await Shows(felled.At, "6e-stump-in-snow", 7, 38, clear, 0.8f + Mathf.Pi); }
         await Shows(stones, "7-stones", 12, 28, summer); await Shows(stones, "8-stones-in-snow", 12, 28, clear); await Shows(town, "9-summer", 45, 32, summer, 0.5f);
+        // The tops of the pines against the sky, near and far.
+        var firs = Nearest(c => land.Trees[c] > 110 && land.Cold[c] > 180, true); await Shows(firs, "a-pine-tops", 30, 3, summer); await Shows(firs, "b-pine-tops-far", 160, 3, summer); await Shows(firs, "c-pine-tops-in-snow", 30, 3, clear);
     }
 }

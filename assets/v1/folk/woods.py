@@ -160,12 +160,18 @@ simple=lambda L,k: [(a,c,r*1.22) for a,c,r in L][::k]
 broad('oak_mid',4,t1,[(.5,(1.7,4.4,.2),1.9),(.6,(-1.5,4.7,.8),1.9),(.8,(.0,4.9,-1.4),1.8),(1.,(-.1,6.8,.1),2.0)],O,'bark',9,.85,.40,0,0,True); broad('birch_mid',5,tb,[(.5,(.4,4.7,.2),1.25),(.7,(-.4,5.9,.0),1.3),(1.,(.1,7.6,0),1.1)],['birch'],'barkb',7,.90,.21,0,0,True)
 def pine(name,seed,H,tiers,n,W,far=False,bend=.15):
     m=M(seed); r=m.r; y=np.linspace(0,1,3 if far else 7); P=np.c_[bend*np.sin(y*4),y*H,bend*.7*np.sin(y*5+1)]; m.tube(P,.29*(1-.93*y),'barkp',4 if far else 8,0 if far else .7,sway=.2)
-    V,I=ico(0 if far else 1); lo=.24*H; c=V.copy(); u=np.clip(V[:,1]*.5+.5,0,1); cone=np.c_[V[:,0]*W*.50*(1-u*.93)**.9*1.5,lo+u*(H-lo-.3),V[:,2]*W*.50*(1-u*.93)**.9*1.5]; m.add(cone,V+A(0,.2,0),m.uv('massp',np.arctan2(V[:,2],V[:,0])/6.28+.5,1-u),np.c_[.42+.3*u,.3*u,0*u,0*u],I,.5)
+    V,I=ico(0 if far else 1); lo=.24*H; c=V.copy(); u=np.clip(V[:,1]*.5+.5,0,1); cone=np.c_[V[:,0]*W*.50*(1-u*.93)**.9*1.05,lo+u*(H-lo-.3),V[:,2]*W*.50*(1-u*.93)**.9*1.05]; m.add(cone,V+A(0,.2,0),m.uv('massp',np.arctan2(V[:,2],V[:,0])/6.28+.5,1-u),np.c_[.42+.3*u,.3*u,0*u,0*u],I,.5)
     for t in range(tiers):
         q=t/(tiers-1); yy=.17*H+(H*.80)*q**.92; R=W*(1-q)**.80*(.92+.2*r.random())+.42; k=max(4,int(round(n*(1-.45*q))))
         for i in range(k):
             a=6.283*(i+r.random()*.55)/k+t*1.7; o=A(np.cos(a),0,np.sin(a)); x=A(np.interp(yy/H,y,P[:,0]),yy+r.normal()*.10,np.interp(yy/H,y,P[:,2])); L=R*(.84+.3*r.random()); m.strip(x,o,L,L*.40+.10,'pine',.62+.40*q,.10+.35*q,.46-.15*q,o*.75+A(0,.65,0),0.,.7,1 if far else 2)
-    for a in (0,1.57): o=A(np.cos(a),0,np.sin(a)); m.card(A(P[-1][0],H*.985,P[-1][2]),o,A(0,1,0),.34,.62,'pine',1.0,A(0,.6,0)+o*.4,0.,.5)
+    # the top: a point that grows out of the crown, never a leaf standing on its own above it
+    k=4 if far else 7; th=np.linspace(0,2*np.pi,k+1); hs=A(.72,.86,1.035)*H; rs=A(.19,.11,.006)*W; V=[];N=[];U=[];K=[]
+    for i,(h_,r_) in enumerate(zip(hs,rs)): x=A(np.interp(h_/H,y,P[:,0]),h_,np.interp(h_/H,y,P[:,2])); d=np.c_[np.cos(th),0*th,np.sin(th)]; V.append(x+d*r_); N.append(d+A(0,.45,0)); U.append(m.uv('massp',th/6.29,np.full(k+1,(.45,.22,.02)[i]))); K.append(np.tile([.66+.12*i,.24+.05*i,0,0],(k+1,1)))
+    I=[]
+    for i in range(2):
+        for j in range(k): a=i*(k+1)+j; I+=[a,a+k+1,a+1,a+1,a+k+1,a+k+2]
+    m.add(np.vstack(V),np.vstack(N),np.vstack(U),np.vstack(K),I,.5)
     S[name]=m
 pine('pine_1',6,10.2,10,8,2.5); pine('pine_2',7,9.0,9,8,2.15,bend=.32); pine('pine_mid',8,10.0,6,6,2.6,True)
 def far(name,seed,blobs,cell,cards,size,bark_=None):
