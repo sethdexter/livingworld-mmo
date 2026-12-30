@@ -180,6 +180,15 @@ public class CluesLeftBehind
         for (int n = 0; n < Realm.PoisonKills; n++) r.StepDay(); Assert.False(two.Poisoned); Assert.True(r.NearDeaths > near); Assert.Equal(0, one.PoisonedNights);
     }
 
+    /// <summary>A wound slows whoever has it less as their health comes back, and not at all once they are whole.</summary>
+    [Fact]
+    public void AWoundSlowsLessAsHealthComesBack()
+    {
+        var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); var who = r.Settle(100); r.GoesDown(who, "blows", Wound.Break);
+        who.Restore(Combat.WakesWith); Assert.Equal(Realm.BreakSlows, r.Hampered(who), 6); who.Restore(60); Assert.Equal(Realm.BreakSlows / 2, r.Hampered(who), 6);
+        who.Restore(100); Assert.Equal(0, r.Hampered(who), 6); Assert.True(r.WoundLeft(who) > 0);
+    }
+
     /// <summary>Whether a guard can be bought depends on the person: one takes the coin and the place forgets, another remembers who offered.</summary>
     [Fact]
     public void AGuardWhoCanBeBoughtForgetsAndOneWhoCannotRemembersTheFace()
