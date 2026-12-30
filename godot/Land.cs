@@ -259,19 +259,22 @@ public partial class Land : Node3D
         for (int y = Math.Max(0, cy - reach); y <= Math.Min(side - 1, cy + reach); y++)
             for (int x = Math.Max(0, cx - reach); x <= Math.Min(side - 1, cx + reach); x++)
             {
-                int c = y * side + x, wood = _trees[c];
-                if (wood < 12 || (x - cx) * (x - cx) + (y - cy) * (y - cy) > reach * reach) continue;
+                int c = y * side + x, wood = WoodOf(c);
+                if (LivingWorld.Sim.Land.LogsIn(wood) == 0 || (x - cx) * (x - cx) + (y - cy) * (y - cy) > reach * reach) continue;
                 uint h = Mix(x, y);
                 // Close by, a wood is as thick as it stands: a closed roof of crowns. Further off fewer, larger trees keep the same roof.
                 int away = (x - cx) * (x - cx) + (y - cy) * (y - cy);
                 bool thick = away < (TreesThick / cell) * (TreesThick / cell), near = away < (whole / cell) * (whole / cell), close = away <= (WoodsClose / cell) * (WoodsClose / cell);
-                float stands = Mathf.Sqrt(wood / 255f);
-                int count = thick ? 9 + (int)(stands * 14) : 4 + (int)(stands * 5);
-                float larger = thick ? 1 : 1.6f;
+                if (thick) { foreach (var tree in Standing(x, y)) Add(tree.At.X, -tree.At.Z, tree.Size, tree.Turn, tree.Pine, tree.Size < Sapling); continue; }
+                int count = 1 + wood * 8 / 255; var felled = _felled.GetValueOrDefault(c);
                 for (int k = 0; k < count; k++)
                 {
-                    var (px, py, size, turn, pine, small) = OneTree(x, y, c, k, thick, larger, ref h);
-                    if (_felled.Contains((c, k)) || thick && Rise.Taken(px, -py) || _map.Island && Rise.Steepness(px, -py) > 0.8f) continue;
+                    var (px, py, size, turn, pine, small) = OneTree(x, y, c, k, false, 1.6f, ref h);
+                    if (felled?.Exists(t => t.K == k) == true || _map.Island && Rise.Steepness(px, -py) > 0.8f) continue;
+                    Add(px, py, size, turn, pine, small);
+                }
+                void Add(float px, float py, float size, float turn, bool pine, bool small)
+                {
                     var into = stand[Woods.Which(pine, turn, close && !small ? 0 : near ? 1 : 2)];
                     float cs = Mathf.Cos(turn) * size, sn = Mathf.Sin(turn) * size;
                     into.AddRange(new[] { cs, 0, sn, px, 0, size, 0, Rise.At(px, -py), -sn, 0, cs, -py });
