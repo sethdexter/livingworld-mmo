@@ -11,7 +11,7 @@ public sealed partial class Host
     /// <summary>Whoever leads walks and talks with the staff in hand, and puts it by for any tool. A steward who keeps the place for them has its keys.</summary>
     Hold Rules(int soul, Does does, Hold has) => Leading(soul) && does is Does.Stand or Does.Walk or Does.Run or Does.Talk && has == Hold.None ? Hold.StaffLeader : soul >= 0 && _keep.Contains(soul) && does is Does.Stand or Does.Walk or Does.Run or Does.Talk && has == Hold.None ? Hold.Keys : has;
     Hold HoldOf(Guest g, int seed) { var has = g.Deals.Holds(g.Brawl.Arm, seed); return g.Brawl.Arm == Arm.None && g.Deals.Doing == Busy.None && g.Deals.Shows == Palm.Nothing ? Rules(g.Deals.Me.Soul, Does.Stand, has) : has; }
-    void WhoRules() { _leaders.Clear(); _gathers.Clear(); _keep.Clear(); foreach (var s in Realm.Places) { if (s.Leader >= 0) _leaders.Add(s.Leader); if (Realm.Keeping(s) is >= 0 and var k) _keep.Add(k); if (Gathering(s)) _gathers.Add(s.Collector); if (Helps(s)) _gathers.Add(s.Takings[^1].Who); } }
+    void WhoRules() { _leaders.Clear(); _gathers.Clear(); _keep.Clear(); _rights.Clear(); foreach (var s in Realm.Places) foreach (var c in s.RightCalls(_now.Day)) { _rights.TryAdd(c.Who, c); _rights.TryAdd(c.By, c); } foreach (var s in Realm.Places) { if (s.Leader >= 0) _leaders.Add(s.Leader); if (Realm.Keeping(s) is >= 0 and var k) _keep.Add(k); if (Gathering(s)) _gathers.Add(s.Collector); if (Helps(s)) _gathers.Add(s.Takings[^1].Who); } }
     bool Gathering(Settlement s) => s.Collector >= 0 && s.TaxedOn == _now.Day && s.TaxCalls.Count > 0;
 
     /// <summary>Whoever leads goes to the chest for some of it today.</summary>
@@ -47,6 +47,26 @@ public sealed partial class Host
             if (_frames.AtHome(f, _part, _now) is not (>= 0 and var who) || _frames.Where(who, _part, _now) is not { } by) { Says(s.Collector, at, call.Said switch { TaxSaid.Refuses => "Nobody comes to the door. They will not pay, then.", _ => "Nobody in. They have left it out for me." }, 1); continue; }
             string leads = s.Leader >= 0 ? realm.Souls[s.Leader].Name : "anybody";
             Says(who, by.At, call.Said switch { _ when call.Forced => $"With a guard at the door? Take your {call.Paid:N0}, then.", TaxSaid.Pays => "Here it is, all of it.", TaxSaid.Poor => call.Paid > 0 ? $"Take {call.Paid:N0}. We must eat on the rest." : "We have nothing to spare. Look for yourself.", TaxSaid.Hides => $"{call.Paid:N0} is all there is in the house.", _ => $"Not a coin. We do not answer to {leads}." }, 1);
+        }
+    }
+
+    readonly Dictionary<int, RightCall> _rights = new(); readonly Dictionary<RightCall, (double Since, bool Answered)> _dealt = new();
+    /// <summary>What passes between whoever buys a right and whoever sells it: coins first, and then the paper. Whoever is caught without one pays there and then.</summary>
+    Palm RightIn(int soul, Point at)
+    {
+        if (!_rights.TryGetValue(soul, out var c) || Map.Distance(Realm.StandsFor(c, soul).At, at) > 3) return Palm.Nothing; bool given = _dealt.TryGetValue(c, out var d) && _time > d.Since + 5; var coins = Realm.PaysInCoin(at) ? Palm.Coins : Palm.Goods;
+        return c.Paid == 0 ? Palm.Nothing : c.Caught ? soul == c.Who == !given ? coins : Palm.Nothing : soul == c.Who == given ? Palm.Paper : coins;
+    }
+    /// <summary>What they say to each other over it, once both stand there. Once a second.</summary>
+    void SpeaksOfRights()
+    {
+        foreach (var gone in _dealt.Keys.Where(c => !_rights.ContainsValue(c)).ToList()) _dealt.Remove(gone);
+        foreach (var c in _rights.Values.Distinct())
+        {
+            bool There(int id) => !Loose(id) && _frames.Where(id, _part, _now) is { Indoors: false } w && Map.Distance(w.At, Realm.StandsFor(c, id).At) < 3; if (!There(c.Who)) continue; bool both = There(c.By); if (c.Caught && !both) continue;
+            var (at, to) = Realm.StandsFor(c, c.Who); string sum = Realm.PaysInCoin(at) ? $"{c.Paid:N0}" : $"{c.Paid:N0} in goods";
+            if (!_dealt.TryGetValue(c, out var d)) { _dealt[c] = (_time, false); if (c.Caught) Says(c.By, to, $"You have no {c.What} right here. You know what it costs.", 1); else Says(c.Who, at, $"The {c.What} right for my household: {sum}.", 1); }
+            else if (!d.Answered && _time > d.Since + 4) { _dealt[c] = d with { Answered = true }; if (c.Caught) Says(c.Who, at, c.Paid > 0 ? $"Take {sum}, then. My house has to live." : "I have nothing to give you.", 1); else if (both) Says(c.By, to, $"Here is the paper. It is good for {Realm.RightDays} days.", 1); }
         }
     }
 }
