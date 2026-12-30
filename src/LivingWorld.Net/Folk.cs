@@ -12,7 +12,7 @@ public enum Figure : byte
 /// (<see cref="Pose"/>): Eat and Talk on the ground or standing, Dine and Chat on a bench at a table. Sit is on the ground.
 /// </summary>
 /// <summary>A small thing somebody has in their hand for a moment, for all to see: a paper shown or handed over, coins counted out, a vial.</summary>
-public enum Palm : byte { Nothing, Paper, Coins, Vial }
+public enum Palm : byte { Nothing, Paper, Coins, Vial, Goods }
 
 /// <summary>What shows of limbs lost for good: 1 a leg, on a wooden peg, 2 an arm, 3 both. The first lost is the leg.</summary>
 public static class Lost { public static int Bits(int limbs) => limbs <= 0 ? 0 : limbs == 1 ? 1 : 3; }
@@ -49,13 +49,13 @@ readonly record struct Glimpse(Figure Figure, ushort Seed, int X, int Y, short U
     public void Write(NetDataWriter to, int id, int x, int y)
     {
         to.Put((ushort)id); to.Put((byte)((int)Does | (Up != 0 ? Rises : 0) | (Led != 0 || Flags != 0 ? Goes : 0) | (Shows != Palm.Nothing || Limbs != 0 || Limps || Lit || Slung != 0 ? Far : 0))); to.Put((byte)((int)Figure | Armour * Clad | (Hooded ? Hood : 0))); to.Put(Seed); to.Put((short)(X - x)); to.Put((short)(Y - y)); to.Put(Facing); if (Sized(Figure)) to.Put(Size);
-        if (Does >= Does.Strike) to.Put(Through); if (Up != 0) to.Put(Up); if (Led != 0 || Flags != 0) { to.Put(Led); to.Put(Flags); } if (Shows != Palm.Nothing || Limbs != 0 || Limps || Lit || Slung != 0) to.Put((byte)((int)Shows | Limbs << 2 | (Limps ? 16 : 0) | (Lit ? 32 : 0) | (Slung != 0 ? 64 : 0))); if (Slung != 0) to.Put(Slung);     // two bits what is held out, two what limbs are lost, one a limp, one a lit torch
+        if (Does >= Does.Strike) to.Put(Through); if (Up != 0) to.Put(Up); if (Led != 0 || Flags != 0) { to.Put(Led); to.Put(Flags); } if (Shows != Palm.Nothing || Limbs != 0 || Limps || Lit || Slung != 0) to.Put((byte)((int)Shows & 3 | ((int)Shows & 4) << 4 | Limbs << 2 | (Limps ? 16 : 0) | (Lit ? 32 : 0) | (Slung != 0 ? 128 : 0))); if (Slung != 0) to.Put(Slung);     // two bits and the seventh what is held out, two what limbs are lost, one a limp, one a lit torch, the last what hangs on them
     }
     public static Seen Read(NetDataReader from, int x, int y)
     {
         int id = from.GetUShort(), what = from.GetByte(); var does = (Does)(what & 31); byte looks = from.GetByte(); var figure = (Figure)(looks & Shape); int seed = from.GetUShort(); int ex = x + from.GetShort(), ey = y + from.GetShort(); float facing = (float)(from.GetByte() / 256.0 * 2 * Math.PI), size = Sized(figure) ? from.GetByte() / 100f : 1;
-        float through = does >= Does.Strike ? from.GetUShort() / 1000f : 0, up = (what & Rises) != 0 ? from.GetShort() / 100f : 0; var along = (what & Goes) != 0 ? Along.Of(from.GetByte(), from.GetByte()) : default; int more = (what & Far) != 0 ? from.GetByte() : 0; var shows = (Palm)(more & 3);
-        return new(id, figure, seed, (float)(ex / Fine), (float)(ey / Fine), up, facing, does, through, along, size, (looks & Hood) != 0, (byte)(looks / Clad & 3), shows, (byte)(more >> 2 & 3), (more & 16) != 0, (more & 32) != 0, (more & 64) != 0 ? LivingWorld.Net.Slung.Of(from.GetUShort()) : default);
+        float through = does >= Does.Strike ? from.GetUShort() / 1000f : 0, up = (what & Rises) != 0 ? from.GetShort() / 100f : 0; var along = (what & Goes) != 0 ? Along.Of(from.GetByte(), from.GetByte()) : default; int more = (what & Far) != 0 ? from.GetByte() : 0; var shows = (Palm)(more & 3 | more >> 4 & 4);
+        return new(id, figure, seed, (float)(ex / Fine), (float)(ey / Fine), up, facing, does, through, along, size, (looks & Hood) != 0, (byte)(looks / Clad & 3), shows, (byte)(more >> 2 & 3), (more & 16) != 0, (more & 32) != 0, (more & 128) != 0 ? LivingWorld.Net.Slung.Of(from.GetUShort()) : default);
     }
 }
 

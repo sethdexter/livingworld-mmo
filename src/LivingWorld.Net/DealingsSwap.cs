@@ -16,7 +16,7 @@ public readonly record struct Pledge(string Id, string Name, string Worth, bool 
 /// <param name="Named">Whether everything is had at the price that is named, as from a village at its well: the coins follow what is picked, and there are no goods.</param>
 /// <param name="Can">Whether the player can agree to it as it lies.</param>
 /// <param name="Stamp">What was agreed to: whoever shakes hands does so on what they saw, not on what it has become since.</param>
-public sealed record Box(Good[] Yours, Good[] Theirs, long Purse, long Coins, long TheirPurse, long TheirCoins, bool Take, string Says, bool Even, bool Can, bool Shook, bool TheyShook, int Stamp, Pledge[] Pledges, bool Named = false)
+public sealed record Box(Good[] Yours, Good[] Theirs, long Purse, long Coins, long TheirPurse, long TheirCoins, bool Take, string Says, bool Even, bool Can, bool Shook, bool TheyShook, int Stamp, Pledge[] Pledges, bool Named = false, bool InKind = false)
 {
     /// <summary>The box for a household, for a server and for a land played alone.</summary>
     public static Box With(Realm r, Settler me, int family, Swap swap, Point? at = null)
@@ -99,10 +99,10 @@ sealed partial class Dealings
             {
                 if (Partner is not { } p) return true; p.BoxWith(this); BoxWith(p); if (!p._shook) { _shook = true; _shookOn = box.Stamp; p.Stale = true; return true; }
                 if (_realm.Trade(Me, _swap, p.Me, p._swap) is { } not) { _word = not; p.Say(not); _shook = p._shook = false; p.Stale = true; return true; }
-                string mine = List(_swap.Gives, _swap.Coins), theirs = List(p._swap.Gives, p._swap.Coins); _word = Told(mine, theirs); p.Say(Told(theirs, mine)); p._swap.Clear(); _swap.Clear(); _shook = p._shook = false; p.Stale = true; return true;
+                string mine = List(_swap.Gives, _swap.Coins), theirs = List(p._swap.Gives, p._swap.Coins); _word = Told(mine, theirs); p.Say(Told(theirs, mine)); Hold(Gives(_swap)); p.Hold(Gives(p._swap)); p._swap.Clear(); _swap.Clear(); _shook = p._shook = false; p.Stale = true; return true;
             }
             string gave = List(_swap.Gives, _swap.Coins), got = List(_swap.Gets, -_swap.Coins); var also = _realm.Terms(Me, stall != null ? -1 : family, At).Where(t => _swap.Terms.Contains(t.Id)).ToList(); string? no = stall != null ? _realm.Trade(Me, stall, _swap) : _realm.Trade(Me, family, _swap, At);
-            _word = no ?? string.Join("\n", new[] { gave + got == "" ? "" : Told(gave, got), Agreed(also) }.Where(x => x != "")); if (no == null) _swap.Clear(); return true;
+            _word = no ?? string.Join("\n", new[] { gave + got == "" ? "" : Told(gave, got), Agreed(also) }.Where(x => x != "")); if (no == null) { Hold(Gives(_swap)); _swap.Clear(); } return true;
         }
         if (what == "even")
         {
@@ -127,6 +127,8 @@ sealed partial class Dealings
     Box? Village(Talk about) => Here() is { } s ? Box.With(_realm, Me, _realm.Said(Me, s.Id, about, At), _swap) : null;
     /// <summary>A page that is nothing but that.</summary>
     Sheet? Asked(Talk about, string title, string note) => Here() is { } s ? new(title + s.Name, note, Array.Empty<Line>(), Village(about)) : null;
+    /// <summary>What is seen in the hand of whoever has just traded: money, or goods.</summary>
+    Palm Gives(Swap s) => s.Coins != 0 ? PaysWith : Palm.Goods;
     static string Told(string gave, string got) => gave == "" ? $"You are given {got}." : got == "" ? $"You hand over {gave}." : $"You give {gave} for {got}.";
     static string List(int[] goods, long coins)
     {

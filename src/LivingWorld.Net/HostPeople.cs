@@ -31,6 +31,7 @@ public sealed partial class Host
             // A land put back from an older copy may not know somebody any more. They begin again.
             if (_known.TryGetValue(secret, out var k) && k.Who < Realm.Settlers.Count) { who = Realm.Settlers[k.Who]; at = new Point(k.X, k.Y); stocks = k.Stocks; roped = k.Roped && stocks > 0; }
             else if (_o.Outfit) { who = Realm.Settle(NewcomersCoins); Realm.Outfit(who); at = Realm.Souls.Where(p => p is { Alive: true, Calling: Job.Guard, Family: >= 0 }).OrderBy(p => Realm.NightWatch(p, Realm.Day) ? 1 : 0).Select(p => Realm.PostOf(Realm.Places[Realm.Families[p.Family].Place], p.Id)).FirstOrDefault(p => p != null) is { } post ? Clear(post.Looks) : Realm.Works.FirstOrDefault(w => w is { Plan: Realm.NoticeBoard, Done: true }) is { } board ? Clear(new Point(board.Place.At.X + 3 * Math.Cos(board.Place.Facing), board.Place.At.Y + 3 * Math.Sin(board.Place.Facing))) : Arrival(); }
+            else if (_o.Mint && Realm.Mints.FirstOrDefault(x => x.Work >= 0) is { } mint) { who = Realm.Settle(NewcomersCoins * 4); at = Realm.OutfitForge(who, Realm.Works.First(w => w.Id == mint.Work)); }
             else if (_o.Benches) { who = Realm.Settle(NewcomersCoins); at = Clear(Realm.Benches.Count > 0 ? Realm.Benches[0].At : Realm.OutfitBenches(who)); }
             else if (_o.Builds && Realm.Places.Where(p => p.Living).SelectMany(p => Realm.Board(p.Id)).Where(j => j.Kind == TaskKind.Build && j.Target < 0 && j.Client >= 0 && Realm.Families[j.Client].Home is { Complete: false } h && h.Quota().Count >= 2).OrderBy(j => Realm.Houses.Where(o => !o.Complete && o.Standing(Realm.Day - 1, out int today) != null && today > 0).Select(o => Map.Distance(o.Pitch.Door, j.At)).DefaultIfEmpty(0).Min()).Cast<RealmJob?>().FirstOrDefault() is { } site) { who = Realm.Settle(NewcomersCoins); Realm.TakeJob(who, site); at = site.At; }
             else if (_o.Roughs && RoughTonight() is { } rough && _frames.Where(rough.Who, _part, _now) is { Indoors: false } lies) { who = Realm.Settle(NewcomersCoins); who.Take(Ware.Log, 1); at = new Point(lies.At.X + 2.5, lies.At.Y - 2.5); _log($"roughs: {Realm.Souls[rough.Who].Name} is beside the road at {lies.At.X:0}, {lies.At.Y:0} ({_frames.Busy(rough.Who)})"); }
@@ -40,6 +41,7 @@ public sealed partial class Host
             else if (_o.Kin && Realm.SettleAsChild() is { } born) { who = born; at = Clear(Realm.HomeOf(Realm.KinOf(born)!)); }
             else { who = Realm.Settle(_o.Kin ? 0 : NewcomersCoins); at = Arrival(); }
             Realm.GrowUp(who);
+            if (_o.FreeBuilding && who.Has(Ware.Tool) == 0) { who.Take(Ware.Plank, 5); who.Take(Ware.Tool, 1); who.Take(Ware.Bread, 3); }       // enough for a chest on the floor they get for nothing
             // They wake where their body lies, which may not be where they lay down, and hear what befell it.
             if (who.LiesAt is { } lay) at = lay; woke = Realm.Wake(who); _abed.Remove(who);
             // Away long enough, they got up and lived on with their household: they are taken up where the day has them.
@@ -165,17 +167,19 @@ public sealed partial class Host
         var all = Realm.Benches.Select(b => { var c = Callings.Of(b.Job)!; double lies = 0; for (int i = 0; i < c.Kit.Length; i++) lies += b.Gear.In[i] / c.Kit[i].N / c.Kit.Length; return new Thing(b.Job, (float)b.At.X, (float)b.At.Y, b.Gear.Ready ? 1 : (float)Math.Min(0.99, 0.12 + 0.3 * lies + 0.57 * b.Gear.Built / c.KitDays), Thing.Lay(Realm.PieceOn(b, _time)), 0); })
             .Concat(Realm.Settlers.Select(Realm.HoldingOf).Where(h => h is { Strips.Count: > 0 }).Select(h => new Thing(Job.None, (float)h!.At.X, (float)h.At.Y, 0, h.Has(Ware.Grain), h.Has(Ware.Log))).Where(t => t.Grain + t.Logs > 0))
             // What somebody dropped lies there as a heap: a sack for so much of it, and one at least.
-            .Concat(Realm.Spills.Select(s => new Thing(Job.None, (float)s.At.X, (float)s.At.Y, 0, 1 + (int)(s.Weight / 5), 0)))
+            .Concat(Realm.Spills.Where(s => s.Has(Ware.Log) > 0).Select(s => new Thing(Job.None, (float)s.At.X, (float)s.At.Y, 0, 0, 2 * s.Has(Ware.Log)))).Concat(Realm.Spills.Where(s => !s.OnlyLogs).Select(s => new Thing(Job.None, (float)s.At.X, (float)s.At.Y, 1, 0, 0, Own.Lying)))
             .Concat(Realm.Chests.Select(c => new Thing(Job.None, (float)c.At.X, (float)c.At.Y, 1, 0, 0, Thing.Of(c.Kind))))
             .Concat(_frames.Stores().Select(s => new Thing(Job.None, (float)s.At.X, (float)s.At.Y, 1, 0, 0, Own.Chest)))      // every household's chest, drawn as anybody's is
             .Concat(_frames.Casks().Select(c => new Thing(Job.None, (float)c.X, (float)c.Y, 1, 0, 0, Own.Barrel)))      // an inn's ale, cask by cask
             .Concat(Realm.OwnBeds.Select(b => new Thing(Job.None, (float)b.At.X, (float)b.At.Y, 1, 0, 0, Own.Bed))).Concat(Realm.Hearths.Select(h => new Thing(Job.None, (float)h.At.X, (float)h.At.Y, 1, 0, Realm.LogsIn(h, Protocol.HourOf(_now) % 24 + _part), Own.Hearth)))
             .Concat(Realm.Bars.Where(b => Realm.InnAt(b.At)?.Landlord != b.Keeper).Select(b => new Thing(Job.None, (float)b.At.X, (float)b.At.Y, b.Ready ? 1 : (float)Math.Clamp(b.Done / Realm.BarDays, 0.12, 0.99), 0, 0, Own.Bar)))
             .Concat(Realm.OwnTents.Select(t => new Thing(Job.None, (float)t.At.X, (float)t.At.Y, 1, (int)Math.Round(t.Facing * 180 / Math.PI), 0, Own.Tent)))      // which way it opens goes in the place of the grain, in degrees
-            .Concat(Realm.Campfires.Select(f => new Thing(Job.None, (float)f.At.X, (float)f.At.Y, 1, 0, 0, Realm.Burns(f, Protocol.HourOf(_now) % 24 + _part) ? Own.Fire : Own.Ashes))).ToList();
+            .Concat(Realm.Campfires.Select(f => new Thing(Job.None, (float)f.At.X, (float)f.At.Y, 1, 0, 0, Realm.Burns(f, Protocol.HourOf(_now) % 24 + _part) ? Own.Fire : Own.Ashes)))
+            // The scales stand outside a mint while it strikes, for whoever brings silver to be weighed.
+            .Concat(Realm.Mints.Where(x => x.Work >= 0 && !x.Shut).Select(x => Realm.Works.First(w => w.Id == x.Work)).Select(w => (Plot: w.Place, Turn: w.Place.Facing)).Select(p => new Thing(Job.None, (float)(p.Plot.At.X + 5.0 * Math.Cos(p.Turn) - 1.6 * Math.Sin(p.Turn)), (float)(p.Plot.At.Y + 5.0 * Math.Sin(p.Turn) + 1.6 * Math.Cos(p.Turn)), 1, 0, 0, Own.Scales))).ToList();
         foreach (var g in _guests.Values)
         {
-            var near = all.Where(t => Map.Distance(new(t.X, t.Y), g.At) <= Protocol.SeesThings).Take(200).ToArray(); if (near.SequenceEqual(g.Laid)) continue; g.Laid = near;
+            var near = all.Where(t => Map.Distance(new(t.X, t.Y), g.At) <= Protocol.SeesThings).Concat(Realm.Hoards.Where(h => Realm.SeesDug(g.Deals.Me, h) && Map.Distance(h.At, g.At) <= Protocol.SeesThings).Select(h => new Thing(Job.None, (float)h.At.X, (float)h.At.Y, 1, 0, 0, Own.Dug))).Take(200).ToArray(); if (near.SequenceEqual(g.Laid)) continue; g.Laid = near;
             var w = new NetDataWriter(); w.Put((byte)Tells.Things); w.Put((byte)near.Length); foreach (var t in near) { w.Put((short)t.Craft); w.Put(t.X); w.Put(t.Y); w.Put(t.Built); w.Put(t.Grain); w.Put(t.Logs); w.Put((byte)t.Own); } Send(g, w);
         }
     }

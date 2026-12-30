@@ -56,7 +56,8 @@ public partial class RealmHud
 
         var bags = new VBoxContainer(); bags.AddThemeConstantOverride("separation", 10); two.AddChild(bags);
         var small = new HBoxContainer(); small.AddThemeConstantOverride("separation", 5); bags.AddChild(small);
-        small.AddChild(Thing("coins", Pic("coins"), $"{b.Coins:N0} coins.", b.Coins >= 10_000 ? $"{b.Coins / 1000}k" : b.Coins.ToString(), Sq + 8, Sq + 8));
+        double purse = b.Weight - b.Blocks * Labour.Weight[(int)Stuff.Block] - Enum.GetValues<Ware>().Sum(w => b.Has(w) * Settler.Heft(w));      // money that is goods weighs what they weigh
+        small.AddChild(Thing("coins", Pic("coins"), $"Your purse, worth {b.Coins:N0}{(purse >= 1 ? $", {purse:0} kg" : "")}.", b.Coins >= 10_000 ? $"{b.Coins / 1000}k" : b.Coins.ToString(), Sq + 8, Sq + 8, ("purse", "Look in it", true)));
         if (b.Keys > 0) small.AddChild(Thing("keys", Pic("key"), b.Keys == 1 ? "A key. J says to what." : $"{b.Keys} keys. J says to what.", b.Keys > 1 ? b.Keys.ToString() : "", Sq + 8, Sq + 8));
         if (b.Papers > 0) small.AddChild(Thing("papers", Pic("paper"), b.Papers == 1 ? "A paper. J reads it." : $"{b.Papers} papers. J reads them.", b.Papers > 1 ? b.Papers.ToString() : "", Sq + 8, Sq + 8));
         if (b.Doses > 0) small.AddChild(Thing("doses", Pic("dose"), b.Doses == 1 ? "A dose of poison." : $"{b.Doses} doses of poison.", b.Doses > 1 ? b.Doses.ToString() : "", Sq + 8, Sq + 8));
@@ -89,7 +90,8 @@ public partial class RealmHud
         var foot = new VBoxContainer(); foot.AddThemeConstantOverride("separation", 5); all.AddChild(foot); foot.AddChild(weight); foot.AddChild(Line($"{b.Weight} of {b.Limit} kg", 14, Dim, 0));
         // The foot keeps its height, so that nothing jumps when something is picked.
         var picked = new VBoxContainer { CustomMinimumSize = new Vector2(0, 66) }; foot.AddChild(picked); picked.AddChild(Line(said == "" ? "Click a thing to see what it is and what you can do with it." : said, 16, said == "" ? Dim : Ink, Slot + 22 + 6 * Sq)); var knobs = new HFlowContainer(); foreach (var (id, label, can) in does.DistinctBy(d => d.Id)) knobs.AddChild(FolkButton(id, label, can)); picked.AddChild(knobs);
-        _bag = Panel(all); _bag.AddThemeStyleboxOverride("panel", Flat(new Color(0.05f, 0.045f, 0.04f, 0.8f), 18)); _prompt.GetParent().AddChild(_bag); _bag.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterRight, Control.LayoutPresetMode.Minsize, 40); _bag.GrowHorizontal = Control.GrowDirection.Begin; _bag.GrowVertical = Control.GrowDirection.Both;
+        _bag = Panel(all); _bag.AddThemeStyleboxOverride("panel", Flat(new Color(0.05f, 0.045f, 0.04f, 0.8f), 18)); _prompt.GetParent().AddChild(_bag); var bag_ = _bag; void Lie() { bag_.Size = bag_.GetCombinedMinimumSize(); var room = bag_.GetViewportRect().Size; bag_.Scale = Vector2.One * Math.Min(1, (room.Y - 32) / bag_.Size.Y); bag_.Position = new Vector2(room.X - bag_.Size.X * bag_.Scale.X - 32, (room.Y - bag_.Size.Y * bag_.Scale.Y) / 2); }
+        Lie(); Callable.From(() => { if (IsInstanceValid(bag_)) Lie(); }).CallDeferred();      // the words take their height only once they are laid out
     }
     static string Large(string s) => s.Length == 0 ? s : char.ToUpper(s[0]) + s[1..];
 

@@ -3,7 +3,7 @@ namespace LivingWorld.Sim;
 public sealed partial class Structure
 {
     /// <summary>What people call a building of this plan.</summary>
-    public static string Called(string plan) => IsByre(plan) ? "cattle shed" : plan.Replace('_', ' ');
+    public static string Called(string plan) => IsByre(plan) ? "cattle shed" : plan == Realm.MintPlan ? "mint" : plan.Replace('_', ' ');
     public static bool IsByre(string plan) => plan.StartsWith("byre", StringComparison.Ordinal);
     /// <summary>How many grown beasts a cattle shed has room for, side by side along the back: two to each two metres.</summary>
     public static int Stalls(string plan) => IsByre(plan) ? Plans[plan].Wide * 2 : 0;

@@ -146,7 +146,6 @@ public sealed partial class Settler
     }
 
     /// <summary>Called by the world when coins change hands.</summary>
-    internal void Pay(long coins) { Coins += coins; Version++; }
 
     /// <summary>
     /// Out of a hundred. Blows take from it and nothing gives it back in a fight: there is no healer to stand

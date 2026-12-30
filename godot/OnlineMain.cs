@@ -205,7 +205,7 @@ public partial class OnlineMain : Node3D
             var at = new Vector3(t.X, 0, -t.Y);
             if (t.Craft == Job.None && t.Own == Own.None) { if (heaps == _heaps.Count) { var heap = new Train(); AddChild(heap); _heaps.Add(heap); } _heaps[heaps++].Heap((at, t.Grain, t.Logs)); continue; }
             int piece = t.Own != Own.None ? _houses.Kit.Pieces.FindIndex(p => p.Name == Thing.Kit[(int)t.Own]) : Callings.Of(t.Craft) is { } c ? _houses.Kit.Pieces.FindIndex(p => p.Name == c.Bench) : -1; if (piece < 0) continue;
-            if (t.Own is not (Own.None or Own.Fire or Own.Ashes or Own.Tent)) at.Y = Houses.Footing;       // the things of a home stand on its floor, a footing above the ground
+            if (t.Own is not (Own.None or Own.Fire or Own.Ashes or Own.Tent or Own.Dug or Own.Scales or Own.Lying)) at.Y = Houses.Footing;       // the things of a home stand on its floor, a footing above the ground
             if (!_gear.TryGetValue(piece, out var batch)) _gear[piece] = batch = new KitBatch(this, _houses.Kit.Pieces[piece].Mesh);
             // A tent somebody pitched stands as a family's does (Land.Props): on the ground, opening the way it was turned.
             if (t.Own == Own.Tent) { batch.Put(new Transform3D(new Basis(Vector3.Up, Mathf.DegToRad(t.Grain) + Mathf.Pi / 2), at), 1, 2 + 32, Kit.AllBuilt, 2); continue; }
@@ -222,7 +222,7 @@ public partial class OnlineMain : Node3D
     {
         int day = Math.Max(0, _frame!.Day);
         Aiming(); PointTheWay();
-        string top = $"[font_size=16][color=#d8cfb8b0]{_frame.Hour:00}:{(int)(Math.Min(_visit.Part, 0.999) * 6)}0[/color][/font_size]"; if (_hud.Peek || _guide) top += $"[font_size=16][color=#d8cfb8b0]  ·  {Seasons[Math.Clamp(_frame.Season, 0, 3)]}, day {day % 30 + 1}, year {day / World.DaysPerYear + 1}[/color][/font_size]\n[font_size=13][color=#b8b09a]{(Sharing.Runs ? _openAt : $"{_visit.Ping} ms")}  ·  {BuildStamp}[/color][/font_size]";
+        string top = $"[font_size=16][color=#e8dfc8]{_frame.Hour:00}:{(int)(Math.Min(_visit.Part, 0.999) * 6)}0[/color][/font_size]"; if (_hud.Peek || _guide) top += $"[font_size=16][color=#e8dfc8]  ·  {Seasons[Math.Clamp(_frame.Season, 0, 3)]}, day {day % 30 + 1}, year {day / World.DaysPerYear + 1}[/color][/font_size]\n[font_size=13][color=#b8b09a]{(Sharing.Runs ? _openAt : $"{_visit.Ping} ms")}  ·  {BuildStamp}[/color][/font_size]";
         _hud.SetStatus(top);
         _talk.RemoveAll(t => _time > t.At + 20); Bubbles();
     }
@@ -278,6 +278,7 @@ public partial class OnlineMain : Node3D
         if (OS.GetCmdlineUserArgs().Contains("--taps")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(6); _rig.Zoom(0.3f); _rig.Zoom(1.3f); await Wait(3); GD.PrintErr($"taps: {_frame!.Hour}h, in sight: {string.Join(" ", _visit.About.Values.Select(q => q.Does).GroupBy(d => d).Select(g => $"{g.Key} {g.Count()}"))}; heard '{string.Join(" / ", _told.TakeLast(2))}'"); await Snap("1-evening-in-the-inn"); _rig.Yaw += Mathf.Pi; await Wait(4); await Snap("2-the-other-side-of-the-room"); _rig.Yaw += Mathf.Pi / 2; await Wait(4); await Snap("3-from-the-third-side"); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--sounds")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Listening(Wait, Snap, dir); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--roughs")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Roughing(Wait, Snap); GetTree().Quit(0); return; }
+        if (OS.GetCmdlineUserArgs().Contains("--money")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Paying(Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--camps")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Camping(Wait, Snap, OS.GetCmdlineUserArgs().Contains("--shows")); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--builds")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Building(Wait, Snap); await Pointing(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--folk")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await AmongFolk(Wait, Snap); GetTree().Quit(0); return; }

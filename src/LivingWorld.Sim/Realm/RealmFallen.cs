@@ -11,11 +11,13 @@ public sealed class Spill
     public required bool Free { get; init; }
     /// <summary>Papers lying with it. A heap kept from before has none.</summary>
     internal List<Paper>? Papers;
-    public long Coins { get; internal set; } internal readonly int[] Goods = new int[Callings.Wares]; internal int Blocks; internal readonly List<(Arm Arm, float Condition, int Mends)> Arms = new(); List<Mark>? _marks; internal List<Mark> Marks => _marks ??= new(); List<int>? _keys; internal List<int> Keys => _keys ??= new();
+    public long Coins { get; internal set; } List<Money>? _lots; internal List<Money> Lots => _lots ??= new(); internal readonly int[] Goods = new int[Callings.Wares]; internal int Blocks; internal readonly List<(Arm Arm, float Condition, int Mends)> Arms = new(); List<Mark>? _marks; internal List<Mark> Marks => _marks ??= new(); List<int>? _keys; internal List<int> Keys => _keys ??= new();
     /// <summary>What state the clothes are in, or nought if there are none.</summary>
     public float Clothes { get; internal set; } internal int Mends;
     /// <summary>The armour stripped from them, and the blows it will still take.</summary>
     public Armour Armour; public int ArmourLeft, Arrows; public bool Pack;
+    /// <summary>Nothing but timber lies there.</summary>
+    public bool OnlyLogs => Has(Ware.Log) > 0 && !Pack && Blocks == 0 && Armour == Armour.None && Arrows == 0 && Coins == 0 && Clothes <= 0 && Arms.Count == 0 && Keys.Count == 0 && Papers is not { Count: > 0 } && Goods.Where((_, w) => w != (int)Ware.Log).All(n => n == 0);
     public bool Empty => !Pack && Armour == Armour.None && Arrows == 0 && Coins == 0 && Blocks == 0 && Clothes <= 0 && Arms.Count == 0 && Keys.Count == 0 && Papers is not { Count: > 0 } && Goods.All(n => n == 0);
     public int Has(Ware w) => Goods[(int)w]; public double Weight { get { double sum = Blocks * Labour.Weight[(int)Stuff.Block]; for (int w = 0; w < Goods.Length; w++) sum += Goods[w] * Callings.Weighs[w]; return sum; } }
 }
@@ -42,7 +44,7 @@ public sealed partial class Realm
     public Spill? Fall(Settler who, Point at, Falls rule, bool free)
     {
         if (!_settlers.Contains(who) || rule == Falls.Nothing) return null; var s = new Spill { Of = who, At = at, Day = Day, Free = free };
-        s.Coins = who.Coins; who.Pay(-s.Coins); for (int w = 0; w < Callings.Wares; w++) if (who.Has((Ware)w) is > 0 and var n && who.Spend((Ware)w, n)) s.Goods[w] = n;
+        SortPurse(who, at); s.Coins = who.Coins; foreach (var l in who.Unpocket(s.Coins)) Pile(s.Lots, l); for (int w = 0; w < Callings.Wares; w++) if (who.Has((Ware)w) is > 0 and var n && who.Spend((Ware)w, n)) s.Goods[w] = n;
         int blocks = who.Has(Stuff.Block); if (blocks > 0 && who.Spend(Stuff.Block, blocks)) s.Blocks = blocks;
         if (rule == Falls.Everything)
         {
@@ -70,7 +72,7 @@ public sealed partial class Realm
     public (string What, long Value) PickUp(Settler who, Spill s)
     {
         if (!_settlers.Contains(who) || !_spills.Contains(s)) return ("", 0); var got = new List<string>(); long value = s.Coins; var price = Nearest(s.At).Market.Price;
-        if (s.Coins > 0) { got.Add($"{s.Coins:N0} coins"); who.Pay(s.Coins); s.Coins = 0; }
+        if (s.Coins > 0) { got.Add($"{s.Coins:N0} coins"); who.Pocket(Draw(s.Lots, s.Coins)); s.Coins = 0; }
         if (s.Keys.Count > 0) { got.Add(s.Keys.Count == 1 ? "a key" : $"{s.Keys.Count} keys"); foreach (int k in s.Keys) who.TakeKey(k); s.Keys.Clear(); }
         if (s.Papers is { Count: > 0 } lying && who.Papers.Count < PapersAtMost) { int fit = Math.Min(lying.Count, PapersAtMost - who.Papers.Count); got.Add(fit == 1 ? "a paper" : $"{fit} papers"); foreach (var p in lying.ToArray()) if (who.Papers.Count < PapersAtMost) { who.TakePaper(p); lying.Remove(p); } }
         foreach (var a in s.Arms.ToArray()) if (!who.Owns(a.Arm) && who.RoomForArm) { who.Gain(a.Arm, a.Condition, a.Mends); who.SetMark(a.Arm, Pull(s.Marks, a.Arm)); s.Arms.Remove(a); got.Add(Combat.Of(a.Arm).Name); value += (long)price[(int)Ware.Tool]; }
