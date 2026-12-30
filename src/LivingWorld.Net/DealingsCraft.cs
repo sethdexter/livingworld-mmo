@@ -207,7 +207,7 @@ sealed partial class Dealings
     /// <summary>Where whoever is away stands: at no fight.</summary>
     internal static readonly Point Nowhere = new(1e6, 1e6);
     /// <summary>They have left the land, so nobody counts on them. Those already on the road do. A line may break, so they are still in time if they come back and are there when it begins; if not, they have broken their word. A place that trolls are coming for counts again without them.</summary>
-    public void Forsake() { _realm.Stands(Me, Nowhere); foreach (var m in _realm.Musters.Where(m => m.With.Contains(Me) && !_realm.OnTheRoad(m)).ToList()) _realm.GoAlong(Me, m, false); foreach (var p in _realm.Places) if (_realm.StandsWith(Me, p.Id)) _realm.StandWith(Me, p.Id, false); _march = null; _turned = null; }
+    public void Forsake() { if (_busy == Busy.Drive) _busy = Busy.None; if (_drives != null) DrivesOn(); _realm.Stands(Me, Nowhere); foreach (var m in _realm.Musters.Where(m => m.With.Contains(Me) && !_realm.OnTheRoad(m)).ToList()) _realm.GoAlong(Me, m, false); foreach (var p in _realm.Places) if (_realm.StandsWith(Me, p.Id)) _realm.StandWith(Me, p.Id, false); _march = null; _turned = null; }
 
     // ---- stone ----
 
