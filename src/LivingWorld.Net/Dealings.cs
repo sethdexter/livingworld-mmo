@@ -61,7 +61,7 @@ sealed partial class Dealings
     string _page = "", _word = "", _news = ""; Undertaking? _heading; readonly HashSet<string> _offered = new();
     Busy _busy; double _busyUntil; Point _busyAt; int _day = -1;
 
-    public Dealings(RealmFrames frames, Settler me) { _frames = frames; _realm = frames.Realm; Me = me; }
+    public Dealings(RealmFrames frames, Settler me) { _frames = frames; _realm = frames.Realm; Me = me; me.Measured = !CarryAnything; }
 
     /// <summary>Something to tell the player once, or null.</summary>
     public string? Word() { string w = $"{_news}\n{_word}".Trim(); _news = _word = ""; return w == "" ? null : w; }
@@ -461,7 +461,7 @@ sealed partial class Dealings
                 else if (_busy == Busy.None && !Me.Riding && !Bound && _realm.Rest(Me, At, Facing, HourOfTheLand) is { Length: > 0 } lain) { _page = ""; _word = lain; _busy = Busy.Lie; _busyUntil = now + 1e9; _busyAt = At; }
                 return;
         }
-        if (TreeDo(what, now) || SwapDo(what) || AimDo(what)) return;
+        if (BagDo(what) || TreeDo(what, now) || SwapDo(what) || AimDo(what)) return;
         if (!_offered.Contains(what)) { _word = "That has changed."; return; }
         // Only what this server wrote on this player's page comes this far, so it can be taken apart as it was put together. They may have walked on since.
         if (Write() == null) { _word = "You are too far away."; return; }

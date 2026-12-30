@@ -44,7 +44,7 @@ public sealed partial class Realm
         if (passes > 0 && f.Coins - held + Math.Max(0, swap.Coins) < passes) no ??= "They would have to find coins for that themselves. Give them coins for it.";
         if (who.Coins - Math.Max(0, swap.Coins) < 1 && wanted.Exists(t => t.About == Talk.Beds)) no ??= "You would have nothing left to pay for the bed.";
         foreach (var t in wanted) if (t.Arm != Arm.None) { var (_, iron, wood, _) = Forged.First(q => q.Arm == t.Arm); if (f.Stock[(int)Ware.Tool] - swap.Gets[(int)Ware.Tool] < iron || f.Stock[(int)Ware.Log] - swap.Gets[(int)Ware.Log] < wood) no ??= "Their smith needs what you are taking to make that."; }
-        double load = who.Weight; for (int w = 0; w < swap.Gives.Length; w++) load += (swap.Gets[w] - swap.Gives[w]) * Settler.Heft((Ware)w); if (load > who.Limit - (wanted.Exists(t => t.Id.StartsWith("sellhorse")) ? Settler.InTheBags : 0) + 0.01 && load > who.Weight) no ??= "You cannot carry all that.";
+        double load = who.Weight; for (int w = 0; w < swap.Gives.Length; w++) load += (swap.Gets[w] - swap.Gives[w]) * Settler.Heft((Ware)w); if (load > who.Limit - (wanted.Exists(t => t.Id.StartsWith("sellhorse")) ? Settler.InTheBags : 0) + 0.01 && load > who.Weight || swap.Gets.Any(n => n > 0) && !who.Bagged(swap.Gives, swap.Gets)) no ??= "You cannot carry all that.";
         return new(made.Asked + wanted.Sum(t => Math.Max(0, t.Price)), made.Given + wanted.Sum(t => Math.Max(0, -t.Price)), no);
     }
     /// <summary>What a stall of somebody else's makes of it. It takes in no more than its till is good for.</summary>
@@ -93,7 +93,7 @@ public sealed partial class Realm
     static bool Fits(Settler who, Swap swap)
     {
         double load = who.Weight; bool more = false; for (int w = 0; w < swap.Gives.Length; w++) { load += (swap.Gets[w] - swap.Gives[w]) * Settler.Heft((Ware)w); if (swap.Gets[w] == 0) continue; more = true; if (Callings.Service((Ware)w)) return false; }
-        return !more || load <= who.Limit && who.Has(Ware.Beast) - swap.Gives[(int)Ware.Beast] + swap.Gets[(int)Ware.Beast] <= Settler.OnTheRope;
+        return !more || load <= who.Limit && who.Bagged(swap.Gives, swap.Gets) && who.Has(Ware.Beast) - swap.Gives[(int)Ware.Beast] + swap.Gets[(int)Ware.Beast] <= Settler.OnTheRope;
     }
 
     /// <summary>The goods go from hand to hand, all of them or none.</summary>

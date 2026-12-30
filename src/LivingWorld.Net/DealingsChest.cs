@@ -67,7 +67,7 @@ sealed partial class Dealings
         var pack = Enum.GetValues<Ware>().Where(w => Me.Has(w) > 0 && !Callings.Service(w) && w != Ware.Beast).ToList();
         if (pack.Count > 0) rows.Add(new("Put in from your pack", pack.Select(w => new Knob($"chestin:{(int)w}", $"{Realm.Counted(Me.Has(w), w)}", c.Takes(w) && c.Weight + Callings.Weighs[(int)w] <= c.Room)).ToArray()));
         if (inside.Count > 0) rows.Add(new("Take out", inside.Select(w => new Knob($"chestout:{(int)w}", $"{Realm.Counted(c.Has(w), w)}", true)).ToArray()));
-        var arms = Combat.Weapons.Where(x => c.Shuts && x.Arm != Arm.None && Me.Owns(x.Arm)).Select(x => new Knob($"cheststow:{(int)x.Arm}", $"Lay by {x.Name}", true)).Concat(stowed.Distinct().Select(a => new Knob($"chestarm:{(int)a}", $"Take {Combat.Of(a).Name}", !Me.Owns(a)))).ToArray();
+        var arms = Combat.Weapons.Where(x => c.Shuts && x.Arm != Arm.None && Me.Owns(x.Arm)).Select(x => new Knob($"cheststow:{(int)x.Arm}", $"Lay by {x.Name}", true)).Concat(stowed.Distinct().Select(a => new Knob($"chestarm:{(int)a}", $"Take {Combat.Of(a).Name}", !Me.Owns(a) && Me.RoomForArm))).ToArray();
         if (arms.Length > 0) rows.Add(new("Weapons", arms));
         if (!mine) return;
         if (c.Shared || Yards.Find(Who)?.Helpers.Count > 0) rows.Add(new(c.Shared ? "Those you let build with you use this chest as their own. If it is locked, each needs a key to it. You hear what they take." : "You could share this chest with those you let build with you. They could take anything in it.", new Knob($"chestshare:{(c.Shared ? 0 : 1)}", c.Shared ? "Share it no more" : "Share it", true)));

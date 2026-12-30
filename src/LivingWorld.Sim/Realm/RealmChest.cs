@@ -111,7 +111,7 @@ public sealed partial class Realm
     public bool BreakUp(Settler who, Point at, Vessel? kind = null)
     {
         if (ChestOf(who, at, kind) is not { } c || c.Coins > 0 || c.Arms.Count > 0 || c.Papers.Count > 0 || Enum.GetValues<Ware>().Any(w => c.Has(w) > 0)) return false; var h = Holder.Of(c.Kind);
-        _chests.Remove(c); who.Take(Ware.Plank, Math.Max(0, h.Planks - 1)); who.Take(Ware.Cloth, h.Cloth); who.Touch(); return true;
+        _chests.Remove(c); Give(who, at, Ware.Plank, Math.Max(0, h.Planks - 1)); Give(who, at, Ware.Cloth, h.Cloth); who.Touch(); return true;
     }
 
     /// <summary>Puts wares from the pack into their chest, as many as it will hold. Returns how many.</summary>
@@ -145,7 +145,7 @@ public sealed partial class Realm
     public bool Unstow(Settler who, Point at, Arm arm) => Unstow(ChestOf(who, at), who, arm);
     public bool Unstow(Chest? c, Settler who, Arm arm)
     {
-        if (!Uses(who, c) || who.Owns(arm) || c.Arms.FindIndex(a => a.Arm == arm) is not (>= 0 and var i)) return false; var a = c.Arms[i]; c.Arms.RemoveAt(i); who.Gain(a.Arm, a.Condition, a.Mends); who.SetMark(a.Arm, Pull(c.Marks, a.Arm)); who.Touch(); Took(who, c, Combat.Of(a.Arm).Name); return true;
+        if (!Uses(who, c) || who.Owns(arm) || !who.RoomForArm || c.Arms.FindIndex(a => a.Arm == arm) is not (>= 0 and var i)) return false; var a = c.Arms[i]; c.Arms.RemoveAt(i); who.Gain(a.Arm, a.Condition, a.Mends); who.SetMark(a.Arm, Pull(c.Marks, a.Arm)); who.Touch(); Took(who, c, Combat.Of(a.Arm).Name); return true;
     }
     /// <summary>Lets their friends use the chest they stand at, or no longer.</summary>
     public bool Share(Settler who, Point at, bool shared) { if (ChestOf(who, at) is not { } c) return false; c.Shared = shared; who.Touch(); return true; }
@@ -329,7 +329,7 @@ public sealed partial class Realm
         if (coins > 0) { got.Add($"{coins:N0} coins"); who.Pay(coins); c.Books.Coins -= coins; }
         if (!little && c.Keys.Count > 0) { got.Add(c.Keys.Count == 1 ? "a key" : $"{c.Keys.Count} keys"); foreach (int k in c.Keys) who.TakeKey(k); c.Keys.Clear(); }
         if (!little && c.Papers.Count > 0 && who.Papers.Count < PapersAtMost) { int fit = 0; foreach (var p in c.Papers.ToArray()) if (who.Papers.Count < PapersAtMost) { who.TakePaper(p); c.Papers.Remove(p); fit++; } got.Add(fit == 1 ? "a paper" : $"{fit} papers"); }
-        foreach (var a in c.Arms.ToArray()) if (!who.Owns(a.Arm)) { who.Gain(a.Arm, a.Condition, a.Mends); who.SetMark(a.Arm, Pull(c.Marks, a.Arm)); c.Arms.Remove(a); got.Add(Combat.Of(a.Arm).Name); value += (long)price[(int)Ware.Tool]; if (little) break; }
+        foreach (var a in c.Arms.ToArray()) if (!who.Owns(a.Arm) && who.RoomForArm) { who.Gain(a.Arm, a.Condition, a.Mends); who.SetMark(a.Arm, Pull(c.Marks, a.Arm)); c.Arms.Remove(a); got.Add(Combat.Of(a.Arm).Name); value += (long)price[(int)Ware.Tool]; if (little) break; }
         for (int w = 0; w < Callings.Wares; w++) if ((!little || w == only) && c.Has((Ware)w) > 0 && who.Take((Ware)w, little ? Math.Max(1, c.Has((Ware)w) / ShareTaken) : c.Has((Ware)w)) is > 0 and var n) { c.Books.Stock[w] = Math.Max(0, c.Books.Stock[w] - n); got.Add($"{n} {Named((Ware)w)}"); value += (long)(n * price[w]); }
         if (got.Count > 0) { Tell(c, "Somebody has been through your chest."); if (little) c.RifledOn = Day + 1; } who.Touch(); return (string.Join(", ", got), value, c.Keeper);
     }

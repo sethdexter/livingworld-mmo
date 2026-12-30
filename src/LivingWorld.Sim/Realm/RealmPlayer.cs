@@ -5,11 +5,12 @@ public sealed partial class Settler
     readonly int[] _goods = new int[Callings.Wares];
     int GoodsWeight { get { double sum = 0; for (int w = 0; w < _goods.Length; w++) if (w != (int)Ware.Beast) sum += _goods[w] * Callings.Weighs[w]; return (int)Math.Ceiling(sum); } }
     static Stuff? StuffOf(Ware w) => w switch { Ware.Log => Stuff.Log, Ware.Plank => Stuff.Plank, Ware.Stone => Stuff.Stone, Ware.Ore => Stuff.Ore, Ware.Grain => Stuff.Grain, Ware.Bread => Stuff.Bread, Ware.Tool => Stuff.Tool, Ware.Cloth => Stuff.Cloth, _ => null };
+    static Ware? WareOf(Stuff s) => s switch { Stuff.Log => Ware.Log, Stuff.Plank => Ware.Plank, Stuff.Stone => Ware.Stone, Stuff.Ore => Ware.Ore, Stuff.Grain => Ware.Grain, Stuff.Bread => Ware.Bread, Stuff.Tool => Ware.Tool, Stuff.Cloth => Ware.Cloth, _ => null };
     /// <summary>What one of a ware weighs on somebody who carries it. What is gathered and built with weighs as in <see cref="Carries"/>, and a beast walks by itself.</summary>
-    internal static double Heft(Ware w) => w == Ware.Beast || Callings.Service(w) ? 0 : StuffOf(w) is { } s ? Labour.Weight[(int)s] : Callings.Weighs[(int)w];
+    public static double Heft(Ware w) => w == Ware.Beast || Callings.Service(w) ? 0 : StuffOf(w) is { } s ? Labour.Weight[(int)s] : Callings.Weighs[(int)w];
     /// <summary>How many of a ware they carry. What can be gathered or built with is the same thing as in <see cref="Carries"/>.</summary>
     public int Has(Ware w) => StuffOf(w) is { } s ? Has(s) : _goods[(int)w];
-    public int RoomFor(Ware w) => Callings.Service(w) ? 0 : w == Ware.Beast ? Math.Max(0, OnTheRope - _goods[(int)w]) : StuffOf(w) is { } s ? RoomFor(s) : Math.Max(0, (int)((Limit - Weight) / Math.Max(0.1, Callings.Weighs[(int)w])));
+    public int RoomFor(Ware w) => Callings.Service(w) ? 0 : w == Ware.Beast ? Math.Max(0, OnTheRope - _goods[(int)w]) : StuffOf(w) is { } s ? RoomFor(s) : InSquares(w, Math.Max(0, (int)((Limit - Weight) / Math.Max(0.1, Callings.Weighs[(int)w]))));
     /// <summary>Puts as many in the pack as it will hold. Returns how many went in.</summary>
     public int Take(Ware w, int count) { if (StuffOf(w) is { } s) return Take(s, count); int n = Math.Clamp(count, 0, RoomFor(w)); if (n > 0) { _goods[(int)w] += n; Version++; } return n; }
     /// <summary>False, and nothing is taken, if there are not that many.</summary>
@@ -146,7 +147,7 @@ public sealed partial class Realm
         s.Market.SoldToday[(int)what] += n; s.Market.PaidToday[(int)what] += cost; Know(who, family); return (n, paid);
     }
     /// <summary>Fells a tree for logs, out of the same wood everybody lives by. Returns the logs that went in the pack.</summary>
-    public int CutTree(Settler who, Point at, int logs) { int c = Land.At(at); if (c < 0) return 0; int n = Math.Min(logs, who.RoomFor(Ware.Log)); n = (int)Math.Ceiling(Land.Fell(c, n) - 0.01); return who.Take(Ware.Log, n); }
+    public int CutTree(Settler who, Point at, int logs) { int c = Land.At(at); if (c < 0) return 0; int n = (int)Math.Ceiling(Land.Fell(c, logs) - 0.01); Give(who, at, Ware.Log, n); return n; }
 
     // ---- jobs ----
 

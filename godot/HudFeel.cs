@@ -33,7 +33,7 @@ public partial class RealmHud
         foreach (var c in _aimRows.GetChildren()) { _aimRows.RemoveChild(c); c.QueueFree(); }
         if (jobs.Count > 0) { Head("In hand"); foreach (var j in jobs) Row(j.Id, j.What, j.Why, j.On, new Color(0.84f, 0.72f, 0.44f)); }
         if (all.Count > 0) { Head("Worth doing here"); foreach (var p in all) Row(p.Id, p.What, $"{p.Why}{(p.Metres > 60 ? $" {Far(p.Metres)} off." : "")}", p.Id == picked, p.Kind switch { ProspectKind.Need => new Color(0.86f, 0.62f, 0.42f), ProspectKind.Fight => new Color(0.82f, 0.4f, 0.34f), ProspectKind.Gain => new Color(0.66f, 0.74f, 0.8f), _ => new Color(0.84f, 0.76f, 0.5f) }); }
-        if (longer is { Next: { } next }) { Head("In the long run (I)"); Row("longer", longer.What, $"{next.What}. {next.How}", false, Steel); _aimRows.AddChild(new StepBar { Aim = longer, CustomMinimumSize = new Vector2(430, 9), MouseFilter = Control.MouseFilterEnum.Ignore }); }
+        if (longer is { Next: { } next }) { Head($"In the long run ({(_online ? "Y" : "I")})"); Row("longer", longer.What, $"{next.What}. {next.How}", false, Steel); _aimRows.AddChild(new StepBar { Aim = longer, CustomMinimumSize = new Vector2(430, 9), MouseFilter = Control.MouseFilterEnum.Ignore }); }
         _aims.CallDeferred(Control.MethodName.ResetSize);
         void Head(string text) { var l = new Label { Text = text }; l.AddThemeFontSizeOverride("font_size", 14); l.AddThemeColorOverride("font_color", Dim); _aimRows.AddChild(l); }
         void Row(string id, string what, string why, bool on, Color colour)
@@ -47,7 +47,7 @@ public partial class RealmHud
     static string Far(double metres) => metres < 1000 ? $"{Math.Round(metres / 25) * 25:0} m" : $"{metres / 1000:0.0} km";
     /// <summary>Put away while they are not on foot, or have a wide page open.</summary>
     void ShowFeel() { if (_aims == null) return;     // before the player is there
-        bool on = _footHelp.Visible; _aims.Visible = on && _aimRows.GetChildCount() > 0; if (!on) { _marks.Visible = false; Aims(null, ""); } }
+        bool on = _online || _footHelp.Visible; if (_online) _footHelp.Visible = Peek; _aims.Visible = on && (!_online || Peek) && _aimRows.GetChildCount() > 0; if (!on) { _marks.Visible = false; Aims(null, ""); } }
 
     // ---- the card the game opens with ----
 

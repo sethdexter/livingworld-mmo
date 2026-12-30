@@ -31,7 +31,7 @@ public sealed partial class Realm
     /// <summary>Grain that goes into the ground for each measure of land, about an eighth of what a middling harvest gives back.</summary>
     internal const double SeedCorn = 30;
     /// <summary>What a cart is made of, and how many metres of road wear one out.</summary>
-    const double CartPlanks = 10, CartLasts = 500_000, PackLoad = 60;
+    const double CartPlanks = 10, CartLasts = 500_000, PackLoad = Bags.OnFoot;
     /// <summary>What a stall's boards take, and a troll's hut.</summary>
     public const int StallPlanks = 8; const double StallLogs = 2, HutLogs = 6;
 

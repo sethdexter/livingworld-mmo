@@ -86,7 +86,7 @@ public sealed partial class Realm
         Blunts(who, 0.1); var b = new Berth { Id = _homeIds++, Keeper = who, At = on, Hide = hide }; _berths.Add(b); who.Touch(); return b;
     }
     /// <summary>Takes their bed apart. The tick comes away whole; one plank is lost to the sawing.</summary>
-    public bool BreakUpBed(Settler who, Point at) { if (BedOf(who, at) is not { } b || !GivesBack(b)) return false; _berths.Remove(b); b.Let = false; who.Take(Ware.Plank, PlanksForABed - 1); who.Take(b.On, ClothForABed); who.Touch(); return true; }
+    public bool BreakUpBed(Settler who, Point at) { if (BedOf(who, at) is not { } b || !GivesBack(b)) return false; _berths.Remove(b); b.Let = false; Give(who, at, Ware.Plank, PlanksForABed - 1); Give(who, at, b.On, ClothForABed); who.Touch(); return true; }
 
     public string? WhyNoHearth(Settler who, Point at)
     {
@@ -103,7 +103,7 @@ public sealed partial class Realm
         var h = new Hearth { Id = _homeIds++, Keeper = who, At = on }; _hearths.Add(h); who.Touch(); return h;
     }
     /// <summary>Takes their hearth down. The blocks come back as far as they can be carried; the mantel is firewood.</summary>
-    public bool BreakUpHearth(Settler who, Point at) { if (HearthOf(who, at) is not { } h) return false; _hearths.Remove(h); who.Take(Stuff.Block, BlocksForAHearth); who.Touch(); return true; }
+    public bool BreakUpHearth(Settler who, Point at) { if (HearthOf(who, at) is not { } h) return false; _hearths.Remove(h); if (who.Take(Stuff.Block, BlocksForAHearth) is < BlocksForAHearth and var took) LeaveLying(who, at, 0, BlocksForAHearth - took); who.Touch(); return true; }
 
     /// <summary>
     /// What stood on squares that have come down, pulled down by people or fallen in, once the building is off them (<see cref="ClearedAway"/>).

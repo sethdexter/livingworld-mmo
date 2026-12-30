@@ -1,5 +1,6 @@
 using Godot;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 namespace LivingWorld.View;
 
@@ -74,6 +75,8 @@ public partial class RealmHud
         }
     }
 
+    /// <summary>A thing to put in or take out, as its picture; how many there are stands in the corner and what it is under the pointer.</summary>
+    Button Pictured(Texture2D pic, string id, string label, bool can) { string many = label.Split(' ')[0]; var b = Tile(pic, label, many.All(char.IsDigit) ? many : "", 54, 54, false, () => Command?.Invoke(id)); b.Disabled = !can; return b; }
     Button FolkButton(string id, string label, bool can)
     {
         var b = new Button { Text = label, Disabled = !can, FocusMode = Control.FocusModeEnum.None };
@@ -103,8 +106,8 @@ public partial class RealmHud
         {
             if (!c.Visible || c.GetParentOrNull<Control>() is not { } all) continue; float room = _folk.Visible && _trade.Visible ? _folk.Position.X : all.Size.X;
             // What is said stands between the panel at the left and whatever is open at the right, and takes more lines where there is less room.
-            if (c == _flash) { float wide = Mathf.Clamp(room - 474 - 12, 300, 620); if (Mathf.Abs(c.CustomMinimumSize.X - wide) > 0.5f) { c.CustomMinimumSize = new(wide, 0); c.Size = new(wide, 0); } }
-            float x = Mathf.Max(c == _folkWay ? 464 : c == _flash ? 474 : 8, (room - c.Size.X) / 2); if (Mathf.Abs(c.Position.X - x) > 0.5f) c.Position = c.Position with { X = x };
+            if (c == _flash) { float wide = Mathf.Clamp(room - (_online ? 40 : 474 + 12), 300, 620); if (Mathf.Abs(c.CustomMinimumSize.X - wide) > 0.5f) { c.CustomMinimumSize = new(wide, 0); c.Size = new(wide, 0); } }
+            float x = Mathf.Max(_online ? 8 : c == _folkWay ? 464 : c == _flash ? 474 : 8, (room - c.Size.X) / 2); if (Mathf.Abs(c.Position.X - x) > 0.5f) c.Position = c.Position with { X = x };
         }
     }
 
@@ -138,7 +141,7 @@ public partial class RealmHud
             if (r.Buttons.Length > 0)
             {
                 var row = new HFlowContainer { CustomMinimumSize = new Vector2(FolkWide - 14, 0) };
-                foreach (var (id, label, can) in r.Buttons) row.AddChild(FolkButton(id, label, can));
+                foreach (var (id, label, can) in r.Buttons) row.AddChild(PicOf(id) is { } pic ? Pictured(pic, id, label, can) : FolkButton(id, label, can));
                 one.AddChild(row);
             }
             _folkRows.AddChild(one);

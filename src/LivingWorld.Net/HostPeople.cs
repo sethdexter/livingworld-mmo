@@ -127,12 +127,13 @@ public sealed partial class Host
             foreach (var g in _guests.Values)
             {
                 var d = g.Deals; d.At = g.At; d.Now = _now; d.Part = _part; d.InHand = g.Brawl.Arm; Build(g); bool did = g.Wants.Count > 0; if (!did && !look) continue;
-                while (g.Wants.TryDequeue(out var what)) if (what == "arm") NextArm(g); else if (!g.Brawl.Rooted(_time) && what.StartsWith("/write ")) d.Wrote(what[7..]); else if (!g.Brawl.Rooted(_time)) { d.Do(what, _time); if (what.StartsWith("heart:") || what.StartsWith("way:")) g.AimedAt = -9; }
+                while (g.Wants.TryDequeue(out var what)) if (what == "arm") NextArm(g); else if (what.StartsWith("bag:hold:")) NextArm(g, int.TryParse(what[9..], out int hold) ? hold : -1); else if (!g.Brawl.Rooted(_time) && what.StartsWith("/write ")) d.Wrote(what[7..]); else if (!g.Brawl.Rooted(_time)) { d.Do(what, _time); if (what.StartsWith("heart:") || what.StartsWith("way:")) g.AimedAt = -9; }
                 d.Goes(_time);
                 if (did || d.Stale || d.Reading && _time >= g.PagedAt + 1 || !d.Reading && g.Shown != null) { d.Stale = false; ShowPage(g); }
                 if (d.Downed) { d.Downed = false; Tell(g, Blow.TreeDown); } if (d.Barren) { d.Barren = false; Tell(g, Blow.NoTree); } if (d.Bell) { d.Bell = false; Tell(g, Blow.Bell); } if (d.Bettered) { d.Bettered = false; Tell(g, Blow.Better); }
                 if (d.Beside >= 0 && g.Gait == Gait.Stand) for (int i = 0; i < _now.Count; i++) if (_now.Walkers[i].Id == d.Beside) { _now.Walkers[i].Waits(_part, 2 / _o.SecondsPerHour, 1 / (1.4 * _o.SecondsPerHour)); break; }      // whoever is stepped up to stops for them
                 var (looks, looksSeed) = LooksOf(g, Arm.None); var s = d.Stands() with { Looks = looks, Seed = looksSeed }; if (s != g.Stood) { g.Stood = s; var w = new NetDataWriter(); w.Put((byte)Tells.Stands); w.Put(s.Prompt); w.Put(s.Purse); w.Put(s.Way); w.Put((float)s.To.X); w.Put((float)s.To.Y); w.Put((byte)s.Doing); w.Put(s.Along.Led); w.Put(s.Along.Flags); w.Put(s.Swifter); w.Put((byte)s.Arm); w.Put(s.Limps); w.Put(s.Planks); w.Put(s.Blocks); w.Put(s.Hooded); w.Put(s.Chalk.Plan); w.Put(s.Chalk.Yard); w.Put(s.Chalk.X); w.Put(s.Chalk.Z); w.Put(s.Chalk.Turns); w.Put(s.Pace); w.Put(s.Armour); w.Put((byte)s.Shows); w.Put(s.Arrows); w.Put(s.Limbs); w.Put((float)s.Lies.X); w.Put((float)s.Lies.Y); w.Put((byte)s.Hands); w.Put(s.Torch); w.Put((byte)s.Looks); w.Put((ushort)s.Seed); Send(g, w); }
+                var bag = Belongings.Pack(d.Me, g.Brawl.Arm); if (g.Bag == null || !bag.AsSpan().SequenceEqual(g.Bag)) { g.Bag = bag; var w = new NetDataWriter(); w.Put(bag); Send(g, w); }
                 if (_time >= g.PeggedAt + 0.4) TellPegs(g);
                 if (d.Word() is { } word) { var w = new NetDataWriter(); w.Put((byte)Tells.Word); w.Put(word); Send(g, w); }
             }

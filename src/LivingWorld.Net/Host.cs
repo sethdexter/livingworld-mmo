@@ -76,7 +76,7 @@ public sealed partial class Host : IDisposable
         /// <summary>Who they are in the land, and the secret by which they are known again.</summary>
         public required string Secret; public required Dealings Deals;
         public Standing? Stood; public string? Shown; public Thing[] Laid = Array.Empty<Thing>(); public required Brawl Brawl; public float? Blow; public double BlowAt;
-        public double PagedAt, AimedAt = -9, Asks = 10; public byte[]? Aims; public Point[][] Pegged = Array.Empty<Point[]>(); public double PeggedAt = -9; public Point WildAt; public int HowledAt = -9; public readonly Queue<string> Wants = new();
+        public double PagedAt, AimedAt = -9, Asks = 10; public byte[]? Aims, Bag; public Point[][] Pegged = Array.Empty<Point[]>(); public double PeggedAt = -9; public Point WildAt; public int HowledAt = -9; public readonly Queue<string> Wants = new();
         /// <summary>Which of the land's settlers they are, what they have asked of the builder's hand, what they have put up on this visit, and what they have been told stands.</summary>
         public required int Who; public double Hands = 12; public readonly Queue<Wish> Wishes = new(); public readonly List<(Yard Yard, Lot Lot, Laid Piece)> Built = new(); public readonly Dictionary<Lot, (int Keeper, int Version, bool May, int Doors)> Shows = new();
     }
