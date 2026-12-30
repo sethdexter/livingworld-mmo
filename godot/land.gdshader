@@ -2,6 +2,7 @@
 // the ground people have worn bare by walking. Nothing here is laid out by hand.
 shader_type spatial;
 #include "res://rise.gdshaderinc"
+#include "res://water.gdshaderinc"
 
 uniform sampler2D land : filter_linear, repeat_disable;        // colour of each 20 m cell; alpha is 1 for water
 uniform sampler2D trees : filter_linear, repeat_disable;       // how much wood stands on each cell
@@ -18,26 +19,13 @@ uniform float span = 16000.0;
 uniform float season = 0.0;
 uniform float shade = 0.6;                                      // how light the bare paint of the ground is: dark, to go with the houses and the people on it
 uniform vec4 eyes = vec4(0.0);                                 // where somebody on foot stands, and how much they need eyes used to the dark
+uniform float surface = 0.0;                                   // 1 where water has a surface of its own over the bed (water.gdshader)
 uniform float dots = 2.0;         // how far apart the net's dots are close by
 global uniform float snow_lies;
 uniform vec3 sky_on = vec3(0.0);                                // how wet the ground is, how white with frost, and how burnt by a dry summer
 varying vec3 world;
 varying float deep;
 varying vec2 lean;                // how much the ground rises toward the east and the north
-
-float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-float noise(vec2 p) {
-	vec2 i = floor(p), f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-
-// Several sizes of it, each turned from the last, so that no rows or squares show.
-float grain(vec2 p) {
-	float sum = 0.0, part = 0.5;
-	for (int i = 0; i < 3; i++) { sum += part * noise(p); p = mat2(vec2(1.62, 1.18), vec2(-1.18, 1.62)) * p + 11.3; part *= 0.5; }
-	return sum / 0.875;
-}
 
 // The same through the depth of the rock, for steep sides, where a pattern laid on from above would be drawn out into streaks.
 float noise3(vec3 p) { float i = floor(p.z), f = p.z - i; f = f * f * (3.0 - 2.0 * f); return mix(noise(p.xy + i * 17.7), noise(p.xy + (i + 1.0) * 17.7), f); }
@@ -51,8 +39,8 @@ vec3 paint(sampler2D from, vec2 p, float wide, float patches) {
 
 void vertex() {
 	world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	deep = rise_deep(world.xz);
-	world.y = max(deep, 0.0);
+	deep = surface > 0.0 ? rise_bed(world.xz, textureLod(land, (vec2(world.x, -world.z) + span * 0.5) / span, 0.0).a) : rise_deep(world.xz);
+	world.y = surface > 0.0 ? max(deep, -30.0) : max(deep, 0.0);
 	VERTEX.y += world.y;
 	float e = max(3.0, dots * max(1.0, distance(world.xz, MODEL_MATRIX[3].xz) / (90.0 * dots)));
 	lean = vec2(rise_at(world.xz + vec2(e, 0.0)) - rise_at(world.xz - vec2(e, 0.0)), rise_at(world.xz - vec2(0.0, e)) - rise_at(world.xz + vec2(0.0, e))) / (2.0 * e);
@@ -65,13 +53,13 @@ void fragment() {
 	vec2 wob = (vec2(noise(p * 0.013), noise(p * 0.013 + 7.0)) - 0.5) * 46.0 + (vec2(noise(p * 0.11), noise(p * 0.11 + 3.0)) - 0.5) * 9.0;
 	vec2 uv = (p + wob + span * 0.5) / span;
 	vec3 col = vec3(0.045, 0.085, 0.14);
-	float water = 1.0;
+	float water = 1.0, wet = 1.0;
 	bool inside = all(greaterThan(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)));
 	if (inside) {
 		vec4 l = texture(land, uv);
 		// Water keeps to its own bed, which is cut into the ground, so it does not wander with the rest. Its banks are bare and wet.
-		float wet = texture(land, (p + (vec2(noise(p * 0.11), noise(p * 0.11 + 3.0)) - 0.5) * 5.0 + span * 0.5) / span).a;
-		col = mix(l.rgb, vec3(0.2, 0.17, 0.12), smoothstep(0.12, 0.24, wet) * 0.75); water = smoothstep(0.24, 0.3, wet);
+		wet = texture(land, (p + (vec2(noise(p * 0.11), noise(p * 0.11 + 3.0)) - 0.5) * 5.0 + span * 0.5) / span).a;
+		col = mix(l.rgb, vec3(0.2, 0.17, 0.12), smoothstep(0.12, 0.24, wet) * 0.75); water = smoothstep(0.24, 0.3, wet) * mix(1.0, smoothstep(-0.12, 0.06, rise_water(world.xz) - deep), surface);
 		col = mix(col, vec3(0.055, 0.13, 0.17) * (0.85 + 0.3 * noise(p * 0.06 + 20.0)), water);
 		float wood = texture(trees, uv).r;
 		// Under a wood the ground is dark litter and shade; from far off this is what makes it read as forest.
@@ -82,6 +70,8 @@ void fragment() {
 	float shore = smoothstep(0.0, 0.25, deep + (noise(p * 0.35) - 0.5) * 0.2);
 	if (inside && rise_box.w > 0.0) {
 		float sand = shore * smoothstep(3.6, 1.6, deep + (noise(p * 0.05) - 0.5) * 2.2);
+		// Squares the map calls sea, but which stand above it, are beach.
+		if (surface > 0.0) sand = max(sand, shore * smoothstep(0.0, 0.10, wet) * smoothstep(0.3, 0.05, rise_water(world.xz)));
 		col = mix(col, vec3(0.42, 0.37, 0.26), sand * 0.85 * step(deep, 5.0)); water = mix(water, 0.0, sand);
 		water = mix(1.0, water, shore); col = mix(mix(vec3(0.09, 0.2, 0.23), vec3(0.04, 0.085, 0.145), smoothstep(-1.0, -24.0, deep)), col, shore);
 	}
@@ -147,7 +137,14 @@ void fragment() {
 	}
 	// At night the ground close about whoever is on foot can be made out, and past that there is only the dark.
 	if (eyes.w > 0.0) col = max(col, vec3(0.0)) + vec3(0.055, 0.07, 0.065) * (0.6 + 0.8 * tuft) * eyes.w * smoothstep(24.0, 5.0, distance(world.xz, eyes.xz)) * (1.0 - road);
+	if (water > 0.0) {
+		bool sea = !inside || rise_box.w > 0.0 && shore < 0.5; float far = distance(world, CAMERA_POSITION_WORLD), bed = surface * (sea ? 1.0 : smoothstep(320.0, 240.0, far));
+		vec3 wave = water_paint(p, sea ? smoothstep(0.0, 13.0, inside ? -deep : 30.0) : smoothstep(0.27, 0.85, wet), clamp(-slope * 9.0, vec2(-1.6), vec2(1.6)) + vec2(0.28, 0.12), 0.0, 0.0, smoothstep(240.0, 60.0, far) * (1.0 - bed));
+		// Under the water lies its bed: mud and pebbles, or sand.
+		vec3 floor_ = (sea ? vec3(0.27, 0.245, 0.175) : vec3(0.150, 0.135, 0.095)) * (0.70 + 0.60 * grain(p * 0.9)); if (!sea) floor_ = mix(floor_, vec3(0.165, 0.16, 0.14), 0.6 * smoothstep(0.66, 0.74, noise(p * 5.0)) * smoothstep(60.0, 20.0, far));
+		col = mix(col, mix(wave, floor_, bed), water); NORMAL = normalize((VIEW_MATRIX * vec4(mix(vec4(-shown.x, 1.0, shown.y, 0.0), vec4(0.0, 1.0, 0.0, 0.0), water * (1.0 - bed)))).xyz);
+	}
 	ALBEDO = col;
-	ROUGHNESS = mix(0.96 - 0.35 * sky_on.x, 0.25, max(water, puddle));
-	SPECULAR = 0.6 * max(water, puddle);
+	ROUGHNESS = mix(0.96 - 0.35 * sky_on.x, 0.25, puddle);
+	SPECULAR = 0.6 * puddle;
 }

@@ -31,6 +31,10 @@ rise_box={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)
 }
+water_lies={
+"type": "sampler2D",
+"value": ""
+}
 snow_lies={
 "type": "float",
 "value": 0.0

@@ -58,7 +58,10 @@ public partial class Land : Node3D
         foreach (var (name, file) in new[] { ("grass_paint", "ground_grass"), ("earth_paint", "ground_mud_road"), ("stone_paint", "ground_scree") }) _ground.SetShaderParameter(name, GD.Load<Texture2D>($"res://kit/textures/{file}.png"));
         _ground.SetShaderParameter("painted", 1f);
         AddChild(_hills = new MeshInstance3D { Mesh = Net(), MaterialOverride = _ground, ExtraCullMargin = 16000, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-        Rise.Begin(map.Island ? map : null); if (map.Island) _ground.SetShaderParameter("lie", Rise.Lie()); Paint();
+        Rise.Begin(map.Island ? map : null); if (map.Island) _ground.SetShaderParameter("lie", Rise.Lie());
+        // Water has a top of its own, which goes along with the view as the ground does. Without hills it stays painted on the ground.
+        _water = new ShaderMaterial { Shader = GD.Load<Shader>("res://water.gdshader"), RenderPriority = -10 }; _ground.SetShaderParameter("surface", map.Island ? 1f : 0f);
+        if (map.Island) _hills.AddChild(new MeshInstance3D { Mesh = _hills.Mesh, MaterialOverride = _water, ExtraCullMargin = 16000, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off }); Paint();
         _solid = new ShaderMaterial { Shader = GD.Load<Shader>("res://solid.gdshader") };
         _solid.SetShaderParameter("rough", 0.9f); _solid.SetShaderParameter("snowed", 1f); _wooden = Woods.Paint(); _wooden.SetShaderParameter("shade", 0.8f);
 
@@ -85,7 +88,7 @@ public partial class Land : Node3D
         AddChild(_camps = new MeshInstance3D { MaterialOverride = _solid, ExtraCullMargin = Rise.Most }); AddChild(_hides = new MeshInstance3D { MaterialOverride = _solid, ExtraCullMargin = Rise.Most }); Shade();
     }
 
-    MeshInstance3D _hills = null!; float _step = 1; int _risen = -1; Vector3 _tilledAt = new(1e9f, 0, 0);
+    MeshInstance3D _hills = null!; ShaderMaterial _water = null!; float _step = 1; int _risen = -1; Vector3 _tilledAt = new(1e9f, 0, 0);
     /// <summary>The ground as a net that goes along with the view: a dot every metre close by, wider and wider apart toward the edge of the world.</summary>
     static ArrayMesh Net()
     {
@@ -148,7 +151,7 @@ public partial class Land : Node3D
             });
         }
         _landTex = ImageTexture.CreateFromImage(Image.CreateFromData(side, side, false, Image.Format.Rgba8, bytes));
-        _ground.SetShaderParameter("land", _landTex); Treads.Paint.SetShaderParameter("land", _landTex);
+        _ground.SetShaderParameter("land", _landTex); _water.SetShaderParameter("land", _landTex); Treads.Paint.SetShaderParameter("land", _landTex);
     }
 
     public void Take(Frame f)
@@ -463,7 +466,7 @@ public partial class Land : Node3D
     }
 
     /// <summary>Lets the ground be made out about somebody on foot at night.</summary>
-    public void Eyes(Vector3 at, float dark) => _ground.SetShaderParameter("eyes", new Vector4(at.X, 0, at.Z, dark));
+    public void Eyes(Vector3 at, float dark) { var to = new Vector4(at.X, 0, at.Z, dark); _ground.SetShaderParameter("eyes", to); _water.SetShaderParameter("eyes", to); }
     /// <summary>Moves the beasts on by a moment: each goes on with what it is doing, out of step with the others.</summary>
     public void Graze(double seconds)
     {

@@ -20,7 +20,7 @@ public static class Rise
     const int Coarse = 10, Side = LivingWorld.Sim.Land.Side * LivingWorld.Sim.Land.Cell / Coarse, Fine = 2, Near = 512;
     const float Span = Side * Coarse, Blend = 12;
     static float[] _land = Array.Empty<float>(); static readonly float[] _near = new float[Near * Near];
-    static ImageTexture? _landTex, _nearTex; static Vector2 _box; static Pad[] _pads = Array.Empty<Pad>(); static bool _stale;
+    static ImageTexture? _landTex, _nearTex, _waterTex; static Vector2 _box; static Pad[] _pads = Array.Empty<Pad>(); static bool _stale;
     /// <summary>Goes up whenever the ground is levelled afresh somewhere, so that whatever was set down by these heights is set down again.</summary>
     public static int Version { get; private set; }
 
@@ -45,8 +45,37 @@ public static class Rise
                 _land[y * Side + x] = a * Row(iy - 1) + b * Row(iy) + c * Row(iy + 1) + d * Row(iy + 2);
             }
         });
-        Crags();
+        Crags(); Water(land, cells);
         Send(ref _landTex, _land, Side, "rise_land"); Send(ref _nearTex, _near, Near, "rise_near"); RenderingServer.GlobalShaderParameterSet("rise_box", new Vector4(1e7f, 1e7f, Near * Fine, Span));
+    }
+    /// <summary>How high the top of the water stands: about the same from bank to bank, and falling along the river as its valley does.</summary>
+    static void Water(LivingWorld.Sim.Land land, int cells)
+    {
+        var level = new float[cells * cells]; bool Runs(int c) => land.Kind[c] is Terrain.River or Terrain.Brook; float Bed(int c) => Wild((c % cells + 0.5f) * Span / cells - Span / 2, (c / cells + 0.5f) * Span / cells - Span / 2);
+        Parallel.For(2, cells - 2, y =>
+        {
+            for (int x = 2; x < cells - 2; x++)
+            {
+                int c = y * cells + x; float sum = 0, all = 0; if (land.Kind[c] == Terrain.Sea) continue;
+                for (int dy = -2; dy <= 2; dy++) for (int dx = -2; dx <= 2; dx++) { int o = c + dy * cells + dx; if (!Runs(o)) continue; float w = MathF.Exp(-(dx * dx + dy * dy) * 0.45f); all += w; sum += w * (Bed(o) + 0.5f); }
+                if (all > 0) level[c] = Math.Max(sum / all, 0);
+            }
+        });
+        // The bed is cut to fit under it, and the bank built up where the ground falls away to one side.
+        var cut = (float[])_land.Clone();
+        Parallel.For(0, Side, y =>
+        {
+            for (int x = 0; x < Side; x++)
+            {
+                float u = (x + 0.5f) * cells / Side - 0.5f, v = (y + 0.5f) * cells / Side - 0.5f; int ix = (int)MathF.Floor(u), iy = (int)MathF.Floor(v); u -= ix; v -= iy; float wet = 0, deep = 0; if (ix < 2 || iy < 2 || ix > cells - 4 || iy > cells - 4) continue;
+                static float Part(float d) { d = Math.Abs(d); return d < 1 ? (4 - 6 * d * d + 3 * d * d * d) / 6 : d < 2 ? (2 - d) * (2 - d) * (2 - d) / 6 : 0; }
+                for (int dy = -1; dy <= 2; dy++) for (int dx = -1; dx <= 2; dx++) { int o = (iy + dy) * cells + ix + dx; if (!Runs(o)) continue; float w = Part(dx - u) * Part(dy - v); wet += w; deep += w * (land.Kind[o] == Terrain.River ? 1.8f : 0.45f); }
+                if (wet < 0.1f) continue; float top = Mixed(level, cells, ix + u, iy + v), part = Math.Clamp((wet - 0.1f) / 0.22f, 0, 1), far = (wet - 0.38f) / 0.16f; if (top <= 0.3f) continue;
+                int c = y * Side + x; cut[c] = Mathf.Lerp(_land[c], top - (far > 0 ? Math.Min(far, 1) * deep / wet : Math.Max(far, -1) * 0.8f), part * part * (3 - 2 * part));
+            }
+        });
+        _land = cut;
+        Send(ref _waterTex, level, cells, "water_lies");
     }
     /// <summary>Breaks steep sides up into buttresses and ledges, which the map's own cells are too wide to hold.</summary>
     static void Crags()
