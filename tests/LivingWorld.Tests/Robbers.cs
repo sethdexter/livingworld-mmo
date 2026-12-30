@@ -51,4 +51,16 @@ public sealed class Robbers
         int id = Enumerable.Range(0, r.Souls.Count).First(i => r.Souls[i].Family >= 0 && r.GuardAsks(you, i).No == null); long all = r.CountCoins(); r.HiresGuard(you, id); Assert.Contains(id, you.Guards); Assert.Equal(all, r.CountCoins()); Assert.True(you.Coins < 100_000);
         long had = you.Coins; for (int h = 0; h < 30; h++) { land.Next(); r.Drink(you, at); } Assert.Same(you, r.Follows(id)); Assert.True(you.Coins < had); r.SendsHome(you, id); Assert.Empty(you.Guards); Assert.False(r.OnHire(id));
     }
+
+    [Fact]
+    public void WhereSomebodyIsPutToDeathAGallowsStandsOnOpenGround()
+    {
+        // This land has its first about day 897. Where the dice fall otherwise there is nothing to see here.
+        var land = Land(2, 7); var r = land.Realm;
+        for (int d = 0; d < 90 && r.Dooms.Count == 0; d++)
+        {
+            for (int h = 0; h < 24; h++) { var f = land.Next(); if (f.Hour == 12) foreach (var x in r.Dooms.Where(x => x.Day == f.Day)) { var s = r.Places[x.Place]; int i = Enumerable.Range(0, f.Count).First(k => f.Walkers[k].Id == x.Who); Assert.True(f.Walkers[i].FallsAt < 1); if (s.GallowsDay > 0) { Assert.True(Map.Distance(f.Walkers[i].To, s.GallowsAt) < 3); Assert.Contains(f.Gallows, g => g.At == s.GallowsAt); } } }
+        }
+        Sound(r);
+    }
 }

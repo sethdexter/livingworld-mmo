@@ -422,10 +422,26 @@ public sealed partial class Realm
         if (p.Killings > 0)
         {
             double mood = s.Dread + 0.2 * p.Killings + 0.2 * Math.Min(1, s.Robbed / Math.Max(1, s.Market.DaysPay)) - (Families[p.Family].Place == s.Id ? 0.15 : 0);
-            if (_rng.Chance(Math.Clamp(mood, 0, 0.9))) { Hanged++; p.FellDay = Day; p.Jail = -1; _dooms.Add((Day, p.Id, s.Id)); Tell("jail", $"{s.Name} hears {p.Name}, finds that they killed on the road, and puts them to death.", 12); Die(p, "for killing on the road"); return; }
+            if (_rng.Chance(Math.Clamp(mood, 0, 0.9))) { Hanged++; p.FellDay = Day; p.Jail = -1; RaisesGallows(s); _dooms.Add((Day, p.Id, s.Id)); Tell("jail", $"{s.Name} hears {p.Name}, finds that they killed on the road, and puts them to death.", 12); Die(p, "for killing on the road"); return; }
             p.FreeOn = Day + HeldForKilling; Tell("jail", $"{s.Name} hears {p.Name}, finds that they killed on the road, and holds them for {HeldForKilling} days.", 12); return;
         }
         Tell("jail", $"{s.Name} hears {p.Name} for what they took on the road, and holds them for {Math.Max(1, p.FreeOn - Day)} days more.", 12);
+    }
+    /// <summary>What a gallows takes in planks, bought by the place from whoever has them.</summary>
+    const int GallowsTakes = 10;
+    /// <summary>The first time a place puts somebody to death it has a gallows made on open ground by the square, and that stands from then on. Where there are no planks or no money for them it is done without.</summary>
+    void RaisesGallows(Settlement s)
+    {
+        if (s.GallowsDay > 0) return; long price = (long)Math.Ceiling(s.Market.Price[(int)Ware.Plank]); var from = s.Families.Select(i => Families[i]).Where(f => !f.Gone && f.Stock[(int)Ware.Plank] >= 1).OrderByDescending(f => f.Stock[(int)Ware.Plank]).ToList();
+        if (from.Sum(f => (int)f.Stock[(int)Ware.Plank]) < GallowsTakes || s.Treasury < price * GallowsTakes) return;
+        for (int k = 0; k < 60; k++)
+        {
+            double turn = 2 * Math.PI * Own(s.Id, k, 94), far = 5 + 0.35 * k; var at = new Point(s.Centre.X + far * Math.Cos(turn), s.Centre.Y + far * Math.Sin(turn)); double facing = turn + Math.PI, c = Math.Cos(facing), z = Math.Sin(facing);
+            bool open = s.Works.TrueForAll(w => Map.Distance(w.Place.At, at) > 4); for (int x = -1; x <= 2 && open; x++) for (int y = -1; y <= 1 && open; y++) { var q = new Point(at.X + 1.2 * x * c - 1.5 * y * z, at.Y + 1.2 * x * z + 1.5 * y * c); open = s.Streets.Open(q) && !Land.Wet(q); }
+            if (!open) continue; s.GallowsAt = at; s.GallowsFacing = facing; s.GallowsDay = Day; int needs = GallowsTakes;
+            foreach (var f in from) { int n = Math.Min(needs, (int)f.Stock[(int)Ware.Plank]); if (n == 0) break; f.Stock[(int)Ware.Plank] -= n; f.Coins += n * price; f.Took += n * price; s.Treasury -= n * price; needs -= n; }
+            Tell("jail", $"{s.Name} puts up a gallows by the square.", 12); return;
+        }
     }
     /// <summary>Who was put to death on a square, and when.</summary>
     readonly List<(int Day, int Who, int Place)> _dooms = new(); public IReadOnlyList<(int Day, int Who, int Place)> Dooms => _dooms;

@@ -31,10 +31,19 @@ public sealed partial class RealmFrames
             double start = Hours(r.Souls[h.Victim], day, day % World.DaysPerYear >= 90).Wake + 0.5; b.Day.Clear(); b.Going = null; b.Hidden = false; if (Map.Distance(b.At, h.At) > 3) b.Day.Enqueue(new Errand { Leaves = start, To = h.At }); Staged(h, start + (Map.Distance(b.At, h.At) < 3 ? 0 : TownPlan.Length(r.Way(b.At, h.At)) / Math.Max(500, b.Pace)), true);
         }
         foreach (int id in r.HeldNow) HeldDay(r.Souls[id], day);
+        // Whoever is put to death today is brought out before noon, bound, to the gallows or to the middle of the square.
+        foreach (var d in r.Dooms) if (d.Day == day)
+        {
+            var s = r.Places[d.Place]; var from = CellFor(s, 0, true)?.At ?? r.Near(s.Centre, 5, 77 + s.Id); var b = BeingOf(d.Who, from); b.Going = null; b.At = from; b.Hidden = false; double c = Math.Cos(s.GallowsFacing), z = Math.Sin(s.GallowsFacing); var to = s.GallowsDay > 0 ? new Point(s.GallowsAt.X + 1.3 * c, s.GallowsAt.Y + 1.3 * z) : s.Centre;
+            b.Day.Enqueue(new Errand { Leaves = 0, To = from, Pose = Pose.Bound, Says = $"Is held in {s.Name}, and knows what is to come" }); b.Day.Enqueue(new Errand { Leaves = 11, To = to, Faces = new(to.X + c, to.Y + z), Pose = Pose.Bound, Says = "Stands bound before everybody, and is to die at noon" });
+        }
         foreach (var c in r.Clans) for (int i = 0; i < c.Members.Count; i++) if (r.Souls[c.Members[i]].Clan < 0) GangDay(c, i, day);
         foreach (var s in _stages.ToArray()) StepsOut(s, day);
     }
     Being BeingOf(int id, Point at) { if (!_beings.TryGetValue(id, out var b)) _beings[id] = b = new Being { At = at, Hidden = true }; else b.Day.Clear(); b.Cart = false; b.Pace = Map.WalkMetresPerHour * (0.95 + 0.3 * Realm.Souls[id].Nature.Brisk); return b; }
+
+    /// <summary>How large a heap a band's takings make: none, small, middling or large.</summary>
+    static byte Hoard(Clan c) { if (!c.Folk) return 0; double all = c.Loot.Sum(); return (byte)(all < 1 ? 0 : all < 12 ? 1 : all < 45 ? 2 : 3); }
 
     /// <summary>A day in the woods: out before the first cart to where the road can be watched, back at dusk to the fire, and to a tent.</summary>
     void GangDay(Clan c, int number, int day)

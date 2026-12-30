@@ -115,7 +115,7 @@ public static class Things
     public static Has[] Of(Hold hold, Arm inHand, Slung slung, Palm shows, Does does, float drawn = 0, bool lit = false)
     {
         _has.Clear(); bool lies = does is Does.Sleep or Does.Fall or Does.Down or Does.Bound or Does.Stocks, sits = does is Does.Sit or Does.Seated or Does.Dine or Does.Chat or Does.Drink or Does.Eat or Does.Warm or Does.Play or Does.Cook;
-        if (does == Does.Bound) _has.Add(new("rope_wrists", Where.Wrists));
+        if (does == Does.Bound) _has.Add(new("rope_wrists", Where.Wrists)); if ((slung.Marks & Marks.Cloth) != 0) _has.Add(new("face_cloth", Where.Face)); if ((slung.Marks & Marks.Band) != 0) _has.Add(new("arm_band", Where.Band));
         if (shows != Palm.Nothing && !lies) _has.Add(new(shows switch { Palm.Paper => "paper", Palm.Coins => "coins", Palm.Vial => "dose", _ => "bundle" }, Where.Palm));
         if (hold == Hold.TaxBag && !lies) _has.Add(new(Named[(int)hold], Where.Left));
         else if (hold is not (Hold.None or Hold.TaxBag) && !lies)

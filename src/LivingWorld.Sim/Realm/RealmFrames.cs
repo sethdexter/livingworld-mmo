@@ -35,7 +35,7 @@ public readonly record struct Strip(int Family, float From, float To, byte State
 public readonly record struct Counter(Point At, double Facing, Ware Sells, int Family);
 
 /// <summary>A troll camp: its middle, how many live there, and the huts they have put up.</summary>
-public readonly record struct Camp(int Id, string Name, Point Centre, int Trolls, Plot[] Huts, bool Folk = false);
+public readonly record struct Camp(int Id, string Name, Point Centre, int Trolls, Plot[] Huts, bool Folk = false, byte Loot = 0);
 
 /// <summary>
 /// Steps a <see cref="Realm"/> and turns it into hours to draw. The land's business is settled a day at a time; this gives each
@@ -98,7 +98,7 @@ public sealed partial class RealmFrames
         {
             Day = day, Hour = _hour, Season = day % World.DaysPerYear / 30, Population = r.People, DiaryOf = following,
             Places = _still.Places, Wear = _still.Wear, Trees = _still.Trees, Tents = _still.Tents, Crossings = _still.Crossings, Works = _still.Works, Fields = _still.Fields, Commons = _still.Commons,
-            Wall = _still.Wall, Gates = _still.Gates, Camps = _still.Camps, Herds = _still.Herds, Beds = _still.Beds, Trolls = _trolls, Fights = _fights.Where(x => x.Hour == _hour && !x.CalledOff).ToArray(),
+            Wall = _still.Wall, Gates = _still.Gates, Camps = _still.Camps, Gallows = _still.Gallows, Herds = _still.Herds, Beds = _still.Beds, Trolls = _trolls, Fights = _fights.Where(x => x.Hour == _hour && !x.CalledOff).ToArray(),
             Fires = Burning(_hour), Smoke = Smoking(_hour), Homes = _still.Homes, HouseStages = _still.HouseStages, HouseWork = _still.HouseWork, HouseLived = _still.HouseLived, Prices = _still.Prices, WarePrices = _still.WarePrices,
         };
         Rouse(); if (_stirred) { _stirred = false; Apart(_hour); }
@@ -805,7 +805,7 @@ public sealed partial class RealmFrames
             _wall = up.SelectMany(w => w.Runs.Select((run, i) => new WallRun(run.A, run.B, (float)Math.Clamp(w.Works.Share * w.Runs.Count - i, 0, 1)))).ToArray();
         }
         _still.Wall = _wall; _still.Gates = _gates;
-        _still.Camps = r.Clans.Where(c => c.Living).Select(c => new Camp(c.Id, c.Name, c.Camp, c.Members.Count, c.Huts.ToArray(), c.Folk)).ToArray();
+        _still.Camps = r.Clans.Where(c => c.Living).Select(c => new Camp(c.Id, c.Name, c.Camp, c.Members.Count, c.Huts.ToArray(), c.Folk, Hoard(c))).ToArray(); _still.Gallows = r.Places.Where(s => s.Living && s.GallowsDay > 0).Select(s => new Plot(s.GallowsAt, s.GallowsFacing, 0)).ToArray();
         _still.Herds = Herds();
         _still.Beds = r.Families.Where(f => !f.Gone && f.Garden is { Size: >= 4 }).Select(f => new Bed(f.Garden!.At, f.Garden.Facing, (float)f.Garden.Size, (byte)(f.Garden.Sown < f.Garden.Size * 0.3 ? 0 : r.Season == 3 ? 3 : f.Garden.Grown < 0.5 ? 1 : 2), f.Id)).ToArray();
         if (_bedsWere.AsSpan().SequenceEqual(_still.Beds)) _still.Beds = _bedsWere; else _bedsWere = _still.Beds;
