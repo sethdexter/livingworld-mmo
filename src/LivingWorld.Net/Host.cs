@@ -30,6 +30,8 @@ public sealed class HostOptions
     public bool Kin;
     /// <summary>For trying things out and for pictures: somebody new comes as a grown stranger with a bow, arrows, mail, cloth and a dose, by the post of a guard who watches a road if there is one.</summary>
     public bool Outfit;
+    /// <summary>For trying it: who comes in has coins and a few planks, and stands in a place that has planks to sell.</summary>
+    public bool Loads;
     /// <summary>For the same: the first who comes is a grown stranger with finished workshops in a village and stuff for a piece at each, and the others stand by.</summary>
     public bool Benches;
     /// <summary>For pictures: the first village has a mint open, and whoever comes has a forge beside it and silver.</summary>
@@ -68,6 +70,8 @@ public sealed partial class Host : IDisposable
         public bool Gone;
         /// <summary>The open doors of the land's own buildings they were last told of.</summary>
         public int[] DoorsTold = Array.Empty<int>();
+        /// <summary>The outlines they were last told of. Null if there were none.</summary>
+        public byte[]? Marks;
         public Point At; public float Up, Facing; public Gait Gait; public double SlySince;
         /// <summary>How far they may still go before they have gone too fast, in metres.</summary>
         public double Leave = 4; public int Puts, Stepped; public double Says = 4, NotedAt = -99;

@@ -395,4 +395,17 @@ public class SharedBuilding
         }
         Assert.Fail("no household could be shut in");
     }
+
+    /// <summary>A stair that takes more than anybody carries is marked out for all to see. Both players bring to it, what is brought is kept with the land, and the last load puts it up.</summary>
+    [Fact]
+    public void APieceIsMarkedOutAndAnybodyBringsLoadsToIt()
+    {
+        var (host, a, b, both, ann, bob, x, z) = Site(); using var h = host; using var p = a; using var q = b; var stair = Lots.Parts.First(k => k.Piece == "stairs_outside"); void Leave(Settler s, int n) { s.Spend(Stuff.Plank, s.Has(Stuff.Plank)); if (n > 0) s.Take(Stuff.Plank, n); }
+        Leave(ann, 6); Leave(bob, 13); a.PutUp(a.Who, stair.Piece, x + 1, z + 1, 0, 0); Assert.True(Until(host, both, () => a.Marks.Length == 1 && b.Marks.Length == 1)); Assert.Equal((stair.Piece, 6), (b.Marks[0].Piece.Piece, b.Marks[0].Planks)); Assert.Equal(0, ann.Has(Stuff.Plank)); Assert.True(Pieces(b, 0));
+        var yards = new Yards(); yards.Load(((Yards)typeof(Host).GetField("_yards", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!).Save(), 2); Assert.Equal((6, 0), yards.Of(a.Who).Brought.Values.Single()); Assert.Equal(1, yards.Of(a.Who).Marks.Count);
+        // A stranger lays down what is still lacking, and keeps the rest.
+        Place(host, b, new(b.Marks[0].At.X, b.Marks[0].At.Y - 2.4)); Assert.True(Until(host, both, () => b.Stands.Prompt.StartsWith("F  lay down")), b.Stands.Prompt); b.Do("use"); Assert.True(Until(host, both, () => Pieces(a, 1) && Pieces(b, 1) && a.Marks.Length == 0 && b.Marks.Length == 0)); Assert.Equal(13 - (stair.Planks - 6), bob.Has(Stuff.Plank)); Assert.Equal(a.Who, a.Built.Keys.Single().Yard);
+        // What was brought to an outline that is rubbed out lies there still.
+        Leave(ann, 5); a.PutUp(a.Who, stair.Piece, x + 5, z + 1, 0, 0); Assert.True(Until(host, both, () => b.Marks.Length == 1)); a.TakeDown(a.Who, a.Marks[0].LotX + a.Marks[0].Piece.X, a.Marks[0].LotZ + a.Marks[0].Piece.Z, 0); Assert.True(Until(host, both, () => b.Marks.Length == 0)); Assert.Contains(host.Realm.Spills, s => host.Realm.WhatLies(s).Contains("5 planks"));
+    }
 }
