@@ -35,6 +35,8 @@ public partial class Train : Node3D
 
     static readonly (string Thing, float X, float Z, float Up, float Turned)[] Load = { ("grain", -0.3f, -0.7f, 0, 0.3f), ("bundle", 0.3f, -0.6f, 0, 1.2f), ("log", 0.45f, 0.2f, 0, 1.57f), ("log", 0.15f, 0.2f, 0, 1.62f), ("flour", -0.35f, 0.1f, 0, 2), ("grain", -0.3f, 0.7f, 0, 1.5f), ("log", 0.32f, 0.2f, 0.38f, 1.53f), ("bundle", -0.32f, 0.4f, 0.42f, 0.8f), ("flour", 0.05f, -0.75f, 0.42f, 0.4f) };
     static readonly Dictionary<string, Mesh> _loads = new();
+    /// <summary>A bag to either side behind the saddle, in the horse's own space: it looks along z.</summary>
+    static readonly (string, Transform3D)[] Saddlebags = { ("satchel_full", new(new Basis(Vector3.Up, 0).Scaled(Vector3.One * 1.2f), new(0.30f, 1.05f, -0.42f))), ("satchel_full", new(new Basis(Vector3.Up, Mathf.Pi).Scaled(Vector3.One * 1.2f), new(-0.30f, 1.05f, -0.42f))) };
     static Mesh Harness(string thing) { if (!_loads.TryGetValue(thing, out var mesh)) { _loads[thing] = mesh = (Mesh)Things.Lying(thing).Duplicate(); mesh.SurfaceSetMaterial(0, Things.Paint()); } return mesh; }
     /// <summary>What lies on the bed of a cart that is so full, 0 to 3: sacks, bundles and logs, the more the fuller.</summary>
     public static void Loaded(int full, Transform3D body, Action<Mesh, Transform3D> put)
@@ -47,7 +49,7 @@ public partial class Train : Node3D
         }
     }
 
-    public void Go(float delta, Vector3 feet, Vector3 moved, int led, bool cart, bool horse, bool horseCart, bool ridden, float facing, bool byHand = false, int load = 0)
+    public void Go(float delta, Vector3 feet, Vector3 moved, int led, bool cart, bool horse, bool horseCart, bool ridden, float facing, bool byHand = false, int load = 0, bool bare = false)
     {
         feet.Y = 0; bool afresh = !_set || feet.DistanceTo(_led) > 12; _set = true; _led = feet; if (afresh) _cart = null;
         // Each goes after the one before it: whoever leads, a horse, whatever is before the cart, the cart, and then the beasts two by two.
@@ -72,7 +74,7 @@ public partial class Train : Node3D
         _horse.VisibleInstanceCount = horses; _oxen.VisibleInstanceCount = oxen; _cows.VisibleInstanceCount = led; _yard.Upload();
 
         // A saddle with its stirrups on a horse that is ridden or led, and the reins up to the hands of whoever sits on it.
-        void Saddled(bool sat) { var on = new Transform3D(new Basis(Vector3.Up, _nag.Way.Facing + Mathf.Pi / 2), Rise.Up(_nag.Way.At)); _yard.Put(Harness("saddle"), on); if (sat) _yard.Put(Harness("reins"), on); }
+        void Saddled(bool sat) { var on = new Transform3D(new Basis(Vector3.Up, _nag.Way.Facing + Mathf.Pi / 2), Rise.Up(_nag.Way.At)); _yard.Put(Harness("saddle"), on); if (sat) _yard.Put(Harness("reins"), on); if (!bare) foreach (var (bag, at) in Saddlebags) _yard.Put(Harness(bag), on * at); }
         void Comes(Drawing beast, float far) { if (afresh || beast.Way.At.DistanceTo(last) > far + 12) beast.Way.Set(last, lastFacing, far); else beast.Way.Follow(last, far, true); last = beast.Way.At; lastFacing = beast.Way.Facing; }
         void Show(MultiMesh into, int i, Drawing beast, float went, float stride, bool hauls, int coat)
         {

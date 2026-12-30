@@ -3,7 +3,7 @@ namespace LivingWorld.Sim;
 public sealed partial class Settler
 {
     readonly int[] _goods = new int[Callings.Wares];
-    int GoodsWeight { get { double sum = 0; for (int w = 0; w < _goods.Length; w++) if (w != (int)Ware.Beast) sum += _goods[w] * Callings.Weighs[w]; return (int)Math.Ceiling(sum + PurseWeighs); } }
+    int GoodsWeight { get { double sum = 0; for (int w = 0; w < _goods.Length; w++) if (w != (int)Ware.Beast) sum += _goods[w] * Callings.Weighs[w]; return (int)Math.Ceiling(sum + PurseWeighs + Packed.Weight); } }
     static Stuff? StuffOf(Ware w) => w switch { Ware.Log => Stuff.Log, Ware.Plank => Stuff.Plank, Ware.Stone => Stuff.Stone, Ware.Ore => Stuff.Ore, Ware.Grain => Stuff.Grain, Ware.Bread => Stuff.Bread, Ware.Tool => Stuff.Tool, Ware.Cloth => Stuff.Cloth, _ => null };
     static Ware? WareOf(Stuff s) => s switch { Stuff.Log => Ware.Log, Stuff.Plank => Ware.Plank, Stuff.Stone => Ware.Stone, Stuff.Ore => Ware.Ore, Stuff.Grain => Ware.Grain, Stuff.Bread => Ware.Bread, Stuff.Tool => Ware.Tool, Stuff.Cloth => Ware.Cloth, _ => null };
     /// <summary>What one of a ware weighs on somebody who carries it. What is gathered and built with weighs as in <see cref="Carries"/>, and a beast walks by itself.</summary>
