@@ -6,7 +6,7 @@ namespace LivingWorld.View;
 // The same panels for somebody playing on a server: a clock nobody can stop, and pages the server has written.
 public partial class RealmHud
 {
-    const string OnlineHelp = "F1 how to play  ·  F2 a note about the game  ·  WASD walks  ·  F does what is nearest  ·  J you and your jobs  ·  I what you carry  ·  O what to do next  ·  Y what to work towards  ·  L land and beasts  ·  K workshop  ·  B builds  ·  G takes up a weapon  ·  Space springs aside  ·  Shift sprints  ·  C crouches  ·  R sneaks  ·  T lights a torch  ·  Z lies down to sleep  ·  Enter speaks to those near";
+    const string OnlineHelp = "F1 how to play  ·  F2 a note about the game  ·  WASD walks  ·  F does what is nearest  ·  J you and your jobs  ·  I what you carry  ·  O what to do next  ·  Y what to work towards  ·  L land and beasts  ·  K workshop  ·  B builds  ·  G takes up a weapon  ·  Space springs aside  ·  Shift sprints  ·  middle mouse runs on  ·  C crouches  ·  R sneaks  ·  T lights a torch  ·  Z lies down to sleep  ·  Enter speaks to those near";
     /// <summary>Puts away what only the master of a land has a use for: the pace, the skips, the chronicle.</summary>
     public void BeOnline() { SetAfoot(true); _buttons["pause"].GetParent<Control>().Visible = false; _footHelp.Text = OnlineHelp; _footHelp.AutowrapMode = TextServer.AutowrapMode.WordSmart; _footHelp.CustomMinimumSize = new Vector2(900, 0); _footHelp.HorizontalAlignment = HorizontalAlignment.Right; Outlined(_footHelp); _online = true;
         // Words stand on the land itself, with nothing behind them.
