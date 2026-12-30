@@ -55,4 +55,16 @@ public class Rule
         r.StandDown(me); Assert.Equal(Job.Guard, r.Souls[g].Calling); Assert.Contains("nobody leads", r.WorksFor(g)); Assert.Equal(-1, home.GuardsWanted); Assert.False(r.CanLetGo(me, g));
         r.Acclaim(me); Assert.Contains("goes home", r.LetGuardGo(me, g)); Assert.Equal(Job.None, r.Souls[g].Calling); Assert.Null(r.WorksFor(g));
     }
+
+    [Fact]
+    public void AStewardKeepsThePlaceWhileItsLeaderIsAway()
+    {
+        var r = Grown(); var me = r.SettleAsChild()!; r.Acclaim(me); var home = r.LedBy(me)!; home.Treasury += 5000; r.CoinsBrought += 5000; var at = home.Centre;
+        int k = r.Souls.First(p => r.CanName(me, p.Id) && r.NameSteward(me, p.Id).Contains("whenever")).Id; Assert.Equal(k, home.Steward); Assert.Equal(-1, r.Keeping(home)); Assert.False(r.CanName(me, k));
+        r.LieDown(me, at, 0); r.RunDays(3); Assert.Equal(me.Soul, home.Leader); Assert.Equal(k, r.Keeping(home)); Assert.Contains(r.Souls[k].Name, r.RuleOf(home.Id)); Assert.Contains("is away", r.StewardInWords(k));
+        string told = r.Wake(me); Assert.Contains("was to keep", told); Assert.Contains("The chest held", told); r.TakeUp(me); Assert.Equal(-1, r.Keeping(home)); Assert.Equal(r.CoinsBrought, r.CountCoins());
+        // Another who plays may be named, and gives the orders while the leader is away, and only then.
+        Settler? other = null; for (int i = 0; i < 40 && other == null; i++) if (r.SettleAsChild() is { } next && r.CanName(me, next.Soul)) other = next;
+        if (other != null) { r.NameSteward(me, other.Soul); Assert.Null(r.LedBy(other)); r.LieDown(me, at, 0); Assert.Same(home, r.LedBy(other)); Assert.Equal("You lead nobody.", r.StandDown(other)); r.EndSteward(other, other.Soul); Assert.Null(r.LedBy(other)); }
+    }
 }
