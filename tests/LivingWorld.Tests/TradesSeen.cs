@@ -24,3 +24,16 @@ public class TradesSeen
         Assert.True(seen > 20 && seen > 4 * hidden, $"{seen} hours in the yard, {hidden} within doors");
     }
 }
+
+public class TradesPlayed
+{
+    /// <summary>A played person can do the quarryman's and the charcoal burner's work, as villagers do.</summary>
+    [Fact]
+    public void A_player_breaks_stone_and_burns_charcoal()
+    {
+        var r = new Realm(new RealmOptions { Seed = 3 }); var who = r.Settle();
+        var rock = r.Land.Seams.First(s => !s.Ore && s.Left > 2); double had = rock.Left; r.Quarries(who, rock.At, new());
+        Assert.Equal(2, who.Has(Ware.Stone)); Assert.Equal(had - 2, rock.Left);
+        who.Take(Ware.Log, 1); r.BurnsCharcoal(who); Assert.Equal(0, who.Has(Ware.Log)); Assert.Equal(2, who.Has(Ware.Charcoal));
+    }
+}
