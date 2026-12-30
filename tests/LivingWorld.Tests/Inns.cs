@@ -306,6 +306,8 @@ public class Inns
             if (where == "" && r.RodeToday(wagon.Driver) is { } set) where = $"path starts {Map.Distance(wagon.Path![0], stood):0.0} m from where it stood, run day {set.Day} frame day {f.Day} hour {f.Hour}, from {set.From:0}";
             if (late == null && r.RodeToday(wagon.Driver) is { } run && wagon.Left == f.Day && f.Hour % 24 < run.Hour) { late = r.Settle(100_000); Assert.Null(r.TakeSeatToday(late, run)); Assert.Equal(100_000 - r.SeatToday(run), late.Coins); Assert.Equal(f.Day, r.SeatOf(late)!.Leaves); }
         }
+        // It has come in: by the next hour whoever drove it is down from it and under a roof.
+        Assert.DoesNotContain(Enumerable.Range(0, 12).Select(_ => frames.Next()).Where(f => r.RodeToday(wagon.Driver) is { } came && came.Day == f.Day && f.Hour % 24 >= came.In && came.To >= wagon.Metres - 1), f => f.Walkers.Any(w => w.Id == wagon.Driver && (w.Coach > 0 || !w.Indoors) && f.Hour % 24 > r.RodeToday(wagon.Driver)!.Value.In + 1));
         // A land kept on the day of a run, with seats paid, comes back with its wagons and whoever has paid.
         var third = r.Settle(1_000_000); if (r.CoachList.FirstOrDefault(c => r.CoachAt(c.Stand, 0.1) == c && r.CoachGoes(c).Any()) is { } idle) Assert.Null(r.TakeSeat(third, idle, r.CoachGoes(idle).First().To, false));
         var back = Keeping.Read(Keeping.Write(new Kept { Land = frames, You = third })); Assert.Equal(r.CoachList.Count, back.Land.Realm.CoachList.Count); Assert.Equal(r.SeatOf(third)?.Paid, back.Land.Realm.SeatOf(back.You!)?.Paid); back.Land.Skip(48);

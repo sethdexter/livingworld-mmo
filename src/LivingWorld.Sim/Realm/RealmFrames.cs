@@ -50,7 +50,7 @@ public sealed partial class RealmFrames
     /// <summary>One thing to go and do: when they set out, where, and what for.</summary>
     sealed class Errand
     {
-        public double Leaves; public Point To; public bool Inside, Works, Cart; public byte Coach; public Point? Faces; public string Says = ""; public Pose Pose;
+        public double Leaves; public Point To; public bool Inside, Works, Cart; public byte Coach; public Point? Faces; public string Says = ""; public Pose Pose; public double Pace;       // Pace: metres an hour from here on, or 0 to go on as they went
         public List<Point>? Path; public double From, Until;       // for a stretch of a longer road
     }
     sealed class Being
@@ -155,7 +155,7 @@ public sealed partial class RealmFrames
                 if (!b.Day.TryPeek(out var next)) break;
                 double leaves = Math.Max(next.Leaves, t); if (leaves >= end - 0.02) break;
                 if (begun && b.Hidden) break;       // indoors until the hour is out
-                b.Day.Dequeue(); b.Coach = next.Coach;
+                b.Day.Dequeue(); b.Coach = next.Coach; if (next.Pace > 0) { b.Pace = next.Pace; pace = Math.Max(500, b.Pace); }
                 var way = next.Path ?? (Map.Distance(b.At, next.To) < 1 ? null : Realm.Way(b.At, next.To));
                 if (next.Says != "") b.Says = next.Says; if (next.Says != "") diary?.Add($"{(int)leaves:00}:{(int)(leaves % 1 * 60):00}  {next.Says}");
                 if (way == null || way.Count < 2) { Arrive(next, leaves); if (b.Hidden != w.HiddenBefore && !begun) { w.HiddenBefore = b.Hidden; } continue; }
@@ -518,12 +518,20 @@ public sealed partial class RealmFrames
             if (r.RodeToday(id) is { } run)
             {
                 // In a wagon: by it until it goes, the day's stretch of the way, and then where it draws up. The driver and whoever rides keep the same way and pace, so they stay together.
-                var way = run.C.Path!; var from = TownPlan.Along(way, run.From); string to = r.Places[run.Toward].Name; b.Pace = run.Pace; byte bench = (byte)(1 + run.Seat);
+                var way = run.C.Path!; var from = TownPlan.Along(way, run.From); string to = r.Places[run.Toward].Name; double walks = b.Pace; byte bench = (byte)(1 + run.Seat);
                 // Until the driver is on the bench the wagon stands as it stood overnight (Dealings.Wagons); they walk to it, and so does whoever rides.
                 // What is seen of somebody is told hour by hour, so they are up on the bench on the stroke of the hour it goes, and by the wagon on foot before that.
-                if (run.From <= 0) b.Day.Enqueue(new Errand { Leaves = run.Hour - 1.5, To = from, Says = run.Seat == 0 ? "Goes to the wagon" : $"Goes to the wagon for {to}" });
+                // Whoever lives far off sets out early enough, and hurries if there is no other way: the wagon and all in it go on the hour.
+                double far_ = TownPlan.Length(r.Way(b.At, from)), leaves_ = Math.Clamp(run.Hour - 0.3 - far_ / walks, 0.1, run.Hour - 1.5);
+                if (run.From <= 0) b.Day.Enqueue(new Errand { Leaves = leaves_, To = from, Pace = Math.Max(walks, far_ / (run.Hour - 0.2 - leaves_)), Says = run.Seat == 0 ? "Goes to the wagon" : $"Goes to the wagon for {to}" });
                 b.Day.Enqueue(new Errand { Leaves = run.Hour, To = from, Coach = bench, Faces = TownPlan.Along(way, run.From + 6), Says = run.Seat == 0 ? $"Waits on the bench for whoever rides to {to}" : $"Sits in the wagon to {to}" });
-                b.Day.Enqueue(new Errand { Leaves = run.Hour, Path = new List<Point>(way), From = run.From, Until = run.To, Coach = bench, Says = run.Seat == 0 ? $"Drives the wagon to {to}" : $"Rides in the wagon to {to}" });
+                b.Day.Enqueue(new Errand { Leaves = run.Hour, Path = new List<Point>(way), From = run.From, Until = run.To, Coach = bench, Pace = run.Pace, Says = run.Seat == 0 ? $"Drives the wagon to {to}" : $"Rides in the wagon to {to}" });
+                // There, everybody gets down, on the stroke of an hour as they got up, and the wagon stands unhitched: home, or to a bed for the night.
+                if (run.To >= run.C.Metres - 1)
+                {
+                    bool back = run.Seat == 0 ? run.Toward == run.C.Home : r.Abroad(id) == null; var stays = r.Places[r.Abroad(id)?.To ?? run.Toward];
+                    b.Day.Enqueue(new Errand { Leaves = Math.Ceiling(run.In), To = back ? home : Bed(stays, p), Inside = true, Pace = walks, Says = back ? "Is home from the road" : $"Is staying in {stays.Name}" });
+                }
                 continue;
             }
             if (r.Abroad(id) is { } far) { if (far.Stays >= 0) b.Day.Enqueue(new Errand { Leaves = wake + 0.5, To = Bed(r.Places[far.To], p), Inside = true, Says = $"Is staying in {r.Places[far.To].Name}" }); continue; }
