@@ -376,12 +376,12 @@
   "fence_plank": {
    "file": "fence_plank.gltf",
    "description": "Plank fence, one cell edge",
-   "triangles": 300
+   "triangles": 256
   },
   "palisade_log": {
    "file": "palisade_log.gltf",
    "description": "Sharpened log wall, one cell edge",
-   "triangles": 344
+   "triangles": 223
   },
   "bridge_stone_span": {
    "file": "bridge_stone_span.gltf",
@@ -948,17 +948,17 @@
   "fence_rail": {
    "file": "prop_fence_rail.gltf",
    "description": "Post and rail fence, 2 m; snaps to a cell edge like a wall",
-   "triangles": 32
+   "triangles": 180
   },
   "fence_wattle": {
    "file": "prop_fence_wattle.gltf",
    "description": "Woven wattle fence, 2 m",
-   "triangles": 78
+   "triangles": 976
   },
   "fence_gate": {
    "file": "prop_fence_gate.gltf",
    "description": "Field gate between two posts, 2 m",
-   "triangles": 84
+   "triangles": 206
   },
   "wall_drystone": {
    "file": "prop_wall_drystone.gltf",

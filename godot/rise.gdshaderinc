@@ -27,7 +27,10 @@ float rise_water(vec2 xz) { return rise_box.w <= 0.0 ? 0.0 : rise_blend(water_li
 // The ground as it lies, before anything was levelled: `wet` is how far a spot belongs to a river, and there the bed goes on under a bridge.
 float rise_bed(vec2 xz, float wet) {
 	float up = rise_deep(xz), over = smoothstep(0.16, 0.30, wet);
-	return over <= 0.0 || rise_box.w <= 0.0 ? up : mix(up, rise_blend(rise_land, (vec2(xz.x, -xz.y) + rise_box.w * 0.5) / 10.0 - 0.5), over);
+	if (over <= 0.0 || rise_box.w <= 0.0) return up;
+	// Only where the water stands over it: the dry bank is built up to the end of the bridge.
+	float bed = rise_blend(rise_land, (vec2(xz.x, -xz.y) + rise_box.w * 0.5) / 10.0 - 0.5);
+	return mix(up, bed, over * smoothstep(-0.15, 0.15, rise_water(xz) - bed));
 }
 float rise_at(vec2 xz) { return max(rise_deep(xz), 0.0); }
 
