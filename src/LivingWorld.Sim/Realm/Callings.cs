@@ -1,10 +1,12 @@
 namespace LivingWorld.Sim;
 
-/// <summary>Everything that is made, eaten, worn, burned or done for somebody in the wider land. The last six are services: a day's work, gone at nightfall.</summary>
+/// <summary>Everything that is made, eaten, worn, burned or done for somebody in the wider land. From Building to Writing they are services: a day's work, gone at nightfall.</summary>
 public enum Ware
 {
     Grain, Flour, Bread, Greens, Fish, Meat, Cheese, Ale, Log, Plank, Stone, Ore, Charcoal, Tool, Pot, Beast, Wool, Cloth, Clothes,
-    Hide, Leather, Shoes, Tallow, Candle, Herb, Furniture, Building, Healing, Cheer, Lodging, Blessing, Writing
+    Hide, Leather, Shoes, Tallow, Candle, Herb, Furniture, Building, Healing, Cheer, Lodging, Blessing, Writing,
+    // What came later goes on at the end, so that a land that was kept still means the same by its numbers.
+    Lantern,
 }
 
 /// <summary>Where a calling is followed: at home, or out where the thing is.</summary>
@@ -32,7 +34,10 @@ public sealed record Livelihood(Job Job, string Name, Haunt Site, double Loads, 
 /// </summary>
 public static class Callings
 {
-    public const int Wares = 32;
+    /// <summary>How many wares there are. Weapons in a bag are numbered from 64, so it goes no higher than that.</summary>
+    public const int Wares = 33;
+    /// <summary>The numbers of all that can be laid down and carried: every ware that is not a service.</summary>
+    public static readonly int[] Goods = Enumerable.Range(0, Wares).Where(w => !Service((Ware)w)).ToArray();
     static (Ware, double)[] L(params (Ware, double)[] all) => all;
     public static readonly Livelihood[] All =
     {
@@ -81,16 +86,17 @@ public static class Callings
     public static readonly int[] Remembered =
     {
         62, 74, 78, 52, 62, 125, 80, 32, 95, 85, 70, 85, 105, 330, 65, 430, 65, 270, 610,
-        95, 220, 400, 32, 50, 90, 1000, 550, 140, 55, 60, 45, 160
+        95, 220, 400, 32, 50, 90, 1000, 550, 140, 55, 60, 45, 160,
+        360
     };
     /// <summary>How many days one grown person lives on one of it.</summary>
     public static readonly double[] Feeds = Of32(new[] { 0.85, 0.9, 1, 0.75, 1, 1.4, 1.2 });
     /// <summary>What is left of it a day later. Moths have wool.</summary>
     public static readonly double[] Lasts = Of32(new[] { 0.9988, 0.998, 0.8, 0.94, 0.85, 0.93, 0.996, 0.99, 1, 1, 1, 1, 1, 1, 1, 1, 0.998 }, 1);
     /// <summary>Kilograms, for whoever carries it.</summary>
-    public static readonly double[] Weighs = Of32(new[] { 1.0, 1, 1, 1.5, 1, 1, 0.6, 1.5, 30, 12, 40, 15, 8, 3, 3, 120, 2, 3, 2, 6, 4, 1.5, 1, 0.3, 0.5, 40 });
+    public static readonly double[] Weighs = Of32(new[] { 1.0, 1, 1, 1.5, 1, 1, 0.6, 1.5, 30, 12, 40, 15, 8, 3, 3, 120, 2, 3, 2, 6, 4, 1.5, 1, 0.3, 0.5, 40, 0, 0, 0, 0, 0, 0, 1.5 });
     static double[] Of32(double[] some, double rest = 0) => Enumerable.Range(0, Wares).Select(i => i < some.Length ? some[i] : rest).ToArray();
-    public static bool Service(Ware w) => w >= Ware.Building;
+    public static bool Service(Ware w) => w is >= Ware.Building and <= Ware.Writing;
     public static bool Food(Ware w) => w <= Ware.Cheese;
     /// <summary>Food a grocer deals in.</summary>
     public static bool Raw(Ware w) => w is Ware.Grain or Ware.Greens or Ware.Fish or Ware.Meat or Ware.Cheese;

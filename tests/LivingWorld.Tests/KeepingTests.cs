@@ -27,6 +27,16 @@ public sealed class AKeptLand : IDisposable
         var deed = land.Land.StealFrom(you, family, 5, chest, 0, land.Shown); Assert.True(deed.Done); Assert.True(deed.Goods > 0); Assert.NotEmpty(realm.Wrongs);
     }
 
+    [Fact]
+    public void FromBeforeAWareWasThoughtOfIsBroughtUpToDate()
+    {
+        const System.Reflection.BindingFlags any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic; var land = Land(3, 60); var realm = land.Land.Realm; int old = 32;
+        void Short(object of, string field) { var f = of.GetType().GetField(field, any)!; var a = (Array)f.GetValue(of)!; var b = Array.CreateInstance(a.GetType().GetElementType()!, old); Array.Copy(a, b, old); f.SetValue(of, b); }
+        foreach (var f in realm.Families) foreach (var n in new[] { "Stock", "Due", "Uses", "Ask" }) Short(f, n); foreach (var m in realm.Markets) foreach (var n in new[] { "Price", "Worth", "Sold", "Unmet", "OnSale" }) Short(m, n); Short(realm, "_offers"); realm.GetType().GetField("_waresKnown", any)!.SetValue(realm, 0);
+        double log = realm.Markets[0].Price[(int)Ware.Log]; var back = Keeping.Read(Keeping.Write(land)).Land; Assert.All(back.Realm.Families, f => Assert.Equal(Callings.Wares, f.Stock.Length));
+        Assert.Equal(log, back.Realm.Markets[0].Price[(int)Ware.Log]); Assert.Equal(Callings.Remembered[old], back.Realm.Markets[0].Price[old]); back.Skip(72);
+    }
+
     [Theory, InlineData(3), InlineData(6)]
     public void GoesOnAsItWouldHave(int seed)
     {

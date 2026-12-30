@@ -132,7 +132,7 @@ public sealed partial class RealmFrames
     /// <summary>What whoever looks into a household's chest sees: the most of what it keeps, by how much there is of it.</summary>
     public string Keeps(int family)
     {
-        var f = Realm.Families[family]; var has = Enumerable.Range(0, (int)Ware.Building).Where(w => f.Stock[w] >= 1).OrderByDescending(w => f.Stock[w]).Take(8).Select(w => $"{(int)f.Stock[w]} {Realm.Named((Ware)w)}").ToList();
+        var f = Realm.Families[family]; var has = Callings.Goods.Where(w => f.Stock[w] >= 1).OrderByDescending(w => f.Stock[w]).Take(8).Select(w => $"{(int)f.Stock[w]} {Realm.Named((Ware)w)}").ToList();
         return has.Count == 0 ? "It is empty." : string.Join(", ", has) + ".";
     }
     /// <summary>Takes the best of what a household keeps, out of its chest. Whoever is near enough to see or hear it is a witness, at home or not.</summary>

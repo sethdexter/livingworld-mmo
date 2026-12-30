@@ -11,7 +11,7 @@ public sealed class Spill
     public required bool Free { get; init; }
     /// <summary>Papers lying with it. A heap kept from before has none.</summary>
     internal List<Paper>? Papers;
-    public long Coins { get; internal set; } List<Money>? _lots; internal List<Money> Lots => _lots ??= new(); internal readonly int[] Goods = new int[Callings.Wares]; internal int Blocks; internal readonly List<(Arm Arm, float Condition, int Mends)> Arms = new(); List<Mark>? _marks; internal List<Mark> Marks => _marks ??= new(); List<int>? _keys; internal List<int> Keys => _keys ??= new();
+    public long Coins { get; internal set; } List<Money>? _lots; internal List<Money> Lots => _lots ??= new(); [PerWare] internal readonly int[] Goods = new int[Callings.Wares]; internal int Blocks; internal readonly List<(Arm Arm, float Condition, int Mends)> Arms = new(); List<Mark>? _marks; internal List<Mark> Marks => _marks ??= new(); List<int>? _keys; internal List<int> Keys => _keys ??= new();
     /// <summary>What state the clothes are in, or nought if there are none.</summary>
     public float Clothes { get; internal set; } internal int Mends;
     /// <summary>The armour stripped from them, and the blows it will still take.</summary>
