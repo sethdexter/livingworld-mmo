@@ -50,8 +50,8 @@ public sealed partial class Realm
     /// <summary>A played person who leads takes a part of what is in the chest, before whoever is looking on.</summary>
     public string TakeFromChest(Settler who, Settlement s, double part, IEnumerable<int> saw, int hour)
     {
-        if (LedBy(who) != s || PersonOf(who) is not { } me) return "It is not yours to open."; long took = TakesFrom(s, me, (long)Math.Ceiling(s.Treasury * Math.Clamp(part, 0, 1)), saw.Select(i => Souls[i].Family).Where(f => f >= 0 && Families[f].Place == s.Id).Distinct().ToList(), hour);
-        if (took == 0) return "There is nothing in it."; who.Pay(took); who.Touch(); int told = s.Takings[^1].Told == null ? 0 : s.Takings[^1].Known.Count;
+        saw = saw.ToList(); if (LedBy(who) != s || PersonOf(who) is not { } me) return "It is not yours to open."; long took = TakesFrom(s, me, (long)Math.Ceiling(s.Treasury * Math.Clamp(part, 0, 1)), saw.Select(i => Souls[i].Family).Where(f => f >= 0 && Families[f].Place == s.Id).Distinct().ToList(), hour);
+        if (took == 0) return "There is nothing in it."; who.Pay(took); who.Touch(); Catches(who, saw.Where(i => Souls[i].Family is >= 0 and var f && Families[f].Place == s.Id), CrimeKind.Theft, true); int told = s.Takings[^1].Told == null ? 0 : s.Takings[^1].Known.Count;
         return $"You take {took:N0}{(s.Market.InCoin ? "" : " worth of goods")} from the chest of {s.Name}. {(told == 0 ? "Nobody of the village sees it." : told == 1 ? "Somebody of the village sees it, and will tell." : $"People of {told} households see it, and will tell.")}";
     }
 }

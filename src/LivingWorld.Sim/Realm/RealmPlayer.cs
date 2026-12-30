@@ -314,7 +314,7 @@ public sealed partial class Realm
             var p = Souls[id]; if (PutsANameTo(who, p)) c.Knew.Add(id);
             if (p.Calling == Job.Guard) { guards++; c.Told.Add(place); if (c.Knew.Contains(id)) c.Named.Add(place); }
         }
-        _wrongs.Add(c); HeldAgainst(c); who.Touch(); return new(true, saw.Count == 0 ? "Nobody saw." : guards > 0 ? "A guard saw you." : saw.Count == 1 ? "Somebody saw you." : $"{saw.Count} people saw you.", coins, goods, saw.Count, guards);
+        _wrongs.Add(c); HeldAgainst(c); Catches(who, saw, kind); who.Touch(); return new(true, saw.Count == 0 ? "Nobody saw." : guards > 0 ? "A guard saw you." : saw.Count == 1 ? "Somebody saw you." : $"{saw.Count} people saw you.", coins, goods, saw.Count, guards);
     }
     internal Deed TakeGoods(Settler who, int victim, int count, List<int> saw)
     {
