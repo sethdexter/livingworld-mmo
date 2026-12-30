@@ -526,12 +526,12 @@ public partial class Land : Node3D
         if (_kit.Has("notice_board"))
             foreach (var work in _frame.Works)
                 if (work.Plan == "notice_board" && work.Standing > 0) Prop("notice_board").Put(At(work.Place.At, work.Place.Facing), 1, Size, Kit.AllBuilt, 2);
-        string[] stalls = { "market_stall_red", "market_stall_green", "market_stall_plain" };
         foreach (var counter in _frame.Counters)
         {
-            string stall = stalls[(uint)counter.Family % 3];
+            string stall = StallLooks[(uint)counter.Family % StallLooks.Length];
             if (_kit.Has(stall)) Prop(stall).Put(At(counter.At, counter.Facing), (uint)counter.Family % Wonk.Seeds, Size, Kit.AllBuilt, 2);
         }
+        OnCounters();
         foreach (var batch in _props.Values) batch.Upload();
 
         if (!ReferenceEquals(_frame.Beds, _bedsShown)) Beds();

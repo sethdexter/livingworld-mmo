@@ -333,6 +333,7 @@ public partial class OnlineMain : Node3D
         if (OS.GetCmdlineUserArgs().Contains("--rule")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Ruling(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--snow")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await InTheSnow(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--fences")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await ByTheFence(Wait, Snap); GetTree().Quit(0); return; }
+        if (OS.GetCmdlineUserArgs().Contains("--market")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await AtTheMarket(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--water")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await ByTheWater(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--woods")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await InTheWoods(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--saddle")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await InTheSaddle(Wait, Snap); GetTree().Quit(0); return; }

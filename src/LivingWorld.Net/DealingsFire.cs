@@ -28,12 +28,12 @@ sealed partial class Dealings
     }
     Sheet HeardPage() => new("What the keeper tells", $"{Me.Coins:N0} coins on you.", _heard.Select(t => new Line(t)).ToArray());
 
-    /// <summary>On the page about themselves: a fire to light where they stand, and the keeper's word for a drink where there is an inn or a bar.</summary>
+    /// <summary>On the page about themselves: a fire to light where they stand.</summary>
     void FireRows(List<Line> rows)
     {
         if (_realm.FireBy(At) == null) rows.Add(new($"A fire here: one log lights it and burns about {Realm.HoursALog:0} hours; it burns only what is put on it.{(_realm.WhyNoFire(Me, At) is { } why ? "\n" + Faint(why) : "")}", new Knob("firelight", "Light a fire", _realm.WhyNoFire(Me, At) == null)));
-        if (_realm.CheerAt(Me, At) is { } o && (o.Bar == null || AtBar() != null)) rows.Add(HearRow(o));
     }
+    /// <summary>What only an innkeeper offers: on their own page while they are by their inn, and at a bar somebody played keeps.</summary>
     Line HearRow(CheerToHave o) => new($"The keeper hears what is short, what work there is and who has come through, and tells it for a drink: {Coin(Realm.DrinkCosts(o))} coins.", new Knob("hear", "Stand them a drink and ask", Me.Coins >= Realm.DrinkCosts(o)));
 
     bool FireDo(string what, double now)
