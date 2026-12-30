@@ -208,7 +208,15 @@ public class SharedBuilding
         a.Do("use"); Assert.True(Until(host, all, () => a.Page?.Title.Contains("wagon") == true && a.Page.Lines.Any(l => l.Knobs.Any(k => k.Id == $"wagon:{goes.To}" && k.Can))), a.Page?.Title);
         a.Do($"wagon:{goes.To}"); Assert.True(Until(host, all, () => ann.Coins == had - whole && a.Page!.Lines.Any(l => l.Knobs.Any(k => k.Id == "board"))), $"{ann.Coins} of {had}, less {whole}");
         a.Do("board"); Assert.True(Until(host, all, () => a.Stands.Doing == Busy.Ride)); Assert.True(r.SeatOf(ann)!.Aboard);
-        a.Do("alight"); Assert.True(Until(host, all, () => a.Stands.Doing == Busy.None));
+        // Another with a seat has a bench of their own, and each sees the other on it.
+        var ben = r.Settle(goes.Seat); lock (Lock(host)) Assert.Null(r.TakeSeat(ben, wagon, goes.To, false)); Assert.NotEqual(r.BenchOf(r.SeatOf(ann)!), r.BenchOf(r.SeatOf(ben)!)); Assert.Equal(r.BenchOf(r.SeatOf(ann)!), a.Stands.Bench);
+        a.Do("alight"); Assert.True(Until(host, all, () => a.Stands.Doing == Busy.None)); Assert.True(Until(host, all, () => Map.Distance(ann_(), wagon.Stand) > 1.5));
+        Point ann_() => (Point)SharedFights.Guest(host, a).GetType().GetField("At")!.GetValue(SharedFights.Guest(host, a))!;
+    }
+    [Fact]
+    public void ABenchIsToldInTheHeightOfWhoeverSitsOnIt()
+    {
+        for (int i = 0; i < 6; i++) Assert.Equal(i, Folk.BenchTold((short)(Dealings.BenchAt(default, 0, i).Up * 100) / 100f)); Assert.Equal(-1, Folk.BenchTold(0)); Assert.Equal(-1, Folk.BenchTold(0.25f)); Assert.Equal(-1, Folk.BenchTold(3));
     }
 
     [Fact]

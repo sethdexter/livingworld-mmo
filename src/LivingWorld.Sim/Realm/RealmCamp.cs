@@ -27,7 +27,7 @@ public sealed partial class Realm
         double press = 0.25 + 0.5 * hunger;
         foreach (int i in clan.Members)
         {
-            var p = Souls[i]; if (p.Years(Day) < 14) continue; bool club = p.Calling == Job.Warrior; double mark = ClubAt(p);
+            var p = Souls[i]; if (p.Years(Day) < 14 || p.Gang >= 0) continue; bool club = p.Calling == Job.Warrior; double mark = ClubAt(p);
             if (!club && press > mark + 0.04) p.Calling = Job.Warrior; else if (club && press < mark - 0.04 && clan.Lurk?.Members.Contains(i) != true) p.Calling = Job.Forager;
         }
     }
