@@ -29,7 +29,9 @@ public sealed class Passage
 {
     public required Settler Who { get; init; } public required int Coach { get; init; } public required int From { get; init; } public required int To { get; init; } public required long Paid { get; init; }
     /// <summary>The day the coach leaves with them, or -1 while it still waits, and whether they were there to get in.</summary>
-    public int Leaves { get; internal set; } = -1; public bool Aboard { get; internal set; }
+    public int Leaves { get; internal set; } = -1; public bool Aboard { get; set; }
+    /// <summary>The day it was paid for. A seat in a wagon that has not gone three days later is paid back.</summary>
+    public int Booked { get; init; }
 }
 
 /// <summary>
@@ -127,8 +129,9 @@ public sealed partial class Realm
         if (!Coaches && _coaches.Count + _wayfarers.Count == 0) return;
         foreach (var x in _faresSought.Values) x[0] *= AskedLately;
         Keepers(); LoadsDay();
-        foreach (var c in _coaches) { c.Aboard.Clear(); c.TookToday = c.SpentToday = 0; }
-        _passages.RemoveAll(p => p.Aboard && p.Leaves < Day || !_coaches.Exists(c => c.Id == p.Coach));
+        foreach (var c in _coaches) { c.Aboard.Clear(); c.TookToday = c.SpentToday = 0; } _rode.Clear();
+        foreach (var p in _passages.ToArray()) if (p.Leaves < 0 && Day - p.Booked > 3 && _coaches.Find(c => c.Id == p.Coach) is { } stood) { var f = KeeperOf(stood); long back = Math.Min(p.Paid, Math.Max(0, f.Coins)); f.Coins -= back; p.Who.Coins += back; p.Who.Touch(); _passages.Remove(p); }
+        _passages.RemoveAll(p => _coaches.Find(c => c.Id == p.Coach) is not { } c || p.Leaves >= 0 && p.Leaves < Day && !c.OnTheRoad);
         foreach (var w in _wayfarers.ToArray()) Rouses(w);
         foreach (var c in _coaches.ToArray()) Drives(c);
         _trod.Clear(); foreach (var w in _wayfarers.ToArray()) if (_wayfarers.Contains(w)) Walks(w);
@@ -213,6 +216,7 @@ public sealed partial class Realm
             double now = asks.Count * Seat(c, d) + played.Sum(p => p.Paid) + loads.Sum(l => l.Pays), costs = RunCosts(c, d, m) + day;
             // The way back is likely to bring something too, and costs as much again.
             double gain = home ? now + c.Back.GetValueOrDefault(o.Seat, now * 0.6) - 2 * costs : now - costs; if (home && now <= 0) continue;
+            if (played.Sum(p => p.Paid) > 2 * costs) gain = Math.Max(gain, 1);      // paid for there and back by somebody played: it goes, whatever the way home brings
             if (!home) { bool more = Day - c.Came < 3 && _wayfarers.Exists(w => w.Homeward == false && w.Stays is > 0 and < 3 && Places[w.To].Market.Seat == c.At && BackTo(w) == c.Home && w.Fare > 0) && asks.Count < seats; if (more && gain < seats * Seat(c, d) - costs) continue; if (Day - c.Came >= 1 && !more) gain = Math.Max(gain, 1); }
             if (gain > best || to < 0 && gain > 0) { best = gain; to = o.Seat; most = asks; far = d; freight = loads; }
         }
@@ -244,6 +248,43 @@ public sealed partial class Realm
         if (c.Owner != null) { long pay = Math.Min(f.Coins, c.Wage); var own = Families[Souls[c.Driver].Family]; f.Coins -= pay; own.Coins += pay; own.Took += pay; c.Wages += pay; c.SpentToday += pay; }
         Rolls(c, f);
     }
+    /// <summary>A day's stretch in a wagon: which one, the seat (0 drives), how far along its way it begins and ends, the hour it starts, and between which markets.</summary>
+    public readonly record struct Run(Coach C, int Seat, double From, double To, int Hour, int Left, int Toward, double Pace, int Day);      // Day: the day it is driven. The land reckons a day a little before anybody lives it.
+    readonly Dictionary<int, Run> _rode = new();
+    /// <summary>The stretch somebody of the land drives or rides in a wagon today. Null if they do neither.</summary>
+    public Run? RodeToday(int soul) => _rode.TryGetValue(soul, out var r) ? r : null;
+    /// <summary>The wagon that stands here with nothing to do today, for whoever would go somewhere in it.</summary>
+    public Coach? CoachAt(Point at, double within = 5) => _coaches.Find(c => !c.OnTheRoad && !_rode.ContainsKey(c.Driver) && Map.Distance(c.Stand, at) <= within);
+    /// <summary>Where a wagon that stands would go, how far it is, what a seat costs and what it costs to have it go for you alone.</summary>
+    public IEnumerable<(int To, double Metres, long Seat, long Whole)> CoachGoes(Coach c)
+    {
+        var m = Places[c.At].Market; double day = c.Owner != null ? 0 : m.DaysPay * 0.5;
+        if (c.Driver < 0 || KeeperOf(c).Trip != null || c.At == c.Home && (KeeperOf(c).Horses == 0 || WearOf(c) >= 1)) yield break;      // its people are away trading, no horse, or worn out: it goes nowhere, and nobody is sold a seat in it
+        foreach (var (o, _) in c.At == c.Home ? Known(Places[c.At]) : new[] { (Places[c.Home].Market, 0.0) }) { double d = Between(c.At, o.Seat); if (d > 1e8 || c.At == c.Home && c.Driver >= 0 && Peril(c.At, o.Seat) > 0.35 + 0.4 * (1 - Souls[c.Driver].Nature.Careful)) continue; yield return (o.Seat, d, Seat(c, d), (long)Math.Ceiling(2 * (RunCosts(c, d, m) + day)) + 1); }      // no road the driver will not take; the whole wagon pays its way there and back
+    }
+    /// <summary>Somebody played pays for a seat, or for the whole wagon. It goes on a morning when what has been paid covers the going; nobody sets the day. Null when done, or why not.</summary>
+    public string? TakeSeat(Settler who, Coach c, int to, bool whole)
+    {
+        if (!_coaches.Contains(c) || c.OnTheRoad || c.Driver < 0) return "It does not go.";
+        if (_passages.Exists(p => p.Who == who && p.Leaves < 0)) return "You have a seat paid for already.";
+        var goes = CoachGoes(c).FirstOrDefault(g => g.To == to); if (goes.To != to || goes.Metres <= 0) return "It does not go there.";
+        int seats = Math.Max(1, SeatsOf(KeeperOf(c).Horses)); if (_passages.Count(p => p.Coach == c.Id && p.Leaves < 0 && p.To == to) >= seats) return "Every seat in it is taken.";
+        long price = whole ? Math.Max(goes.Whole, goes.Seat) : goes.Seat; if (who.Coins < price) return $"That is {price:N0} coins, and you have not got them.";
+        who.Coins -= price; KeeperOf(c).Coins += price; who.Touch(); _passages.Add(new Passage { Who = who, Coach = c.Id, From = c.At, To = to, Paid = price, Booked = Day }); return null;
+    }
+    /// <summary>A seat in a wagon that goes today and has not left yet, paid on the spot. Null when done, or why not.</summary>
+    public string? TakeSeatToday(Settler who, Run run)
+    {
+        // The day's going was settled in the morning, before anybody was up to see it: the day that is being lived is the one before the count.
+        var c = run.C; if (c.Left != Day - 1 || run.From > 0) return "It is on its way already."; if (_passages.Exists(p => p.Who == who && p.Coach == c.Id && p.Leaves == Day - 1)) return null;
+        int seats = Math.Max(1, SeatsOf(KeeperOf(c).Horses)); if (c.Aboard.Count + _passages.Count(p => p.Coach == c.Id && p.Leaves == Day - 1) >= seats) return "Every seat in it is taken.";
+        long price = SeatToday(run); if (who.Coins < price) return $"A seat is {price:N0} coins, and you have not got them.";
+        who.Coins -= price; who.Touch(); Takes(c, KeeperOf(c), price); c.Carried++; _passages.Add(new Passage { Who = who, Coach = c.Id, From = run.Left, To = run.Toward, Paid = price, Booked = Day, Leaves = Day - 1 }); return null;
+    }
+    /// <summary>What a seat costs in a wagon that goes today.</summary>
+    public long SeatToday(Run run) => Seat(run.C, run.C.Metres);
+    /// <summary>The seat somebody played has paid for and not yet used up.</summary>
+    public Passage? SeatOf(Settler who) => _passages.Find(p => p.Who == who);
     static void Takes(Coach c, Family f, long coins) { f.Coins += coins; f.Took += coins; c.TookToday += coins; c.Fares += coins; }
 
     /// <summary>A day on the road, until they are there or it is dark.</summary>
@@ -251,6 +292,7 @@ public sealed partial class Realm
     {
         var driver = Souls[c.Driver]; c.Before = c.Gone; double pace = PaceOf(f), can = Math.Min(CoachDay, pace * (19 - (c.Left == Day ? c.Hour : 7))); c.Gone = Math.Min(c.Metres, c.Gone + can); double did = c.Gone - c.Before; c.Driven += did;
         if (c.Left != Day) foreach (var w in _wayfarers) if (w.Coach == c.Id) c.Aboard.Add(w.Who);
+        var run = new Run(c, 0, c.Before, c.Gone, c.Left == Day ? c.Hour : 7, c.At, c.To, pace, Day); _rode[c.Driver] = run; for (int n = 0; n < c.Aboard.Count; n++) _rode[c.Aboard[n]] = run with { Seat = n + 1 };
         if (BodyOf(c) is { } body) { body.Worn += did / CoachLasts; body.UsedOn = Day; }
         long corn = (long)(f.Horses * CornAtWork * Places[c.At].Market.Price[(int)Ware.Grain]); c.Corn += corn; c.SpentToday += corn;
         Busy(driver); Learn(driver, Job.Coachman); foreach (int i in c.Aboard) Busy(Souls[i]);

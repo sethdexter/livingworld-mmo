@@ -156,7 +156,7 @@ public sealed partial class Realm
         foreach (var (w, n) in c.Takes) f.Uses[(int)w] += (float)n;
         if (job == Job.Farmer) return Farm(p, f, s);
         if (job == Job.Merchant) return Peddle(p, f, s);
-        if (job == Job.Coachman) return false;       // the days the coach stands are for whatever else they do
+        if (job == Job.Coachman) return Fits(p, f, c);       // they build their wagon; the days the coach stands are for whatever else they do
         if (job == Job.Herder) return Minding(p, f, s);
         if (job == Job.Gardener) return Tends(p, f, s);
         if (job == Job.Grocer) { p.Doing = Doing.Work; p.Acting = job; p.At = HomeOf(f); Learn(p, job); return true; }
@@ -178,7 +178,7 @@ public sealed partial class Realm
         if (job == Job.Woodcutter) return Fell(p, f, s, first.N);
         if (WildOf(c) is { } wild && GroundFor(s, wild, f.Id) is { } ground) { done = WildStock.Take(wild, ground.Stretch, done * Uses(c)) / Uses(c); if (done < 0.05) return false; }
         if (job == Job.Quarryman) { done = Math.Min(done, s.Lie.Rock!.Left / first.N); s.Lie.Rock.Left -= done * first.N; if (s.Lie.Rock.Left <= 1) { s.Lie.Rock.Left = 0; Tell("mine", $"The quarry by {s.Name} is worked out."); Survey(s); } }
-        if (job == Job.Miner) { double dug = Math.Min(done * first.N, s.Lie.Ore!.Left); s.Lie.Ore.Left -= dug; if (s.Lie.Ore.Left <= 0) { Tell("mine", $"The mine by {s.Name} is worked out."); Survey(s); } }
+        if (job == Job.Miner) { double dug = Math.Min(done * first.N, s.Lie.Ore!.Left); s.Lie.Ore.Left -= dug; long silver = SilverIn(dug, s.Lie.Ore); f.Coins += silver; CoinsBrought += silver; Pile(m.Pool, new() { Of = Money.Silver, Count = silver }); if (s.Lie.Ore.Left <= 0) { Tell("mine", $"The mine by {s.Name} is worked out."); Survey(s); } }
         foreach (var (w, n) in c.Takes) { if (!service) f.Stock[(int)w] -= (float)(n * done); m.UsedToday[(int)w] += n * done; }
         m.WorkedToday++;
         foreach (var (w, n) in c.Makes) { double made = n * done; if (w == Ware.Lodging) made = Math.Max(0, Math.Min(n * hand, BedsToLet(f) - f.Stock[(int)w])); f.Stock[(int)w] += (float)made; m.MadeToday[(int)w] += made; }       // no more beds for the night than stand empty

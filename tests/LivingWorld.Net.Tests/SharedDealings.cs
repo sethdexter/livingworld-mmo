@@ -402,9 +402,9 @@ public class SharedDealings
     [Fact]
     public void AStallOfOnesOwnEarnsWhileItsKeeperIsAway()
     {
-        var said = new List<string>(); for (int nth = 0; nth < 3; nth++)
+        var said = new List<string>(); for (int nth = 5; nth >= 0; nth--)      // two lands, three markets in each: a stall does not pay everywhere, and some places want a permit first
         {
-            var t = new Two(8, 2); var r = t.Realm; var d = t.A; var me = d.Me; me.Lodges = true; var home = r.Places.Where(p => p.Living && p.Market.Seat == p.Id).OrderByDescending(p => p.People).ElementAt(nth); d.At = home.Centre; d.Aims();
+            var t = new Two(8, nth < 3 ? 2 : 6); var r = t.Realm; var d = t.A; var me = d.Me; me.Lodges = true; var home = r.Places.Where(p => p.Living && p.Market.Seat == p.Id).OrderByDescending(p => p.People).ElementAt(nth % 3); d.At = home.Centre; d.Aims();
             t.Do(d, "heart:stall"); r.Bring(me, 1500); me.Take(Ware.Tool, 2); me.Take(Ware.Grain, 20); Bench? oven = null;
             for (int i = 0; i < 900 && oven == null; i++) { double q = 6 + i * .3; oven = r.BeginShop(me, new Point(home.Centre.X + q * Math.Cos(i * 2.4), home.Centre.Y + q * Math.Sin(i * 2.4)), Job.Baker); }
             if (oven == null) continue; foreach (var (w, n) in Callings.Of(Job.Baker)!.Kit) me.Take(w, (int)Math.Ceiling(n));

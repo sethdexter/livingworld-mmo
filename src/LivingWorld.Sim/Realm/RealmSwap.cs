@@ -66,6 +66,7 @@ public sealed partial class Realm
     {
         if (!_settlers.Contains(who) || family < 0 || family >= Families.Count || Families[family] is not { Gone: false } f || Shuns(f, who)) return "They want nothing to do with you.";
         if (swap.Empty) return "Nothing has been put down."; var terms = swap.Terms.Count == 0 ? new() : Terms(who, family, at); var made = Weigh(who, family, swap, terms); if (!made.Fair) return made.No ?? "They would be the loser by it.";
+        if (swap.Coins > 0 && Bites(who, f, swap.Coins) is { } bad) return bad;
         var prices = Trading(who, family); if (!Fits(who, swap)) return "You cannot carry all that."; string? not = null; long short_ = 0;
         // Each of these is paid for by its own rule, dues and all, with coins that are lent for it. What was agreed for the whole is settled after.
         foreach (var t in terms.Where(t => swap.Terms.Contains(t.Id)).OrderBy(t => t.Job != null))
@@ -85,7 +86,7 @@ public sealed partial class Realm
     {
         if (!Serves(stall, who)) return "They want nothing to do with you."; if (swap.Empty) return "Nothing has been put down."; var made = Weigh(who, stall, swap); if (!made.Fair) return made.No ?? "They would be the loser by it.";
         var prices = DealingAt(who, stall); double more = 0; for (int w = 0; w < swap.Gives.Length; w++) { if (swap.Gives[w] > prices.Find(b => (int)b.What == w && !b.Sells).Count) return $"The stall has no use for so much {Named((Ware)w)}."; more += (swap.Gives[w] - swap.Gets[w]) * Callings.Weighs[w]; }
-        if (stall.Weight + more > Booth.Holds) return "The stall will not hold so much."; if (Pass(who, stall.Books, swap) is { } no) return no;
+        if (stall.Weight + more > Booth.Holds) return "The stall will not hold so much."; if (swap.Coins > 0 && stall.Clerk >= 0 && Bites(who, Families[Souls[stall.Clerk].Family], swap.Coins) is { } bad) return bad; if (Pass(who, stall.Books, swap) is { } no) return no;
         var s = Places[stall.Place]; for (int w = 0; w < swap.Gives.Length; w++) if (swap.Gives[w] > 0 && stall.Books.Ask[w] == 0) stall.Books.Ask[w] = Math.Max(1, (int)(s.Market.Price[w] * 1.2));
         Reckon(who, stall.Books, s, swap, prices); Know(who, Souls[stall.Clerk].Family); stall.Keeper.Touch(); return null;
     }
@@ -127,7 +128,7 @@ public sealed partial class Realm
     /// </summary>
     public string? Trade(Settler a, Swap ofA, Settler b, Swap ofB)
     {
-        if (!Beside(a, b)) return "You are too far from each other."; if (ofA.Empty && ofB.Empty) return "Nothing has been put down."; int n = ofA.Gives.Length;
+        if (!Beside(a, b)) return "You are too far from each other."; SortPurse(a, a.Stood); SortPurse(b, b.Stood); if (ofA.Empty && ofB.Empty) return "Nothing has been put down."; int n = ofA.Gives.Length;
         foreach (var (who, swap) in new[] { (a, ofA), (b, ofB) }) { if (swap.Coins < 0 || swap.Coins > who.Coins) return "One of you does not have so many coins."; for (int w = 0; w < n; w++) if (who.Has((Ware)w) < swap.Gives[w]) return "One of you no longer has all that."; }
         for (int w = 0; w < n; w++) { if (ofA.Gives[w] > 0) a.Spend((Ware)w, ofA.Gives[w]); if (ofB.Gives[w] > 0) b.Spend((Ware)w, ofB.Gives[w]); }
         int[] gotA = new int[n], gotB = new int[n]; bool all = true; for (int w = 0; w < n; w++) { if (ofB.Gives[w] > 0) all &= (gotA[w] = a.Take((Ware)w, ofB.Gives[w])) == ofB.Gives[w]; if (ofA.Gives[w] > 0) all &= (gotB[w] = b.Take((Ware)w, ofA.Gives[w])) == ofA.Gives[w]; }
@@ -136,6 +137,6 @@ public sealed partial class Realm
             for (int w = 0; w < n; w++) { if (gotA[w] > 0) a.Spend((Ware)w, gotA[w]); if (gotB[w] > 0) b.Spend((Ware)w, gotB[w]); }
             for (int w = 0; w < n; w++) { if (ofA.Gives[w] > 0) a.Take((Ware)w, ofA.Gives[w]); if (ofB.Gives[w] > 0) b.Take((Ware)w, ofB.Gives[w]); } return "One of you cannot carry all that.";
         }
-        a.Pay(ofB.Coins - ofA.Coins); b.Pay(ofA.Coins - ofB.Coins); return null;
+        var ofAs = a.Unpocket(ofA.Coins); var ofBs = b.Unpocket(ofB.Coins); a.Pocket(ofBs); b.Pocket(ofAs); return null;
     }
 }
