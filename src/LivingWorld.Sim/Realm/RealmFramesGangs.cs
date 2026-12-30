@@ -32,7 +32,7 @@ public sealed partial class RealmFrames
         }
         foreach (int id in r.HeldNow) HeldDay(r.Souls[id], day);
         foreach (var c in r.Clans) for (int i = 0; i < c.Members.Count; i++) if (r.Souls[c.Members[i]].Clan < 0) GangDay(c, i, day);
-        foreach (var s in _stages) StepsOut(s, day);
+        foreach (var s in _stages.ToArray()) StepsOut(s, day);
     }
     Being BeingOf(int id, Point at) { if (!_beings.TryGetValue(id, out var b)) _beings[id] = b = new Being { At = at, Hidden = true }; else b.Day.Clear(); b.Cart = false; b.Pace = Map.WalkMetresPerHour * (0.95 + 0.3 * Realm.Souls[id].Nature.Brisk); return b; }
 
@@ -67,7 +67,7 @@ public sealed partial class RealmFrames
     /// </summary>
     void HeldDay(Soul p, int day)
     {
-        var r = Realm; var s = r.Places[p.Jail]; var jail = r.JailOf(s); int n = 0; foreach (int id in r.HeldNow) { if (id == p.Id) break; if (r.Souls[id].Jail == p.Jail) n++; }
+        var r = Realm; var s = r.Places[p.Jail]; var jail = r.JailOf(s); int n = r.HeldNow.TakeWhile(id => id != p.Id).Count(id => r.Souls[id].Jail == p.Jail);
         if (jail == null) { var post = r.Near(s.Centre, 5, 77 + s.Id + n * 13); var b = BeingOf(p.Id, post); b.Hidden = false; b.Day.Enqueue(new Errand { Leaves = 0, To = post, Faces = s.Centre, Pose = Pose.Bound, Says = $"Is held bound on the square of {s.Name}" }); return; }
         var (stocks, _, out_) = CellFor(s, n, false)!.Value; double c = Math.Cos(out_), z = Math.Sin(out_); var cell = CellFor(s, n, true)!.Value.At; var in_ = BeingOf(p.Id, cell);
         in_.Day.Enqueue(new Errand { Leaves = 0, To = cell, Inside = true, Pose = Pose.Sits, Says = $"Is held in the jail of {s.Name}" }); if (!r.Pours(stocks, day, 12)) { in_.Day.Enqueue(new Errand { Leaves = 9.5, To = stocks, Faces = new(stocks.X + c, stocks.Y + z), Pose = Pose.Stocks, Says = "Stands in the stocks before the jail" }); in_.Day.Enqueue(new Errand { Leaves = 17, To = cell, Inside = true, Pose = Pose.Sits, Says = "Is put back in the jail for the night" }); }

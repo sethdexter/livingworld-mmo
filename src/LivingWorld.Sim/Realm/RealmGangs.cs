@@ -106,7 +106,7 @@ public sealed partial class Realm
     }
     int BroughtBack(int place) { int n = 0; foreach (int i in _held) if (Souls[i].Jail == place || Families[Souls[i].Family].Place == place) n++; return Math.Min(4, n); }
     /// <summary>Those who are held now.</summary>
-    readonly List<int> _held = new(); public IReadOnlyList<int> HeldNow => _held;
+    readonly List<int> _held = new(); public IReadOnlyList<int> HeldNow => _held.FindAll(i => Souls[i] is { Alive: true, Jail: >= 0 });
     bool CouldGo(Soul p, bool asked = false)
     {
         if (!p.Alive || p.Clan >= 0 || p.Family < 0 || Away(p) || p.Played || p.Sick || p.Health < 0.45 || p.Years(Day) is < World.OfAge or > 52 || p.Taken == Day && !asked || _settlers.Exists(s => s.Soul == p.Id)) return false;

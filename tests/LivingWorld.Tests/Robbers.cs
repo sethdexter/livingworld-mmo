@@ -9,8 +9,8 @@ public sealed class Robbers
     static RealmFrames Land(int seed, int years) { var f = new RealmFrames(new Realm(new RealmOptions { Seed = seed, Island = true, Wolves = true, Coaches = true })); f.Skip(24 * World.DaysPerYear * years + 7); return f; }
     static void Sound(Realm r)
     {
-        foreach (var c in r.Clans) { Assert.Equal(c.Members.Count, c.Members.Distinct().Count()); Assert.True(c.Coins >= 0); foreach (int i in c.Members) { var p = r.Souls[i]; Assert.True(p.Alive); Assert.True(p.Clan == c.Id || p.Gang == c.Id); Assert.True(p.Jail < 0); } Assert.All(c.Loot, n => Assert.True(n >= -0.01f)); }
-        foreach (var p in r.Souls.Where(p => p.Alive && p.Clan < 0)) { if (p.Gang >= 0) Assert.Contains(p.Id, r.Clans[p.Gang].Members); if (p.Jail >= 0) Assert.Contains(p.Id, r.HeldNow); if (p.Calling == Job.Warrior) Assert.True(p.Gang >= 0); }
+        foreach (var c in r.Clans) { Assert.Equal(c.Members.Count, c.Members.Distinct().Count()); Assert.True(c.Coins >= 0); foreach (int i in c.Members) { var p = r.Souls[i]; Assert.True(p.Alive && (p.Clan == c.Id || p.Gang == c.Id) && p.Jail < 0, $"{p.Name} alive {p.Alive} clan {p.Clan} gang {p.Gang} jail {p.Jail} in {c.Id} folk {c.Folk} day {r.Day} since {p.SinceDay}"); } Assert.All(c.Loot, n => Assert.True(n >= -0.01f)); }
+        foreach (var p in r.Souls.Where(p => p.Alive && p.Clan < 0)) { if (p.Gang >= 0) Assert.Contains(p.Id, r.Clans[p.Gang].Members); if (p.Jail >= 0) Assert.Contains(p.Id, r.HeldNow); Assert.True(p.Calling != Job.Warrior || p.Gang >= 0, p.Name); }
         Assert.All(r.Families, f => Assert.True(f.Coins >= 0 || f.Gone));
         Assert.Equal(r.CoinsBrought, r.CountCoins());
     }
