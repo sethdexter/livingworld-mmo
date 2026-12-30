@@ -116,7 +116,7 @@ public partial class OnlineMain : Node3D
         if (Typing || Rooted) _runOn = false;
         var before = _me.Feet; var wish = Typing || Rooted && !Crawling ? Vector3.Zero : Wish(); bool run = !Typing && (Keys.Down(Keys.Run) || _runOn) || _blunders;
         if (_walkHeld) { if (!Input.IsMouseButtonPressed(MouseButton.Left) || _visit.Stands.Arm != Arm.None || Rooted || _building) _walkHeld = false; else if (Keys.Ground(_rig.Cam, GetViewport().GetMousePosition(), _me.Feet.Y) is { } on && on.DistanceTo(_me.Feet) is > 0.6f and < 400) _me.Sent = on; }
-        Busying(wish); Fighting((float)delta); _me.Swifter = _visit.Stands.Swifter; if (_visit.Stands.Along.Cart) run = false; if (_crouch || _sneak) { _me.Swifter = Math.Max(-0.9f, (1 + _me.Swifter) * (float)Protocol.SlyPace * 0.9f - 1); run = false; } if (Crawling) { _me.Swifter = -0.9f; run = false; } if (run && Spent()) run = false; _me.Seat = _visit.Stands.Along.Riding ? Saddle : 0;
+        Busying(wish); Fighting((float)delta); _me.Swifter = _visit.Stands.Swifter; if (_visit.Stands.Along.Cart) run = false; if (_crouch || _sneak) { _me.Swifter = Math.Max(-0.9f, (1 + _me.Swifter) * (float)Protocol.SlyPace * 0.9f - 1); run = false; } if (Crawling) { _me.Swifter = -0.9f; run = false; } if (run && Spent()) run = false; _me.Seat = _visit.Stands.Along.Riding ? Saddle : _visit.Stands.Doing == Busy.Drive ? 0.001f : 0;
         StandInTheWay(); Felling((float)delta, ref wish, ref run); Feeling((float)delta, ref wish, ref run); if (_visit.Gone == null) _me.Step((float)delta, wish, run, Springing ? null : Aim(), Springing);
         if (Protocol.Deep(_visit.Land, _frame, MyPoint) && !Protocol.Deep(_visit.Land, _frame, new Point(before.X, -before.Z))) { _me.GlobalPosition = before; _me.Goal = null; }
         if (_time >= _stoodAt + 1 / 15.0)
@@ -142,15 +142,17 @@ public partial class OnlineMain : Node3D
     /// <summary>Puts them on their bench in the wagon as it is drawn now.</summary>
     void Seated()
     {
+        // At the reins the feet are where the horse is and lead the wagon; the body is drawn up on the box behind.
+        if (_visit.Stands.Doing == Busy.Drive) { if (_crowd.BenchBy(_me.Feet, _visit.Stands.Bench, 12) is { } box) _me.Aside = new Vector3(box.At.X - _me.Feet.X, box.At.Y - Rise.At(box.At), box.At.Z - _me.Feet.Z); return; }
         if (_visit.Stands.Doing != Busy.Ride || _alights || _tree != null || _crowd.BenchBy(_me.Feet, _visit.Stands.Bench, float.MaxValue) is not { } bench) return;       // however far it got while this screen hung: the server has them in it
         var feet = new Vector3(bench.At.X, 0, bench.At.Z); _me.Aside = Vector3.Up * (bench.At.Y - Rise.At(bench.At)); _me.Teleport(feet, bench.Facing);       // feet are kept on the flat; the drawing lifts them onto the hill
     }
 
-    readonly List<string> _told = new(); double _busySince = -1; bool _alights; Yard? _wagons;
+    readonly List<string> _told = new(); double _busySince = -1; bool _alights, _drove; Yard? _wagons;
     /// <summary>Shows them at what the server says they are busy with. A step away ends it, here at once and there a moment later.</summary>
     void Busying(Vector3 wish)
     {
-        var doing = _visit.Stands.Doing; _me.Aside = Vector3.Zero;
+        var doing = _visit.Stands.Doing; if (doing != Busy.Drive || !_drove) _me.Aside = Vector3.Zero;
         // Asleep, the eyes are shut: the screen goes dim, and only the words at the bottom say how to get up.
         if (_dark.Visible != (doing == Busy.Lie)) { _dark.Color = new Color(0.035f, 0.032f, 0.028f, 0.6f); _dark.Visible = doing == Busy.Lie; }
         if (_tree != null) return;
@@ -160,6 +162,7 @@ public partial class OnlineMain : Node3D
             if (wish != Vector3.Zero) { if (!_alights) { _alights = true; _visit.Do("alight"); } }
         }
         else _alights = false;
+        if (doing == Busy.Drive) { if (_busySince != -1) { _busySince = -1; _me.Held = Tool.None; } if (!_drove && _crowd.BenchBy(_me.Feet, 0, 12) is { } points) _me.Face(_me.Feet + new Vector3(Mathf.Cos(points.Facing), 0, -Mathf.Sin(points.Facing)) * 5); _drove = true; _me.Work(Clip.Drive, (float)(_time / 3 % 1)); return; } if (_drove) { _drove = false; _me.Rest(); }
         if (doing == Busy.None) { if (_busySince != -1) { _busySince = -1; _me.Rest(); _me.Held = Tool.None; } return; }
         if (_busySince == -1) { _busySince = _time; _hammered = 0; _me.Goal = null; _me.Held = doing switch { Busy.Fell or Busy.Clear or Busy.Split => Tool.Axe, Busy.Raise => Tool.Hammer, Busy.Fish or Busy.Hunt => Tool.Spear, Busy.Craft => HeldAt(_visit.Stands.Hands), _ => Tool.None }; }
         if (wish != Vector3.Zero || _me.Goal != null) { _busySince = -2; _me.Rest(); _me.Held = Tool.None; }
@@ -227,7 +230,7 @@ public partial class OnlineMain : Node3D
             if (t.Craft == Job.None && t.Own == Own.None) { if (heaps == _heaps.Count) { var heap = new Train(); AddChild(heap); _heaps.Add(heap); } _heaps[heaps++].Heap((at, t.Grain, t.Logs)); continue; }
             if (t.Own == Own.Lying) { LiesAbout(t, at); continue; }
             // A passenger wagon that stands idle: the vehicle itself, unhitched, pointing the way it was drawn up.
-            if (t.Own == Own.Wagon) { var kind = Vehicle.Named("coach_open"); var stood = new Hauled(); float way = Mathf.DegToRad(t.Grain); stood.Go(kind, at, way, kind.Pull); stood.Draw(kind, (mesh, xf) => (_wagons ??= new Yard(this)).Put(mesh, stood.OnGround * xf)); _crowd.Stood.Add(stood); continue; }
+            if (t.Own == Own.Wagon) { var kind = Vehicle.Named("coach_open"); var stood = new Hauled(); float way = Mathf.DegToRad(t.Grain); stood.Go(kind, at, way, kind.Pull); int part = 0, parts = 0; stood.Draw(kind, (_, _) => parts++); int up = t.Built >= 1 ? parts : 1 + (int)(t.Built * parts); stood.Draw(kind, (mesh, xf) => { if (part++ < up) (_wagons ??= new Yard(this)).Put(mesh, stood.OnGround * xf); }); if (t.Built >= 1) _crowd.Stood.Add(stood); continue; }      // half built, the body lies there and the wheels come one by one
             // Somebody's cart that stands where it was set down, with something on it if it is loaded.
             // With a beast still before it, it is drawn as it is when somebody leads it, standing.
             if (t.Own == Own.Cart && t.Built > 1.5f) { if (teams == _teams.Count) { var waits = new Train(); AddChild(waits); _teams.Add((waits, default)); } _teams[teams] = (_teams[teams].Train, t); _teams[teams++].Train.Visible = true; continue; }
@@ -319,6 +322,7 @@ public partial class OnlineMain : Node3D
         if (OS.GetCmdlineUserArgs().Contains("--nap")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Napping(Wait, Snap, OS.GetCmdlineUserArgs().Contains("--watch")); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--torches")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await ByTorchlight(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--rule")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Ruling(Wait, Snap); GetTree().Quit(0); return; }
+        if (OS.GetCmdlineUserArgs().Contains("--company")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Company(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--rides")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Riding(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--wagons")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Hauling(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--island")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Touring(Wait, Snap); GetTree().Quit(0); return; }

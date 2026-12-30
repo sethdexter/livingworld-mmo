@@ -39,12 +39,14 @@ public partial class OnlineMain
 
     static Vector3 Spot(Seen s) => new(s.X, s.Up, -s.Y);
 
+    /// <summary>The number the wagon they drive themselves is drawn by; the server tells nobody's by it.</summary>
+    const int OwnWagon = 70_001;
     Treads.Trail _trail;
     void Everybody(float delta)
     {
-        if (_visit.Stands.Along.Riding) _trail.Begun = false; else _land.Treads.Goes(ref _trail, _me.Feet, _me.Feet, _crouch || _sneak || Crawling ? 0.45f : Crowd.WalkStride / 2);
+        if (_visit.Stands.Along.Riding || _visit.Stands.Doing == Busy.Drive) _trail.Begun = false; else _land.Treads.Goes(ref _trail, _me.Feet, _me.Feet, _crouch || _sneak || Crawling ? 0.45f : Crowd.WalkStride / 2);
         foreach (var (id, at) in _going) if (_time >= at) { if (_folkSeen.Remove(id, out var b)) b.Train?.QueueFree(); _going.Remove(id); }
-        _extras.Clear(); foreach (var b in _folkSeen.Values) if (b.Heard.Count > 0) Show(b, delta); if (_poseArmour > 0) InArmour(); _extras.AddRange(_poseThings); Wilds(); BowsAndArrows(delta); Bearing(); Torches();
+        _extras.Clear(); foreach (var b in _folkSeen.Values) if (b.Heard.Count > 0) Show(b, delta); if (_poseArmour > 0) InArmour(); _extras.AddRange(_poseThings); if (_visit.Stands.Doing == Busy.Drive) _extras.Add(new Crowd.Extra(OwnWagon, Look.Commoner, Job.None, _me.Feet + Vector3.Up * 0.02f, _me.Facing, Clip.Idle, 0, Worn: Crowd.Coach, Bare: true)); Wilds(); BowsAndArrows(delta); Bearing(); Torches();
     }
 
     void Show(Body b, float delta)
@@ -83,7 +85,7 @@ public partial class OnlineMain
             // What people are at where they stay: by a fire, at their table, on the floor with the children.
             case >= Does.Cook and <= Does.Drink:
                 clip = b.Is.Does switch { Does.Cook => Clip.Stir, Does.Eat => Clip.EatGround, Does.Talk => Clip.Talk, Does.Warm => Clip.WarmHands, Does.Play => Clip.Play, Does.Seated => Clip.Sit, Does.Dine => Clip.Eat, Does.Chat => Clip.TalkSeated, _ => Clip.Drink };
-                phase = Loop(clip); break;
+                if (b.Is.Does == Does.Seated && Folk.BenchTold(b.Is.Up) == 6) clip = Clip.Drive; phase = Loop(clip); break;
             case Does.Creep: clip = Clip.Creep; phase = Step(0.9f); break;
             case Does.Sneak: clip = Clip.Sneak; phase = Step(0.9f); break;
             case Does.Bound: clip = Clip.Bound; phase = Loop(clip); break;
@@ -98,7 +100,7 @@ public partial class OnlineMain
         var has = troll || worn >= Crowd.Wagon ? null : Things.Of(b.Is.Hold, bow, b.Is.Slung, b.Is.Shows, b.Is.Does, drawn, b.Is.Lit);
         if (clip != b.Clip) { b.Before = b.Clip; b.BeforePhase = b.LastPhase; b.Since = b.Fresh ? -9 : _time; b.Clip = clip; } b.LastPhase = phase; b.Fresh = false;
         if (worn < Crowd.Wagon) b.Train = Follow(b.Train, delta, b.Shown, was, b.Is.Along, b.Facing); float mixed = b.Is.Does >= Does.Strike ? 0 : 1 - (float)(_time - b.Since) / Gives;
-        _extras.Add(new Crowd.Extra(worn >= Crowd.Wagon ? b.Is.Id : b.Is.Seed, Look.Commoner, Job.None, b.Shown + new Vector3(0, 0.02f + (b.Is.Along.Riding ? Saddle : 0), 0), b.Facing, clip, phase, b.Before, b.BeforePhase, Math.Max(0, mixed), Worn: worn, Size: b.Is.Size, Hooded: b.Is.Hooded, Armour: b.Is.Armour, Limbs: b.Is.Limbs, Lit: b.Is.Lit, Has: has, Bare: b.Is.Hold != Hold.None || b.Is.Shows != Palm.Nothing, Bench: b.Is.Does == Does.Seated ? Folk.BenchTold(b.Is.Up) : -1, Load: b.Is.Along.Load)); if (b.Is.Lit) Lights(b.Shown, b.Facing, b.Is.Id);
+        _extras.Add(new Crowd.Extra(worn >= Crowd.Wagon ? b.Is.Id : b.Is.Seed, Look.Commoner, Job.None, b.Shown + new Vector3(0, 0.02f + (b.Is.Along.Riding ? Saddle : 0), 0), b.Facing, clip, phase, b.Before, b.BeforePhase, Math.Max(0, mixed), Worn: worn, Size: b.Is.Size, Hooded: b.Is.Hooded, Armour: b.Is.Armour, Limbs: b.Is.Limbs, Lit: b.Is.Lit, Has: has, Bare: worn >= Crowd.Wagon ? b.Is.Does == Does.Seated : b.Is.Hold != Hold.None || b.Is.Shows != Palm.Nothing, Bench: b.Is.Does == Does.Seated ? Folk.BenchTold(b.Is.Up) : -1, Load: b.Is.Along.Load)); if (b.Is.Lit) Lights(b.Shown, b.Facing, b.Is.Id);
     }
 
     /// <summary>How somebody looks so far into a piece of work: mostly still over the water, with a quick stab now and then.</summary>
