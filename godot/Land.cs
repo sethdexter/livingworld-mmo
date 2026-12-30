@@ -28,7 +28,7 @@ public partial class Land : Node3D
     /// <summary>The woods: every kind of tree near by, at a middling distance and far off.</summary>
     MultiMesh[] _wood = Array.Empty<MultiMesh>(); static readonly string[] WoodNames = { "oak_1", "oak_2", "birch", "pine_1", "pine_2", "oak_mid", "birch_mid", "pine_mid", "oak_far", "pine_far" };
     float _plantedFrom = -1;
-    MeshInstance3D _fields = null!, _bridges = null!, _wall = null!, _camps = null!, _hides = null!, _beds = null!;
+    MeshInstance3D _fields = null!, _camps = null!, _hides = null!, _beds = null!;
     Bed[]? _bedsShown;
     MultiMesh[] _beasts = Array.Empty<MultiMesh>();
     static readonly string[] BeastNames = { "sheep", "cow", "goat", "pig", "ox", "horse" };
@@ -72,9 +72,9 @@ public partial class Land : Node3D
         }).ToArray();
         Undergrowth();
         AddChild(_fields = new MeshInstance3D { MaterialOverride = _furrows = (ShaderMaterial)_solid.Duplicate(), ExtraCullMargin = Rise.Most, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off }); _furrows.SetShaderParameter("snowed", 2f); 
-        AddChild(_bridges = new MeshInstance3D { MaterialOverride = _solid, ExtraCullMargin = Rise.Most });
+        AddChild(_bridges = new Node3D());
         AddChild(_beds = new MeshInstance3D { MaterialOverride = _solid, ExtraCullMargin = Rise.Most });
-        AddChild(_wall = new MeshInstance3D { MaterialOverride = _solid, ExtraCullMargin = Rise.Most });
+        AddChild(_wall = new Node3D());
         // Beasts, as the art thread modelled them, moved by the same means as people.
         var everywhere = new Aabb(new Vector3(-40000, -50, -40000), new Vector3(80000, 300, 80000));
         _beasts = new MultiMesh[BeastNames.Length];
@@ -239,7 +239,7 @@ public partial class Land : Node3D
         // The net keeps to its own dots as it goes along, so that the hills do not swim.
         _step = 2 * Mathf.Pow(2, Mathf.Max(0, Mathf.Ceil(Mathf.Log(Mathf.Max(1, dist) / 170f) / Mathf.Log(2)))); _hills.Scale = new Vector3(_step, 1, _step);
         _hills.Position = new Vector3(Mathf.Floor(goal.X / _step) * _step + 1, 0, Mathf.Floor(goal.Z / _step) * _step + 1); _ground.SetShaderParameter("dots", _step);
-        if (_risen != Rise.Version) { _risen = Rise.Version; _treesStale = _propsStale = true; }
+        if (_risen != Rise.Version) { _risen = Rise.Version; _treesStale = _propsStale = true; Palisades(); }
         if (_frame.Commons.Length > 0 && goal.DistanceTo(_tilledAt) > 250) { _tilledAt = goal; _commonsShown.Clear(); Commons(); }
         if (_treesStale || goal.DistanceTo(_plantedAt) > Mathf.Clamp(dist * 0.3f, 60, 180) || dist > _plantedFrom * 1.3f || dist < _plantedFrom * 0.7f) Plant(goal, dist);
         if (_propsStale) { _propsStale = false; Props(); }
@@ -615,48 +615,12 @@ public partial class Land : Node3D
         if (!_frame.Crossings.AsSpan().SequenceEqual(_crossingsShown))
         {
             _crossingsShown = _frame.Crossings;
-            var b = new MeshBuilder();
-            foreach (var over in _crossingsShown)
-            {
-                float length = (float)Map.Distance(over.A, over.B) + 4;
-                double way = Math.Atan2(over.B.Y - over.A.Y, over.B.X - over.A.X);
-                b.Xf = new Transform3D(new Basis(Vector3.Up, (float)way), Main.V(Map.Between(over.A, over.B, 0.5), 0));
-                b.Box(new Vector3(0, 0.45f, 0), new Vector3(length, 0.25f, 3.4f), Pal.Timber);
-                foreach (float side in new[] { -1.6f, 1.6f }) b.Box(new Vector3(0, 0.7f, side), new Vector3(length, 0.9f, 0.14f), Pal.Timber.Mul(0.85f));
-                for (float x = -length / 2 + 1; x < length / 2; x += 3.5f) foreach (float side in new[] { -1.5f, 1.5f }) b.Box(new Vector3(x, -1.2f, side), new Vector3(0.35f, 1.7f, 0.35f), Pal.Bark);
-            }
-            _bridges.Mesh = b.Build();
+            Bridges();
         }
         if (!ReferenceEquals(_frame.Wall, _wallShown) || !ReferenceEquals(_frame.Gates, _gatesShown))
         {
             _wallShown = _frame.Wall; _gatesShown = _frame.Gates;
-            var b = new MeshBuilder();
-            for (int r = 0; r < _wallShown.Length; r++)
-            {
-                var run = _wallShown[r];
-                float length = (float)Map.Distance(run.A, run.B);
-                double way = Math.Atan2(run.B.Y - run.A.Y, run.B.X - run.A.X);
-                b.Xf = new Transform3D(new Basis(Vector3.Up, (float)way), Main.V(run.A, 0));
-                // A box stands on the point it is given, so every foot here is on the ground.
-                // Staked out, it is a peg at each end; raised, a row of stakes of uneven height, each a little out of true.
-                if (run.Raised < 0.08f) { b.Box(new Vector3(0, 0, 0), new Vector3(0.14f, 0.6f, 0.14f), Pal.Timber); continue; }
-                int stakes = Math.Max(2, (int)(length / 0.55f));
-                for (int k = 0; k < stakes; k++)
-                {
-                    uint h = Mix(r * 31 + k, 7);
-                    float high = (3.0f + 0.7f * Pal.Unit(h)) * run.Raised, thick = 0.42f + 0.12f * Pal.Unit(h >> 8);
-                    b.Box(new Vector3((k + 0.5f) * length / stakes, 0, (Pal.Unit(h >> 16) - 0.5f) * 0.16f), new Vector3(thick, high, thick), Pal.Bark.Lerp(Pal.Timber, Pal.Unit(h >> 5) * 0.7f));
-                }
-                if (run.Raised > 0.9f) b.Box(new Vector3(length / 2, 2.1f, -0.28f), new Vector3(length, 0.16f, 0.12f), Pal.Timber.Mul(0.8f));
-            }
-            foreach (var gate in _gatesShown)
-            {
-                // The way through is left open: two tall posts and a beam over the road.
-                b.Xf = new Transform3D(new Basis(Vector3.Up, (float)gate.Facing), Main.V(gate.At, 0));
-                foreach (float side in new[] { -2.75f, 2.75f }) b.Box(new Vector3(0, 0, side), new Vector3(0.6f, 4.6f, 0.6f), Pal.Timber.Mul(0.8f));
-                b.Box(new Vector3(0, 4.3f, 0), new Vector3(0.5f, 0.45f, 6.4f), Pal.Timber.Mul(0.7f));
-            }
-            _wall.Mesh = _wallShown.Length + _gatesShown.Length > 0 ? b.Build() : null;
+            Palisades();
         }
         if (!ReferenceEquals(_frame.Camps, _campsShown))
         {

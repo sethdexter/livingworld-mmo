@@ -1,12 +1,12 @@
-# Trees, bushes, what grows under them and the stones that lie about: chunky, crooked, with big painted leaves, in the manner of the people and the houses.
+# Trees, bushes, what grows under them, the stones that lie about and the palisades of villages: chunky, crooked, with big painted leaves, in the manner of the people and the houses.
 #   python3 woods.py <out dir>      writes <out>/woods.gltf and woods_atlas.webp; copy both to godot/woods and run Godot --import
 # Every model stands on y = 0. The colour of a corner tells the shader: r how light it is painted (dark within and below), g how far the
 # wind moves it, b 1 for leaves that turn in autumn and fall, a 0 for leaves. The second uv is a number of its own for every spray of leaves.
 import sys,json,base64,numpy as np
 from PIL import Image,ImageDraw,ImageFilter
 out=sys.argv[1]; C=512; SS=2; A=lambda *v: np.array(v,float)
-# ---- the picture: 4 x 4 squares
-CELL={n:(i%4,i//4) for i,n in enumerate(['oak_a','oak_b','birch','pine','bush','gorse','frond','grass','reeds','flowers','mass','massp','bark','barkp','barkb','rock','rings'])}
+# ---- the picture: 4 x 5 squares
+CELL={n:(i%4,i//4) for i,n in enumerate(['oak_a','oak_b','birch','pine','bush','gorse','frond','grass','reeds','flowers','mass','massp','bark','barkp','barkb','rock','rings','hewn','rope'])}
 OAK=[(26,40,24),(50,72,34),(80,102,46),(122,136,66)]; BIRCH=[(40,52,24),(78,96,40),(118,132,56),(160,164,84)]; PINE=[(16,32,28),(34,58,44),(56,86,60),(92,118,80)]; BUSH=[(24,40,26),(44,70,40),(70,98,52),(108,130,72)]
 GORSE=[(28,42,22),(46,66,32),(70,90,42),(98,112,54)]; FERN=[(38,50,22),(72,88,34),(108,118,48),(146,140,66)]; STRAW=[(78,72,36),(126,114,58),(166,150,84),(196,180,112)]; REED=[(48,58,30),(84,92,46),(124,122,66),(160,150,92)]
 class Cell:
@@ -88,8 +88,16 @@ def stone(seed):                            # broad flat strokes, a few cracks, 
         c.line(q,(34,35,38),.007); c.line([v+A(.004,.006) for v in q],(150,148,138),.003)
     for i in range(130): p=A(r.random(),abs(r.normal())*.13); c.leaf(p,r.random()*6.28,.035,.014,[(38,48,26),(60,74,36),(84,98,48),(108,120,62)],.6+r.random()*1.2)
     return c.done()
+def hewn(seed):                             # split and axed wood: long strokes down the grain
+    c=bark(seed,[(84,62,40),(128,98,64),(150,118,78),(176,142,98)],110); return c
+def rope(seed):                             # turn on turn of old rope
+    c=Cell(seed); c.poly([(0,0),(1,0),(1,1),(0,1)],(58,46,30))
+    for j in range(9):
+        y=(j+.5)/9
+        for i in range(-1,12): x=i/11; c.poly([(x,y+.045),(x+.05,y+.045),(x+.13,y-.045),(x+.08,y-.045)],[(142,118,78),(122,98,62),(160,136,94)][(i+j)%3])
+    return c.done()
 cells=dict(oak_a=spray(1,OAK,64,.150,.040,2.5),oak_b=spray(2,OAK,54,.165,.043,2.5),birch=spray(3,BIRCH,70,.115,.036),pine=fan(4,PINE,15),bush=spray(5,BUSH,66,.135,.036),gorse=spray(6,GORSE,54,.17,.020,0,.36,yellow),frond=frond(7,FERN),grass=blades(8,STRAW,17,.88,.014),reeds=blades(9,REED,13,.96,.016,heads,.16),
-  flowers=blades(10,[(34,50,24),(60,84,36),(92,114,50),(126,142,72)],13,.72,.014,petals),mass=mass(11,OAK),massp=mass(12,PINE),bark=bark(13,[(38,30,24),(74,60,47),(106,88,68),(134,114,88)]),barkp=bark(14,[(44,28,22),(84,56,42),(118,80,58),(144,106,78)]),barkb=bark(15,[(120,114,104),(172,166,152),(196,190,176),(212,208,196)],70,42),rock=stone(16),rings=rings(17))
+  flowers=blades(10,[(34,50,24),(60,84,36),(92,114,50),(126,142,72)],13,.72,.014,petals),mass=mass(11,OAK),massp=mass(12,PINE),bark=bark(13,[(38,30,24),(74,60,47),(106,88,68),(134,114,88)]),barkp=bark(14,[(44,28,22),(84,56,42),(118,80,58),(144,106,78)]),barkb=bark(15,[(120,114,104),(172,166,152),(196,190,176),(212,208,196)],70,42),rock=stone(16),rings=rings(17),hewn=hewn(18),rope=rope(19))
 ROWS=5; atlas=np.zeros((C*ROWS,C*4,4),np.uint8)
 for n,(x,y) in CELL.items(): atlas[y*C:(y+1)*C,x*C:(x+1)*C]=cells[n]
 Image.fromarray(atlas).save(out+'/woods_atlas.webp',lossless=False,quality=92,exact=True)
@@ -207,6 +215,52 @@ def rocks(name,seed,L,sub=2):
 rocks('stone_1',21,[((0,.34,0),.92,.80),((.98,.14,.32),.46,.75),((-.72,.08,.66),.30,.8)]); rocks('stone_2',22,[((0,.26,0),1.02,.52),((-.70,.40,-.35),.60,.95)]); rocks('stone_3',23,[((0,.16,0),.44,.8),((.62,.10,.20),.32,.75),((-.35,.09,.55),.27,.7),((.20,.07,-.62),.22,.8),((-.66,.06,-.20),.18,.8)],1); rocks('stone_4',24,[((0,.62,0),.66,1.55),((.52,.22,.40),.50,.85),((-.50,.10,.42),.30,.7)])
 # what is left of a felled tree: the foot of it, and its rings
 m=M(25); m.tube([(0,0,0),(.02,.16,0),(.03,.34,.01)],[.40,.36,.345],'bark',10,1.0,v=(.0,.35)); th=np.linspace(0,2*np.pi,11)[:-1]; m.add(np.r_[[(.03,.375,.01)],np.c_[.03+.34*np.cos(th),np.full(10,.335)+.03*np.sin(th*3),.01+.34*np.sin(th)]],[(0,1,0)]*11,m.uv('rings',np.r_[.5,.5+.49*np.cos(th)],np.r_[.5,.5+.49*np.sin(th)]),(1.,0,0,1),[[0,1+i,1+(i+1)%10][k] for i in range(10) for k in (0,2,1)]); S['stump']=m
+# palisades: stakes with their bark on and axed points, split rails lashed along them, and the gateway of a village. A run goes along x.
+def point(m,x,y,z,r,h,k,ph,seed_=0):
+    th=np.linspace(0,2*np.pi,k+1)+ph; tip=A(x+r*.25*np.sin(ph*3),y+h,z+r*.2)
+    for a,b in zip(th,th[1:]):
+        P=[A(x+r*np.cos(a),y+.05*np.sin(a*2),z+r*np.sin(a)),A(x+r*np.cos(b),y+.05*np.sin(b*2),z+r*np.sin(b)),tip]; n=A(np.cos((a+b)/2),.45,np.sin((a+b)/2)); g=.86+.26*m.r.random(); u=m.r.random()*.7; m.add(P,[n]*3,m.uv('hewn',A(u,u+.25,u+.12),A(.9,.9,.2)),(g,0,0,1),[0,2,1])
+def baulk(m,a,b,w,h,light=1.,cell='hewn',up=(0,1,0)):          # a timber from a to b, w across and h deep
+    a,b=A(*a),A(*b); d=(b-a)/np.linalg.norm(b-a); s=np.cross(up,d); s/=np.linalg.norm(s); u=np.cross(d,s); q=[(-1,-1),(1,-1),(1,1),(-1,1)]; off=[s*i*w/2+u*j*h/2 for i,j in q]
+    for k in range(4): n=off[k]+off[(k+1)%4]; g=light*(.86+.2*m.r.random()); o=m.r.random()*.6; m.add([a+off[k],a+off[(k+1)%4],b+off[(k+1)%4],b+off[k]],[n]*4,m.uv(cell,A(o,o+.35,o+.35,o),A(0,0,1,1)),(g,0,0,1),[0,2,1,0,3,2])
+    for p,n in ((a,-d),(b,d)): m.add([p+o for o in off],[n]*4,m.uv('rings',A(.2,.8,.8,.2),A(.2,.2,.8,.8)),(light,0,0,1),[0,1,2,0,2,3] if n is not d else [0,2,1,0,3,2])
+def lash(m,c,d,r,w=.16):                       # rope wound round a timber that runs along d
+    d=A(*d); c=A(*c); m.tube([c-d*w/2,c,c+d*w/2],[r,r*1.06,r],'rope',7,0,1.3)
+for i,(R,H,b) in enumerate(((.265,3.15,.06),(.235,3.45,-.07),(.285,2.9,.04))):
+    m=M(40+i); m.tube([(0,-.5,0),(b*.5,1.1,.02),(b,2.2,-.02),(b*.6,H,.01)],[R*1.08,R,R*.96,R*.90],'bark',7,0,1.05); point(m,b*.6,H,.01,R*.92,.62,7,i*1.3); S['stake_%d'%(i+1)]=m
+m=M(44); m.tube([(0,-.5,0),(0,3.1,0)],[.27,.25],'bark',4,0,1.05); point(m,0,3.1,0,.25,.6,4,0); S['stake_far']=m
+m=M(45); m.tube([(-1.04,.02,0),(-.3,-.03,.01),(.4,.03,0),(1.04,-.01,0)],[.085,.10,.09,.08],'hewn',6,0,1.15); [lash(m,(x,0,0),(1,0,0),.125,.15) for x in (-.62,.36)]; S['rail']=m
+m=M(46)
+for z in (-2.75,2.75):
+    m.tube([(0,-.6,z),(.04,1.6,z+.03),(-.02,3.2,z-.03),(0,4.75,z)],[.36,.32,.30,.29],'bark',9,.35,1.05); s_=-np.sign(z)
+    baulk(m,(0,2.95,z+s_*.12),(0,4.12,z+s_*1.35),.20,.22,.95,up=(1,0,0)); lash(m,(0,4.1,z),(0,1,0),.36,.34); lash(m,(0,2.75,z),(0,1,0),.345,.20)
+m.tube([(.03,4.30,-3.35),(0,4.24,-1.2),(.02,4.22,1.1),(-.02,4.32,3.35)],[.20,.23,.23,.19],'bark',8,0,1.1)
+for z in (-2.75,-.9,.9,2.75):
+    for sx in (-1,1): baulk(m,(sx*1.02,4.62,z),(0,5.42,z),.13,.14,.9,up=(0,0,1))
+    baulk(m,(-.8,4.74,z),(.8,4.74,z),.13,.15,.9)
+for sx in (-1,1):                              # a little roof of split boards, no two of a length
+    for i in range(17):
+        z=-3.44+i*.43; o=m.r.random()*.16; L=A(sx*(1.12+o),4.62-o*.75+m.r.normal()*.02,z+m.r.normal()*.02); baulk(m,L,(sx*-.03,5.56+m.r.normal()*.02,z),.41,.055,.80+.3*m.r.random(),up=(sx*.6,.8,0))
+baulk(m,(0,5.60,-3.62),(0,5.56,3.62),.16,.10,.85); S['gateway']=m
+# bridges, a section of two metres at a time along x, with the top of the planks where people walk
+m=M(50); x=-1.0
+while x<.98:                                   # planks as they came from the axe: no two of a width or a length
+    w=min(.24+.12*m.r.random(),1.0-x); w=1.0-x if 1.0-x-w<.14 else w; a,b=1.78+.16*m.r.random(),1.78+.16*m.r.random(); t=m.r.normal()*.012; y=-.045+m.r.normal()*.008
+    baulk(m,(x+w/2+t,y,-a),(x+w/2-t,y+m.r.normal()*.008,b),w-.025,.09,.78+.34*m.r.random()); x+=w
+for z in (-1.25,0,1.25): m.tube([(-1.03,-.27,z),(0,-.29,z+.02),(1.03,-.27,z)],[.17,.18,.17],'bark',7,0,.95)
+S['bridge_deck']=m
+m=M(51); m.tube([(0,-.55,0),(.02,.5,.01),(0,1.12,-.01)],[.12,.11,.105],'bark',7,0,1.05); point(m,0,1.12,-.01,.10,.17,7,.4)
+m.tube([(-1.04,.96,.12),(-.3,.91,.12),(.4,.98,.12),(1.04,.95,.12)],[.075,.085,.08,.07],'hewn',6,0,1.15); m.tube([(-1.04,.50,.11),(0,.46,.12),(1.04,.51,.11)],[.055,.06,.055],'hewn',5,0,1.05)
+lash(m,(0,.94,.06),(1,0,0),.135,.14); baulk(m,(.04,-.12,-.52),(.02,.62,-.09),.09,.09,.95,up=(1,0,0)); S['bridge_rail']=m      # +z is the way over, -z the water
+m=M(52)
+for z in (-1.42,1.42): m.tube([(0,-7,z*1.22),(.03,-2.4,z*1.06),(0,-.36,z)],[.23,.21,.20],'bark',8,0,1.); lash(m,(0,-.72,z*1.01),(0,1,0),.235,.26)
+m.tube([(.0,-.56,-2.05),(0,-.58,0),(0,-.55,2.05)],[.16,.18,.16],'bark',8,0,1.05)
+for k,z in ((.2,1),(-.2,-1)): baulk(m,(k,-.8,-1.45*z),(k,-2.5,1.5*z),.10,.17,.9,up=(1,0,0))
+S['bridge_piles']=m
+m=M(53)                                        # where it comes down on the bank: a log to step over, and a stout post to either side
+m.tube([(0,-.12,-2.0),(.03,-.10,0),(0,-.12,2.0)],[.15,.16,.15],'bark',8,0,1.05)
+for z in (-1.92,1.92): m.tube([(0,-.8,z),(.02,.7,z),(0,1.5,z)],[.20,.17,.165],'bark',8,.25,1.05); point(m,0,1.5,z,.16,.30,8,z); lash(m,(0,.95,z),(0,1,0),.19,.26)
+S['bridge_end']=m
 # ---- written down
 buf=b''; acc=[]; views=[]; meshes=[]; nodes=[]
 def put(a,t,ct,target):

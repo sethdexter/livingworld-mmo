@@ -18,8 +18,8 @@ public static class Rise
     /// <summary>More than the highest hill: how far from where it is reckoned to be something may be drawn.</summary>
     public const float Most = 750;
     const int Coarse = 10, Side = LivingWorld.Sim.Land.Side * LivingWorld.Sim.Land.Cell / Coarse, Fine = 2, Near = 512;
-    const float Span = Side * Coarse, Blend = 12;
-    static float[] _land = Array.Empty<float>(); static readonly float[] _near = new float[Near * Near];
+    const int WaterSide = LivingWorld.Sim.Land.Side; const float Span = Side * Coarse, Blend = 12;
+    static float[] _land = Array.Empty<float>(); static float[] _level = Array.Empty<float>(); static readonly float[] _near = new float[Near * Near];
     static ImageTexture? _landTex, _nearTex, _waterTex; static Vector2 _box; static Pad[] _pads = Array.Empty<Pad>(); static bool _stale;
     /// <summary>Goes up whenever the ground is levelled afresh somewhere, so that whatever was set down by these heights is set down again.</summary>
     public static int Version { get; private set; }
@@ -75,7 +75,7 @@ public static class Rise
             }
         });
         _land = cut;
-        Send(ref _waterTex, level, cells, "water_lies");
+        _level = level; Send(ref _waterTex, level, cells, "water_lies");
     }
     /// <summary>Breaks steep sides up into buttresses and ledges, which the map's own cells are too wide to hold.</summary>
     static void Crags()
@@ -168,9 +168,17 @@ public static class Rise
         foreach (var b in bridges)
         {
             float dx = (float)(b.B.X - b.A.X), dy = (float)(b.B.Y - b.A.Y);
-            all.Add(new Pad(new((float)(b.A.X + b.B.X) / 2, -(float)(b.A.Y + b.B.Y) / 2), MathF.Atan2(dy, dx), MathF.Sqrt(dx * dx + dy * dy) / 2 + 1, 2.4f, Math.Max(0.4f, Wild((float)b.A.X, (float)b.A.Y)), Math.Max(0.4f, Wild((float)b.B.X, (float)b.B.Y))));
+            all.Add(new Pad(new((float)(b.A.X + b.B.X) / 2, -(float)(b.A.Y + b.B.Y) / 2), MathF.Atan2(dy, dx), MathF.Sqrt(dx * dx + dy * dy) / 2 + 1, 2.4f, Banks(b).From, Banks(b).To));
         }
         if (_pads.AsSpan().SequenceEqual(all.ToArray())) return; _pads = all.ToArray(); _stale = true;
+    }
+
+    /// <summary>How high the two ends of a bridge lie: on the banks, but clear of the water it crosses. It runs straight from the one to the other.</summary>
+    public static (float From, float To) Banks(Crossing b)
+    {
+        if (_land.Length == 0) return (0, 0); float ax = (float)b.A.X, ay = (float)b.A.Y, bx = (float)b.B.X, by = (float)b.B.Y, clear = 0.4f; const int steps = 24;
+        for (int k = 0; k <= steps; k++) clear = Math.Max(clear, 0.65f + Mixed(_level, WaterSide, (Mathf.Lerp(ax, bx, k / (float)steps) / Span + 0.5f) * WaterSide - 0.5f, (Mathf.Lerp(ay, by, k / (float)steps) / Span + 0.5f) * WaterSide - 0.5f));
+        return (Math.Max(clear, Wild(ax, ay)), Math.Max(clear, Wild(bx, by)));
     }
 
     /// <summary>Call every frame with where the view is: the levelled ground is kept for about half a kilometre round it.</summary>
