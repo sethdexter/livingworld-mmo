@@ -11,6 +11,8 @@ public class SharedBuilding
     static (Host Host, Visit A, Visit B, Visit[] Both, Settler Ann, Settler Bob, int X, int Z) Site()
     {
         var (host, a, b, both, ann, bob) = Pair(); int x = 0, z = 0; var c = a.At;
+        // Leave to build has a test of its own: here no village asks for it.
+        foreach (var s in host.Realm.Places) typeof(Settlement).GetProperty("BuildAsk")!.SetValue(s, 0);
         for (int i = 0; ; i++) { x = (int)Math.Round((c.X + i % 40 * 6) / 2) * 2; z = (int)Math.Round((-c.Y + i / 40 * 6) / 2) * 2; bool free = true; for (int dx = -5; dx <= 5 && free; dx++) for (int dz = -5; dz <= 5 && free; dz++) free = host.Realm.WhyNotBuild(ann, new(x + dx, -(z + dz))) == null; if (free) break; Assert.True(i < 1600); }
         Place(host, a, new(x + 1, -(z + 5))); Place(host, b, new(x + 3, -(z + 5))); ann.Take(Stuff.Plank, 30); bob.Take(Stuff.Plank, 30); Assert.True(Until(host, both, () => a.Stands.Planks == ann.Has(Stuff.Plank) && b.Stands.Planks > 0)); return (host, a, b, both, ann, bob, x, z);
     }
