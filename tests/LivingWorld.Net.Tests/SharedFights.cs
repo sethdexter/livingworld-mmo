@@ -31,7 +31,7 @@ public class SharedFights
     internal static Point DoorIn(Realm r, int place) => r.Houses.First(h => h is { Household: >= 0, Stage: House.Finished } && r.Families[h.Household] is { Gone: false } f && f.Place == place).Pitch.Door;
 
     /// <summary>Whoever stands over somebody they struck down gives the finishing blow.</summary>
-    static void Finish(Host host, Visit[] both, Visit a, Settler down) { Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("struck down"), 4)); a.Do("use"); Assert.True(Until(host, both, () => a.Page?.Title == "Somebody struck down", 4)); a.Do($"finish:{host.Realm.Settlers.ToList().IndexOf(down)}"); Assert.True(Until(host, both, () => down.Finished > 0, 4)); a.Do("close"); }
+    static void Finish(Host host, Visit[] both, Visit a, Settler down) { Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("struck down"), 4)); a.Do("use"); Assert.True(Until(host, both, () => a.Page?.Title == "Somebody struck down", 4)); a.Do($"finish:{host.Realm.Settlers.ToList().IndexOf(down)}"); Assert.True(Until(host, both, () => down.Finished > 0, Host.FinishTakes + 5)); a.Do("close"); }
     /// <summary>The minute or two somebody lies struck down, gone by at once.</summary>
     static void Rouse(Host host, Visit b) { lock (Of<object>(host, "_gate")) typeof(Host).GetMethod("Rise", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(host, new[] { Guest(host, b) }); }
 
