@@ -3,7 +3,7 @@ namespace LivingWorld.Sim;
 public enum CrimeKind { Theft, Robbery, Killing, BreakingIn, Blows, Rule }
 
 /// <summary>The numbers behind crime and the law.</summary>
-/// <summary>How somebody is moving when they do a thing: low and slow, as anybody walks, or at a run or in armour that rings.</summary>
+/// <summary>How loud somebody is when they do a thing: sneaking, as anybody walks, or at a run or in armour that rings.</summary>
 public enum Stir { Soft, Plain, Loud }
 
 public static class Justice
@@ -17,7 +17,7 @@ public static class Justice
     public const double SeesByDay = 28, SeesByNight = 9, HearsIndoors = 6;
     /// <summary>How far to either side of where they face somebody sees, in radians: behind them they have only their ears.</summary>
     public const double SightArc = 1.9;
-    /// <summary>How much farther a deed is heard from somebody running or in mail or plate, and how much less far from somebody going low and slow. In the dark, low and slow is also seen from half as far.</summary>
+    /// <summary>How much farther a deed is heard from somebody running or in mail or plate, and how much less far from somebody sneaking. In the dark, somebody crouched is seen from half as far.</summary>
     public const double LoudCarries = 2, SoftCarries = 0.3, LowInTheDark = 0.5;
     /// <summary>How many dealings with a household it takes before all of them would know the face anywhere. Fewer give a smaller chance.</summary>
     public const int KnowsWell = 6;
