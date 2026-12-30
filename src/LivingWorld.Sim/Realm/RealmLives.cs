@@ -317,7 +317,7 @@ public sealed partial class Realm
     {
         from.Families.Remove(f.Id); bool same = from.Market == to.Market && f.Fields.Count > 0 && Map.Distance(f.Fields[0].At, to.Centre) < KeepsFields; var keep = same ? f.Fields.ToList() : null; if (same) f.Fields.Clear();
         Leave(f, from); if (keep != null) f.Fields.AddRange(keep);
-        LeaveGarden(f); f.NoGround = -1; f.Place = to.Id; to.Families.Add(f.Id); f.MovedDay = Day; f.LodgesWith = -1; PitchTent(f, to); Tread.Walk(Over.Way(from.Centre, to.Centre).Path ?? new(), 0.1f);
+        LeaveGarden(f); f.NoGround = -1; f._rightTo = null; f.Place = to.Id; to.Families.Add(f.Id); f.MovedDay = Day; f.LodgesWith = -1; PitchTent(f, to); Tread.Walk(Over.Way(from.Centre, to.Centre).Path ?? new(), 0.1f);
     }
     /// <summary>Dry, fairly level ground near something people want to live beside.</summary>
     Point? SiteNear(Point at, Haunt what)
