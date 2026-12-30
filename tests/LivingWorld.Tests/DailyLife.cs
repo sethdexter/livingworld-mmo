@@ -75,7 +75,7 @@ public class DailyLife
                 {
                     var w = f.Walkers[i]; if (Troll(w)) continue; var (seen, moving, pose, _, at) = Half(w); double far = Map.Distance(at, fire.At);
                     if (!seen || moving || far > 3.4) continue;
-                    Assert.True(far > 1.2, $"somebody stands {far:0.0} m from the middle of a fire");
+                    Assert.True(far > 1.2, $"somebody stands {far:0.0} m from the middle of a fire: {frames.Busy(w.Id)}");
                     if (pose is Pose.Sits or Pose.Plays or Pose.Warms) { round++; Assert.True(Math.Cos(w.Facing - Math.Atan2(fire.At.Y - at.Y, fire.At.X - at.X)) > 0.7, "somebody sits by the fire with their back to it"); }
                     if (frames.Busy(w.Id) == "Lights a fire on the green") lighters.Add($"{w.Id}");
                 }

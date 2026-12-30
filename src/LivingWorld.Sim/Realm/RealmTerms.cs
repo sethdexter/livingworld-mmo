@@ -146,7 +146,7 @@ public sealed partial class Realm
         if (about == Talk.March)
             foreach (var (clan, road, _, there) in Threats(place))
             {
-                var m = MusterFor(place, clan, road); string key = $"{clan}.{(road ? 1 : 0)}", whom = road ? $"the trolls of {Clans[clan].Name} on the road" : $"the camp of {Clans[clan].Name}";
+                var m = MusterFor(place, clan, road); string key = $"{clan}.{(road ? 1 : 0)}", whom = road ? $"the {They(Clans[clan])} of {Clans[clan].Name} on the road" : $"the camp of {Clans[clan].Name}";
                 void Purse(string id, string name, string worth, long coins, string said) => all.Add(new($"{id}.{key}", Talk.March, name, worth, true, coins, said, coins) { Do = () => CallOut(who, at, clan, road, coins) != null });
                 if (m == null) Purse("call", $"Ask who would go against {whom}", "costs nothing", 0, "The word goes round.");
                 if (m is not { Out: >= 0 })

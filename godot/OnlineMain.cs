@@ -132,13 +132,20 @@ public partial class OnlineMain : Node3D
         if (PointerLeads && !Typing && !_building && _points && GetViewport().GuiGetHoveredControl() == null) _rig.Steer(GetViewport().GetMousePosition().X / GetViewport().GetVisibleRect().Size.X * 2 - 1, (float)delta);
         Building((float)delta); _rig.Goal = _me.Shown + new Vector3(0, 1.1f, 0) + Regards() + BesideTheBag(); if (_tour is { } there) _rig.Goal = there; _houses.SetPlayer(_me.Feet);
         double part = Math.Min(_visit.Part, 1); float hour = _frame.Hour + (float)part;
-        _crowd.Draw(_frame, part, _time, Mathf.Clamp(_rig.Dist / 90f, 1, 4), -1, _rig.Eye, _visit.SecondsPerHour, _tour ?? _me.Feet, null, _extras);
+        _crowd.Draw(_frame, part, _time, Mathf.Clamp(_rig.Dist / 90f, 1, 4), -1, _rig.Eye, _visit.SecondsPerHour, _tour ?? _me.Feet, null, _extras); Seated();
         Skies(hour, (float)delta); Hearing((float)delta, hour); _rig.SetTime(hour); _rig.Cam.Far = _rig.Dist * 7 + 9000; _houses.SetTime(hour % 24, _rig.Day); _houses.Lift = _rig.Lift; Doorways(); _houses.Look(_rig.Cam, (float)delta);
         _land.Low = _rig.Pitch < 34; _land.Look(_rig.Goal, _rig.Dist, _frame.Season, true); _land.Sees(_me.Feet, _rig.Dist); _land.Graze(delta);
         Words();
     }
 
-    readonly List<string> _told = new(); double _busySince = -1; bool _alights; Yard? _wagons; readonly List<Hauled> _stood = new();
+    /// <summary>Puts them on their bench in the wagon as it is drawn now.</summary>
+    void Seated()
+    {
+        if (_visit.Stands.Doing != Busy.Ride || _alights || _tree != null || _crowd.BenchBy(_me.Feet, _visit.Stands.Bench, float.MaxValue) is not { } bench) return;       // however far it got while this screen hung: the server has them in it
+        var feet = new Vector3(bench.At.X, 0, bench.At.Z); _me.Aside = Vector3.Up * (bench.At.Y - Rise.At(bench.At)); _me.Teleport(feet, bench.Facing);       // feet are kept on the flat; the drawing lifts them onto the hill
+    }
+
+    readonly List<string> _told = new(); double _busySince = -1; bool _alights; Yard? _wagons;
     /// <summary>Shows them at what the server says they are busy with. A step away ends it, here at once and there a moment later.</summary>
     void Busying(Vector3 wish)
     {
@@ -146,11 +153,10 @@ public partial class OnlineMain : Node3D
         // Asleep, the eyes are shut: the screen goes dim, and only the words at the bottom say how to get up.
         if (_dark.Visible != (doing == Busy.Lie)) { _dark.Color = new Color(0.035f, 0.032f, 0.028f, 0.6f); _dark.Visible = doing == Busy.Lie; }
         if (_tree != null) return;
-        // In a wagon they sit on its bench and go where it goes. A step gets them down. Players take the back benches; the land's people fill from the front.
+        // In a wagon they sit on its bench and go where it goes. A step gets them down. Where that is, is seen to once the wagon is drawn (Seated).
         if (doing == Busy.Ride)
         {
             if (wish != Vector3.Zero) { if (!_alights) { _alights = true; _visit.Do("alight"); } }
-            else if ((_crowd.BenchBy(_me.Feet, 5) ?? _stood.Where(s => s.Body.Origin.DistanceTo(_me.Feet) < 16).OrderBy(s => s.Body.Origin.DistanceTo(_me.Feet)).Select(s => Crowd.BenchOf(s, 5)).FirstOrDefault()) is { } bench) { var feet = new Vector3(bench.At.X, 0, bench.At.Z); _me.Teleport(feet, _me.Facing); _me.Face(feet + Trailing.Way(bench.Facing)); _me.Aside = Vector3.Up * (bench.At.Y - Rise.At(bench.At)); }       // feet are kept on the flat; the drawing lifts them onto the hill
         }
         else _alights = false;
         if (doing == Busy.None) { if (_busySince != -1) { _busySince = -1; _me.Rest(); _me.Held = Tool.None; } return; }
@@ -206,14 +212,14 @@ public partial class OnlineMain : Node3D
     readonly List<OmniLight3D> _fireLights = new();
     void LayOut()
     {
-        if (_laid == _visit.Things && _laidOn == Rise.Version) return; _laidOn = Rise.Version; _laid = _visit.Things; _stood.Clear(); foreach (var n in _lies) n.QueueFree(); _lies.Clear(); foreach (var batch in _gear.Values) batch.Clear(); int heaps = 0;
+        if (_laid == _visit.Things && _laidOn == Rise.Version) return; _laidOn = Rise.Version; _laid = _visit.Things; _crowd.Stood.Clear(); foreach (var n in _lies) n.QueueFree(); _lies.Clear(); foreach (var batch in _gear.Values) batch.Clear(); int heaps = 0;
         foreach (var t in _laid)
         {
             var at = new Vector3(t.X, 0, -t.Y);
             if (t.Craft == Job.None && t.Own == Own.None) { if (heaps == _heaps.Count) { var heap = new Train(); AddChild(heap); _heaps.Add(heap); } _heaps[heaps++].Heap((at, t.Grain, t.Logs)); continue; }
             if (t.Own == Own.Lying) { LiesAbout(t, at); continue; }
             // A passenger wagon that stands idle: the vehicle itself, unhitched, pointing the way it was drawn up.
-            if (t.Own == Own.Wagon) { var kind = Vehicle.Named("coach_open"); var stood = new Hauled(); float way = Mathf.DegToRad(t.Grain); stood.Go(kind, at, way, kind.Pull); stood.Draw(kind, (mesh, xf) => (_wagons ??= new Yard(this)).Put(mesh, stood.OnGround * xf)); _stood.Add(stood); continue; }
+            if (t.Own == Own.Wagon) { var kind = Vehicle.Named("coach_open"); var stood = new Hauled(); float way = Mathf.DegToRad(t.Grain); stood.Go(kind, at, way, kind.Pull); stood.Draw(kind, (mesh, xf) => (_wagons ??= new Yard(this)).Put(mesh, stood.OnGround * xf)); _crowd.Stood.Add(stood); continue; }
             int piece = t.Own != Own.None ? _houses.Kit.Pieces.FindIndex(p => p.Name == Thing.Kit[(int)t.Own]) : Callings.Of(t.Craft) is { } c ? _houses.Kit.Pieces.FindIndex(p => p.Name == c.Bench) : -1; if (piece < 0) continue;
             if (t.Own is not (Own.None or Own.Fire or Own.Ashes or Own.Tent or Own.Dug or Own.Scales or Own.Lying)) at.Y = Houses.Footing;       // the things of a home stand on its floor, a footing above the ground
             if (!_gear.TryGetValue(piece, out var batch)) _gear[piece] = batch = new KitBatch(this, _houses.Kit.Pieces[piece].Mesh);
@@ -326,6 +332,7 @@ public partial class OnlineMain : Node3D
         if (OS.GetCmdlineUserArgs().Contains("--craft")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(1); await Crafting(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--stall")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(1); await Stalling(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--ask")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(1); await Asking(Wait, Snap); GetTree().Quit(0); return; }
+        if (OS.GetCmdlineUserArgs().Contains("--robbers")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(1); await Robbing(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--bell")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(1); await Belling(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--wild")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Hunting(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--hoods")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(9); await Hoods(Wait, Snap); GetTree().Quit(0); return; }

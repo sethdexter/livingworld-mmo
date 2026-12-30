@@ -126,7 +126,7 @@ sealed partial class Dealings
         title = note = ""; if (_realm.PlaceAt(At) is not { } s) return false; var me = Me; title = $"Trolls near {s.Name}"; note = "Nobody is sent. People go when the coin and what they fear outweigh the risk. Each gets what they asked for, and all who were there share what is over and what they find in a camp." + Known(s); if (_realm.RaidOn(s.Id) is { } on) rows.Add(new(Onset(s, on)));
         foreach (var (clan, road, _, at) in _realm.Threats(s.Id))
         {
-            var m = _realm.MusterFor(s.Id, clan, road); var c = _realm.Clans[clan]; string key = $"{clan}:{(road ? 1 : 0)}", what = $"{(road ? $"{c.Name}'s trolls are watching a road" : $"{c.Name}'s camp")}, {Map.Distance(at, s.Centre) / 1000:0.0} km off.";
+            var m = _realm.MusterFor(s.Id, clan, road); var c = _realm.Clans[clan]; string key = $"{clan}:{(road ? 1 : 0)}", what = $"{(road ? $"{c.Name}'s {Realm.They(c)} are watching a road" : $"{c.Name}'s camp")}, {Map.Distance(at, s.Centre) / 1000:0.0} km off.";
             if (m == null) { rows.Add(new(what)); continue; }
             bool going = m.With.Contains(me); int others = m.With.Count(w => w != me); var row = new List<Knob>();
             string state = m.Out >= 0 ? $"{m.Party.Count} {(m.Party.Count == 1 ? "goes" : "go")} {(m.Out > _realm.Day - 1 ? "in the morning" : "today")}. They set out from here about {About(Leaves(m))}. Whoever goes along keeps with them, or is there by {By(m)}."
@@ -134,7 +134,7 @@ sealed partial class Dealings
             bool away = _realm.OnTheRoad(m); if (going) row.Add(($"goalong:{key}:{(away ? 2 : 0)}", away ? "Stay behind and break your word" : "Stay behind after all", true));
             rows.Add(new($"{what} There are said to be {_realm.SaidToBe(m)} of them. [color=#e3a857]{m.Purse:N0}[/color] coins lie ready. {state}{(others == 0 ? "" : $" {others} more {(others == 1 ? "stranger has" : "strangers have")} said they will be there.")}{(!going ? "" : others == 0 ? " You have said you will be there." : " So have you.")}", row.ToArray()));
         }
-        if (rows.Count == 0) rows.Add(new("Nobody has seen any trolls within a day's walk."));
+        if (rows.Count == 0) rows.Add(new("Nobody has seen any trolls or robbers within a day's walk."));
         return true;
     }
     /// <summary>What a button on that page does. Null if it is none of these.</summary>
@@ -174,8 +174,8 @@ sealed partial class Dealings
     {
         if (_march is not { } m || _marchAt is not { } lair) return null; var s = _realm.Places[m.Place];
         // Once it is settled they are at it, until the hour is over.
-        if (!_realm.Musters.Contains(m)) return ($"the trolls, by {By(m)}", lair); bool today = _realm.OnTheRoad(m); double leaves = Leaves(m);
-        if (today && Now.Hour + Part >= leaves) return ($"the trolls, by {By(m)}, or keep with the others", lair);
+        if (!_realm.Musters.Contains(m)) return ($"the {Realm.They(_realm.Clans[m.Clan])}, by {By(m)}", lair); bool today = _realm.OnTheRoad(m); double leaves = Leaves(m);
+        if (today && Now.Hour + Part >= leaves) return ($"the {Realm.They(_realm.Clans[m.Clan])}, by {By(m)}, or keep with the others", lair);
         return (Map.Distance(At, s.Centre) < s.Streets.Reach + 60 ? today ? $"they set out from here about {About(leaves)}. Go with them" : "they go from here in the morning. Be here" : $"{s.Name}: {(today ? $"they set out about {About(leaves)}" : "they go in the morning")}", s.Centre);
     }
     Point? Lair(Muster m) => _realm.Clans[m.Clan] is var c && m.Road ? c.Lurk?.At : c.Camp;
@@ -188,7 +188,7 @@ sealed partial class Dealings
         if (_realm.Musters.Contains(m)) { if (!m.With.Contains(Me)) { _march = null; return; } _marchAt = m.Out >= 0 ? Lair(m) ?? _marchAt : null; bool among = Among(m); _realm.Stands(Me, among && _marchAt is { } goal ? goal : At); TooSoon(m, among); _marchPurse = Me.Coins; _marchShare = null; _marchThere = among || _marchAt is { } lair && Map.Distance(lair, At) < 150; _marchDay = Now.Day; _marchHour = m.Hour; return; }
         // It is settled as soon as the hour of it is worked out, but it has not happened until that hour is over.
         _marchShare ??= Me.Coins - _marchPurse; if (_marchAt != null && Now.Day == _marchDay && Now.Hour <= m.Hour) return; _march = null;
-        if (_marchAt == null || _realm.Events.LastOrDefault(e => e.Kind == "battle" && e.Hour == m.Hour + 1 && e.Day >= _marchDay) is not { } tale) { Say("Nobody is going out against the trolls after all."); _marchAt = null; return; }
+        if (_marchAt == null || _realm.Events.LastOrDefault(e => e.Kind == "battle" && e.Hour == m.Hour + 1 && e.Day >= _marchDay) is not { } tale) { Say("Nobody is going out against them after all."); _marchAt = null; return; }
         Say(tale.Text + (_marchShare > 0 ? $" Your share is {_marchShare:N0} coins." : _marchThere ? " Once the others had what they asked for, nothing was left to share." : " You were not there.")); _marchAt = null;
     }
     /// <summary>Some of those who said they would be there were not, and the rest went home. The call stands, without whoever stayed away. True while that is being told.</summary>
@@ -196,7 +196,7 @@ sealed partial class Dealings
     {
         if (_turned == null)
         {
-            if (_marchAt == null || !_realm.Musters.Contains(m)) return false; string from = $"from {_realm.Places[m.Place].Name} ", whom = m.Road ? "the trolls on the road" : $"{_realm.Clans[m.Clan].Name}'s camp";
+            if (_marchAt == null || !_realm.Musters.Contains(m)) return false; string from = $"from {_realm.Places[m.Place].Name} ", whom = m.Road ? $"the {Realm.They(_realm.Clans[m.Clan])} on the road" : $"{_realm.Clans[m.Clan].Name}'s camp";
             _turned = _realm.Events.LastOrDefault(e => e.Kind == "battle" && e.Hour == _marchHour + 1 && e.Day >= _marchDay && e.Text.Contains(from) && e.Text.Contains(whom) && (e.Text.Contains("turn back without a blow") || e.Text.StartsWith("Nobody goes out"))); if (_turned == null || _turned == _toldOf) { _turned = null; return false; }
         }
         if (Now.Day == _marchDay && Now.Hour <= _marchHour) return true;

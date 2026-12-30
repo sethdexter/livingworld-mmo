@@ -66,15 +66,16 @@ public sealed partial class Realm
             // The day before, they load what was bought, and anything of their own that will fetch more there.
             t.Packed = true; var m = Places[t.From].Market; var there = Places[t.To].Market;
             for (int w = 0; w < (int)Ware.Building; w++) { double own = f.Stock[w] - Keep(f, (Ware)w, Eats(f), false); if (own > 0.3 && there.Price[w] > m.Price[w] * 1.05) { float n = (float)Math.Min(own, Room(f) / 3 / Callings.Weighs[w]); f.Stock[w] -= n; t.Cargo[w] += n; } }
-            return;
+            HiresGuards(f, t); return;
         }
+        PaysGuards(f, t);
         if (t.Stays > 0) { t.Stays--; return; }
         if (t.Stays == 0 && !t.Homeward)
         {
             t.Homeward = true; t.Stays = -1; t.Gone = t.Before = 0; var back = Road(Places[t.To], Places[t.From]); if (back.Path == null) back = (Enumerable.Reverse(t.Path).ToList(), t.Metres); t.Path = back.Path!; t.Metres = back.Metres;
         }
         double day = RoadDay(f) * (Season == 3 ? 0.75 : 1) * (0.85 + 0.3 * p.Nature.Brisk); t.Gone = Math.Min(t.Metres, t.Gone + day); f.Went = (t.Who, t.Path, t.Before, t.Gone); if (f.HasCart && f.Draws) f.CartWorn += (t.Gone - t.Before) / CartLasts;
-        Waylaid(f, t); if (f.Trip == null) return;
+        Passed(t.From, t.To, 0.45 * WorthOf(t.Cargo, Places[t.To].Market) + 0.12 * Math.Max(0, f.Coins)); Waylaid(f, t); if (f.Trip == null) return;
         if (t.Gone >= t.Metres)
         {
             Tread.Walk(t.Path, 0.12f); Wade(t.Path);

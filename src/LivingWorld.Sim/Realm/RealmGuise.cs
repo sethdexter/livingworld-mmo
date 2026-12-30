@@ -77,6 +77,7 @@ public sealed partial class Realm
     public bool HoodUp(Soul p, int hour)
     {
         if (p.Clan >= 0 || p.Family < 0 || p.Calling == Job.Guard) return false;
+        if (p.Gang >= 0) return hour is >= 5 and < 21; if (p.Jail >= 0) return false;
         double cold = Season switch { 3 => 0.6, 1 => 0, _ => 0.2 } + (hour < 6 || hour >= 20 ? 0.25 : 0), minds = 0.75 * p.Nature.Careful + (p.Years(Day) >= 55 ? 0.2 : 0);
         return minds > 0.62 || cold + minds > 0.8;
     }

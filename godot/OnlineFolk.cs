@@ -97,7 +97,7 @@ public partial class OnlineMain
         var has = troll || worn >= Crowd.Wagon ? null : Things.Of(b.Is.Hold, bow, b.Is.Slung, b.Is.Shows, b.Is.Does, drawn, b.Is.Lit);
         if (clip != b.Clip) { b.Before = b.Clip; b.BeforePhase = b.LastPhase; b.Since = b.Fresh ? -9 : _time; b.Clip = clip; } b.LastPhase = phase; b.Fresh = false;
         b.Train = Follow(b.Train, delta, b.Shown, was, b.Is.Along, b.Facing); float mixed = b.Is.Does >= Does.Strike ? 0 : 1 - (float)(_time - b.Since) / Gives;
-        _extras.Add(new Crowd.Extra(worn >= Crowd.Wagon ? b.Is.Id : b.Is.Seed, Look.Commoner, Job.None, b.Shown + new Vector3(0, 0.02f + (b.Is.Along.Riding ? Saddle : 0), 0), b.Facing, clip, phase, b.Before, b.BeforePhase, Math.Max(0, mixed), Worn: worn, Size: b.Is.Size, Hooded: b.Is.Hooded, Armour: b.Is.Armour, Limbs: b.Is.Limbs, Lit: b.Is.Lit, Has: has, Bare: b.Is.Hold != Hold.None || b.Is.Shows != Palm.Nothing)); if (b.Is.Lit) Lights(b.Shown, b.Facing, b.Is.Id);
+        _extras.Add(new Crowd.Extra(worn >= Crowd.Wagon ? b.Is.Id : b.Is.Seed, Look.Commoner, Job.None, b.Shown + new Vector3(0, 0.02f + (b.Is.Along.Riding ? Saddle : 0), 0), b.Facing, clip, phase, b.Before, b.BeforePhase, Math.Max(0, mixed), Worn: worn, Size: b.Is.Size, Hooded: b.Is.Hooded, Armour: b.Is.Armour, Limbs: b.Is.Limbs, Lit: b.Is.Lit, Has: has, Bare: b.Is.Hold != Hold.None || b.Is.Shows != Palm.Nothing, Bench: b.Is.Does == Does.Seated ? Folk.BenchTold(b.Is.Up) : -1)); if (b.Is.Lit) Lights(b.Shown, b.Facing, b.Is.Id);
     }
 
     /// <summary>How somebody looks so far into a piece of work: mostly still over the water, with a quick stab now and then.</summary>
@@ -105,6 +105,6 @@ public partial class OnlineMain
     {
         Does.Chop => (Clip.Chop, (float)(gone / Labour.StrokeSeconds % 1)), Does.Mine => (Clip.Mine, (float)(gone / Labour.StrokeSeconds % 1)), Does.Hammer => (Clip.Hammer, (float)(gone / 1.5 % 1)),
         Does.Fork => (Clip.Fork, (float)(gone / 1.6 % 1)), Does.Saw => (Clip.Saw, (float)(gone / 1.6 % 1)), Does.Knead => (Clip.Knead, (float)(gone / 1.5 % 1)), Does.Serve => (Clip.Serve, (float)(gone / 2.5 % 1)),
-        Does.Stab when gone % 3.2 > 2.4 => (Clip.Thrust, (float)((gone % 3.2 - 2.4) / 0.8)), Does.Sleep => (Clip.Sleep, (float)(gone / 4 % 1)), Does.Drink => (Clip.Drink, (float)(gone / 4 % 1)), Does.Sit => (Clip.SitGround, (float)(gone / 4 % 1)), _ => (Clip.Idle, (float)(gone / 4 % 1)),
+        Does.Stab when gone % 3.2 > 2.4 => (Clip.Thrust, (float)((gone % 3.2 - 2.4) / 0.8)), Does.Sleep => (Clip.Sleep, (float)(gone / 4 % 1)), Does.Drink => (Clip.Drink, (float)(gone / 4 % 1)), Does.Sit => (Clip.SitGround, (float)(gone / 4 % 1)), Does.Seated => (Clip.Sit, (float)(gone / 4 % 1)), _ => (Clip.Idle, (float)(gone / 4 % 1)),
     };
 }

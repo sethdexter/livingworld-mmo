@@ -115,7 +115,7 @@ public sealed partial class Realm
     public Wayfarer? Abroad(int soul) => _wayfarers.Count == 0 ? null : _wayfarers.Find(w => w.Who == soul && w.Away);
     /// <summary>Whether a household's horses are out with its coach.</summary>
     bool Harnessed(Family f) => _coaches.Count > 0 && CoachOf(f) is { } c && (c.At != c.Home || c.Left == Day || c.OnTheRoad);
-    bool OnTheRoad(int soul) => _coaches.Count + _wayfarers.Count > 0 && (_coaches.Exists(c => c.Driver == soul && (c.At != c.Home || c.OnTheRoad)) || Abroad(soul) != null);
+    bool OnTheRoad(int soul) => OnHire(soul) || _coaches.Count + _wayfarers.Count > 0 && (_coaches.Exists(c => c.Driver == soul && (c.At != c.Home || c.OnTheRoad)) || Abroad(soul) != null);
     public static int SeatsOf(int horses) => horses <= 0 ? 0 : horses == 1 ? 3 : 6;
     double PaceOf(Family f) => CoachPace * (0.45 + 0.55 * f.Fed) * (f.Horses > 1 ? 1 : 0.85) * (Season == 3 ? 0.8 : 1);
     /// <summary>Metres between two market villages by road, or nothing if there is no way.</summary>
@@ -249,7 +249,11 @@ public sealed partial class Realm
         Rolls(c, f);
     }
     /// <summary>A day's stretch in a wagon: which one, the seat (0 drives), how far along its way it begins and ends, the hour it starts, and between which markets.</summary>
-    public readonly record struct Run(Coach C, int Seat, double From, double To, int Hour, int Left, int Toward, double Pace, int Day);      // Day: the day it is driven. The land reckons a day a little before anybody lives it.
+    public readonly record struct Run(Coach C, int Seat, double From, double To, int Hour, int Left, int Toward, double Pace, int Day)      // Day: the day it is driven. The land reckons a day a little before anybody lives it.
+    {
+        /// <summary>The hour it is where the day takes it.</summary>
+        public double In => Hour + (To - From) / Math.Max(1, Pace);
+    }
     readonly Dictionary<int, Run> _rode = new();
     /// <summary>The stretch somebody of the land drives or rides in a wagon today. Null if they do neither.</summary>
     public Run? RodeToday(int soul) => _rode.TryGetValue(soul, out var r) ? r : null;
@@ -285,6 +289,8 @@ public sealed partial class Realm
     public long SeatToday(Run run) => Seat(run.C, run.C.Metres);
     /// <summary>The seat somebody played has paid for and not yet used up.</summary>
     public Passage? SeatOf(Settler who) => _passages.Find(p => p.Who == who);
+    /// <summary>Which bench is theirs, from 0 at the front: those played fill from the back, each their own, and the land's people from the front.</summary>
+    public int BenchOf(Passage seat) => 5 - _passages.Where(p => p.Coach == seat.Coach && p.Leaves == seat.Leaves).TakeWhile(p => p != seat).Count() % 6;
     static void Takes(Coach c, Family f, long coins) { f.Coins += coins; f.Took += coins; c.TookToday += coins; c.Fares += coins; }
 
     /// <summary>A day on the road, until they are there or it is dark.</summary>
@@ -298,7 +304,8 @@ public sealed partial class Realm
         Busy(driver); Learn(driver, Job.Coachman); foreach (int i in c.Aboard) Busy(Souls[i]);
         Robbed(c, f); Tread.Walk(c.Path!, 0.12f * (float)(did / Math.Max(1, c.Metres)));
         if (c.Gone < c.Metres) { var at = TownPlan.Along(c.Path!, c.Gone); if (c.Owner == null) Benighted(f, at); foreach (int i in c.Aboard) if (Souls[i].Alive && Benighted(Families[Souls[i].Family], at) && Abroad(i) is { } rider) rider.BedDay = Day; driver.At = at; return; }
-        int from = c.At; Wade(c.Path!); WordWith(Families[driver.Family], c.Driver, from, c.To); c.At = c.To; c.To = -1; c.Came = Day; driver.At = c.Stand; Unloaded(c, f, from);
+        int from = c.At; Wade(c.Path!); WordWith(Families[driver.Family], c.Driver, from, c.To); c.At = c.To; c.To = -1; c.Came = Day; driver.At = c.Stand; if (c.Path!.Count > 1) c.Facing = Math.Atan2(c.Path[^1].Y - c.Path[^2].Y, c.Path[^1].X - c.Path[^2].X);      // it stands as it came in
+        Unloaded(c, f, from);
         foreach (var w in _wayfarers.ToArray()) if (w.Coach == c.Id) { w.Coach = -1; Arrives(w); }
     }
     void Busy(Soul p) { p.Taken = Day; p.Doing = Doing.Travel; p.Acting = p.Calling == Job.Coachman ? Job.Coachman : Job.None; p.AtHome = false; p.For = -1; }
@@ -306,9 +313,10 @@ public sealed partial class Realm
     /// <summary>Trolls who watch the road stop a coach as they stop a cart. A full one is harder to stop: the more there are in it, the less they get.</summary>
     void Robbed(Coach c, Family f)
     {
+        double carries = 0.1 * Math.Max(0, f.Coins); foreach (int i in c.Aboard) carries += 0.1 * Math.Max(0, Families[Souls[i].Family].Coins); foreach (var l in _loads) if (l.Coach == c.Id) carries += 0.45 * WorthOf(l.Bag, Places[c.At].Market); Passed(c.At, c.To, carries);
         foreach (var clan in Clans)
         {
-            if (clan.Lurk is not { } lair || lair.Members.Count == 0) continue; bool met = false; for (double at = c.Before; at <= c.Gone && !met; at += 120) met = Map.Distance(TownPlan.Along(c.Path!, at), lair.At) < 260; if (!met) continue;
+            if (clan.Lurk is not { } lair || lair.Members.Count == 0) continue; bool met = false; double hit = 0; for (double at = c.Before; at <= c.Gone && !met; at += 120) { met = Map.Distance(TownPlan.Along(c.Path!, at), lair.At) < 260; if (met) hit = at; } if (!met) continue; if (clan.Folk) { if (CoachStopped(clan, c, f, hit)) return; continue; }
             double part = 0.2 / (1 + 0.25 * c.Aboard.Count); long toll = 0; var them = c.Aboard.Append(c.Driver).Where(i => Souls[i].Alive).ToList();
             foreach (int i in them) { var home = i == c.Driver ? f : Families[Souls[i].Family]; long n = (long)(Math.Max(0, home.Coins) * part * 0.5); home.Coins -= n; toll += n; }
             long goods = LoadsRobbed(c, clan, part * 2.5); lair.Took += goods / 40.0;
@@ -370,12 +378,13 @@ public sealed partial class Realm
     }
     void OnFootRobbed(Wayfarer w, Family f)
     {
+        Passed(StandsIn(w), BoundFor(w), 0.5 * (0.1 * Math.Max(0, f.Coins) + 0.6 * WorthOf(w.Bag, Places[f.Place].Market)));
         foreach (var clan in Clans)
         {
-            if (clan.Lurk is not { } lair || lair.Members.Count == 0) continue; bool met = false; for (double at = w.Before; at <= w.Gone && !met; at += 120) met = Map.Distance(TownPlan.Along(w.Path!, at), lair.At) < 260; if (!met) continue;
+            if (clan.Lurk is not { } lair || lair.Members.Count == 0) continue; bool met = false; double hit = 0; for (double at = w.Before; at <= w.Gone && !met; at += 120) { met = Map.Distance(TownPlan.Along(w.Path!, at), lair.At) < 260; if (met) hit = at; } if (!met) continue;
             // Somebody alone goes round, or hides till they have passed, more often than a cart can.
             int beside = _wayfarers.Count(o => o != w && o.Path != null && o.Homeward == w.Homeward && o.To == w.To && Math.Abs(o.Gone - w.Gone) < 400);        // a company is let be more often
-            if (_rng.Chance(1 - 0.5 / (1 + beside))) continue; var p = Souls[w.Who]; long toll = (long)(Math.Max(0, f.Coins) * 0.12); f.Coins -= toll; clan.Coins += toll; lair.Took += toll / 40.0 + 4; p.Health = Math.Min(p.Health, 0.6);
+            if (_rng.Chance(1 - 0.5 / (1 + beside))) continue; if (clan.Folk) { if (WalkerStopped(clan, w, f, hit)) return; continue; } var p = Souls[w.Who]; long toll = (long)(Math.Max(0, f.Coins) * 0.12); f.Coins -= toll; clan.Coins += toll; lair.Took += toll / 40.0 + 4; p.Health = Math.Min(p.Health, 0.6);
             int from = StandsIn(w), to = BoundFor(w); var key = (Math.Min(from, to), Math.Max(from, to)); _peril[key] = Math.Min(0.95, _peril.GetValueOrDefault(key) + 0.2); Tell("robbery", $"{p.Name} of {Places[f.Place].Name} is robbed by trolls on the road."); return;
         }
     }

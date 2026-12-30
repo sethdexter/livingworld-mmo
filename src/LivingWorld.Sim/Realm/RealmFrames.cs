@@ -35,7 +35,7 @@ public readonly record struct Strip(int Family, float From, float To, byte State
 public readonly record struct Counter(Point At, double Facing, Ware Sells, int Family);
 
 /// <summary>A troll camp: its middle, how many live there, and the huts they have put up.</summary>
-public readonly record struct Camp(int Id, string Name, Point Centre, int Trolls, Plot[] Huts);
+public readonly record struct Camp(int Id, string Name, Point Centre, int Trolls, Plot[] Huts, bool Folk = false);
 
 /// <summary>
 /// Steps a <see cref="Realm"/> and turns it into hours to draw. The land's business is settled a day at a time; this gives each
@@ -50,7 +50,7 @@ public sealed partial class RealmFrames
     /// <summary>One thing to go and do: when they set out, where, and what for.</summary>
     sealed class Errand
     {
-        public double Leaves; public Point To; public bool Inside, Works, Cart; public byte Coach; public Point? Faces; public string Says = ""; public Pose Pose;
+        public double Leaves; public Point To; public bool Inside, Works, Cart; public byte Coach; public Point? Faces; public string Says = ""; public Pose Pose; public double Pace;       // Pace: metres an hour from here on, or 0 to go on as they went
         public List<Point>? Path; public double From, Until;       // for a stretch of a longer road
     }
     sealed class Being
@@ -107,7 +107,7 @@ public sealed partial class RealmFrames
         {
             var p = r.Souls[id]; if (p.Played) continue;        // whoever plays them walks them
             bool grown = p.Grown(day), troll = p.Clan >= 0; var job = !grown ? Job.None : p.Doing == Doing.Rest || p.Acting == Job.None ? p.Calling : p.Acting;
-            walkers[n++] = Hour(b, _hour, new Walker { Id = id, Job = job, Hooded = r.HoodUp(p, _hour), Look = troll ? p.Calling == Job.Warrior || _stays.Contains(id) && _cornered.Contains(p.Clan) ? Look.TrollWarrior : Look.Troll : !grown ? Look.Child : p.Calling == Job.Guard ? Look.Guard : Look.Commoner, FallsAt = 2, Lane = true, Size = troll && p.Years(day) < 14 ? 0.4f + 0.6f * p.Years(day) / 14 : 1, Across = (float)((World.Own(p.Seed, 15) - 0.5) * 2.2) }, id == following ? _diary : null);
+            walkers[n++] = Hour(b, _hour, new Walker { Id = id, Job = job, Hooded = r.HoodUp(p, _hour), Look = troll ? p.Calling == Job.Warrior || _stays.Contains(id) && _cornered.Contains(p.Clan) ? Look.TrollWarrior : Look.Troll : !grown ? Look.Child : p.Calling == Job.Guard || r.OnHire(id) ? Look.Guard : Look.Commoner, FallsAt = 2, Lane = true, Size = troll && p.Years(day) < 14 ? 0.4f + 0.6f * p.Years(day) / 14 : 1, Across = (float)((World.Own(p.Seed, 15) - 0.5) * 2.2) }, id == following ? _diary : null);
         }
         foreach (var x in f.Fights)
         {
@@ -120,6 +120,7 @@ public sealed partial class RealmFrames
                 w.FallsAt = (float)(0.3 + 0.6 * World.Own(w.Id, day, 95)); _beings.Remove(w.Id); _bodies.Add(new Body(w.To, w.Look, w.Facing, day * 24 + _hour + 14, w.Id, w.Job));
             }
         }
+        Blood(walkers, n, day);
         _bodies.RemoveAll(b => b.UntilHour <= day * 24 + _hour); f.Bodies = _bodies.Where(b => b.UntilHour < day * 24 + _hour + 14).ToArray();
         // A stall stands as long as somebody is behind it.
         f.Counters = _counters.Where(c => _beings.TryGetValue(c.Who, out var b) && b.Works && !b.Hidden && b.Going == null && Map.Distance(b.At, c.At.At) < 2).Select(c => c.At).ToArray();
@@ -154,7 +155,7 @@ public sealed partial class RealmFrames
                 if (!b.Day.TryPeek(out var next)) break;
                 double leaves = Math.Max(next.Leaves, t); if (leaves >= end - 0.02) break;
                 if (begun && b.Hidden) break;       // indoors until the hour is out
-                b.Day.Dequeue(); b.Coach = next.Coach;
+                b.Day.Dequeue(); b.Coach = next.Coach; if (next.Pace > 0) { b.Pace = next.Pace; pace = Math.Max(500, b.Pace); }
                 var way = next.Path ?? (Map.Distance(b.At, next.To) < 1 ? null : Realm.Way(b.At, next.To));
                 if (next.Says != "") b.Says = next.Says; if (next.Says != "") diary?.Add($"{(int)leaves:00}:{(int)(leaves % 1 * 60):00}  {next.Says}");
                 if (way == null || way.Count < 2) { Arrive(next, leaves); if (b.Hidden != w.HiddenBefore && !begun) { w.HiddenBefore = b.Hidden; } continue; }
@@ -205,9 +206,10 @@ public sealed partial class RealmFrames
         foreach (var k in _pitches.Where(x => day - x.Value.Day > 25).Select(x => x.Key).ToList()) _pitches.Remove(k);
         var shops = r.Families.Where(f => !f.Gone && f.Members.Exists(i => Sells(r.Souls[i].Calling))).ToLookup(f => f.Place);
         Evenings(day); _company.Clear(); _meets = r.TiesDay < day; if (_meets) r.TiesDay = day;
-        foreach (var f in r.Families) if (!f.Gone) { Plan(f, day, counters, minding, shops); Shelter(f, day); }
+        _stages.Clear(); foreach (var f in r.Families) if (!f.Gone) { Plan(f, day, counters, minding, shops); Shelter(f, day); }
+        Outlaws(day);
         _roused.Clear(); _cornered.Clear(); _stays.Clear(); _ran.Clear();
-        _trolls = 0; foreach (var c in r.Clans) for (int i = 0; i < c.Members.Count; i++) { _trolls++; TrollDay(c, i, day); }
+        _trolls = 0; foreach (var c in r.Clans) for (int i = 0; i < c.Members.Count; i++) if (r.Souls[c.Members[i]].Clan >= 0) { _trolls++; TrollDay(c, i, day); }
         foreach (var x in _fights) Muster(x, day); _mustered = _fights.Select(x => x.Defenders.Count).ToList();
         Apart(0);
     }
@@ -322,7 +324,7 @@ public sealed partial class RealmFrames
         var r = Realm;
         foreach (var c in r.Clans)
         {
-            if (!c.Living) continue; Settler? near = null; double far = Realm.CampWakes;
+            if (!c.Living || c.Folk) continue; Settler? near = null; double far = Realm.CampWakes;
             foreach (var w in r.Settlers) if (w.Health > 0 && w.StoodOn == r.Day && w.Stood is { } at && Map.Distance(at, c.Camp) is var d && d < far) { far = d; near = w; }
             if (near == null)
             {
@@ -373,13 +375,13 @@ public sealed partial class RealmFrames
             int files = Math.Clamp((int)Math.Ceiling(Math.Sqrt(side.Count * 3)), 3, 24); double gap = sign > 0 ? 2.6 : 1.5, c = Math.Cos(x.Facing), s = Math.Sin(x.Facing);
             for (int i = 0; i < side.Count; i++)
             {
-                int id = side[i]; var p = r.Souls[id]; bool troll = p.Clan >= 0; double depth = sign * (1.3 + i / files * gap + 0.5 * World.Own(id, day, 97)), across = (i % files - (Math.Min(files, side.Count) - 1) / 2.0) * gap + 0.7 * (World.Own(id, day, 98) - 0.5);
-                var spot = new Point(x.At.X + c * depth - s * across, x.At.Y + s * depth + c * across); var home = troll ? r.Clans[x.Clan].Camp : r.HomeOf(r.Families[p.Family]);
+                int id = side[i]; var p = r.Souls[id]; bool troll = p.Clan >= 0, band = troll || p.Gang >= 0; double depth = sign * (1.3 + i / files * gap + 0.5 * World.Own(id, day, 97)), across = (i % files - (Math.Min(files, side.Count) - 1) / 2.0) * gap + 0.7 * (World.Own(id, day, 98) - 0.5);
+                var spot = new Point(x.At.X + c * depth - s * across, x.At.Y + s * depth + c * across); var home = p.Clan >= 0 ? r.Clans[p.Clan].Camp : p.Gang >= 0 ? r.Clans[p.Gang].Camp : r.HomeOf(r.Families[p.Family]);
                 if (!_beings.TryGetValue(id, out var b)) _beings[id] = b = new Being { At = troll && Map.Distance(home, x.At) > 100 ? home : troll ? spot : home, Hidden = true, Pace = Map.WalkMetresPerHour };
                 bool march = troll && Map.Distance(b.At, x.At) > 900; if (march) b.Pace = Map.WarbandMetresPerHour * 1.15;
                 double far = Map.Distance(b.At, x.At) > 300 ? TownPlan.Length(r.Way(b.At, x.At)) : 300, leaves = Math.Max(0.5, x.Hour - 0.35 - far / b.Pace);
                 var rest = b.Day.Where(e => !march && e.Leaves < leaves - 1).ToList(); b.Day.Clear(); foreach (var e in rest) b.Day.Enqueue(e);
-                b.Day.Enqueue(new Errand { Leaves = leaves, To = spot, Faces = new(spot.X - sign * c * 5, spot.Y - sign * s * 5), Says = away ? "Marches out against the trolls" : "Takes what is to hand and goes to stand against the trolls" });
+                b.Day.Enqueue(new Errand { Leaves = leaves, To = spot, Faces = new(spot.X - sign * c * 5, spot.Y - sign * s * 5), Says = away ? band ? "Stands against those who have come for them" : r.Clans[x.Clan].Folk ? "Marches out against the robbers" : "Marches out against the trolls" : "Takes what is to hand and goes to stand against the trolls" });
                 if (x.Fallen.Contains(id)) continue;
                 b.Day.Enqueue(new Errand { Leaves = x.Hour + 1 + 0.4 * World.Own(id, day, 99), To = home, Inside = true, Says = "Goes home, alive" });
             }
@@ -486,13 +488,13 @@ public sealed partial class RealmFrames
         bool near = s.Market.Seat == s.Id, market = near || f.Marketed == day && Map.Distance(s.Centre, r.Places[s.Market.Seat].Centre) < 9000; int buyer = -1, water = -1; double b0 = 9, w0 = 9;
         foreach (int id in f.Members)
         {
-            var p = r.Souls[id]; if (p.Sick || f.Went?.Who == id || f.Trip?.Who == id || minding.ContainsKey(id)) continue; int age = p.Years(day);
+            var p = r.Souls[id]; if (p.Sick || r.Away(p) || r.OnHire(id) || f.Went?.Who == id || f.Trip?.Who == id || minding.ContainsKey(id)) continue; int age = p.Years(day);
             double idle = (p.Doing == Doing.Rest ? 0 : p.AtHome ? 1 : 2) + World.Own(p.Seed, day, 74); if (age >= 14 && idle < b0) { b0 = idle; buyer = id; } if (age is >= 8 and < 75 && idle - (age < 14 ? 1 : 0) < w0) { w0 = idle - (age < 14 ? 1 : 0); water = id; }
         }
         if (!market || World.Own(f.Id, day, 75) > 0.8) buyer = -1;
         foreach (int id in f.Members)
         {
-            var p = r.Souls[id]; double R(int n) => World.Own(p.Seed, day, 80 + n);
+            var p = r.Souls[id]; if (r.Away(p)) continue; double R(int n) => World.Own(p.Seed, day, 80 + n);
             int age = p.Years(day); var who = p.Nature;
             if (!_beings.TryGetValue(id, out var b)) { _beings[id] = b = new Being { At = home, Hidden = true }; if (f.CameBy is { Count: > 1 } road) { double all = TownPlan.Length(road), from = Math.Max(0, all - 2600); b.At = TownPlan.Along(road, from); b.Day.Enqueue(new Errand { Leaves = 9 + R(0), Path = road, From = from, Until = all, To = s.Centre, Cart = p.Grown(day) && !p.Woman, Says = $"Comes down the road to {s.Name}" }); b.Day.Enqueue(new Errand { Leaves = 9 + R(0), To = home, Inside = true, Says = r.HomeOf(f) == home && f.Home == null ? "Pitches the tent" : "Comes to the house" }); } }
             // Whatever yesterday left undone is dropped, unless they are on their way.
@@ -502,11 +504,13 @@ public sealed partial class RealmFrames
             void Go(double leaves, Point to, bool inside, string says, bool works = false, Point? faces = null, Pose pose = Pose.None) { at = Math.Max(at, leaves); b.Day.Enqueue(new Errand { Leaves = at, To = to, Inside = inside, Works = works, Faces = faces, Says = says, Pose = pose }); }
             // Home is the fireside: within doors for whoever has a roof, and by the fire before the tent for whoever has not.
             Point seat = default; void Home(string says) => Go(at, seat, !h.Out, says, faces: h.Fire, pose: h.Out ? Pose.Sits : Pose.None);
+            if (r.Follows(id) != null) continue;
+            if (r.EscortOf(id) is { } cart) { var drives = r.Souls[cart.Trip?.Who ?? cart.Went?.Who ?? cart.Members[0]]; Road(b, cart, id, Hours(drives, day, winter).Wake, home, 1 + id % 3); continue; }
             if (r.TrodToday(id) is { } trod)
             {
                 // On the road for reasons of their own: the day's stretch of it, and then a roof where it ends.
                 b.Pace = Math.Max(1050, (trod.To - trod.From) / 9.5); bool home_ = trod.Toward == f.Place && r.Abroad(id) == null;
-                b.Day.Enqueue(new Errand { Leaves = wake + 0.5, Path = new List<Point>(trod.Path), From = trod.From, Until = trod.To, Says = home_ || trod.Toward == f.Place ? $"Is on the road home to {s.Name}" : $"Is on the road to {r.Places[trod.Toward].Name}" });
+                Along(b, new List<Point>(trod.Path), trod.From, trod.To, wake + 0.5, false, home_ || trod.Toward == f.Place ? $"Is on the road home to {s.Name}" : $"Is on the road to {r.Places[trod.Toward].Name}", HoldupOf(id));
                 if (home_) b.Day.Enqueue(new Errand { Leaves = wake + 0.5, To = home, Inside = true, Says = "Is home from the road" }); else if (r.Abroad(id) is { Stays: >= 0 }) b.Day.Enqueue(new Errand { Leaves = wake + 0.5, To = Bed(r.Places[trod.Toward], p), Inside = true, Says = $"Is staying in {r.Places[trod.Toward].Name}" });
                 else if (trod.To < TownPlan.Length(trod.Path) - 1) Benighted(b, p, TownPlan.Along(trod.Path, trod.To), wake + 0.5, false, true, r.Abroad(id)?.BedDay >= r.Day - 1);
                 continue;
@@ -514,12 +518,20 @@ public sealed partial class RealmFrames
             if (r.RodeToday(id) is { } run)
             {
                 // In a wagon: by it until it goes, the day's stretch of the way, and then where it draws up. The driver and whoever rides keep the same way and pace, so they stay together.
-                var way = run.C.Path!; var from = TownPlan.Along(way, run.From); string to = r.Places[run.Toward].Name; b.Pace = run.Pace; byte bench = (byte)(1 + run.Seat);
+                var way = run.C.Path!; var from = TownPlan.Along(way, run.From); string to = r.Places[run.Toward].Name; double walks = b.Pace; byte bench = (byte)(1 + run.Seat);
                 // Until the driver is on the bench the wagon stands as it stood overnight (Dealings.Wagons); they walk to it, and so does whoever rides.
                 // What is seen of somebody is told hour by hour, so they are up on the bench on the stroke of the hour it goes, and by the wagon on foot before that.
-                if (run.From <= 0) b.Day.Enqueue(new Errand { Leaves = run.Hour - 1.5, To = from, Says = run.Seat == 0 ? "Goes to the wagon" : $"Goes to the wagon for {to}" });
+                // Whoever lives far off sets out early enough, and hurries if there is no other way: the wagon and all in it go on the hour.
+                double far_ = TownPlan.Length(r.Way(b.At, from)), leaves_ = Math.Clamp(run.Hour - 0.3 - far_ / walks, 0.1, run.Hour - 1.5);
+                if (run.From <= 0) b.Day.Enqueue(new Errand { Leaves = leaves_, To = from, Pace = Math.Max(walks, far_ / (run.Hour - 0.2 - leaves_)), Says = run.Seat == 0 ? "Goes to the wagon" : $"Goes to the wagon for {to}" });
                 b.Day.Enqueue(new Errand { Leaves = run.Hour, To = from, Coach = bench, Faces = TownPlan.Along(way, run.From + 6), Says = run.Seat == 0 ? $"Waits on the bench for whoever rides to {to}" : $"Sits in the wagon to {to}" });
-                b.Day.Enqueue(new Errand { Leaves = run.Hour, Path = new List<Point>(way), From = run.From, Until = run.To, Coach = bench, Says = run.Seat == 0 ? $"Drives the wagon to {to}" : $"Rides in the wagon to {to}" });
+                b.Day.Enqueue(new Errand { Leaves = run.Hour, Path = new List<Point>(way), From = run.From, Until = run.To, Coach = bench, Pace = run.Pace, Says = run.Seat == 0 ? $"Drives the wagon to {to}" : $"Rides in the wagon to {to}" });
+                // There, everybody gets down, on the stroke of an hour as they got up, and the wagon stands unhitched: home, or to a bed for the night.
+                if (run.To >= run.C.Metres - 1)
+                {
+                    bool back = run.Seat == 0 ? run.Toward == run.C.Home : r.Abroad(id) == null; var stays = r.Places[r.Abroad(id)?.To ?? run.Toward];
+                    b.Day.Enqueue(new Errand { Leaves = Math.Ceiling(run.In), To = back ? home : Bed(stays, p), Inside = true, Pace = walks, Says = back ? "Is home from the road" : $"Is staying in {stays.Name}" });
+                }
                 continue;
             }
             if (r.Abroad(id) is { } far) { if (far.Stays >= 0) b.Day.Enqueue(new Errand { Leaves = wake + 0.5, To = Bed(r.Places[far.To], p), Inside = true, Says = $"Is staying in {r.Places[far.To].Name}" }); continue; }
@@ -633,9 +645,9 @@ public sealed partial class RealmFrames
     Point Bed(Settlement s, Soul p) => s.Works.FirstOrDefault(w => w.Plan is "inn" or "waystation" && w.Done) is { } inn ? inn.Place.At : s.Families.Count == 0 ? s.Centre : Realm.HomeOf(Realm.Families[s.Families[p.Seed % s.Families.Count]]);
 
     /// <summary>A trader's day: a stretch of road from morning till dusk, and then an inn if there is one near.</summary>
-    void Road(Being b, Family f, int id, double wake, Point home)
+    void Road(Being b, Family f, int id, double wake, Point home, int behind = 0)
     {
-        var r = Realm; var p = r.Souls[id]; double leaves = wake + 0.5;
+        var r = Realm; var p = r.Souls[id]; double leaves = wake + 0.5 + 0.004 * behind; bool cart = behind == 0 && f.HasCart && f.Draws;
         if (f.Went is not { } w)
         {
             // Away at the far market they are where they found a bed: the household that took them in, the inn, or by the cart on the market.
@@ -645,13 +657,13 @@ public sealed partial class RealmFrames
         var from = TownPlan.Along(w.Path, w.From); b.Pace = Math.Max(1050, (w.To - w.From) / 9.5);
         double all = TownPlan.Length(w.Path); bool there = w.To >= all - 1;
         // Their own copy: the road itself may be moved while they are on it. Whoever stands a step or two off the road sets out from where they stand, and not from the road's own first stone.
-        var road = new List<Point>(w.Path); double gone = w.From, until = Math.Min(all, w.To), lead = Map.Distance(b.At, from);
-        if (lead > 3) b.Day.Enqueue(new Errand { Leaves = leaves, To = from, Cart = f.HasCart && f.Draws });
-        else if (lead > 0.01 && until > gone + 0.01) { road = Part(w.Path, gone, until); road.Insert(0, b.At); until = until - gone + lead; gone = 0; }
-        b.Day.Enqueue(new Errand { Leaves = leaves, Path = road, From = gone, Until = until, Cart = f.HasCart && f.Draws, Says = f.Trip == null || f.Trip.Homeward ? $"Drives on toward {r.Places[f.Place].Name} and home" : $"Drives on toward {r.Places[f.Trip.To].Name}" });
+        var road = new List<Point>(w.Path); double gone = w.From, until = Math.Min(all, w.To), lead = Map.Distance(b.At, from), shift = 0;
+        if (lead > 3) b.Day.Enqueue(new Errand { Leaves = leaves, To = from, Cart = cart });
+        else if (lead > 0.01 && until > gone + 0.01) { road = Part(w.Path, gone, until); road.Insert(0, b.At); until = until - gone + lead; gone = 0; shift = lead - w.From; }
+        Along(b, road, gone, until, leaves, cart, behind > 0 ? "Walks beside the cart, and watches the trees" : f.Trip == null || f.Trip.Homeward ? $"Drives on toward {r.Places[f.Place].Name} and home" : $"Drives on toward {r.Places[f.Trip.To].Name}", HoldupOf(f.Went!.Value.Who), shift);
         if (f.Trip == null) b.Day.Enqueue(new Errand { Leaves = leaves, To = home, Inside = true, Says = "Is home from the road" });
         else if (there) b.Day.Enqueue(new Errand { Leaves = leaves, To = Bed(r.Places[f.Trip.To], p), Inside = true, Says = "Puts up for the night" });
-        else Benighted(b, p, TownPlan.Along(w.Path, w.To), leaves, f.HasCart && f.Draws, until > gone + 1, f.Trip.BedDay >= r.Day - 1);
+        else Benighted(b, p, TownPlan.Along(w.Path, w.To), leaves, cart, until > gone + 1, f.Trip.BedDay >= r.Day - 1);
     }
 
     // ---- what stands ----
@@ -785,7 +797,7 @@ public sealed partial class RealmFrames
             _wall = up.SelectMany(w => w.Runs.Select((run, i) => new WallRun(run.A, run.B, (float)Math.Clamp(w.Works.Share * w.Runs.Count - i, 0, 1)))).ToArray();
         }
         _still.Wall = _wall; _still.Gates = _gates;
-        _still.Camps = r.Clans.Where(c => c.Living).Select(c => new Camp(c.Id, c.Name, c.Camp, c.Members.Count, c.Huts.ToArray())).ToArray();
+        _still.Camps = r.Clans.Where(c => c.Living).Select(c => new Camp(c.Id, c.Name, c.Camp, c.Members.Count, c.Huts.ToArray(), c.Folk)).ToArray();
         _still.Herds = Herds();
         _still.Beds = r.Families.Where(f => !f.Gone && f.Garden is { Size: >= 4 }).Select(f => new Bed(f.Garden!.At, f.Garden.Facing, (float)f.Garden.Size, (byte)(f.Garden.Sown < f.Garden.Size * 0.3 ? 0 : r.Season == 3 ? 3 : f.Garden.Grown < 0.5 ? 1 : 2), f.Id)).ToArray();
         if (_bedsWere.AsSpan().SequenceEqual(_still.Beds)) _still.Beds = _bedsWere; else _bedsWere = _still.Beds;
@@ -909,6 +921,8 @@ public sealed partial class RealmFrames
         string trade = !p.Grown(day) ? "child" : r.Byname(p) is { } by ? by : p.Calling == Job.None ? "no trade" : Callings.Of(p.Calling)?.Name ?? "no trade", line = $"{char.ToUpper(trade[0])}{trade[1..]}, aged {p.Years(day)}";
         if (p.Alive && p.Clan >= 0) { var clan = r.Clans[p.Clan]; return (p.Name, $"Troll {(p.Calling == Job.Warrior ? "warrior" : p.Years(day) < 14 ? "child" : "forager")}, aged {p.Years(day)}", new[] { p.Doing == Doing.Travel ? "Lies in wait by the road" : _ran.Contains(p.Id) ? $"Has run from {clan.Name}'s camp until the stranger is gone" : _stays.Contains(p.Id) ? $"Stays by its hut at {clan.Name}'s camp, whoever comes" : $"Lives at {clan.Name}'s camp, {clan.Members.Count} strong", clan.Food <= 0 ? p.Health < 0.9 ? p.Years(day) < 14 ? "Thin: the pot is short at the camp, and the youngest eat last" : "Thin: the pot is short at the camp, and there is not enough even for all the grown" : "The pot is short at the camp. Those who bring the food in eat first" : clan.Food < clan.Members.Count * 4 ? "They are hungry" : "They have enough to eat", p.Nature.InWords() }); }
         if (!p.Alive || p.Family < 0) return (p.Name, line, new[] { "Dead or gone." });
+        if (r.GangOf(p) is { } band) return ("Somebody with their face hidden", $"A robber, aged about {p.Years(day) / 10 * 10}", new[] { p.Doing == Doing.Travel ? "Lies in wait beside the road" : $"Lives in the woods, at {band.Name}'s camp", $"{band.Members.Count} of them are together" });
+        if (p.Jail >= 0) return (p.Name, line, new[] { $"Held in {r.Places[p.Jail].Name} for what they took on the road{(p.Killings > 0 ? ", and for killing" : "")}", p.HeardOn > r.Day ? "They are still to be heard" : $"To be let out in {Math.Max(1, p.FreeOn - r.Day)} days", $"From {r.Places[r.Families[p.Family].Place].Name}" });
         var f = r.Families[p.Family]; var s = r.Places[f.Place]; var facts = new List<string>();
         facts.Add(f.Trip is { } t && t.Who == id ? t.Stays >= 0 && !t.Homeward ? $"Trading in {r.Places[t.To].Name}" : t.Homeward ? $"On the road home from {r.Places[t.To].Name}" : $"On the road to {r.Places[t.To].Name}" : p.Sick ? $"Sick at home in {s.Name}" : $"Lives in {s.Name}");
         if (p.Service >= 0 && p.Service == p.Family && r.Head(f) is { } keeps && keeps != p) { int ago = r.Day - p.ServiceDay; var own = p.ServiceFrom >= 0 ? r.Families[p.ServiceFrom] : null; facts.Add($"Has lived with {keeps.Name}'s household {(ago <= 1 ? "since yesterday" : ago < 2 * World.DaysPerYear ? "for " + ago + " days" : "for " + ago / World.DaysPerYear + " years")}: {(own is { Gone: false } ? $"their own, the {r.NameOf(own)} family, could not feed them" : "their own household could not feed them")}"); }
