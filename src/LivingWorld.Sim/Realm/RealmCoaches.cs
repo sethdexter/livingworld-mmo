@@ -216,6 +216,7 @@ public sealed partial class Realm
             double now = asks.Count * Seat(c, d) + played.Sum(p => p.Paid) + loads.Sum(l => l.Pays), costs = RunCosts(c, d, m) + day;
             // The way back is likely to bring something too, and costs as much again.
             double gain = home ? now + c.Back.GetValueOrDefault(o.Seat, now * 0.6) - 2 * costs : now - costs; if (home && now <= 0) continue;
+            if (played.Sum(p => p.Paid) > 2 * costs) gain = Math.Max(gain, 1);      // paid for there and back by somebody played: it goes, whatever the way home brings
             if (!home) { bool more = Day - c.Came < 3 && _wayfarers.Exists(w => w.Homeward == false && w.Stays is > 0 and < 3 && Places[w.To].Market.Seat == c.At && BackTo(w) == c.Home && w.Fare > 0) && asks.Count < seats; if (more && gain < seats * Seat(c, d) - costs) continue; if (Day - c.Came >= 1 && !more) gain = Math.Max(gain, 1); }
             if (gain > best || to < 0 && gain > 0) { best = gain; to = o.Seat; most = asks; far = d; freight = loads; }
         }
@@ -258,7 +259,8 @@ public sealed partial class Realm
     public IEnumerable<(int To, double Metres, long Seat, long Whole)> CoachGoes(Coach c)
     {
         var m = Places[c.At].Market; double day = c.Owner != null ? 0 : m.DaysPay * 0.5;
-        foreach (var (o, _) in c.At == c.Home ? Known(Places[c.At]) : new[] { (Places[c.Home].Market, 0.0) }) { double d = Between(c.At, o.Seat); if (d < 1e8) yield return (o.Seat, d, Seat(c, d), (long)Math.Ceiling(1.3 * (RunCosts(c, d, m) + day)) + 1); }
+        if (c.Driver < 0 || KeeperOf(c).Trip != null || c.At == c.Home && (KeeperOf(c).Horses == 0 || WearOf(c) >= 1)) yield break;      // its people are away trading, no horse, or worn out: it goes nowhere, and nobody is sold a seat in it
+        foreach (var (o, _) in c.At == c.Home ? Known(Places[c.At]) : new[] { (Places[c.Home].Market, 0.0) }) { double d = Between(c.At, o.Seat); if (d > 1e8 || c.At == c.Home && c.Driver >= 0 && Peril(c.At, o.Seat) > 0.35 + 0.4 * (1 - Souls[c.Driver].Nature.Careful)) continue; yield return (o.Seat, d, Seat(c, d), (long)Math.Ceiling(2 * (RunCosts(c, d, m) + day)) + 1); }      // no road the driver will not take; the whole wagon pays its way there and back
     }
     /// <summary>Somebody played pays for a seat, or for the whole wagon. It goes on a morning when what has been paid covers the going; nobody sets the day. Null when done, or why not.</summary>
     public string? TakeSeat(Settler who, Coach c, int to, bool whole)
