@@ -77,11 +77,27 @@ public partial class OnlineMain
         if (!_palmed.TryGetValue(id, out var p) || p.What != what)
         {
             p.Thing?.QueueFree(); _sheet ??= new StandardMaterial3D { AlbedoColor = new Color(0.93f, 0.89f, 0.76f), Roughness = 1 }; _gold ??= new StandardMaterial3D { AlbedoColor = new Color(0.9f, 0.72f, 0.2f), Metallic = 0.8f, Roughness = 0.4f }; _glass ??= new StandardMaterial3D { AlbedoColor = new Color(0.25f, 0.5f, 0.3f), Roughness = 0.2f };
+            if (what == Palm.Coins || what == Palm.Goods) { var held = what == Palm.Coins ? Coins() : Bundle(); AddChild(held); p = (held, what, 0); goto shown; }
             var size = what switch { Palm.Paper => new Vector3(0.34f, 0.02f, 0.26f), Palm.Coins => new Vector3(0.12f, 0.05f, 0.12f), _ => new Vector3(0.07f, 0.16f, 0.07f) };
-            var thing = new MeshInstance3D { Mesh = new BoxMesh { Size = size }, MaterialOverride = what switch { Palm.Paper => _sheet, Palm.Coins => _gold, _ => _glass } }; AddChild(thing); p = (thing, what, 0);
+            var thing = new MeshInstance3D { Mesh = new BoxMesh { Size = size }, MaterialOverride = what switch { Palm.Paper => _sheet, Palm.Coins => _gold, _ => _glass } }; AddChild(thing); p = (thing, what, 0); shown: ;
         }
         p.Thing.Position = Rise.Up(feet + WayOf(facing) * 0.8f + Vector3.Up * 1.2f); p.Thing.Rotation = new Vector3(0, facing, 0.5f);
         _palmed[id] = (p.Thing, what, Engine.GetProcessFrames());
+    }
+
+    static StandardMaterial3D? _silver, _cloth, _string;
+    /// <summary>A palmful of struck silver: three small stacks and a loose one.</summary>
+    static Node3D Coins()
+    {
+        _silver ??= new StandardMaterial3D { AlbedoColor = new Color(0.82f, 0.82f, 0.86f), Metallic = 0.7f, Roughness = 0.35f }; var all = new Node3D();
+        foreach (var (x, z, n) in new[] { (0f, 0f, 5), (0.09f, 0.03f, 3), (0.02f, 0.1f, 4), (-0.09f, 0.04f, 1) }) for (int i = 0; i < n; i++) all.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.045f, BottomRadius = 0.045f, Height = 0.012f, RadialSegments = 12 }, MaterialOverride = _silver, Position = new Vector3(x + 0.004f * (i % 2), 0.016f * i, z) }); return all;
+    }
+    /// <summary>Goods handed over: a folded length of cloth, tied.</summary>
+    static Node3D Bundle()
+    {
+        _cloth ??= new StandardMaterial3D { AlbedoColor = new Color(0.55f, 0.27f, 0.2f), Roughness = 1 }; _string ??= new StandardMaterial3D { AlbedoColor = new Color(0.8f, 0.72f, 0.5f), Roughness = 1 }; var all = new Node3D();
+        void Box(Vector3 size, Vector3 at, StandardMaterial3D of) => all.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = size }, MaterialOverride = of, Position = at });
+        Box(new(0.42f, 0.07f, 0.3f), Vector3.Zero, _cloth); Box(new(0.4f, 0.06f, 0.28f), new(0.01f, 0.065f, 0), _cloth); Box(new(0.44f, 0.15f, 0.025f), new(0, 0.03f, 0), _string); Box(new(0.025f, 0.15f, 0.32f), new(0, 0.03f, 0), _string); return all;
     }
 
     /// <summary>Once a frame: arrows fly on and those stuck fast are taken away in time, and the bows of those no longer seen with one are put away.</summary>
