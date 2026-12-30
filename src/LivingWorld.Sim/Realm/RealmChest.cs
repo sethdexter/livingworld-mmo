@@ -89,27 +89,27 @@ public sealed partial class Realm
     }
 
     /// <summary>Why they cannot make a chest where they stand, in words for them, or null if they can.</summary>
-    public string? WhyNoChest(Settler who, Point at, Vessel kind = Vessel.Chest)
+    public string? WhyNoChest(Settler who, Point at, Vessel kind = Vessel.Chest, bool brought = false)
     {
         if (!_settlers.Contains(who) || kind == Vessel.Cart) return ""; var h = Holder.Of(kind); string a = $"A {h.Name}";
         if (OwnSquare(who, at) is not { } on) return $"{a} wants a floor of your own under it. Build something here first (B).";
         // A chest has a square to itself. The smaller things stand wherever there is room for them, several to a square.
         if (kind == Vessel.Chest ? _chests.Exists(c => Map.Distance(c.At, on) < 1.5) : _chests.Exists(c => Map.Distance(c.At, at) < Apart)) return (kind == Vessel.Chest ? "A chest stands" : "Something stands") + " here already.";
         if (kind == Vessel.Chest && Furnished(on)) return "Something stands here already.";
-        if (h.Planks > 0 && who.Has(Ware.Tool) < 1) return "You need a tool to make one.";
-        if (who.Has(Ware.Plank) < h.Planks) return $"{a} takes {h.Planks} planks.";
-        if (who.Has(Ware.Cloth) < h.Cloth) return $"{a} takes {h.Cloth} cloth.";
+        if (!brought && h.Planks > 0 && who.Has(Ware.Tool) < 1) return "You need a tool to make one.";
+        if (!brought && who.Has(Ware.Plank) < h.Planks) return $"{a} takes {h.Planks} planks.";
+        if (!brought && who.Has(Ware.Cloth) < h.Cloth) return $"{a} takes {h.Cloth} cloth.";
         if (who.DayLeft(Day) < ChestTakes - 0.01) return "There is not enough of the day left to make one.";
         return null;
     }
     /// <summary>How near each other two things that hold goods may stand.</summary>
     const double Apart = 0.8;
     /// <summary>Makes a chest of their planks, with their tool, on the square of their own they stand on: or another thing that holds goods, where they stand on it.</summary>
-    public Chest? MakeChest(Settler who, Point at, Vessel kind = Vessel.Chest)
+    public Chest? MakeChest(Settler who, Point at, Vessel kind = Vessel.Chest, bool brought = false)
     {
         var h = Holder.Of(kind);
-        if (WhyNoChest(who, at, kind) != null || OwnSquare(who, at) is not { } on || Strength(who, ChestTakes) <= 0 || !who.Spend(Ware.Plank, h.Planks) || !who.Spend(Ware.Cloth, h.Cloth)) return null;
-        if (h.Planks > 0) Blunts(who, 0.1); var c = new Chest { Id = _chestIds++, Keeper = who, At = kind == Vessel.Chest ? on : at, Kind = kind }; _chests.Add(c); who.Touch(); return c;
+        if (WhyNoChest(who, at, kind, brought) != null || OwnSquare(who, at) is not { } on || Strength(who, ChestTakes) <= 0 || !brought && (!who.Spend(Ware.Plank, h.Planks) || !who.Spend(Ware.Cloth, h.Cloth))) return null;
+        if (!brought && h.Planks > 0) Blunts(who, 0.1); var c = new Chest { Id = _chestIds++, Keeper = who, At = kind == Vessel.Chest ? on : at, Kind = kind }; _chests.Add(c); who.Touch(); return c;
     }
     /// <summary>Takes an empty chest apart again. One plank is lost to the sawing.</summary>
     public bool BreakUp(Settler who, Point at, Vessel? kind = null)

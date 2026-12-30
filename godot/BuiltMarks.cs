@@ -44,6 +44,7 @@ public partial class Built
             int layers = (m.Planks + PlanksInAHeap - 1) / PlanksInAHeap; var foot = new Vector3(m.LotX + p.X, 0, m.LotZ + p.Z); float along = Mathf.DegToRad(p.Turn);
             for (int i = 0; i < layers; i++) Heap("plank", foot + new Vector3(0, Houses.Footing + 0.05f + 0.1f * i, 0), along + (i % 2 == 0 ? 0.04f : -0.05f), 1.2f);
             for (int i = 0; i < m.Blocks; i++) Heap("block", foot + new Vector3(0.45f + 0.36f * (i % 2), Houses.Footing + 0.12f + 0.24f * (i / 4), 0.36f * (i / 2 % 2)), along, 1);
+            for (int i = 0; i < m.Many; i++) Heap(Things.NameOf(m.Of), foot + new Vector3(-0.5f - 0.3f * (i % 2), Houses.Footing + 0.1f + 0.2f * (i / 4), 0.35f * (i / 2 % 2)), along, 1);
         }
         for (; n < _marked.Count; n++) _marked[n].At.Visible = false; for (; h < _heaps.Count; h++) _heaps[h].Visible = false; _heapsOn = Rise.Version;
         void Heap(string thing, Vector3 at, float turn, float size)
