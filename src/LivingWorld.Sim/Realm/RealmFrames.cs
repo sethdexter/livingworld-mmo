@@ -156,9 +156,15 @@ public sealed partial class RealmFrames
                 double leaves = Math.Max(next.Leaves, t); if (leaves >= end - 0.02) break;
                 if (begun && b.Hidden) break;       // indoors until the hour is out
                 b.Day.Dequeue(); b.Coach = next.Coach; if (next.Pace > 0) { b.Pace = next.Pace; pace = Math.Max(500, b.Pace); }
-                var way = next.Path ?? (Map.Distance(b.At, next.To) < 1 ? null : Realm.Way(b.At, next.To));
+                var way = next.Path ?? (Map.Distance(b.At, next.To) < 1 ? null : Walks(b.At, b.Hidden, next.To, true));
                 if (next.Says != "") b.Says = next.Says; if (next.Says != "") diary?.Add($"{(int)leaves:00}:{(int)(leaves % 1 * 60):00}  {next.Says}");
                 if (way == null || way.Count < 2) { Arrive(next, leaves); if (b.Hidden != w.HiddenBefore && !begun) { w.HiddenBefore = b.Hidden; } continue; }
+                // Whoever is within goes over the floor to the door first.
+                if (!begun && w.Nooks is { Count: > 0 } sat && next.Path == null && Doorway(b.At) is { } door)
+                {
+                    var steps = new List<Nook>(); double needs = Crosses(door.Roof, steps, 0, sat[^1].At, sat[^1].Up, new Nook(0, door.Sill, Perch.Floor, 0, Pose.None, false));
+                    leaves = Math.Min(Math.Max(leaves, hour + sat[^1].From + needs), end - 0.01); foreach (var s in steps) sat.Add(s with { From = (float)Math.Max(sat[0].From, leaves - hour - needs + s.From) });
+                }
                 if (b.Pose != Pose.None || b.Works) (w.Stances ??= new()).Add(new Stance((float)(leaves - hour), Pose.None)); b.Going = next; b.Pose = Pose.None; b.Works = false; b.Path = way; b.Gone = next.Path != null ? next.From : 0; b.Until = next.Path != null ? next.Until : TownPlan.Length(way); b.Hidden = false; b.Cart = next.Cart;
                 if (!begun) { path = way; w.Metres0 = b.Gone; w.Start = (float)(leaves - hour); begun = true; }
                 else
@@ -183,9 +189,14 @@ public sealed partial class RealmFrames
         void Arrive(Errand e, double when)
         {
             if (e.Pose != b.Pose || e.Works != b.Works) (w.Stances ??= new()).Add(new Stance((float)Math.Clamp(when - hour, 0, 1), e.Pose, e.Works));
-            b.Hidden = e.Inside; b.Works = e.Works; b.Pose = e.Pose;
+            b.Hidden = e.Inside || Doorway(b.At) != null; b.Works = e.Works; b.Pose = e.Pose;
             if (e.Faces is { } to) b.Facing = (float)Math.Atan2(to.Y - b.At.Y, to.X - b.At.X);
-            if (seen && b.Hidden && Place(w.Id, b, when) is { } place) (w.Nooks ??= new()).Add(place with { From = (float)Math.Clamp(when - hour, 0, 1) });
+            if (seen && b.Hidden && Place(w.Id, b, when) is { } place)
+            {
+                float from = (float)Math.Clamp(when - hour, 0, 1); w.Nooks ??= new();
+                if (begun && Doorway(b.At) is { } door) { w.Nooks.Add(new Nook(from, door.Sill, Perch.Floor, 0, Pose.None, false, true)); Crosses(door.Roof, w.Nooks, from, door.Sill, Perch.Floor, place); }
+                else w.Nooks.Add(place with { From = from });
+            }
         }
     }
 

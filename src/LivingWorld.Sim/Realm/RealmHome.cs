@@ -4,6 +4,8 @@ namespace LivingWorld.Sim;
 public sealed partial class Berth
 {
     public required int Id { get; init; } public required Settler Keeper { get; set; } public required Point At { get; init; }
+    /// <summary>Where the feet of whoever lies in it are, and which way they point: every bed made by hand stands the same way round, head to the north.</summary>
+    public Point Foot => new(At.X, At.Y - 0.85); public const double Facing = -Math.PI / 2;
     /// <summary>True if a hide lies on it and not a tick of cloth.</summary>
     public bool Hide { get; internal set; } internal Ware On => Hide ? Ware.Hide : Ware.Cloth;
 }

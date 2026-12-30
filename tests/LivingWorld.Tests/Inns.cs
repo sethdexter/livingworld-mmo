@@ -280,9 +280,9 @@ public class Inns
                 if (!w.Done || w.Plan is not ("inn" or "waystation") || Rooms.OfPlan(w.Plan) is not { } rooms) continue;
                 foreach (var one in f.Walkers)
                 {
-                    if (!one.Inside(0.5, 0.0001, out var nook, out _) || Map.Distance(nook.At, w.Place.At) > 12) continue; string does = frames.Busy(one.Id);
+                    if (!one.Inside(0.99, 0.0001, out var nook, out _) || Map.Distance(nook.At, w.Place.At) > 12) continue; string does = frames.Busy(one.Id);
                     if (does.StartsWith("Keeps the bar") || does.StartsWith("Serves at the bar")) { if (rooms.Work is { } spot && Map.Distance(Rooms.On(w.Place, spot).At, nook.At) < 0.3) kept++; else if (does.StartsWith("Keeps")) seen += $" keeper {Map.Distance(Rooms.On(w.Place, rooms.Work ?? default).At, nook.At):0.0} m off;"; }
-                    else if (does.Contains("in the inn")) { guests++; if (rooms.Bar.Any(b => Map.Distance(Rooms.On(w.Place, b).At, nook.At) < 0.3)) atBar++; if (Map.Distance(nook.At, w.Place.At) < 4.6) inRoom++; else seen += $" guest {Map.Distance(nook.At, w.Place.At):0.0} m from the middle;"; }
+                    else if (does.Contains("in the inn")) { guests++; if (rooms.Bar.Any(b => Map.Distance(Rooms.On(w.Place, b).At, nook.At) < 0.3)) atBar++; if (rooms.Covers(w.Place, nook.At)) inRoom++; else seen += $" guest {Map.Distance(nook.At, w.Place.At):0.0} m from the middle;"; }
                 }
             }
         }

@@ -67,6 +67,17 @@ sealed class Yards
     public IEnumerable<Yard> All => _all.Values;
     public Yard Of(int keeper) => _all.TryGetValue(keeper, out var y) ? y : _all[keeper] = new Yard { Keeper = keeper };
     public Yard? Find(int keeper) => _all.GetValueOrDefault(keeper);
+    /// <summary>The seats and beds among what players have built, near a spot.</summary>
+    public IEnumerable<Perch> Perches(Point by)
+    {
+        foreach (var y in _all.Values) foreach (var lot in y.Lots.All)
+        {
+            var near = lot.Pieces.Where(p => p.Piece is "bench" or "bed" or "table" && Math.Abs(lot.X + p.X - by.X) < 4 && Math.Abs(lot.Z + p.Z + by.Y) < 4).ToList(); if (near.Count == 0) continue;
+            var rooms = Rooms.Of(near, 0); var wonk = new Wonk(lot.Seed, HalfWidth, Eaves);
+            foreach (var (kind, all) in new[] { (Rests.Seat, rooms.Seats), (Rests.Bed, rooms.Beds) })
+                foreach (var s in all) { var at = wonk.Bend(new Vector3(s.X, s.Y, s.Z)); yield return new(kind, new(lot.X + at.X, -(lot.Z + at.Z)), at.Y + Footing, (float)((s.Face - 90) * Math.PI / 180), -1, y.Keeper); }
+        }
+    }
 
     /// <summary>The middles of the squares of ground a yard stands on, for the land to keep clear.</summary>
     public static Point[] Ground(Yard y)
