@@ -6,7 +6,7 @@ public enum Team : byte { None, Hand, Ox, Horse }
 public sealed partial class Family
 {
     /// <summary>The day their cart was last out for work, and who had it, what was on it in kilograms, what drew it, and whether it went out laden and not home.</summary>
-    internal int HaulDay = -1, HaulMissed = -99; public int HaulsWho { get; internal set; } = -1; public double HaulsKg { get; internal set; } public Team HaulsBy { get; internal set; } public bool HaulsOut { get; internal set; }
+    internal int HaulDay = -1, HaulMissed = -99, CartUsed; public int HaulsWho { get; internal set; } = -1; public double HaulsKg { get; internal set; } public Team HaulsBy { get; internal set; } public bool HaulsOut { get; internal set; }
 }
 
 /// <summary>
@@ -39,6 +39,16 @@ public sealed partial class Realm
         if ((f.CartWorn += 2 * far * trips / CartLasts) >= 1) { f.HasCart = false; f.CartWorn = 0; }
         return Math.Min(walks, with);
     }
+    /// <summary>A cart nobody of the household has needed for this many days is only in the way.</summary>
+    const int CartIdles = 20;
+    /// <summary>Whoever has had no use for their cart for weeks, and does not trade by road, breaks it up and keeps the boards that are still sound. Should they need one again, they make one.</summary>
+    void BreaksUpTheCart(Family f)
+    {
+        if (!f.HasCart || f.Trip != null || Day - Math.Max(Math.Max(f.HaulDay, f.CartUsed), Math.Max(f.HaulMissed, f.MovedDay)) < CartIdles || f.Members.Exists(i => Souls[i].Calling == Job.Merchant)) return;
+        f.HasCart = false; f.Stock[(int)Ware.Plank] += (float)((CartPlanks - 1) * Math.Max(0, 1 - f.CartWorn)); f.CartWorn = 0; CartsBroken++;
+    }
+    /// <summary>Carts broken up for their boards since the beginning.</summary>
+    public int CartsBroken { get; private set; }
     bool WantsACart(Family f) => !f.HasCart && f.HaulMissed > Day - 12 && f.Coins > 6 * Places[f.Place].Market.DaysPay;
 
     /// <summary>Whoever builds away from home brings what goes up that day on the cart. A piece of a house weighs some 25 kilograms.</summary>
