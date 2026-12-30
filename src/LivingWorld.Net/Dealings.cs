@@ -7,7 +7,7 @@ public readonly record struct Knob(string Id, string Label, bool Can) { public s
 /// <summary>A page as the server has written it. The game shows it and sends back which button was pressed; it knows nothing of the rules.</summary>
 public sealed record Sheet(string Title, string Note, Line[] Lines, Box? Box = null);
 /// <summary>What a player is in the middle of. It takes a while, and walking off gives it up.</summary>
-public enum Busy : byte { None, Fell, Fish, Hunt, Gather, Till, Clear, Mind, Craft, Raise, Split, Sit, Lie, Ride, Drive }
+public enum Busy : byte { None, Fell, Fish, Hunt, Gather, Till, Clear, Mind, Craft, Raise, Split, Sit, Lie, Ride, Drive, Knock }
 /// <summary>What goes along with somebody on the road, for everybody to see: beasts on a rope, a horse led or ridden, a cart and what draws it.</summary>
 public readonly record struct Along(byte Led, bool Horse, bool Riding, bool Cart, bool ByHorse, bool ByHand = false, byte Load = 0)
 {
@@ -140,7 +140,7 @@ sealed partial class Dealings
         // A seat, a bed or a stand at the bar, before the door and whoever is farther off than it.
         var rest = _busy == Busy.None ? ToRest(HandReach) : null; double toRest = rest is { } r1 ? Map.Distance(r1.At, At) : double.MaxValue; if (toRest < first && toRest < toDoor) return (Hand.Rest, 0, null, RestPrompt(rest!.Value));
         if (beyond is { } b3 && toDoor < first) return (Hand.HouseDoor, 0, null, DoorPrompt(b3.Door, b3.Keeper == Me));
-        if (Doorway() is { } way && Map.Distance(way.At, At) < first) return (Hand.Doorway, way.Key, null, DoorwayPrompt(way));
+        if (!(who >= 0 && who == Answering) && Doorway() is { } way && Map.Distance(way.At, At) < first) return (Hand.Doorway, way.Key, null, DoorwayPrompt(way));
         if (chest != null && Map.Distance(chest.At, At) < near) return Theirs(chest);
         if (bed != null && Map.Distance(bed.Value.Bed.At, At) < near) return Lodge;
         if (bar != null && Map.Distance(bar.At, At) < near) return Evening;
@@ -223,6 +223,7 @@ sealed partial class Dealings
         var what = _busy; _busy = Busy.None; if (_beside is { } job) { _beside = null; Work(job); if (job.State == JobState.Open && AtJob(job.Job) && Me.DayLeft(_realm.Day) >= Realm.ASpell - 0.01) AtTheirs(job, now, _word); return; }
         if (what == Busy.Raise) OnePiece(now); else if (what == Busy.Split) OnePlank(now);
         else if (what == Busy.Fell) return;       // they have stopped cutting
+        else if (what == Busy.Knock) Knocks?.Invoke(_knocksAt.Key, _knocksAt.Household, _knocksAt.At);
         else if (what is Busy.Till or Busy.Clear) OneSpell(now); else if (what == Busy.Mind) _word = _realm.Mind(Me, At).Say; else if (what == Busy.Craft) OneTurn(now);
         else
         {
@@ -495,7 +496,7 @@ sealed partial class Dealings
             case "land" or "shop": if (_page == what) Open(""); else Open(what); return;
             case "horse": _word = Ride(!Me.Riding); return;
             case "use": if (_page == "" && HeldBy >= 0) Open("stopped:" + HeldBy); else if (_page != "") Open(""); else if (_busy == Busy.Drive) Open("coach"); else Use(now); return;
-            case "knock": Knock(); return;
+            case "knock": Knock(now); return;
             case "hunt": if (!Track()) Begin(Busy.Hunt, now, SeekSeconds); return;
             case "split": Split(now); return;
             case "raise": Raise(now); return;
@@ -687,14 +688,14 @@ sealed partial class Dealings
             case Hand.Ruin: Open("ruin"); break;
             case Hand.Bunk: Open("bunk"); break;
             case Hand.Job: if (job!.Job.Kind is TaskKind.Field or TaskKind.Craft && Me.DayLeft(_realm.Day) >= Realm.ASpell - 0.01) AtTheirs(job, now); else Work(job); break;
-            case Hand.Person: Open("person:" + id); break;
+            case Hand.Person: Open(id == Answering ? "trade:" + _realm.Souls[id].Family : "person:" + id); break;
             case Hand.Player: Open("hand:" + id); break;
             case Hand.Sleeper: Open("asleep:" + id); break;
             case Hand.Fire: Open("fire"); break;
             case Hand.Board: Open("board:" + id); break;
             case Hand.TaxChest: Open("taxchest:" + id); break;
             case Hand.Stall: Open(id >= 0 ? "trade:" + id : _realm.Booths[-1 - id].Keeper == Me ? "stall" : "booth:" + (-1 - id)); break;
-            case Hand.Door: Open("trade:" + id); break;
+            case Hand.Door: if (Knocks != null && _realm.Houses.Exists(h => h.Household == id && AtDoor(h))) Knock(now); else Open("trade:" + id); break;
             case Hand.Shop: Begin(Busy.Craft, now, SpellSeconds); break;
             case Hand.Herd: Begin(Busy.Mind, now, SpellSeconds); break;
             case Hand.Ground: Till(now); break;

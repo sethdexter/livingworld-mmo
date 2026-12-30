@@ -153,6 +153,19 @@ public class SharedLand
         me.Take(Ware.Tool, 1); Assert.True(Until(host, one, () => Can($"forcedoor:{i}"))); a.Do($"forcedoor:{i}"); Assert.True(Until(host, one, () => a.DoorOpen(i), 3)); var wrong = Assert.Single(r.Wrongs); Assert.Equal((CrimeKind.BreakingIn, r.Houses[i].Household), (wrong.Kind, wrong.Family));
     }
 
+    /// <summary>A knock opens no page. Whoever is in walks to the door and opens it, is spoken to there, and shuts it when left; where nobody is in, nobody comes.</summary>
+    [Fact]
+    public void AKnockBringsWhoeverIsInToTheDoor()
+    {
+        using var host = new Host(new HostOptions { Port = 0, Seed = 2, Years = 3, SecondsPerHour = 600, Kin = true, Opens = 11 }); using var a = new Visit("127.0.0.1", host.Port); var one = new[] { a }; Assert.True(Until(host, one, () => a.Now != null && a.Stands.Purse != "", 60)); var r = host.Realm;
+        object Of(string name) => typeof(Host).GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(host)!; var frames = (RealmFrames)Of("_frames"); var now = (Frame)Of("_now");
+        int Pick(bool full) => Enumerable.Range(0, r.Houses.Count).First(i => r.Houses[i] is { Stage: House.Finished, Household: >= 0 } h && a.Now!.Homes[i].Standing == null && r.Families[h.Household] is { Gone: false } f && !r.Shuns(f, r.Settlers[0]) && (frames.AtHome(f, 0, now) is var who && (full ? who >= 0 && frames.Where(who, 0, now) is { Indoors: true } : who < 0)));
+        void At(int house) { var h = a.Now!.Homes[house]; var (x, front, _) = Architect.WayIn(h.Design); double turn = h.Place.Facing + Math.PI / 2, c = Math.Cos(turn), s = Math.Sin(turn); Point On(double z) => new(h.Place.At.X + x * c + z * s, h.Place.At.Y + x * s - z * c); a.Do("close"); SharedFights.Place(host, a, On(front + 1), On(front)); Until(host, one, () => false, 0.6); }
+        int i = Pick(true); At(i); Assert.Contains("knock at", a.Stands.Prompt); a.Do("knock"); Assert.True(Until(host, one, () => a.Stands.Doing == Busy.Knock, 3)); Assert.Null(a.Page);
+        Assert.True(Until(host, one, () => a.DoorOpen(i) && a.Stands.Prompt.Contains("speak to"), 25), a.Stands.Prompt); Assert.Null(a.Page); a.Do("use"); Assert.True(Until(host, one, () => a.Page?.Box != null, 4), a.Page?.Title); Until(host, one, () => false, 2); Assert.True(a.DoorOpen(i));
+        int j = Pick(false); At(j); Assert.True(Until(host, one, () => !a.DoorOpen(i), 20), $"{Map.Distance(a.At, r.Houses[i].Pitch.Door)} open {((HouseWalls)Of("_houses")).Open.Contains(i)} guest {r.Settlers.Count}"); string told = ""; a.Told += s => told += s; a.Do("knock"); Assert.True(Until(host, one, () => told.Contains("Nobody answers"), 8), told); Assert.False(a.DoorOpen(j));
+    }
+
     [Fact]
     public void NobodyLeapsAcrossTheLand()
     {
