@@ -360,6 +360,17 @@ public sealed partial class Realm
     readonly Dictionary<int, (List<Point> Path, double From, double To, int Toward)> _trod = new();
     /// <summary>The stretch of road somebody walks today for reasons of their own, and the place it leads to. Null if they are not on the road.</summary>
     public (List<Point> Path, double From, double To, int Toward)? TrodToday(int soul) => _trod.TryGetValue(soul, out var t) ? t : null;
+    /// <summary>
+    /// Whether somebody is out on a horse of their household's today: whoever goes a long way by themselves takes it first, then whoever minds the
+    /// beasts. Both get more done for it already (Walks, Minding); a horse carries one.
+    /// </summary>
+    public bool Rides(Soul p)
+    {
+        if (p.Family < 0 || p.Clan >= 0) return false; var f = Families[p.Family]; if (f.Horses == 0 || f.Trip != null || Harnessed(f) || !Sits(p)) return false; int before = 0;
+        foreach (int i in f.Members) if (i != p.Id && Sits(Souls[i]) && (Far(Souls[i]) ? 1 : 0, -i).CompareTo((Far(p) ? 1 : 0, -p.Id)) > 0) before++;
+        return before < f.Horses;
+        bool Far(Soul q) => _trod.ContainsKey(q.Id); bool Sits(Soul q) => q.Alive && !q.Played && q.Grown(Day) && (Far(q) || q.Acting == Job.Herder && q.Doing == Doing.Work);
+    }
     void Walks(Wayfarer w)
     {
         if (w.Waits || w.Coach >= 0 || w.Stays >= 0) return; var p = Souls[w.Who]; if (p.Taken == Day) return; var f = Families[p.Family]; var (a, b) = w.Homeward ? (Places[w.To], Places[f.Place]) : (Places[f.Place], Places[w.To]);
