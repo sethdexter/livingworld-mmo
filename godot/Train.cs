@@ -36,7 +36,7 @@ public partial class Train : Node3D
     static readonly (string Thing, float X, float Z, float Up, float Turned)[] Load = { ("grain", -0.3f, -0.7f, 0, 0.3f), ("bundle", 0.3f, -0.6f, 0, 1.2f), ("log", 0.45f, 0.2f, 0, 1.57f), ("log", 0.15f, 0.2f, 0, 1.62f), ("flour", -0.35f, 0.1f, 0, 2), ("grain", -0.3f, 0.7f, 0, 1.5f), ("log", 0.32f, 0.2f, 0.38f, 1.53f), ("bundle", -0.32f, 0.4f, 0.42f, 0.8f), ("flour", 0.05f, -0.75f, 0.42f, 0.4f) };
     static readonly Dictionary<string, Mesh> _loads = new();
     /// <summary>A bag to either side behind the saddle, in the horse's own space: it looks along z.</summary>
-    static readonly (string, Transform3D)[] Saddlebags = { ("satchel_full", new(new Basis(Vector3.Up, 0).Scaled(Vector3.One * 1.2f), new(0.30f, 1.05f, -0.42f))), ("satchel_full", new(new Basis(Vector3.Up, Mathf.Pi).Scaled(Vector3.One * 1.2f), new(-0.30f, 1.05f, -0.42f))) };
+    static readonly (string, Transform3D)[] Saddlebags = { ("satchel_full", new(new Basis(Vector3.Up, 0).Scaled(Vector3.One * 1.2f), new(0.30f, 1.22f, -0.42f))), ("satchel_full", new(new Basis(Vector3.Up, Mathf.Pi).Scaled(Vector3.One * 1.2f), new(-0.30f, 1.22f, -0.42f))) };
     static Mesh Harness(string thing) { if (!_loads.TryGetValue(thing, out var mesh)) { _loads[thing] = mesh = (Mesh)Things.Lying(thing).Duplicate(); mesh.SurfaceSetMaterial(0, Things.Paint()); } return mesh; }
     /// <summary>What lies on the bed of a cart that is so full, 0 to 3: sacks, bundles and logs, the more the fuller.</summary>
     public static void Loaded(int full, Transform3D body, Action<Mesh, Transform3D> put)
