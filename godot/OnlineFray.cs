@@ -67,6 +67,7 @@ public partial class OnlineMain
         else if (_crouch) { var here = new Vector2(_me.Feet.X, _me.Feet.Z); _creep = (_creep + here.DistanceTo(_creptAt) / 0.9f) % 1; _creptAt = here; _me.Work(Clip.Creep, _creep); }
         else { posed = false; if (_posed) _me.Rest(); }
         _posed = posed; if (_visit.Stands.Doing == Busy.None || posed) _me.Held = _handsShown ? HeldAt(_visit.Stands.Hands) : ToolOf(arm);
+        if (_visit.Stands.Leads && _downAt < 0 && !_held && !Swinging && !up && _visit.Stands.Doing != Busy.Lie && arm is not (Arm.Bow or Arm.Longbow)) ShowStaff(MyBow, _me.Feet, _me.Facing, _visit.Stands.Doing == Busy.None);
         if (arm is Arm.Bow or Arm.Longbow && _downAt < 0) ShowBow(MyBow, arm == Arm.Longbow, _me.Feet, _me.Facing, Swinging, Swinging ? (float)((_time - _swungAt) / _visit.Body.Seconds) : 0, (float)Combat.Of(arm).Reach);
     }
 

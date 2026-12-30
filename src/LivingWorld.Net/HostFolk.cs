@@ -43,7 +43,7 @@ public sealed partial class Host
         foreach (var some in _about.Values) some.Clear(); if (_seeds.Count > 100_000) _seeds.Clear(); var loose = new HashSet<int>();
         // Whoever is played is shown as their player moves them, never as the hour's frame last walked them.
         foreach (var played in _guests.Values) if (Realm.PersonOf(played.Deals.Me) is { } inPerson) loose.Add(inPerson.Id);
-        if (_hoodsOf != _now) { _hoodsOf = _now; _hoods.Clear(); for (int i = 0; i < _now.Count; i++) if (_now.Walkers[i].Hooded) _hoods.Add(_now.Walkers[i].Id); }
+        WhoRules(); if (_hoodsOf != _now) { _hoodsOf = _now; _hoods.Clear(); for (int i = 0; i < _now.Count; i++) if (_now.Walkers[i].Hooded) _hoods.Add(_now.Walkers[i].Id); }
         foreach (var g in _guests.Values)
         {
             var b = g.Brawl;
@@ -75,9 +75,9 @@ public sealed partial class Host
             else if (moving && w.RoundAt(_part) is { } round) does = round.Going switch { Going.Runs => Does.Run, Going.Creeps => Does.Creep, _ => Does.Walk };
             else if (moving) does = w.Look is not (Look.Troll or Look.TrollWarrior or Look.Carter) && (w.Fights || w.Speed / _o.SecondsPerHour > Hurries) ? Does.Run : Does.Walk;
             else does = w.Fights && _part >= w.Stop ? Does.Fray : w.WorksAt(_part) && Folk.WorkOf(figure, w.Job) is not Does.Stand and var work ? work : Folk.Of(w.PoseAt(_part));
-            Put(w.Id, figure, seed, at, facing, does, through, w.Size > 0 ? w.Size : 1);
+            Put(w.Id, figure, seed, at, facing, does, through, w.Size > 0 ? w.Size : 1, !moving && does == Does.Talk && _gathers.Contains(w.Id) ? Palm.Coins : Palm.Nothing);
         }
-        SeeWild(Put);
+        SeeWild((key, figure, seed, at, facing, does, through, size) => Put(key, figure, seed, at, facing, does, through, size));
         // The dead lie as they fell, in what they wore. One who fell this hour is among the walkers still.
         foreach (var d in _now.Bodies) { long who = d.Id >= 0 ? d.Id : -1L - (Glimpse.Whole(d.At.X) * 1_000_003L ^ Glimpse.Whole(d.At.Y) & 0xFFFFFF); ushort seed = SeedOf(who); Put(who, Folk.Of(d.Look, d.Job, seed, true), seed, d.At, d.Facing, Does.Fall, 5, 1); }
         foreach (var g in _guests.Values)
@@ -87,10 +87,10 @@ public sealed partial class Host
             // Whoever passes for a guard is seen in a guard's mail, whatever is under it.
             // Whoever lies down to sleep is seen where they lie: on the bed, if it is one, and on the ground along their tent, head inside.
             if (g.Deals.Doing == Busy.Lie && g.Deals.Me.LiesAt is { } lies) { bool canvas = g.Deals.Me.LiesInATent; Lay(g.Face, Glimpse.Of(worn, seed, lies, g.Up + (!canvas && Map.Distance(lies, g.At) > 0.05 ? BedHigh : 0), canvas ? g.Deals.Me.LiesFacing : g.Facing, Does.Sleep, 5, along, hooded: g.Deals.Me.Hooded, armour: g.Deals.Me.ArmourLeft > 0 ? (int)g.Deals.Me.Armour : 0, limbs: Lost.Bits(g.Deals.Me.LostLimbs)), lies); continue; }
-            Lay(g.Face, Glimpse.Of(worn, seed, g.At, g.Up, g.Facing, does, through, along, hooded: g.Deals.Me.Hooded, armour: worn == Figure.Guard ? MailOf(worn) : g.Deals.Me.ArmourLeft > 0 ? (int)g.Deals.Me.Armour : 0, shows: g.Deals.Shows, limbs: Lost.Bits(g.Deals.Me.LostLimbs), limps: g.Deals.Me.Limps || Realm.WoundLeft(g.Deals.Me) > 0, lit: g.Deals.Me.TorchLit && HeldUp(does)), g.At);
+            Lay(g.Face, Glimpse.Of(worn, seed, g.At, g.Up, g.Facing, does, through, along, hooded: g.Deals.Me.Hooded, armour: worn == Figure.Guard ? MailOf(worn) : g.Deals.Me.ArmourLeft > 0 ? (int)g.Deals.Me.Armour : 0, shows: g.Deals.Shows, limbs: Lost.Bits(g.Deals.Me.LostLimbs), limps: g.Deals.Me.Limps || Realm.WoundLeft(g.Deals.Me) > 0, lit: g.Deals.Me.TorchLit && HeldUp(does), leads: Leading(g.Deals.Me.Soul)), g.At);
         }
         SeeAsleep((key, g, at) => Lay(key, g, at));
-        void Put(long key, Figure figure, ushort seed, Point at, double facing, Does does, double through, double size) => Lay(key, Glimpse.Of(figure, seed, at, 0, facing, does, through, size: size, hooded: key is >= 0 and <= int.MaxValue && _hoods.Contains((int)key), armour: MailOf(figure), limps: Hurt(key), lit: key is >= 0 and <= int.MaxValue && _torches.Contains((int)key) && HeldUp(does)), at);
+        void Put(long key, Figure figure, ushort seed, Point at, double facing, Does does, double through, double size, Palm shows = Palm.Nothing) => Lay(key, Glimpse.Of(figure, seed, at, 0, facing, does, through, size: size, hooded: key is >= 0 and <= int.MaxValue && _hoods.Contains((int)key), armour: MailOf(figure), shows: shows, leads: key is >= 0 and <= int.MaxValue && Leading((int)key), limps: Hurt(key), lit: key is >= 0 and <= int.MaxValue && _torches.Contains((int)key) && HeldUp(does)), at);
         // One of the land who is badly hurt limps like a wounded player, so that a limp does not tell who is played.
         bool Hurt(long key) => key >= 0 && key < Realm.Souls.Count && Realm.Souls[(int)key] is { Alive: true, Clan: < 0, Health: < 0.55f };
         // A guard of the land wears mail (Realm.GuardArmourTakes), and it is seen on them as anybody's is.

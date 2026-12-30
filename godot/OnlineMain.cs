@@ -268,6 +268,7 @@ public partial class OnlineMain : Node3D
         if (OS.GetCmdlineUserArgs().Contains("--handwork")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Handworking(Wait, Snap, OS.GetCmdlineUserArgs().Contains("--watch")); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--nap")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Napping(Wait, Snap, OS.GetCmdlineUserArgs().Contains("--watch")); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--torches")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await ByTorchlight(Wait, Snap); GetTree().Quit(0); return; }
+        if (OS.GetCmdlineUserArgs().Contains("--rule")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Ruling(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--wagons")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Hauling(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--island")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Touring(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--weather")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Weathers(Wait, Snap); GetTree().Quit(0); return; }

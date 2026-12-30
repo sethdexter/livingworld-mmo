@@ -52,7 +52,7 @@ public sealed partial class Realm
                 long pays = Math.Min(who.Coins, (long)st.Owed[place]); if (pays > 0) { who.Pay(-pays); s.Treasury += pays; st.Owed[place] -= pays; who.Touch(); }
                 if (!st.Rents.ContainsKey(place) && st.Owed[place] < 1) { st.Owed.Remove(place); continue; }
                 if (Late(st, s, RentHolds)) st.Word = $"{st.Word} {s.Name} holds what you built there against the {st.Owed[place]:N0} you owe for the ground.".Trim();
-                else if (Late(st, s, RentWaits)) st.Word = $"{st.Word} You owe {s.Name} {st.Owed[place]:N0} for the ground you built on. They will have no more of it until that is paid.".Trim();
+                else if (Late(st, s, RentWaits)) st.Word = $"{st.Word} You owe {s.Name} {st.Owed[place]:N0} in ground rent and tax. They will have no more of it until that is paid.".Trim();
             }
         }
         _steads.RemoveAll(st => st.Cells.Count == 0 && st.Owed.Count == 0 && st.Ways.Count == 0 && st.Down.Count == 0);

@@ -521,7 +521,13 @@ public sealed partial class RealmFrames
             if (id == water) { var well = f.WaterFrom != Spring.None && f.WaterFar < 1600 ? f.WaterAt : s.Works.Exists(w => w.Plan == "well" && w.Done) ? s.Centre : s.Lie.Far[(int)Haunt.Water] < 900 ? s.Lie.At[(int)Haunt.Water] : s.Centre; Go(at + 0.1, Map.About(well, 2.2, p.Seed + day), false, "Goes for water", faces: well); at += 0.05 + 0.1 * R(3); Home(""); }
             if (feast && age > 6 && !winter | R(4) < 0.7 && s.Works.FirstOrDefault(w => w.Plan == "chapel" && w.Done) is { } chapel && R(5) < 0.75 - 0.4 * who.Restless) { Go(8.6 + 0.6 * R(6), chapel.Place.At, true, "Goes to chapel"); at += 1.2; }
 
-            if (minding.TryGetValue(id, out var c))
+            // Whoever goes round for the tax calls at every door in turn, and brings what they were given to whoever leads the place.
+            if (s.TaxedOn == day && s.Collector == id && s.TaxCalls.Count > 0)
+            {
+                at = Math.Max(at + 0.2, 8.5); var last = home; for (int k = 0; k < s.TaxCalls.Count && at < 19; k++) { var c0 = s.TaxCalls[k]; Go(at, c0.At, false, k == 0 ? "Goes from door to door for the tax" : "", false, c0.Faces, Pose.Talks); at += 0.1 + 1.3 * Map.Distance(last, c0.At) / b.Pace; last = c0.At; }
+                Go(at, r.HomeOf(r.Families[r.Souls[s.Leader].Family]), true, $"Takes what was gathered to {r.Souls[s.Leader].Name}"); at += 0.3; Home("Comes home");
+            }
+            else if (minding.TryGetValue(id, out var c))
             {
                 Go(at + 0.2 + 0.5 * R(7), new(c.At.X - 1.1 * Math.Cos(c.Facing), c.At.Y - 1.1 * Math.Sin(c.Facing)), false, $"Sets up the stall with {c.Sells.ToString().ToLowerInvariant()}", true, new(c.At.X + 3 * Math.Cos(c.Facing), c.At.Y + 3 * Math.Sin(c.Facing)));
                 at = Math.Max(at + 4, 13.5 + 3 * who.Diligent + R(8)); if (f.Trip?.Who == id) { var night = Night(f.Trip, p); Go(at, night.At, night.Inside, night.Says); if (!night.Inside) Rough(b, p, night.At, at, "Sleeps under the cart"); continue; } Home("Packs up and goes home");
@@ -905,7 +911,7 @@ public sealed partial class RealmFrames
         if (f.Trip is { Stays: >= 0, Homeward: false } far && far.Who == id) facts.Add(far.BedDay < day - 1 ? "Sleeps under the cart: no bed to be had for what they can give" : far.Host >= 0 && r.Head(r.Families[far.Host]) is { } host ? $"Has a bed for the night with {host.Name}'s household, for {far.BedCost} {(far.BedCost == 1 ? "coin" : "coins")}" : "Has a bed at the inn");
         else if (f.Trip is { } onTheWay && onTheWay.Who == id && (onTheWay.Homeward || onTheWay.Gone > 0)) facts.Add(onTheWay.BedDay >= day - 1 ? "Has a bed at an inn on the road" : "Sleeps rough beside the road: no inn where the dark finds them");
         if (f.Animals.Count > 0) facts.Add($"Their household keeps {Realm.HerdInWords(f.Animals)}");
-        if (p.Nature.InWords() is { Length: > 0 } like) facts.Add(like);
+        if (s.Leader == id) facts.Add($"Leads {s.Name}: most of its households do as they say"); if (p.Nature.InWords() is { Length: > 0 } like) facts.Add(like);
         if (r.TiesInWords(p) is { } ties) facts.Add(ties);
         if (r.NewsInWords(f) is { } news) facts.Add(news);
         facts.Add($"Family of {f.Members.Count} with {f.Coins:N0} coins"); if (f.Thirst > 0.1) facts.Add("They go short of water"); else if (f.WaterFrom != Spring.None && f.WaterFar > 150) facts.Add($"They carry water {f.WaterFar:N0} m from the {(f.WaterFrom == Spring.Well ? "well" : f.WaterFrom == Spring.Brook ? "brook" : "river")}");

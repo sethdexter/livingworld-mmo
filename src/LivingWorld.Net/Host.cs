@@ -40,6 +40,8 @@ public sealed class HostOptions
     public bool Roughs;
     /// <summary>For pictures: whoever comes new stands in the inn that has most company at that hour.</summary>
     public bool Taps;
+    /// <summary>For pictures: the land goes on to a morning when somebody is out gathering the tax, and whoever comes new stands by a door they will call at. Acclaimed: they stand at their own door instead, and lead the village.</summary>
+    public bool Rules, Acclaimed;
     /// <summary>Whether death is for good. Off: what would have been a death is counted and they come round.</summary>
     public bool DeathIsFinal;
 }
@@ -104,7 +106,7 @@ public sealed partial class Host : IDisposable
             _frames.HourSeconds = _o.SecondsPerHour; _frames.Skip(_o.Years * World.DaysPerYear * 24 + _o.Opens);
             // A first day lived hour by hour, so that everybody is where their days have taken them, and then on until the dark finds somebody on the road.
             if (_o.Roughs) for (int d = 0; d < 60 && (d == 0 || RoughTonight() == null); d++) for (int h = 0; h < 24; h++) _frames.Next();
-            _now = _frames.Next();
+            _now = _frames.Next(); if (_o.Rules) for (int h = 0; h < 60 * 24 && !(_now.Hour == 9 && Realm.Places.Any(LedInSight)); h++) _now = _frames.Next();
         }
         if (_o.Wolves) Realm.Wolves = true; if (_o.Travel) Realm.Coaches = true; Realm.DeathIsFinal = _o.DeathIsFinal; _self = Self(); _salt = SHA256.HashData(_self.ExportECPrivateKey()); _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000, BroadcastReceiveEnabled = true, UnconnectedMessagesEnabled = true };
         _ears.ConnectionRequestEvent += r =>
