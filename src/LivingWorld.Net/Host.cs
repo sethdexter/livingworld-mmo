@@ -40,6 +40,8 @@ public sealed class HostOptions
     public bool Mint;
     /// <summary>For trying things out and for pictures: somebody new has a day's building agreed on a house that is going up, and comes to stand at its door.</summary>
     public bool Builds;
+    /// <summary>For pictures: whoever joins has given their word on a day in a household's field, and stands on it.</summary>
+    public bool DayWork;
     /// <summary>For the picture run: the first two newcomers stand by a passenger wagon, one with the whole wagon paid for, so that it goes in the morning, and one with a seat.</summary>
     public bool Rides;
     /// <summary>For looking at a wagon company: the first two who come have a finished wagon each by the largest market, and three of the village wait for a ride.</summary>

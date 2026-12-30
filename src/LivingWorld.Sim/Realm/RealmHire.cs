@@ -26,7 +26,7 @@ public sealed partial class Realm
         foreach (var s in Places)
         {
             if (!s.Living) continue; List<Need>? needs = null;
-            foreach (int id in s.Families) if (Families[id] is { Gone: false } f && f.Coins > s.Market.Plain * Eats(f) * 5) Wants(f, s, needs ??= new());
+            foreach (int id in s.Families) if (Families[id] is { Gone: false } f && f.Coins > s.Market.Plain * Eats(f) * 5) { Wants(f, s, needs ??= new()); Promised(f, needs); }
             foreach (var h in _holdings) if (h.Place == s.Id) Wants(h, needs ??= new());
             foreach (int id in s.Families) foreach (int k in Families[id].Members) { var p = Souls[k]; if (p.Hire > 0) p.Hire *= 0.98; if (p.Asked > 0) p.Asked *= 0.98f; }
             bool benches = _benches.Exists(x => x.Place == s.Id && x.Lent < 0 && (x.Most > 0 || x.Word.Length > 0)); if (needs is not { Count: > 0 } && !benches) continue; needs ??= new();
