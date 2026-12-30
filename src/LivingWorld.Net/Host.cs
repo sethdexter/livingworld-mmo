@@ -38,6 +38,8 @@ public sealed class HostOptions
     public bool Builds;
     /// <summary>For the picture run: the first two newcomers stand by a passenger wagon, one with the whole wagon paid for, so that it goes in the morning, and one with a seat.</summary>
     public bool Rides;
+    /// <summary>For looking at a wagon company: the first two who come have a finished wagon each by the largest market, and three of the village wait for a ride.</summary>
+    public bool Company;
     /// <summary>For trying things out and for pictures: whoever is new carries what a tent takes, is hurt enough for sleep to mend, and stands on free ground at a village's edge, the next of them beside the first.</summary>
     public bool Camps;
     /// <summary>Puts whoever is new where robbers next stop somebody on the road, or by their camp, or by those who are held: for pictures.</summary>
@@ -119,6 +121,12 @@ public sealed partial class Host : IDisposable
                 for (int h = 0; h < 96 && !(f != null && Realm.RodeToday(idle.Driver) is { } run && run.Day == f.Day && f.Hour % 24 >= run.Hour - 2); h++) f = _frames.Next();
                 _log($"rides: the wagon of {Realm.Places[idle.Home].Name} stood at {idle.Stand.X:0}, {idle.Stand.Y:0}, paid to {Realm.Places[goes.To].Name}, {goes.Metres:0} m ({no ?? "paid"}); it leaves at {Realm.RodeToday(idle.Driver)?.Hour}, now hour {f?.Hour % 24}; {Realm.CoachList.Count} wagons in the land");
             }
+            if (_o.Company)
+            {
+                var big = Realm.Places.Where(s => s.Living && s.Market.Seat == s.Id).OrderByDescending(s => s.Families.Count).First(); for (int k = 0; k < 2; k++) { var who = Realm.Settle(5000); if (Realm.OutfitWagon(who, big) is not { } own) break; _riders.Enqueue(who); }
+                var mine = Realm.CoachList.First(c => c.Owner != null); _frames.Skip(24); Realm.OutfitRiders(mine, Realm.Offers(mine).OrderByDescending(o => o.Pays).First().To, 3); for (int h = 0; h < 24; h++) if (_frames.Next().Hour % 24 == 8) break;
+                _log($"company: in {big.Name}, {string.Join("; ", Realm.Offers(mine).Select(o => $"to {Realm.Places[o.To].Name} {o.Metres:0} m, {o.Riders.Count} riders, {o.Kg:0} kg, {o.Pays} coins"))}");
+            }
             if (_o.Roughs) for (int d = 0; d < 60 && (d == 0 || RoughTonight() == null); d++) for (int h = 0; h < 24; h++) _frames.Next();
             if (_o.Mint) Realm.OutfitMint();
             _now = _frames.Next(); if (_o.Rules) for (int h = 0; h < 60 * 24 && !(_now.Hour == 9 && Realm.Places.Any(LedInSight)); h++) _now = _frames.Next();
@@ -159,7 +167,7 @@ public sealed partial class Host : IDisposable
             if (_hasReady) { _now = _ready; _hasReady = false; _part = Math.Min(_part - 1, 0.3); }
             else _part = 1;
         }
-        foreach (var g in _guests.Values) if (!g.Brawl.Fray.Swinging) g.Leave = Math.Min(g.Leave + delta * (g.Stood?.Along is { } with && (with.Riding || with.Cart) ? Protocol.RidesBy : Protocol.Fastest) * (1 + (g.Stood?.Swifter ?? 0)) * 1.1 * (g.Gait >= Gait.Crouch ? Protocol.SlyPace : g.Stood?.Along.Cart == true || g.Brawl.Fray.Wind.Spent && g.Stood?.Along.Riding != true ? Protocol.WalksOfARun : 1), g.Gait >= Gait.Crouch ? 2 : 12);
+        foreach (var g in _guests.Values) if (!g.Brawl.Fray.Swinging) g.Leave = Math.Min(g.Leave + delta * (g.Stood?.Along is { } with && (with.Riding || with.Cart || g.Deals.Doing == Busy.Drive) ? Protocol.RidesBy : Protocol.Fastest) * (1 + (g.Stood?.Swifter ?? 0)) * 1.1 * (g.Gait >= Gait.Crouch ? Protocol.SlyPace : g.Stood?.Along.Cart == true || g.Brawl.Fray.Wind.Spent && g.Stood?.Along.Riding != true && g.Deals.Doing != Busy.Drive ? Protocol.WalksOfARun : 1), g.Gait >= Gait.Crouch ? 2 : 12);
         ComeAndGo(); See(delta); Torches(delta); TellOfFolk(); ShowBuilt();
         if (_o.File != null && _time >= _savedAt + _o.SaveEvery && _next == null && _saving is not { IsCompleted: false }) { _savedAt = _time; Save(false); }
     }

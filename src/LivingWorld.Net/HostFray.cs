@@ -153,7 +153,7 @@ public sealed partial class Host
             if (b.DownAt >= 0) { if (_time >= b.DownAt + (b.LaidBy != null ? Duel.Lies : Duel.Dark)) Rise(g); }
             // A blow asked for a moment too soon follows as soon as it can.
             else if (g.Blow is { } toward) { if (_time > g.BlowAt + WaitsFor) g.Blow = null; if (b.Arm is Arm.Bow or Arm.Longbow && me.Arrows <= 0) { g.Blow = null; g.Deals.Say("You have no arrows. A joiner's bench makes them from a plank."); } else if (_time >= b.HeldUntil && b.Fray.Strike(b.Arm, toward)) { g.Blow = null; if (b.Arm is Arm.Bow or Arm.Longbow) Realm.Looses(me); if (me.Riding) Realm.Mount(me, false); g.Deals.Stop(); g.Facing = toward; b.Spoilt = false; g.Leave = Math.Min(g.Leave, 1.5); } }
-            b.Fray.Runs(g.Gait == Gait.Run && b.DownAt < 0 && !b.Rooted(_time) && !me.Riding && !me.Hitched && g.Deals.Doing != Busy.Ride, delta);
+            b.Fray.Runs(g.Gait == Gait.Run && b.DownAt < 0 && !b.Rooted(_time) && !me.Riding && !me.Hitched && g.Deals.Doing is not (Busy.Ride or Busy.Drive), delta);
             Notice(g); Learns(g); TellBody(g);
             if (b.Fray.Foes.Count == 0 && b.Fray.Allies.Count == 0 && !b.Fray.Swinging && !b.Fray.Springing && b.Fray.Breath >= 1 && b.Fray.Opening <= 0) continue;
             if (_time >= b.NerveAt + 0.4) { b.NerveAt = _time; Nerves(g); }
