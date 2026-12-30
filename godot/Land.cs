@@ -461,12 +461,10 @@ public partial class Land : Node3D
                     var spots = new List<Vector3> { Main.V(at) };
                     for (int w = 0; w < 6 && spots.Count < 3; w++)
                     {
-                        uint g = Pal.Hash(now + (uint)w * 131u); float far = 2 + 3 * Pal.Unit(g), round = Pal.Unit(g >> 11) * Mathf.Tau;
+                        uint g = Pal.Hash(h + (uint)w * 131u + 977u); float far = 1.5f + 2 * Pal.Unit(g), round = Pal.Unit(g >> 11) * Mathf.Tau;
                         var to = new Point(at.X + Mathf.Cos(round) * far, at.Y + Mathf.Sin(round) * far);
-                        if (Blocked == null || !Blocked(to) && !Blocked(new Point((at.X + to.X) / 2, (at.Y + to.Y) / 2))) spots.Add(Main.V(to));
+                        if (Open(at, to) && (spots.Count < 2 || Open(new Point(spots[1].X, -spots[1].Z), to))) spots.Add(Main.V(to));
                     }
-                    // Both other legs must be open too.
-                    if (spots.Count == 3 && Blocked != null && Blocked(new Point((spots[1].X + spots[2].X) / 2, -(spots[1].Z + spots[2].Z) / 2))) spots.RemoveAt(2);
                     if (spots.Count > 1) walks = spots.ToArray();
                 }
                 _herd[kind].Add((kind, Main.V(at), Pal.Unit(now) * Mathf.Tau, (0.88f + 0.26f * Pal.Unit(h >> 20)) * (small ? 0.6f : 1), clip, Pal.Unit(h >> 5) * 4, tint * shade, walks));
@@ -478,6 +476,15 @@ public partial class Land : Node3D
             _herdBuffer[i] = new float[_herd[i].Count * 20];
         }
         Graze(_beastClock);
+    }
+
+    /// <summary>Whether a beast can walk straight from one to the other: looked at every metre for houses and water.</summary>
+    // shortcut: yard fences and village walls are not looked for; ask the walls too when beasts are seen going through them.
+    bool Open(Point a, Point b)
+    {
+        int n = (int)Math.Ceiling(Map.Distance(a, b));
+        for (int i = 1; i <= n; i++) { var p = new Point(a.X + (b.X - a.X) * i / n, a.Y + (b.Y - a.Y) * i / n); if (_map.Wet(p) || Blocked != null && Blocked(p)) return false; }
+        return true;
     }
 
     /// <summary>Lets the ground be made out about somebody on foot at night.</summary>
