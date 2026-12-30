@@ -25,7 +25,7 @@ public partial class RealmMain
 
     const float PersonReach = 3, StallReach = 4.5f, DoorReach = 3.5f, WellReach = 8;
     const long NewcomersCoins = 500;
-    const float GuardSpeed = 5.6f, LosesThemAt = 45, CatchesAt = 1.5f;
+    const float GuardSpeed = 3.1f, LosesThemAt = 45, CatchesAt = 1.5f;
 
     /// <summary>What F would do here.</summary>
     enum Hand { Nothing, Job, Person, Stall, Door, Board, Tree, Water, Ground, Herd, Shop, Site, Bed, Store, Beasts }

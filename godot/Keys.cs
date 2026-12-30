@@ -13,8 +13,8 @@ public static class Keys
     public static Key Run = Key.Shift, RunOn = Key.Quoteleft, RunOnToo = Key.Numlock;
     public static Key TurnLeft = Key.Q, TurnRight = Key.E;
     public static Key Use = Key.F, Strike = Key.V, Spring = Key.Space, Guard = Key.Ctrl, Arm = Key.G;
-    /// <summary>Kept for walking softly, which is not built yet.</summary>
-    public static Key Softly = Key.None;
+    /// <summary>Sneaks, crouched or standing. While building the same key turns the piece in hand.</summary>
+    public static Key Softly = Key.R;
 
     public static bool Down(Key key) => key != Key.None && Input.IsKeyPressed(key);
 

@@ -76,7 +76,7 @@ public sealed partial class Realm
     void Die(Soul p, string how)
     {
         if (p.Played || _settlers.Exists(s => s.Soul == p.Id)) return;      // nobody who is played dies for good yet
-        p.Alive = false; Deaths++; var f = Families[p.Family]; f.Members.Remove(p.Id);
+        GangLoses(p); p.Alive = false; Deaths++; var f = Families[p.Family]; f.Members.Remove(p.Id);
         if (p.Spouse >= 0) Souls[p.Spouse].Spouse = -1;
         if (p.Years(Day) >= 14) Tell("death", $"{p.Name} of {Places[f.Place].Name} dies {how}, aged {p.Years(Day)}.");
         if (f.Trip?.Who == p.Id) { for (int w = 0; w < Callings.Wares; w++) f.Stock[w] += f.Trip.Cargo[w]; f.Trip = null; }
@@ -309,7 +309,7 @@ public sealed partial class Realm
             else if (want && _rng.Chance(0.35))
             {
                 Tell("leaving", $"The {NameOf(f)} family give up and leave {s.Name}."); Left += f.Members.Count; CoinsBrought -= f.Coins; f.Coins = 0; LosesHorses(f, true); LeavesGear(f);
-                foreach (int i in f.Members) Souls[i].Alive = false; f.Members.Clear(); s.Families.Remove(f.Id); Leave(f, s);
+                foreach (int i in f.Members) { GangLoses(Souls[i]); Souls[i].Alive = false; } f.Members.Clear(); s.Families.Remove(f.Id); Leave(f, s);
             }
         }
     }

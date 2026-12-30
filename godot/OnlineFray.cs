@@ -17,7 +17,7 @@ public partial class OnlineMain
     /// <summary>True while they cannot walk: a blow is on its way, they are down, or in the stocks.</summary>
     bool Rooted => Swinging || _downAt >= 0 || _held;
     /// <summary>Whoever still lies there after the dark of an ordinary fall was struck down by a player and left alive: they can drag themselves along.</summary>
-    bool _crouch; float _creep; Vector2 _creptAt; float _poseBow = -2; int _poseArmour = -1; bool _roped;
+    bool _crouch, _sneak; float _creep; Vector2 _creptAt; float _poseBow = -2; int _poseArmour = -1; bool _roped;
     bool Crawling => _downAt >= 0 && !_held && _time - _downAt > Duel.Dark + 1;
 
     void StrikeAt(Vector2 mouse)
@@ -64,7 +64,7 @@ public partial class OnlineMain
         else if (_held) { var bound = _roped ? Clip.Bound : Clip.Stocks; _me.Work(bound, (float)(_time / _folk.Length(bound) % 1)); }
         else if (_visit.Stands.Shows != Palm.Nothing) { _me.Work(Clip.Serve, 0.5f); ShowInHand(MyBow, _visit.Stands.Shows, _me.Feet, _me.Facing); }
         else if (AtTheBench()) { }
-        else if (_crouch) { var here = new Vector2(_me.Feet.X, _me.Feet.Z); _creep = (_creep + here.DistanceTo(_creptAt) / 0.9f) % 1; _creptAt = here; _me.Work(Clip.Creep, _creep); }
+        else if (_crouch || _sneak) { var here = new Vector2(_me.Feet.X, _me.Feet.Z); _creep = (_creep + here.DistanceTo(_creptAt) / 0.9f) % 1; _creptAt = here; _me.Work(_crouch ? Clip.Creep : Clip.Sneak, _creep); }
         else { posed = false; if (_posed) _me.Rest(); }
         _posed = posed; if (_visit.Stands.Doing == Busy.None || posed) _me.Held = _handsShown ? HeldAt(_visit.Stands.Hands) : ToolOf(arm);
         if (arm is Arm.Bow or Arm.Longbow && _downAt < 0) ShowBow(MyBow, arm == Arm.Longbow, _me.Feet, _me.Facing, Swinging, Swinging ? (float)((_time - _swungAt) / _visit.Body.Seconds) : 0, (float)Combat.Of(arm).Reach);
@@ -124,7 +124,7 @@ public partial class OnlineMain
         async System.Threading.Tasks.Task Shoot(string name) => await snap(name);
         RenderingServer.RenderLoopEnabled = false; _rig.Zoom(0.3f); _me.Face(_me.Feet + new Vector3(Mathf.Sin(_rig.Yaw), 0, Mathf.Cos(_rig.Yaw)) * 4);
         if (OS.GetCmdlineUserArgs().Contains("--paper")) { _visit.Say("/write I owe nothing"); await wait(1.2); await Shoot("8-paper-held-out"); await wait(5); await Shoot("9-paper-put-away"); return; }
-        for (int worn = 1; worn <= 3; worn++) { _poseArmour = _me.Armour = worn; await wait(0.5); await Shoot($"0-armour-{worn}"); } _poseArmour = -1; _crouch = true; _me.Goal = _me.Feet + new Vector3(-12, 0, 8); await wait(5); await Shoot("1-going-low"); await wait(0.4); await Shoot("2-going-low");
+        for (int worn = 1; worn <= 3; worn++) { _poseArmour = _me.Armour = worn; await wait(0.5); await Shoot($"0-armour-{worn}"); } _poseArmour = -1; _crouch = true; _me.Goal = _me.Feet + new Vector3(-12, 0, 8); await wait(5); await Shoot("1-going-low"); await wait(0.4); await Shoot("2-going-low"); _crouch = false; _sneak = true; await wait(1.5); await Shoot("2-sneaking-upright"); await wait(0.5); await Shoot("2-sneaking-upright-2"); _sneak = false;
         _me.Goal = null; _crouch = false; _held = _roped = true; await wait(1.5); await Shoot("3-bound"); _held = _roped = false; await wait(1); await Shoot("4-standing");
         _poseBow = -1; await wait(0.6); await Shoot("5-bow-at-the-side"); _poseBow = 0.55f; await wait(0.6); await Shoot("6-bow-drawn"); _poseBow = 0.62f; await wait(0.15); await Shoot("7-arrow-loosed"); _poseBow = -2;
     }

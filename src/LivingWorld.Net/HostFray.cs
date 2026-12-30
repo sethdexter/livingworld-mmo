@@ -68,7 +68,7 @@ public sealed partial class Host
     /// <summary>A troll this near has no choice but to fight; people this near count as company; from this far they see a fight; from this near those who will not fight run.</summary>
     const double Cornered = 3.4, Company = 14, SeesFight = 24, Flees = 9, OutOfReach = 1.5;
     /// <summary>As the game has it: slower than somebody running, so that a guard can be outrun.</summary>
-    const double GuardPace = 5.6, LosesThem = 45, Seizes = 1.5; const int PeopleToATroll = 3;
+    const double GuardPace = 3.1, LosesThem = 45, Seizes = 1.5; const int PeopleToATroll = 3;
     /// <summary>Whoever is killed among houses comes round at least this far off, and not at the feet of whoever did it.</summary>
     const double Aside = 120;
 
@@ -103,7 +103,7 @@ public sealed partial class Host
     {
         toward = (float)Math.IEEERemainder(toward, 2 * Math.PI); var b = g.Brawl; if (!float.IsFinite(toward) || b.Rooted(_time) || _time < b.ShakenUntil || g.Deals.Me.Riding || !b.Fray.Spring(toward)) return;
         // A blow holds them where they are. Whoever gives it up for this has to be let go.
-        g.LowSince = _time; g.Deals.Tread = Stir.Plain;       // nobody springs quietly
+        g.SlySince = _time; g.Deals.Tread = Stir.Plain; g.Deals.Low = false;       // nobody springs quietly
         g.Blow = null; g.Leave = Math.Max(g.Leave, Combat.SpringPace * Combat.SpringSeconds + 1); g.Deals.Stop(); TellBody(g, true);
     }
     /// <summary>Tells somebody how their own body is, if it is not as they were last told: ten times a second at most, or at once.</summary>

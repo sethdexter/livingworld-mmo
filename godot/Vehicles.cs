@@ -13,7 +13,7 @@ public sealed class Vehicle
     public float King, Rear;
     /// <summary>How far before the first axle the middle of whatever draws it goes.</summary>
     public float Pull;
-    public Vector3 Driver; public Wheel[] Wheels = Array.Empty<Wheel>();
+    public Vector3 Driver; public Vector3[] Benches = Array.Empty<Vector3>(); public Wheel[] Wheels = Array.Empty<Wheel>();
 
     static Dictionary<string, Vehicle>? _all;
     public static Vehicle Named(string name) => (_all ??= Read())[name];
@@ -33,7 +33,7 @@ public sealed class Vehicle
         {
             var e = p.Value; var wheels = new List<Wheel>(); foreach (var w in e.GetProperty("wheels").EnumerateArray()) wheels.Add(new(Get(w.GetProperty("file").GetString()!), V(w.GetProperty("at")), w.GetProperty("radius").GetSingle(), w.GetProperty("front").GetBoolean(), w.GetProperty("turned").GetBoolean()));
             var v = all[p.Name] = new Vehicle { Body = Get(e.GetProperty("body").GetString()!), King = e.GetProperty("king").GetSingle(), Rear = e.GetProperty("rear").GetSingle(), Pull = e.GetProperty("pull").GetSingle(), Wheels = wheels.ToArray() };
-            if (e.GetProperty("front").GetString() is { } front) v.Front = Get(front); foreach (var s in e.GetProperty("seats").EnumerateArray()) if (s.GetProperty("use").GetString() == "driver") v.Driver = V(s.GetProperty("at"));
+            if (e.GetProperty("front").GetString() is { } front) v.Front = Get(front); foreach (var s in e.GetProperty("seats").EnumerateArray()) if (s.GetProperty("use").GetString() == "driver") v.Driver = V(s.GetProperty("at")); else v.Benches = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Append(v.Benches, V(s.GetProperty("at"))));
         }
         return all;
     }

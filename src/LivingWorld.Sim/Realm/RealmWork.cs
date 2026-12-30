@@ -156,7 +156,7 @@ public sealed partial class Realm
         foreach (var (w, n) in c.Takes) f.Uses[(int)w] += (float)n;
         if (job == Job.Farmer) return Farm(p, f, s);
         if (job == Job.Merchant) return Peddle(p, f, s);
-        if (job == Job.Coachman) return false;       // the days the coach stands are for whatever else they do
+        if (job == Job.Coachman) return Fits(p, f, c);       // they build their wagon; the days the coach stands are for whatever else they do
         if (job == Job.Herder) return Minding(p, f, s);
         if (job == Job.Gardener) return Tends(p, f, s);
         if (job == Job.Grocer) { p.Doing = Doing.Work; p.Acting = job; p.At = HomeOf(f); Learn(p, job); return true; }

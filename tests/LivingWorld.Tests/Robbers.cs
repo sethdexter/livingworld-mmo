@@ -27,7 +27,7 @@ public sealed class Robbers
     [Fact]
     public void ALandWithRobbersIsKeptAsItIs()
     {
-        var land = Land(3, 4); string file = Path.Combine(Directory.CreateTempSubdirectory("robbers").FullName, "one.land"); var g = land.Realm.Clans.First(c => c is { Folk: true, Living: true }); var you = land.Realm.Settle(400); g.With.Add(you); g.Shares[you] = 7;
+        var land = Land(3, 4); string file = Path.Combine(Directory.CreateTempSubdirectory("robbers").FullName, "one.land"); var g = land.Realm.Clans.First(c => c is { Folk: true, Living: true }); var you = land.Realm.Settle(400); g.With.Add(you); g.Shares[you] = 7; land.Realm.Families.First(f => f.Coins > 7).Coins -= 7;
         Keeping.Save(Keeping.Write(new Kept { Land = land, Shown = land.Next(), Seed = 3, You = you }), file); var back = Keeping.Load(file, out _)!.Land; var same = back.Realm.Clans[g.Id]; Assert.True(same.Folk); Assert.Equal(g.Members, same.Members); Assert.Equal(7, same.Shares.Values.Single());
         for (int h = 0; h < 72; h++) { land.Next(); back.Next(); } Assert.Equal(land.Realm.CountCoins(), back.Realm.CountCoins()); Sound(back.Realm);
     }

@@ -50,12 +50,12 @@ public sealed partial class RealmFrames
     /// <summary>One thing to go and do: when they set out, where, and what for.</summary>
     sealed class Errand
     {
-        public double Leaves; public Point To; public bool Inside, Works, Cart; public Point? Faces; public string Says = ""; public Pose Pose;
+        public double Leaves; public Point To; public bool Inside, Works, Cart; public byte Coach; public Point? Faces; public string Says = ""; public Pose Pose;
         public List<Point>? Path; public double From, Until;       // for a stretch of a longer road
     }
     sealed class Being
     {
-        public Point At; public bool Hidden, Works, Cart; public float Facing; public double Pace; public Pose Pose; public string Says = "";
+        public Point At; public bool Hidden, Works, Cart; public byte Coach; public float Facing; public double Pace; public Pose Pose; public string Says = "";
         public readonly Queue<Errand> Day = new();
         public Errand? Going; public List<Point>? Path; public double Gone, Until;
     }
@@ -155,7 +155,7 @@ public sealed partial class RealmFrames
                 if (!b.Day.TryPeek(out var next)) break;
                 double leaves = Math.Max(next.Leaves, t); if (leaves >= end - 0.02) break;
                 if (begun && b.Hidden) break;       // indoors until the hour is out
-                b.Day.Dequeue();
+                b.Day.Dequeue(); b.Coach = next.Coach;
                 var way = next.Path ?? (Map.Distance(b.At, next.To) < 1 ? null : Realm.Way(b.At, next.To));
                 if (next.Says != "") b.Says = next.Says; if (next.Says != "") diary?.Add($"{(int)leaves:00}:{(int)(leaves % 1 * 60):00}  {next.Says}");
                 if (way == null || way.Count < 2) { Arrive(next, leaves); if (b.Hidden != w.HiddenBefore && !begun) { w.HiddenBefore = b.Hidden; } continue; }
@@ -175,6 +175,7 @@ public sealed partial class RealmFrames
             var there = b.Going; b.At = there.Path != null ? TownPlan.Along(there.Path, there.Until) : there.To; b.Going = null; b.Path = null; Arrive(there, t);
         }
         if (b.Cart) { w.Look = Look.Carter; w.ByHorse = Realm.Families[Realm.Souls[w.Id].Family].Horses > 0; }
+        if (b.Coach > 0) { w.Coach = b.Coach; if (b.Coach == 1) { w.Look = Look.Carter; w.ByHorse = true; } }
         w.To = b.At; w.HiddenAfter = b.Hidden; w.Indoors = b.Hidden; w.Pose = b.Going == null ? b.Pose : Pose.None; if (path == null) { w.Works = b.Works; w.Facing = b.Facing; if (b.Going == null) b.Cart = false; return w; }
         w.Path = path; w.Metres1 = w.Metres0 + walked; w.Stop = (float)Math.Clamp(t - hour, w.Start + 0.001, 1); w.Works = b.Works && b.Going == null; w.Facing = b.Facing;
         return w;
@@ -514,6 +515,17 @@ public sealed partial class RealmFrames
                 else if (trod.To < TownPlan.Length(trod.Path) - 1) Benighted(b, p, TownPlan.Along(trod.Path, trod.To), wake + 0.5, false, true, r.Abroad(id)?.BedDay >= r.Day - 1);
                 continue;
             }
+            if (r.RodeToday(id) is { } run)
+            {
+                // In a wagon: by it until it goes, the day's stretch of the way, and then where it draws up. The driver and whoever rides keep the same way and pace, so they stay together.
+                var way = run.C.Path!; var from = TownPlan.Along(way, run.From); string to = r.Places[run.Toward].Name; b.Pace = run.Pace; byte bench = (byte)(1 + run.Seat);
+                // Until the driver is on the bench the wagon stands as it stood overnight (Dealings.Wagons); they walk to it, and so does whoever rides.
+                // What is seen of somebody is told hour by hour, so they are up on the bench on the stroke of the hour it goes, and by the wagon on foot before that.
+                if (run.From <= 0) b.Day.Enqueue(new Errand { Leaves = run.Hour - 1.5, To = from, Says = run.Seat == 0 ? "Goes to the wagon" : $"Goes to the wagon for {to}" });
+                b.Day.Enqueue(new Errand { Leaves = run.Hour, To = from, Coach = bench, Faces = TownPlan.Along(way, run.From + 6), Says = run.Seat == 0 ? $"Waits on the bench for whoever rides to {to}" : $"Sits in the wagon to {to}" });
+                b.Day.Enqueue(new Errand { Leaves = run.Hour, Path = new List<Point>(way), From = run.From, Until = run.To, Coach = bench, Says = run.Seat == 0 ? $"Drives the wagon to {to}" : $"Rides in the wagon to {to}" });
+                continue;
+            }
             if (r.Abroad(id) is { } far) { if (far.Stays >= 0) b.Day.Enqueue(new Errand { Leaves = wake + 0.5, To = Bed(r.Places[far.To], p), Inside = true, Says = $"Is staying in {r.Places[far.To].Name}" }); continue; }
             if (f.Went is { } went && went.Who == id || f.Trip?.Who == id && f.Trip.Packed && !(f.Trip.Stays >= 0 && minding.ContainsKey(id))) { Road(b, f, id, wake, home); continue; }
             if (p.Sick) { Go(wake, home, true, "Lies sick at home", pose: Pose.Sleeps); continue; }
@@ -837,24 +849,24 @@ public sealed partial class RealmFrames
         return (null, saw);
     }
     /// <summary>Whoever of the land could see or hear what is done at a spot at that part of the hour: for wrongs done to nobody of the land's own.</summary>
-    public List<int> Onlookers(Point at, double hourPart = 1, Frame? shown = null, Stir tread = Stir.Plain, bool lit = false)
+    public List<int> Onlookers(Point at, double hourPart = 1, Frame? shown = null, Stir tread = Stir.Plain, bool lit = false, bool low = false)
     {
         var saw = new List<int>(); if ((shown ?? _last) is not { } f) return saw;
-        for (int i = 0; i < f.Count; i++) { ref var w = ref f.Walkers[i]; var p = Realm.Souls[w.Id]; if (!p.Alive || p.Clan >= 0 || p.Years(Realm.Day) < 6) continue; if (Notices(in w, hourPart, at, f.Hour, tread, lit)) saw.Add(w.Id); }
+        for (int i = 0; i < f.Count; i++) { ref var w = ref f.Walkers[i]; var p = Realm.Souls[w.Id]; if (!p.Alive || p.Clan >= 0 || p.Years(Realm.Day) < 6) continue; if (Notices(in w, hourPart, at, f.Hour, tread, lit, low)) saw.Add(w.Id); }
         return saw;
     }
     /// <summary>
     /// Whether one of the land's people could see or hear what is done at a spot. They see what is in front of them, as far as the light lets them,
     /// and not through a wall. What is behind them, through a wall, or outside while they are indoors, they can only hear, and how far that carries
-    /// depends on how whoever does it is moving. It is the one rule for every wrong.
+    /// depends on how loud whoever does it is. Crouching hides from the eye in the dark, sneaking from the ear. It is the one rule for every wrong.
     /// </summary>
-    public bool Notices(in Walker w, double part, Point at, int hour, Stir tread, bool lit = false)
+    public bool Notices(in Walker w, double part, Point at, int hour, Stir tread, bool lit = false, bool low = false)
     {
         bool outside = w.At(part, out var q, out double facing, out _); if (!outside && w.Inside(part, 0, out var nook, out _)) q = nook.At;       // indoors they are where they sit, not at the door
         double d = Map.Distance(at, q), hears = Justice.HearsIndoors * (tread == Stir.Loud ? Justice.LoudCarries : tread == Stir.Soft ? Justice.SoftCarries : 1);
         if (d <= hears) return true; if (!outside || WallBetween(at, q)) return false; bool day = hour is >= 7 and < 19;
         double turn = (Math.Atan2(at.Y - q.Y, at.X - q.X) - facing) % (2 * Math.PI); if (turn > Math.PI) turn -= 2 * Math.PI; else if (turn < -Math.PI) turn += 2 * Math.PI;
-        return Math.Abs(turn) <= Justice.SightArc && d <= (day || lit ? Justice.SeesByDay : Justice.SeesByNight * (tread == Stir.Soft ? Justice.LowInTheDark : 1));
+        return Math.Abs(turn) <= Justice.SightArc && d <= (day || lit ? Justice.SeesByDay : Justice.SeesByNight * (low ? Justice.LowInTheDark : 1));
     }
     /// <summary>Takes the best of what a family has, where one of them is or at their house.</summary>
     public Deed Steal(Settler who, int victim, int count, Point at, double hourPart = 1, Frame? shown = null)
