@@ -20,7 +20,7 @@ sealed partial class Dealings
     /// <summary>Whether a piece of a plan stands already in a yard, and puts one up there, or says why not.</summary>
     public Func<Planned, int, bool> Standing = (_, _) => true; public Func<Planned, int, string?> PutUp = (_, _) => null;
     /// <summary>What a piece of the plan still wants, less what has been brought for it. And the outlines by them: what F says there, laying down for them, the page and its buttons.</summary>
-    public Func<Planned, int, (int Planks, int Blocks)> Wants = (_, _) => default; public Func<(string Prompt, bool Has)?> Marks = () => null; public Func<string?> LaysHere = () => null; public Func<Sheet?> MarkPage = () => null; public Func<string[], string?> MarkDo = _ => null;
+    public Func<Planned, int, Makings> Wants = (_, _) => default; public Func<(string Prompt, bool Has)?> Marks = () => null; public Func<string?> LaysHere = () => null; public Func<Sheet?> MarkPage = () => null; public Func<string[], string?> MarkDo = _ => null;
     /// <summary>True where building costs nothing.</summary>
     public bool Free;
 
@@ -33,15 +33,13 @@ sealed partial class Dealings
         if (!BySite(atWork ? SiteReach : 0)) return null; var left = Left(); if (left.Count == 0 || _chalk.House is not { } plan) return null; string up = $"{plan.Pieces.Count - left.Count} of {plan.Pieces.Count} pieces up";
         return atWork ? up : $"F  go on with {plan.Label.ToLower()}: {up}, {Planks(left)} planks still to go{(Me.Has(Ware.Log) > 0 ? "  ·  U  split your logs into planks" : "")}";
     }
-    string? Lacks(List<Planned> left)
-    {
-        var part = Lots.PartOf(left[0].Piece)!; var (planks, blocks) = Wants(left[0], _chalk.Yard); if (Free || Me.Has(Stuff.Plank) >= planks && Me.Has(Stuff.Block) >= blocks) return null;
-        return $"You are out of planks: {part.Label.ToLower()} takes {planks} more and you carry {Me.Has(Stuff.Plank)}. The rest of it wants {Planks(left)}. It stays marked out here, and anybody may bring some.{(Me.Has(Ware.Log) > 0 ? " U splits your logs into planks." : "")}";
-    }
+    /// <summary>The piece they go on with: the first of the plan that they have anything at all for. Null where they have nothing it wants.</summary>
+    Planned? Next(List<Planned> left) { foreach (var p in left) if (Free || Wants(p, _chalk.Yard) is var w && (w.None || !Host.With(Me, w, p.Piece).None)) return p; return null; }
+    string Lacks(List<Planned> left) => $"You carry nothing it wants. {Lots.PartOf(left[0].Piece)!.Label}: {Wants(left[0], _chalk.Yard).Said} still to bring, and {Planks(left)} planks for all of it. Bring as few as you like at a time. So may anybody.{(Me.Has(Ware.Log) > 0 ? " U splits your logs into planks." : "")}";
 
     void Raise(double now)
     {
-        if (!BySite(SiteReach)) return; var left = Left(); if (left.Count == 0) return; if (Lacks(left) is { } lacks) { _word = lacks; return; } Begin(Busy.Raise, now, PieceSeconds);
+        if (!BySite(SiteReach)) return; var left = Left(); if (left.Count == 0) return; if (Next(left) == null) { _word = Lacks(left); return; } Begin(Busy.Raise, now, PieceSeconds);
     }
     /// <summary>
     /// A piece the builder's hand sets on a house of the land that is going up: on the house of a job it goes where the drawing has it
@@ -56,10 +54,15 @@ sealed partial class Dealings
     /// <summary>The next piece goes up. They go on to the one after it by themselves.</summary>
     void OnePiece(double now)
     {
-        var left = Left(); if (left.Count == 0 || !BySite(SiteReach) || _chalk.House is not { } plan) return; if (Lacks(left) is { } lacks) { _word = lacks; return; }
-        string? said = PutUp(left[0], _chalk.Yard); if (!Standing(left[0], _chalk.Yard)) { _word = said ?? "It would not go up."; return; }
+        var left = Left(); if (left.Count == 0 || !BySite(SiteReach) || _chalk.House is not { } plan) return; if (Next(left) is not { } piece) { _word = Lacks(left); return; }
+        string? said = PutUp(piece, _chalk.Yard); if (!Standing(piece, _chalk.Yard))
+        {
+            // What they had for it lies there now. They may have something yet for a piece further on.
+            if (!Wants(piece, _chalk.Yard).None && Next(left) != null) { _busy = Busy.Raise; _busyUntil = now + PieceSeconds; return; }
+            _word = $"{said ?? "It would not go up."} {Planks(left)} planks still to go for the whole house."; return;
+        }
         if (left.Count == 1) { _chalk = default; _word = $"{plan.Label} of your own stands. Go in, and make a bed in it."; return; }
-        left.RemoveAt(0); if (Lacks(left) is { } more) { _word = more; return; } _busy = Busy.Raise; _busyUntil = now + PieceSeconds;
+        left.Remove(piece); if (Next(left) == null) { _word = Lacks(left); return; } _busy = Busy.Raise; _busyUntil = now + PieceSeconds;
     }
 
     void Split(double now) { if (_busy != Busy.None) return; if (_realm.WhyNotCleave(Me) is { } no) { _word = no; return; } _split = 0; Begin(Busy.Split, now, SplitSeconds); }

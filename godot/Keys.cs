@@ -3,7 +3,7 @@ using System;
 namespace LivingWorld.View;
 
 /// <summary>
-/// Every key of walking, steering and fighting, in one place for playing alone and with others: what a settings page
+/// Every key of walking, steering and fighting, in one place: what a settings page
 /// will change, and what a controller will be laid over. The pages' own letters are still read where the pages are.
 /// </summary>
 public static class Keys

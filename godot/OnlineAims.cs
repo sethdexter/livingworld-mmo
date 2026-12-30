@@ -19,7 +19,7 @@ public partial class OnlineMain
         // With their heart newly set on land, the ground they could have is what the arrow shows, unless they are after something else.
         if (_wantsLand && a.Heart == "land") { _wantsLand = false; if (_aim == null && here.Exists(p => p.Id == "land")) _aim = "land"; }
         if (_aim != null) { _toward = here.FirstOrDefault(p => p.Id == _aim); if (_toward == null) _aim = null; }
-        if (a.Long.Length > 0 && RealmMain.NewStep(a.Long, ref _behind) is { } step) { _sounds.Play(Noise.Better, 1, pitch: step.Whole ? 0.8f : 1); _hud.Flash(step.Say); }
+        if (a.Long.Length > 0 && NewStep(a.Long, ref _behind) is { } step) { _sounds.Play(Noise.Better, 1, pitch: step.Whole ? 0.8f : 1); _hud.Flash(step.Say); }
         _hud.SetProspects(a.Jobs.Select(j => (j.Id, j.What, j.Why, j.On && _aim == null)).ToList(), here, _aim, a.Foremost); if (_longOpen) _hud.Aims(a.Long, a.Heart);
     }
     void LongRun(bool open) { if (open) { OpenBag(false); _visit.Do("close"); _hud.ClearFlash(); } _longOpen = open; _hud.Aims(open ? _visit.Aims.Long : null, _visit.Aims.Heart); }
@@ -42,5 +42,14 @@ public partial class OnlineMain
         async System.Threading.Tasks.Task Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await wait(0.05); }
         await Till(() => _visit.Aims.Long.Length > 0, 20); await wait(1); _hud.Peek = true; await wait(0.3); await snap("1-worth-doing"); NextAim(); await wait(1); await snap("2-the-way"); LongRun(true); await wait(0.5); await snap("3-the-long-run"); Picks("heart:land"); await Till(() => _visit.Aims.Heart == "land", 8); await wait(0.5); await snap("4-one-picked"); LongRun(false); await wait(0.5); await snap("5-kept-in-sight");
         GD.Print($"aims: here {string.Join(" | ", _visit.Aims.Here.Select(p => p.What))}; long {string.Join(" | ", _visit.Aims.Long.Select(a => $"{a.What} {a.Steps} of {a.Rungs.Count}"))}; heart '{_visit.Aims.Heart}', toward '{_toward?.What}'");
+    }
+
+    /// <summary>What to say if a step has been done since this was last asked. The first time, all that is done is taken as known.</summary>
+    static (string Say, bool Whole)? NewStep(IReadOnlyList<Ambition> longer, ref HashSet<string>? behind)
+    {
+        var now = longer.SelectMany(a => a.Rungs.Where(r => r.Done).Select((r, _) => (Aim: a, Step: r, Key: $"{a.Id}.{a.Rungs.ToList().IndexOf(r)}{(a.Id == "name" ? a.What : "")}"))).ToList();
+        if (behind == null) { behind = now.Select(n => n.Key).ToHashSet(); return null; } var known = behind;
+        var fresh = now.Where(n => known.Add(n.Key)).ToList(); if (fresh.Count == 0) return null; var f = fresh.OrderByDescending(n => n.Aim.Whole).First();
+        return (f.Aim.Whole ? $"{f.Aim.What}. It took some doing, and it is yours." : $"{f.Step.What}. That is {f.Aim.Steps} of {f.Aim.Rungs.Count} toward “{f.Aim.What}”.{(f.Aim.Next is { } n ? $" Next: {char.ToLower(n.What[0])}{n.What[1..]}." : "")}", f.Aim.Whole);
     }
 }

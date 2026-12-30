@@ -127,13 +127,13 @@ public sealed partial class Settler
     }
 
     /// <summary>Whether the pack holds the planks and blocks a building piece takes.</summary>
-    public bool CanPutUp(BuildPart part) => Has(Stuff.Plank) >= part.Planks && Has(Stuff.Block) >= part.Blocks;
+    public bool CanPutUp(BuildPart part) => Has(Stuff.Plank) >= part.Planks && Has(Stuff.Block) >= part.Blocks && (part.Many == 0 || Has(part.Of) >= part.Many);
 
     /// <summary>Uses up what a building piece takes. False, and nothing is used, if the pack is short.</summary>
     public bool PutUp(BuildPart part)
     {
         if (!CanPutUp(part)) return false;
-        _carries[(int)Stuff.Plank] -= part.Planks; _carries[(int)Stuff.Block] -= part.Blocks;
+        _carries[(int)Stuff.Plank] -= part.Planks; _carries[(int)Stuff.Block] -= part.Blocks; if (part.Many > 0) Spend(part.Of, part.Many);
         Version++;
         return true;
     }
@@ -142,7 +142,7 @@ public sealed partial class Settler
     public void TakeDown(BuildPart part)
     {
         Take(Stuff.Plank, part.Planks);
-        Take(Stuff.Block, part.Blocks);
+        Take(Stuff.Block, part.Blocks); if (part.Many > 0) Take(part.Of, part.Many);
     }
 
     /// <summary>Called by the world when coins change hands.</summary>
