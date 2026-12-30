@@ -165,6 +165,8 @@ sealed partial class Dealings
             case "outarm" when Enum.IsDefined((Arm)N(2)) && N(2) > 0: _word = Lift(null, (Arm)N(2), 1); break;
             case "outcoins": _word = Lift(null, Arm.None, Math.Max(0, N(2))); break;
             case "doff": if (Me.Armour != Armour.None) _word = _realm.Doff(Me, At); break;
+            case "eat" when N(2) is >= 0 and < Callings.Wares: _word = _realm.Eat(Me, (Ware)N(2)); break;
+            case "share" when N(2) is >= 0 and < Callings.Wares: _word = Share((Ware)N(2)); break;
             case "hood": _word = _realm.Hood(Me, !Me.Hooded).Say; break;
             case "makehood": _word = _realm.MakeHood(Me).Say; break;
             case "coat": _word = _realm.ChangeClothes(Me).Say; break;
