@@ -21,6 +21,9 @@ public sealed partial class Settler
     internal double RestEased, EasedToday;
 }
 
+/// <summary>How somebody's sleep is going, for their own eyes: how many hours of it, what it has mended and given back, how they stand now (the day's work left as a share of a day), and what is to be said of it.</summary>
+public readonly record struct Slumber(string Where, string Says, float Hours, byte Health, byte Mended, byte Work, byte Eased);
+
 public sealed partial class Realm
 {
     /// <summary>The chance that fingers at a sleeper's purse wake them, and at their pack, and how much likelier after they have been woken once that day.</summary>
@@ -64,6 +67,16 @@ public sealed partial class Realm
         if (gives <= 0) return; who.Restore(who.Health + gives); who.RestGave += gives; who.RestMended += gives;
     }
     const double QuarterHour = 0.25;
+
+    /// <summary>How the sleep of somebody who lies down of their own will is going. Nothing of it while they are up.</summary>
+    public Slumber Sleeping(Settler who, double hour)
+    {
+        if (who.RestsFrom <= 0) return default; bool abed = who.LiesAtHome, tent = who.LiesInATent; int whole = abed ? 100 : (int)(RestedWithoutABed * 100); double left = who.DayLeft(Day);
+        bool mended = who.Health >= whole || who.RestMended >= (abed ? BedMends : tent ? TentMendsADay : RoughMendsADay), eased = left >= 1 - 1e-6 || who.EasedToday >= (abed ? BedEasesADay : tent ? TentEasesADay : RoughEasesADay) - 1e-6;
+        string says = who.DaysHungry > 0 ? "You are hungry. Sleep does nothing for you until you eat." : who.Health >= 100 && left >= 1 - 1e-6 ? "You are fully rested." : !mended || !eased ? abed ? "Good sleep." : tent ? "Fair sleep. A bed would do more." : "Poor sleep. A bed would do three times as much."
+            : who.Health < 100 && who.Health >= whole ? "Only a bed will mend you further." : "Sleep has done all it can for you today.";
+        return new(abed ? "Asleep in a bed" : tent ? "Asleep in a tent" : "Asleep on the bare ground", says, (float)(Math.Floor(Math.Max(0, hour - who.RestsFrom) * 12) / 12), (byte)who.Health, (byte)who.RestGave, (byte)Math.Round(left * 100), (byte)Math.Round(who.RestEased * 100));
+    }
 
     /// <summary>They get up. Says how long and how well they slept, and what befell them meanwhile.</summary>
     public string Rise(Settler who, double hour)

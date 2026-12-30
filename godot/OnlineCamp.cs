@@ -42,7 +42,7 @@ public partial class OnlineMain
         // To its mouth, then down in it for longer than the quarter of an hour the guide asks.
         _me.Goal = new Vector3(tent.X + 0.3f, 0, -tent.Y + 2f); await Till(() => _visit.Stands.Prompt.Contains("tent"), 8); _me.Goal = null; await Real(12); string prompt = _visit.Stands.Prompt;
         _visit.Do("lie"); await Till(() => _visit.Stands.Doing == Busy.Lie, 4); await Real(3); GD.PrintErr($"camps: prompt '{prompt}', lying {_visit.Stands.Doing}, told '{string.Join(" / ", _told)}'"); await snap("3-asleep-in-the-tent");
-        await Real(22); _visit.Do("lie"); await Till(() => _visit.Stands.Doing != Busy.Lie, 4); await Real(1.5); GD.PrintErr($"camps: up again, told '{string.Join(" / ", _told)}', health {_visit.Body.Health}");
+        await Real(22); GD.PrintErr($"camps: {_visit.Stands.Sleep}"); await snap("3-asleep-a-while-later"); _visit.Do("lie"); await Till(() => _visit.Stands.Doing != Busy.Lie, 4); await Real(1.5); GD.PrintErr($"camps: up again, told '{string.Join(" / ", _told)}', health {_visit.Body.Health}");
         _visit.Do("mine"); await Till(() => Offered("tentstrike") != null, 5); await Real(0.6); await snap("4-you-and-your-tent");
         GD.PrintErr($"camps: goals {string.Join("; ", _visit.Aims.Long.Select(g => $"{g.What} {g.Rungs.Count(r => r.Done)}/{g.Rungs.Count}"))}");
         _visit.Do("tentstrike"); await Till(() => Tent() == null, 5); _visit.Do("close"); await Real(1.5);
