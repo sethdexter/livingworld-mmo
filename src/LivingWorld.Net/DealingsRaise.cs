@@ -19,12 +19,14 @@ sealed partial class Dealings
     public Chalk Marked { get => _chalk; set { if (_busy == Busy.Raise) _busy = Busy.None; _chalk = value; } }
     /// <summary>Whether a piece of a plan stands already in a yard, and puts one up there, or says why not.</summary>
     public Func<Planned, int, bool> Standing = (_, _) => true; public Func<Planned, int, string?> PutUp = (_, _) => null;
+    /// <summary>What a piece of the plan still wants, less what has been brought for it. And the outlines by them: what F says there, laying down for them, the page and its buttons.</summary>
+    public Func<Planned, int, (int Planks, int Blocks)> Wants = (_, _) => default; public Func<(string Prompt, bool Has)?> Marks = () => null; public Func<string?> LaysHere = () => null; public Func<Sheet?> MarkPage = () => null; public Func<string[], string?> MarkDo = _ => null;
     /// <summary>True where building costs nothing.</summary>
     public bool Free;
 
     List<Planned> Left() { var left = _chalk.Pieces.Where(p => !Standing(p, _chalk.Yard)).ToList(); if (left.Count == 0) _chalk = default; return left; }
     bool BySite(double reach) => _chalk.House is { } plan && Map.Distance(At, new(_chalk.X, -_chalk.Z)) < Math.Max(reach, plan.Half + 3);
-    static int Planks(IEnumerable<Planned> all) => all.Sum(p => Lots.PartOf(p.Piece)!.Planks);
+    int Planks(IEnumerable<Planned> all) => all.Sum(p => Wants(p, _chalk.Yard).Planks);
 
     string? SitePrompt(bool atWork)
     {
@@ -33,8 +35,8 @@ sealed partial class Dealings
     }
     string? Lacks(List<Planned> left)
     {
-        var part = Lots.PartOf(left[0].Piece)!; if (Free || Me.CanPutUp(part)) return null;
-        return $"You are out of planks: {part.Label.ToLower()} takes {part.Planks} and you carry {Me.Has(Stuff.Plank)}. The rest of it wants {Planks(left)}. It stays marked out here.{(Me.Has(Ware.Log) > 0 ? " U splits your logs into planks." : "")}";
+        var part = Lots.PartOf(left[0].Piece)!; var (planks, blocks) = Wants(left[0], _chalk.Yard); if (Free || Me.Has(Stuff.Plank) >= planks && Me.Has(Stuff.Block) >= blocks) return null;
+        return $"You are out of planks: {part.Label.ToLower()} takes {planks} more and you carry {Me.Has(Stuff.Plank)}. The rest of it wants {Planks(left)}. It stays marked out here, and anybody may bring some.{(Me.Has(Ware.Log) > 0 ? " U splits your logs into planks." : "")}";
     }
 
     void Raise(double now)

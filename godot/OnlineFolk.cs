@@ -109,6 +109,6 @@ public partial class OnlineMain
     {
         Does.Chop => (Clip.Chop, (float)(gone / Labour.StrokeSeconds % 1)), Does.Mine => (Clip.Mine, (float)(gone / Labour.StrokeSeconds % 1)), Does.Hammer => (Clip.Hammer, (float)(gone / 1.5 % 1)),
         Does.Fork => (Clip.Fork, (float)(gone / 1.6 % 1)), Does.Saw => (Clip.Saw, (float)(gone / 1.6 % 1)), Does.Knead => (Clip.Knead, (float)(gone / 1.5 % 1)), Does.Serve => (Clip.Serve, (float)(gone / 2.5 % 1)),
-        Does.Stab when gone % 3.2 > 2.4 => (Clip.Thrust, (float)((gone % 3.2 - 2.4) / 0.8)), Does.Sleep => (Clip.Sleep, (float)(gone / 4 % 1)), Does.Drink => (Clip.Drink, (float)(gone / 4 % 1)), Does.Sit => (Clip.SitGround, (float)(gone / 4 % 1)), Does.Seated => (Clip.Sit, (float)(gone / 4 % 1)), _ => (Clip.Idle, (float)(gone / 4 % 1)),
+        Does.Stab when gone % 3.2 > 2.4 => (Clip.Thrust, (float)((gone % 3.2 - 2.4) / 0.8)), Does.Sleep => (Clip.Sleep, (float)(gone / 4 % 1)), Does.Talk => (Clip.Talk, (float)(gone / 4 % 1)), Does.Drink => (Clip.Drink, (float)(gone / 4 % 1)), Does.Sit => (Clip.SitGround, (float)(gone / 4 % 1)), Does.Seated => (Clip.Sit, (float)(gone / 4 % 1)), _ => (Clip.Idle, (float)(gone / 4 % 1)),
     };
 }

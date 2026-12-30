@@ -31,7 +31,7 @@ public sealed partial class Realm
     public string? WorksFor(int soul)
     {
         if (soul < 0 || soul >= Souls.Count || Souls[soul] is not { Alive: true, Calling: Job.Guard, Family: >= 0 } p) return null; var s = Places[Families[p.Family].Place];
-        return p.Pay == 0 ? $"Stands the watch for the households of {s.Name}, unpaid, until the next one's turn." : s.Leader == p.Id ? $"Guards {s.Name}, and leads it." : $"Is paid {p.Pay:N0} a day out of the chest of {s.Name}, and answers to {(s.Leader >= 0 ? $"{Souls[s.Leader].Name}, who leads it" : "its households, as nobody leads it")}.";
+        return p.Pay == 0 ? $"Stands the watch for the households of {s.Name}, unpaid, until the next one's turn." : s.Leader == p.Id ? $"Guards {s.Name}, and leads it." : $"Is paid {p.Pay:N0} a day out of the chest of {s.Name}, and answers to {(s.Leader >= 0 ? $"{(Keeping(s) is >= 0 and var k ? $"{Souls[k].Name}, who keeps it for {Souls[s.Leader].Name}" : $"{Souls[s.Leader].Name}, who leads it")}" : "its households, as nobody leads it")}.";
     }
     /// <summary>What somebody would want by the day to guard the place this player leads. Null if they could not be asked.</summary>
     public long? GuardPay(Settler who, int soul) => CanOrder(who, soul) && Souls[soul] is var p && Able(LedBy(who)!).Contains(p) && FreeToGuard(p) ? (long)Math.Ceiling(GuardAsks(LedBy(who)!, p)) : null;

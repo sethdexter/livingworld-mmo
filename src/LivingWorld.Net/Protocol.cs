@@ -4,7 +4,7 @@ using LivingWorld.Sim;
 namespace LivingWorld.Net;
 
 /// <summary>What the server tells a player's game.</summary>
-enum Tells : byte { Welcome, Ground, Hour, Folk, Put, Heard, Stands, Page, Word, Things, Blow, Built, Site, Body, Aims, Pegs, Doors, Bag }
+enum Tells : byte { Welcome, Ground, Hour, Folk, Put, Heard, Stands, Page, Word, Things, Blow, Built, Site, Body, Aims, Pegs, Doors, Bag, Marks }
 /// <summary>What a player's game tells the server. It may ask for anything; the server decides.</summary>
 enum Asks : byte { At, Say, Do, Strike, Guard, Hand, Note, Spring }
 
@@ -40,7 +40,7 @@ public static class Protocol
     /// <summary>Raise this when a message changes its meaning and not only its shape.</summary>
     /// <summary>The longest password a land can have, in letters.</summary>
     public const int PasswordAtMost = 64;
-    const int Version = 59;
+    const int Version = 61;
     /// <summary>How many of the last steps a player's game tells of each time.</summary>
     internal const int Steps = 6;
 

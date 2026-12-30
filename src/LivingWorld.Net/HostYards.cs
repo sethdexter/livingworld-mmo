@@ -38,32 +38,52 @@ public sealed partial class Host
     }
 
     Yard YardFor(Guest g, int asked) => _yards.Find(asked) is { } y && y.Lets(g.Who) ? y : _yards.Of(g.Who);
-    static Aim Aimed(Yard yard, in Planned p) => yard.Lots.AimAt(Lots.PartOf(p.Piece)!, p.X, p.Z, p.Floor, p.Turns);
+    static Aim Aimed(Yard yard, in Planned p) => yard.Planned.AimAt(Lots.PartOf(p.Piece)!, p.X, p.Z, p.Floor, p.Turns);
 
     /// <summary>Marks a house out from a plan, if every piece of it could stand there. Nothing is paid for until it goes up.</summary>
     string? MarkOut(Guest g, Yard yard, Wish w)
     {
         var plan = HousePlan.All[w.Piece]; var (x, z) = plan.MiddleAt(w.X, w.Z); if (Map.Distance(new(x, -z), g.At) > Yards.Reach + 6) return "Too far away. Walk closer."; var chalk = new Chalk((byte)(w.Piece + 1), yard.Keeper, x, z, (byte)(w.Turns % 4)); var keeper = Realm.Settlers[yard.Keeper];
+        // Where they had one marked out and nothing brought for it yet, this takes its place.
+        foreach (var p in g.Deals.Marked.Pieces) if (_yards.Find(g.Deals.Marked.Yard) is { } old && MarkAt(old, Aimed(old, p)) is { } was && !old.Brought.ContainsKey((was.Lot.X, was.Lot.Z, was.Piece))) RubOut(g, old, was.Lot, was.Piece);
         foreach (var p in chalk.Pieces) { var aim = Aimed(yard, p); if ((yard.Lots.Refusal(aim) ?? Realm.WhyNotBuild(keeper, new(aim.X, -aim.Z))) is { } no) return no; }
+        // Every piece of it is marked out for all to see, and anybody may bring to it.
+        if (!_o.FreeBuilding && yard.Marks.Count + chalk.Pieces.Count() <= MostMarks) foreach (var p in chalk.Pieces) { var aim = Aimed(yard, p); if (yard.Planned.Refusal(aim) == null) Mark(g, yard, aim); }
         g.Deals.Marked = chalk; return Realm.WouldBeInTheWay(keeper, chalk.Pieces.Where(p => p.Floor == 0 && p.Piece.StartsWith("floor")).Select(p => new Point(p.X, -p.Z)).ToArray());
     }
 
     string? PutUp(Guest g, Yard yard, Wish w)
     {
-        var part = Lots.PartOf(Yards.Names[w.Piece])!; var aim = yard.Lots.AimAt(part, w.X, w.Z, w.Floor, w.Turns); part = aim.Part; var at = new Point(aim.X, -aim.Z); var me = g.Deals.Me;
+        var plan = yard.Planned; var part = Lots.PartOf(Yards.Names[w.Piece])!; var aim = plan.AimAt(part, w.X, w.Z, w.Floor, w.Turns); part = aim.Part; var at = new Point(aim.X, -aim.Z); var me = g.Deals.Me;
         if (Map.Distance(at, g.At) > Yards.Reach + Yards.Slack) return "Too far away. Walk closer.";
         if (part.Piece != "cart" && g.Deals.PutUpFor(Yards.Names[w.Piece], new(w.X, -w.Z), w.Floor, w.Turns) is { } forThem) return forThem;
         // A chest, a bed and a hearth are the land's own things and no part of the building: each has its rules, and stands only on a floor of their own.
         // A cart is no part of a building: whoever puts one together has it by the shafts, and it goes with them.
         if (part.Piece == "cart") return me.HasCart ? "You have a cart already. I: your cart." : !_o.FreeBuilding && !me.PutUp(part) ? $"{part.Label} takes {part.Planks} planks, and you carry {me.Has(Stuff.Plank)}." : Realm.CartBuilt(me) ? $"You have a cart, by the shafts. It holds {Settler.ByHandOnTheCart} kg more. I sets it down." : "You have a cart. I: your cart.";
+        // What is marked out here already is what they mean: they lay down what they have for it.
+        if (MarkAt(yard, aim) is { } there) return Bring(g, yard, there.Lot, there.Piece) ?? Still(yard, there.Lot, there.Piece);
+        if (Homely(part.Piece) == Own.Hearth && !me.CanPutUp(part))
+        {
+            // Nobody carries a hearth in one load. It is marked out on the very spot, for a square of the floor has room for one.
+            aim = aim with { X = w.X, Z = w.Z }; if (aim.Floor > 0) return "That stands on the ground floor."; if ((Realm.WhyNoHearth(Realm.Settlers[yard.Keeper], new(w.X, -w.Z), true) ?? plan.Refusal(aim)) is { } no) return no;
+            var laid = Mark(g, yard, aim); return Bring(g, yard, laid.Lot, laid.Piece) ?? Still(yard, laid.Lot, laid.Piece);
+        }
         if (Homely(part.Piece) is not Own.None and var own) return aim.Floor > 0 ? "That stands on the ground floor." : g.Deals.Furnish(own, new(w.X, -w.Z), aim.Turn);
-        if (yard.Lots.Refusal(aim) is { } refusal) return refusal;
+        if (plan.Refusal(aim) is { } refusal) return refusal;
         if (Realm.WhyNotBuild(Realm.Settlers[yard.Keeper], at) is { } why) return why;
-        if (_guests.Values.Any(o => o != g && Yards.Through(aim, o.At, o.Up))) return "Somebody is standing in the way.";
         if (yard.Lots.Count >= Yards.MostPieces) return "You have as much standing as one person can keep up.";
-        if (!_o.FreeBuilding && !me.PutUp(part)) return $"{part.Label} takes {part.Planks} planks and {part.Blocks} blocks, and you carry {me.Has(Stuff.Plank)} and {me.Has(Stuff.Block)}.";
-        yard.Lots.Put(aim, !_o.FreeBuilding); var lot = aim.Lot ?? yard.Lots.All[^1]; var piece = lot.Pieces[^1];
-        if (g.Who != yard.Keeper) yard.By[(lot.X, lot.Z, piece)] = g.Who; g.Built.Add((yard, lot, piece)); if (g.Built.Count > 200) g.Built.RemoveAt(0);
+        if (!_o.FreeBuilding && !me.CanPutUp(part))
+        {
+            if (yard.Marks.Count >= MostMarks) return "You have as much marked out as one person can keep in mind."; var (on, mark) = Mark(g, yard, aim); return Bring(g, yard, on, mark) ?? $"Marked out. {Still(yard, on, mark)} Anybody may bring some.";
+        }
+        if (_guests.Values.Any(o => o != g && Yards.Through(aim, o.At, o.Up))) return "Somebody is standing in the way.";
+        if (!_o.FreeBuilding) me.PutUp(part); return PutsUp(yard, aim, g.Who, !_o.FreeBuilding);
+    }
+    /// <summary>A piece that is paid for goes up. Says who will find it in their way, if anybody will.</summary>
+    string? PutsUp(Yard yard, Aim aim, int by, bool paid)
+    {
+        yard.Lots.Put(aim, paid); var lot = yard.Lots.All.First(l => l.Pieces.Count > 0 && l.Pieces[^1] is var p && p.Piece == aim.Part.Piece && l.X + p.X == aim.X && l.Z + p.Z == aim.Z && p.Y == aim.Y); var piece = lot.Pieces[^1];
+        if (by != yard.Keeper) yard.By[(lot.X, lot.Z, piece)] = by; foreach (var g in _guests.Values) if (g.Who == by) { g.Built.Add((yard, lot, piece)); if (g.Built.Count > 200) g.Built.RemoveAt(0); }
         // A new wall may be in the way of somebody who lives there. That is the builder's to weigh, so they are told and not stopped.
         string? way = null; if (aim.Floor == 0 && (Lots.IsWall(piece.Piece) || Yards.IsDoor(piece)))
         {
@@ -78,6 +98,8 @@ public sealed partial class Host
     {
         // With a chest, a bed or a hearth in hand it is that which comes apart, not the floor under it.
         if (Homely(Yards.Names[w.Piece]) is not Own.None and var own && g.Deals.Unfurnish(own, new(w.X, -w.Z), g.At) is { } came) return came;
+        double Off((Lot Lot, Laid Piece) x) => Map.Distance(new(x.Lot.X + x.Piece.X, x.Lot.Z + x.Piece.Z), new(w.X, w.Z));
+        if (yard.Marks.Near(w.X, w.Z, w.Floor) is { } mark && (yard.Lots.Near(w.X, w.Z, w.Floor) is not { } up || Off(mark) <= Off(up))) return Map.Distance(new(mark.Lot.X + mark.Piece.X, -(mark.Lot.Z + mark.Piece.Z)), g.At) > Yards.Reach + Yards.Slack ? "Too far away. Walk closer." : RubOut(g, yard, mark.Lot, mark.Piece);
         if (yard.Lots.Near(w.X, w.Z, w.Floor) is not { } found) return null; if (Map.Distance(new(found.Lot.X + found.Piece.X, -(found.Lot.Z + found.Piece.Z)), g.At) > Yards.Reach + Yards.Slack) return "Too far away. Walk closer.";
         if (Held(yard, found.Lot, found.Piece)) return Holds; return Remove(g, yard, found.Lot, found.Piece) ? null : "You did not put that up. Whoever it belongs to can take it down.";
     }
@@ -87,7 +109,7 @@ public sealed partial class Host
         while (g.Built.Count > 0)
         {
             var (yard, lot, piece) = g.Built[^1]; if (!lot.Pieces.Contains(piece) || !yard.Lets(g.Who)) { g.Built.RemoveAt(g.Built.Count - 1); continue; }
-            if (Map.Distance(new(lot.X + piece.X, -(lot.Z + piece.Z)), g.At) > Yards.Reach + Yards.Slack) return "What you put up last is too far away. Walk closer."; if (Held(yard, lot, piece)) return Holds; g.Built.RemoveAt(g.Built.Count - 1); Remove(g, yard, lot, piece); return null;
+            if (Map.Distance(new(lot.X + piece.X, -(lot.Z + piece.Z)), g.At) > Yards.Reach + Yards.Slack) return "What you put up last is too far away. Walk closer."; if (yard.Marks.All.Contains(lot)) { g.Built.RemoveAt(g.Built.Count - 1); return RubOut(g, yard, lot, piece); } if (Held(yard, lot, piece)) return Holds; g.Built.RemoveAt(g.Built.Count - 1); Remove(g, yard, lot, piece); return null;
         }
         return "Nothing of yours is left to take back.";
     }
@@ -97,7 +119,12 @@ public sealed partial class Host
     bool Remove(Guest g, Yard yard, Lot lot, Laid piece)
     {
         var key = (lot.X, lot.Z, piece); if (g.Who != yard.Keeper && yard.By.GetValueOrDefault(key, -1) != g.Who || !yard.Lots.Take(lot, piece)) return false;
-        yard.By.Remove(key); if (piece.Paid && Lots.PartOf(piece.Piece) is { } part) g.Deals.Me.TakeDown(part); Built(yard, lot); return true;
+        yard.By.Remove(key); if (piece.Paid && Lots.PartOf(piece.Piece) is { } part)
+        {
+            // What they cannot carry lies where it stood.
+            var me = g.Deals.Me; int planks = part.Planks > 0 ? me.Take(Stuff.Plank, part.Planks) : 0, blocks = part.Blocks > 0 ? me.Take(Stuff.Block, part.Blocks) : 0; Realm.LeaveLying(me, new(lot.X + piece.X, -(lot.Z + piece.Z)), part.Planks - planks, part.Blocks - blocks);
+        }
+        Built(yard, lot); return true;
     }
     void Built(Yard yard, Lot lot) { _yards.Changed(lot); _yards.Version++; _yardsAt = 0; TellLand(yard); }
     /// <summary>Tells the land which squares somebody has built on, and between which of them there are walls and doors, what has a roof over it, and how much timber weathers in it. What cost nothing does not weather.</summary>

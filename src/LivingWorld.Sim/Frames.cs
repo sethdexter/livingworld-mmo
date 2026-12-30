@@ -13,7 +13,7 @@ public enum Pose : byte { None, Sits, Cooks, Eats, Sleeps, Talks, Warms, Plays, 
 /// Somebody's own place under a roof from a part of the hour on: where it is on the map, how high its floor or bed lies, which way they face there,
 /// what they are at, and whether that is their work. Nobody is nowhere: the bed, the bench, the hearth and the work bench are the ones the building is drawn with.
 /// </summary>
-public readonly record struct Nook(float From, Point At, float Up, float Facing, Pose Pose, bool Works);
+public readonly record struct Nook(float From, Point At, float Up, float Facing, Pose Pose, bool Works, bool Enters = false);     // Enters: the doorway, where they come in from outside and not from their last place
 
 /// <summary>One person's movement through one hour. Holds everything a client needs to draw them and nothing more.</summary>
 /// <summary>What somebody takes up where they stand, from a part of the hour on.</summary>
@@ -88,8 +88,8 @@ public struct Walker
         at = default; moving = false; if (Nooks == null) return false; int i = -1; for (int k = 0; k < Nooks.Count && Nooks[k].From <= t; k++) i = k; if (i < 0) return false;
         at = Nooks[i];
         // Setting out, they first cross the room to where the way begins; coming in, from where it ended to their place.
-        if (Path != null && t <= Start && Map.Distance(at.At, From) * perMetre is var leaves && leaves > Start - t) { Walk(ref at, at.At, at.Up, From, 0, 1 - (Start - t) / leaves); moving = true; }
-        else if ((i > 0 || at.From > 0) && (i > 0 ? Nooks[i - 1].At : To) is var from && Map.Distance(from, at.At) * perMetre is var takes && takes > t - at.From) { Walk(ref at, from, i > 0 ? Nooks[i - 1].Up : 0, at.At, at.Up, (t - at.From) / takes); moving = true; }
+        if (Path != null && t <= Start && TownPlan.Along(Path, Metres0) is var door && Map.Distance(at.At, door) * perMetre is var leaves && leaves > Start - t) { Walk(ref at, at.At, at.Up, door, at.Up, 1 - (Start - t) / leaves); moving = true; }
+        else if (i > 0 && !at.Enters && Nooks[i - 1].At is var from && Map.Distance(from, at.At) * perMetre is var takes && takes > t - at.From) { Walk(ref at, from, Nooks[i - 1].Up, at.At, at.Up, (t - at.From) / takes); moving = true; }
         return true;
         static void Walk(ref Nook s, Point a, float up0, Point b, float up1, double k) => s = s with { At = Map.Between(a, b, k), Up = (float)(up0 + (up1 - up0) * k), Facing = (float)Math.Atan2(b.Y - a.Y, b.X - a.X), Pose = Pose.None, Works = false };
     }
