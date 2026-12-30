@@ -23,6 +23,9 @@ public sealed partial class Host
     internal sealed record Known(int Who, double X, double Y, double Stocks = 0, bool Roped = false);
     internal static string Hidden(string secret) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(secret)));
 
+    /// <summary>Where a player already in the land stands: somebody new appears there. A returning one stays where they were.</summary>
+    Point? ByAnother => _guests.Values.FirstOrDefault()?.At;
+
     Guest Enter(NetPeer peer, int id)
     {
         string secret = _knocked[peer].Who!; Settler who; Point at; double stocks = 0; bool roped = false; string woke = "";
@@ -46,8 +49,8 @@ public sealed partial class Host
             else if (_o.Helps && Realm.Places.Find(AtIt) is { } richer) { who = Realm.Settle(NewcomersCoins); at = Clear(new(richer.AtChest.X + 1.6, richer.AtChest.Y + 1.6)); _log($"helps: {Realm.Souls[richer.Takings[^1].Who].Name} takes {richer.Takings[^1].Coins} in {richer.Name}, known to {richer.Takings[^1].Known.Count}"); }
             else if (_o.Steward && KeptInSight() is { } kept) { who = Realm.Settle(NewcomersCoins); at = new(kept.AtChest.X + 1.6, kept.AtChest.Y + 1.6); _log($"steward: {Realm.StewardInWords(kept.Steward)}"); }
             else if (_o.Rules && !_o.Acclaimed && Realm.Places.Where(Gathering).OrderBy(s => LedInSight(s) ? 0 : 1).FirstOrDefault() is { } asked) { who = Realm.Settle(NewcomersCoins); at = Clear(asked.TaxCalls[0].At); _log($"rule: {Realm.RuleOf(asked.Id)} {Realm.Souls[asked.Collector].Name} calls at {asked.TaxCalls.Count} doors: {string.Join(", ", asked.TaxCalls.GroupBy(c => c.Said).Select(g => $"{g.Key} {g.Count()}"))}"); }
-            else if (_o.Kin && Realm.SettleAsChild() is { } born) { who = born; at = Clear(Realm.HomeOf(Realm.KinOf(born)!)); }
-            else { who = Realm.Settle(_o.Kin ? 0 : NewcomersCoins); at = Arrival(); }
+            else if (_o.Kin && Realm.SettleAsChild() is { } born) { who = born; at = ByAnother ?? Clear(Realm.HomeOf(Realm.KinOf(born)!)); }
+            else { who = Realm.Settle(_o.Kin ? 0 : NewcomersCoins); at = ByAnother ?? Arrival(); }
             Realm.GrowUp(who); if (_o.Acclaimed)
             {
                 // Guarded: newcomers are tried until one leads a place that can pay somebody who stands still by them.
