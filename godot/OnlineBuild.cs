@@ -18,7 +18,7 @@ public partial class OnlineMain
 
     void BeginBuild()
     {
-        AddChild(_built = new Built { Name = "Built", Town = false, Ladders = _me.Ladders });
+        AddChild(_built = new Built { Name = "Built", Ladders = _me.Ladders });
         _built.Ground = at =>
         {
             var cell = ((int)Math.Floor(at.X), (int)Math.Floor(-at.Y)); if (_sites.TryGetValue(cell, out var known) && _time < known.At + 5) return known.Why; _toAsk = cell; return known.Why;
