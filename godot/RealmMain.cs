@@ -926,10 +926,15 @@ public partial class Land : Node3D
         if (_kit.Has("camp_tent"))
             for (int i = 0; i < _frame.Tents.Length; i++)
                 Prop("camp_tent").Put(At(_frame.Tents[i].At, _frame.Tents[i].Facing), Mix(i, 3) % Wonk.Seeds, Size, Kit.AllBuilt, 2);
-        // Robbers live under the same canvas as anybody without a house, back among the trees.
-        if (_kit.Has("camp_tent"))
-            foreach (var camp in _frame.Camps)
-                if (camp.Folk) for (int k = 0; k < camp.Huts.Length; k++) Prop("camp_tent").Put(At(camp.Huts[k].At, camp.Huts[k].Facing), Mix(camp.Id * 53 + k, 3) % Wonk.Seeds, Size, Kit.AllBuilt, 2);
+        // Robbers live under canvas or cut branches back among the trees, with what they took hidden close by and a tree to watch from.
+        foreach (var camp in _frame.Camps)
+        {
+            if (!camp.Folk) continue; uint seed = Mix(camp.Id * 53, 3) % Wonk.Seeds;
+            for (int k = 0; k < camp.Huts.Length; k++) { string roof = k % 2 == 1 && _kit.Has("shelter_branches") ? "shelter_branches" : "camp_tent"; if (_kit.Has(roof)) Prop(roof).Put(At(camp.Huts[k].At, camp.Huts[k].Facing), Mix(camp.Id * 53 + k, 3) % Wonk.Seeds, Size, Kit.AllBuilt, 2); }
+            double way = camp.Id * 2.4; Point Off(double turn, double far) => new(camp.Centre.X + Math.Cos(way + turn) * far, camp.Centre.Y + Math.Sin(way + turn) * far);
+            if (_kit.Has("stash_hidden")) Prop("stash_hidden").Put(At(Off(0, 4.5), way), seed, Size, Kit.AllBuilt, 2);
+            if (_kit.Has("lookout_tree")) Prop("lookout_tree").Put(At(Off(2.2, 15), way), seed, Size, Kit.AllBuilt, 2);
+        }
         if (_kit.Has("well"))
             foreach (var work in _frame.Works)
                 if (work.Plan == "well" && work.Standing > 0) Prop("well").Put(At(work.Place.At, work.Place.Facing), 1, Size, Kit.AllBuilt, 2);

@@ -5,7 +5,9 @@ namespace LivingWorld.Net;
 public sealed partial class Host
 {
     /// <summary>Whether this is the hour for it, when a land is let go on for pictures.</summary>
-    bool Shows() => _o.Robbers switch { "camp" => _now.Hour == 19, "stop" => _now.Hour is 11 or 12 && Realm.Clans.Any(Waits), "held" => _now.Hour is 10 or 11 && Realm.HeldNow.Any(i => Realm.JailOf(Realm.Places[Realm.Souls[i].Jail]) != null), _ => _frames.Stages.Any(s => (int)s.At == _now.Hour && s.At % 1 is > 0.35 and < 0.7) };
+    bool Shows() => _o.Robbers switch { "camp" => _now.Hour == 19, "stop" => _now.Hour is 11 or 12 && Realm.Clans.Any(Waits), "held" => InStocks() != null, _ => _frames.Stages.Any(s => (int)s.At == _now.Hour && s.At % 1 is > 0.35 and < 0.7) };
+    /// <summary>Where somebody stands in the stocks at this hour, if anybody does.</summary>
+    Point? InStocks() { for (int i = 0; i < _now.Count; i++) { ref readonly var w = ref _now.Walkers[i]; if (w.Id >= 0 && w.PoseAt(0.5) == Pose.Stocks && w.At(0.5, out var at, out _, out _)) return at; } return null; }
     static bool Waits(Clan c) => c is { Folk: true, Living: true, Lurk.Members.Count: > 1 };
     /// <summary>Where there is something of robbers to be seen now or soon: a holdup, a camp, or people who are held.</summary>
     Point? Robbery()
@@ -16,7 +18,7 @@ public sealed partial class Host
         {
             "stop" => Realm.Clans.Where(Waits).OrderByDescending(c => c.Lurk!.Members.Count).Select(c => (Point?)c.Lurk!.At).FirstOrDefault(),
             "camp" => Realm.Clans.Where(c => c is { Folk: true, Living: true }).OrderByDescending(c => c.Members.Count).FirstOrDefault()?.Camp,
-            "held" => Realm.HeldNow.OrderByDescending(i => Realm.JailOf(Realm.Places[Realm.Souls[i].Jail]) != null).Select(i => (Point?)(Realm.JailOf(Realm.Places[Realm.Souls[i].Jail]) is { } j ? new Point(j.Place.At.X + 6.5 * Math.Cos(j.Place.Facing), j.Place.At.Y + 6.5 * Math.Sin(j.Place.Facing)) : Realm.Places[Realm.Souls[i].Jail].Centre)).FirstOrDefault(),
+            "held" => InStocks() is { } st ? new Point(st.X + 1.5, st.Y + 1.5) : Realm.HeldNow.OrderByDescending(i => Realm.JailOf(Realm.Places[Realm.Souls[i].Jail]) != null).Select(i => (Point?)(Realm.JailOf(Realm.Places[Realm.Souls[i].Jail]) is { } j ? new Point(j.Place.At.X + 6.5 * Math.Cos(j.Place.Facing), j.Place.At.Y + 6.5 * Math.Sin(j.Place.Facing)) : Realm.Places[Realm.Souls[i].Jail].Centre)).FirstOrDefault(),
             _ => _frames.Stages.Where(s => s.At > hour + 0.15).OrderBy(s => s.At).Select(s => (Point?)s.What.At).FirstOrDefault(),
         };
         return at is { } p ? _o.Robbers == "held" ? p : new Point(p.X + 4, p.Y - 4) : null;
