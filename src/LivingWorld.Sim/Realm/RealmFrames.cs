@@ -841,6 +841,20 @@ public sealed partial class RealmFrames
         for (int i = 0; i < f.Count; i++) if (f.Walkers[i].Id == id) return f.Walkers[i].At(hourPart, out var at, out _, out _) ? at : f.Walkers[i].Inside(hourPart, 0, out var nook, out _) && nook.Pose != Pose.Sleeps ? nook.At : null;
         return null;
     }
+    /// <summary>The last hour that has been worked out, counted from the land's first day: what is changed now shows from the one after it.</summary>
+    public long Reckoned => _last is { } f ? f.Day * 24L + f.Hour % 24 : -1;
+    /// <summary>Calls somebody to a wagon that is about to go: they walk there from where they are and wait beside it for some hours, and then go home.</summary>
+    public void Calls(int id, Point to, Point faces, string town)
+    {
+        if (!_beings.TryGetValue(id, out var b)) return; double now = (Reckoned + 1) % 24; b.Day.Clear();
+        b.Day.Enqueue(new Errand { Leaves = now, To = to, Faces = faces, Says = $"Goes to the wagon for {town}" }); b.Day.Enqueue(new Errand { Leaves = now + 3, To = Realm.HomeOf(Realm.Families[Realm.Souls[id].Family]), Inside = true, Says = "The wagon did not go, and they went home" });
+    }
+    /// <summary>Somebody who was carried is set down here, and goes to where they stay.</summary>
+    public void SetDown(int id, Point at)
+    {
+        if (!_beings.TryGetValue(id, out var b)) return; var p = Realm.Souls[id]; b.At = at; b.Going = null; b.Path = null; b.Hidden = false; b.Coach = 0; b.Day.Clear(); var away = Realm.Abroad(id) ?? Realm.Wayfarers.FirstOrDefault(w => w.Who == id && w.Stays >= 0);
+        b.Day.Enqueue(new Errand { Leaves = 0, To = away == null ? Realm.HomeOf(Realm.Families[p.Family]) : Bed(Realm.Places[away.To], p), Inside = true, Says = away == null ? "Is home from the road" : $"Is staying in {Realm.Places[away.To].Name}" });
+    }
     public (Point At, bool Indoors)? Where(int id, double hourPart, Frame? shown = null)
     {
         if ((shown ?? _last) is not { } f) return null; for (int i = 0; i < f.Count; i++) if (f.Walkers[i].Id == id) { bool seen = f.Walkers[i].At(hourPart, out var at, out _, out _); return (at, !seen); } return null;
