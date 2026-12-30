@@ -391,6 +391,17 @@ public class SharedBuilding
 
     /// <summary>What shuts a household in they pull down the same day. It comes off for whoever sees it, and lies there for the builder to pick up.</summary>
     [Fact]
+    public void AVillageThatAsksForItIsBuiltInWithLeaveAndASignSaysSo()
+    {
+        using var host = new Host(new HostOptions { Port = 0, Seed = 3, Years = 2, SecondsPerHour = 600, Kin = true }); using var a = new Visit("127.0.0.1", host.Port); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b }; Assert.True(Until(host, both, () => a.Now != null && b.Now != null && host.Realm.Settlers.Count == 2, 60));
+        var r = host.Realm; var ann = r.Settlers[a.Me - 1]; var bob = r.Settlers[b.Me - 1]; r.Acclaim(bob); var s = r.LedBy(bob)!; r.OrderLeave(bob, r.Souls.First(p => r.CanOrder(bob, p.Id)).Id, 50); r.Bring(ann, 500); ann.Take(Stuff.Plank, 8); var told = new List<string>(); a.Told += told.Add;
+        var spot = Enumerable.Range(0, 4000).Select(i => new Point(Math.Floor((s.Centre.X + (8 + i * 0.03) * Math.Cos(i * 2.4)) / 2) * 2 + 1, Math.Floor((s.Centre.Y + (8 + i * 0.03) * Math.Sin(i * 2.4)) / 2) * 2 + 1)).First(c => r.LacksLeave(ann, c) == s && r.WhyNotBuild(ann, c) == null);
+        Place(host, a, new(spot.X + 2.4, spot.Y)); a.PutUp(a.Who, "floor_plank", (float)spot.X, (float)-spot.Y, 0, 0); Assert.True(Until(host, both, () => told.Any(t => t.Contains("no leave to build")), 5), string.Join(" / ", told)); Assert.True(Pieces(a, 0));
+        Assert.True(r.BuyLeave(ann, bob.Soul).Done); Until(host, both, () => false, 0.2); a.PutUp(a.Who, "floor_plank", (float)spot.X, (float)-spot.Y, 0, 0); Assert.True(Until(host, both, () => Pieces(a, 1), 5), string.Join(" / ", told)); Assert.DoesNotContain(ann.Papers, p => p.BuildsIn > 0);
+        Assert.True(Until(host, both, () => a.Things.Any(t => t.Own == Own.Sign) , 5));
+    }
+
+    [Fact]
     public void WhatPeoplePullDownComesOffForEverybodyAndLiesThere()
     {
         for (int seed = 1; seed <= 16; seed++)

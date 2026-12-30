@@ -7,7 +7,7 @@ namespace LivingWorld.Sim;
 public sealed class BuildLeave
 {
     public int Place; public Point At; public bool Without, Told;
-    /// <summary>What they had standing there before, what is asked for having built without leave, and the day it is pulled down if that is not paid.</summary>
+    /// <summary>What they had standing there before, what is still owed for having built without leave, and the day it is pulled down if that is not paid.</summary>
     public readonly HashSet<Point> Stood = new(); public long Fine; public int PullOn;
 }
 public sealed partial class Stead { internal string LeaveWord = ""; internal int LeaveOn = -1; }
@@ -56,7 +56,7 @@ public sealed partial class Realm
     /// <summary>The place whose leave they lack to build on this spot, if there is one. What they have standing already they may build higher.</summary>
     public Settlement? LacksLeave(Settler who, Point at)
     {
-        if (Crowds(at) is not { } s || !AsksLeave(s, KinOf(who)?.Id ?? -1) || LedBy(who) == s || who.Leaves.Exists(l => l.Place == s.Id && Map.Distance(l.At, at) <= PlotReach)) return null;
+        if (Crowds(at) is not { } s || !AsksLeave(s, KinOf(who)?.Id ?? -1) || LedBy(who) == s || who.Leaves.Exists(l => l.Place == s.Id && (!l.Without || l.PullOn > 0) && Map.Distance(l.At, at) <= PlotReach)) return null;
         return SteadOf(who) is { } st && st.Squares().Contains(Stead.Square(at)) ? null : s;
     }
     /// <summary>
@@ -65,16 +65,18 @@ public sealed partial class Realm
     /// </summary>
     public string? BeginsPlot(Settler who, Point at)
     {
-        if (LacksLeave(who, at) is not { } s) return null; var permit = who.Papers.FirstOrDefault(p => p.BuildsIn == s.Id + 1);
-        var l = new BuildLeave { Place = s.Id, At = at, Without = permit == null }; if (SteadOf(who) is { } st) l.Stood.UnionWith(st.Squares()); who.Leaves.Add(l); who.Touch(); if (permit != null) { who.DropPaper(permit); return null; }
+        if (LacksLeave(who, at) is not { } s) return null; var begun = who.Leaves.Find(x => x.Place == s.Id && Map.Distance(x.At, at) <= PlotReach); if (begun != null) { UsesPermit(who, begun); return null; }
+        var l = new BuildLeave { Place = s.Id, At = at, Without = true }; if (SteadOf(who) is { } st) l.Stood.UnionWith(st.Squares().Where(c => !who.Leaves.Exists(x => x.Without && x.Place == s.Id && Map.Distance(x.At, c) <= PlotReach)));
+        who.Leaves.Add(l); who.Touch(); if (UsesPermit(who, l)) return null;
         int by = Keeping(s); if (KinOf(who) is { } f && RefusesLeave(s, f)) return $"{Souls[by >= 0 ? by : s.Leader].Name} gives you no leave to build in {s.Name}. Build on all the same and they will pull it down.";
         return $"You have no leave to build in {s.Name}. {Souls[by >= 0 ? by : s.Leader].Name} gives it, for {s.BuildAsk:N0}. Build on all the same and it is {(long)WithoutLeaveTimes * s.BuildAsk:N0} once the village sees it. Unpaid, they pull it down.";
     }
+    bool UsesPermit(Settler who, BuildLeave l) { if (who.Papers.FirstOrDefault(p => p.BuildsIn == l.Place + 1) is not { } permit) return false; who.DropPaper(permit); l.Without = false; who.Touch(); return true; }
     /// <summary>The plot round this spot that they build on without leave, if they do and have not been told of it aloud. It counts as told from then on.</summary>
     public Settlement? BuildsWithout(Settler who, Point at) { if (who.Leaves.Find(l => l is { Without: true, Told: false } && Map.Distance(l.At, at) <= PlotReach) is not { } l) return null; l.Told = true; return Places[l.Place]; }
 
     /// <summary>
-    /// What was built without leave has been seen by morning, and is owed for with the ground. Unpaid for <see cref="LeaveWaits"/> days, or built by
+    /// What was built without leave has been seen by morning, and is owed for. They build no more there until it is paid. Unpaid for <see cref="LeaveWaits"/> days, or built by
     /// somebody the leader will have none of, it is pulled down: two of the village are at it for a day, and by the next morning it is gone.
     /// </summary>
     void SeesPlots()
@@ -83,19 +85,22 @@ public sealed partial class Realm
         {
             var l = who.Leaves[i]; if (!l.Without) continue; var s = Places[l.Place]; var st = SteadOf(who); void Says(string word) { st!.LeaveWord = word; st.LeaveOn = Day; TellAsleep(who, word); who.Touch(); }
             // What stood there before the plot was begun is none of it.
-            var built = st?.Cells.Where(c => Map.Distance(c, l.At) <= PlotReach && !l.Stood.Contains(Stead.Square(c)) && who.Leaves.Where(o => o.Place == l.Place).MinBy(o => Map.Distance(o.At, c)) == l).ToList();
-            if (built is not { Count: > 0 }) { who.Leaves.RemoveAt(i); continue; }
+            var built = st?.Cells.Where(c => Map.Distance(c, l.At) <= PlotReach && Crowds(c) == s && !l.Stood.Contains(Stead.Square(c)) && !who.Leaves.Exists(o => !o.Without && o.Place == l.Place && Map.Distance(o.At, c) <= PlotReach)).ToList();
+            // An outline alone is nothing to see. The leave is still wanting when the first piece goes up.
+            if (built is not { Count: > 0 }) { if (l.PullOn > 0) who.Leaves.RemoveAt(i); continue; }
             if (!s.Living || !AsksLeave(s, KinOf(who)?.Id ?? -1)) { l.Without = false; continue; }
             bool refused = KinOf(who) is { } f && RefusesLeave(s, f);
+            if (!refused && l.Fine == 0) l.PullOn = 0;       // no longer refused: it is a matter of money again
             if (l.PullOn == 0)
             {
+                if (UsesPermit(who, l)) continue;
                 l.PullOn = Day + (refused ? 1 : LeaveWaits); if (refused) { Says($"{s.Name} has seen that you built there, where you were refused leave. They will pull it down."); continue; }
-                l.Fine = (long)WithoutLeaveTimes * s.BuildAsk; st!.Owed[s.Id] = st.OwesTo(s.Id) + l.Fine; Says($"{s.Name} has seen that you built there without leave. You owe it {l.Fine:N0} for that. If it is not paid in {LeaveWaits} days they pull it down.");
-                Tell("rule", $"Somebody built in {s.Name} without leave, and owes it {l.Fine:N0}."); continue;
+                l.Fine = (long)WithoutLeaveTimes * s.BuildAsk; Says($"{s.Name} has seen that you built there without leave. You owe it {l.Fine:N0} for that. If it is not paid in {LeaveWaits} days they pull it down.");
+                Tell("rule", $"Somebody built in {s.Name} without leave, and owes it {l.Fine:N0}.");
             }
-            if (l.Fine > 0 && st!.OwesTo(s.Id) < 1) { l.Without = false; continue; }
+            if (l.Fine > 0) { long pays = Math.Min(who.Coins, l.Fine); if (pays > 0) { who.Pay(-pays); s.Treasury += pays; l.Fine -= pays; who.Touch(); } if (l.Fine == 0) { l.Without = false; continue; } }
             if (Day < l.PullOn) continue; if (Day == l.PullOn) { SeenPulling(s, built); Says($"{s.Name} is pulling down what you built there without leave."); continue; }
-            foreach (var c in built) { st!.Cells.Remove(c); st.Down.Add(c); } st!.Owed[s.Id] = Math.Max(0, st.OwesTo(s.Id) - l.Fine); who.Leaves.RemoveAt(i); HandChanged(built);
+            foreach (var c in built) { st!.Cells.Remove(c); st.Down.Add(c); } who.Leaves.RemoveAt(i); HandChanged(built);
             Says($"{s.Name} has pulled down what you built there without leave."); Tell("building", $"What somebody built in {s.Name} without leave has been pulled down.");
         }
     }
@@ -105,8 +110,11 @@ public sealed partial class Realm
         foreach (int i in s.Families)
         {
             var f = Families[i]; if (f.PullOn == 0 || Day < f.PullOn) continue;
-            if (f.Gone || f.Home is not { Complete: false } h || !AsksLeave(s, f.Id)) { f.PullOn = 0; continue; }       // shortcut: a house already finished and lived in is let stand; pull it down too when a household can be turned out of its home
-            long owes = WithoutLeaveTimes * (long)s.BuildAsk; if (!RefusesLeave(s, f) && Spare(f, s) >= owes) { f.Coins -= owes; s.Treasury += owes; f.PullOn = 0; f.HasLeave = true; continue; }
+            if (f.Gone || f.Home is not { } h || !AsksLeave(s, f.Id)) { f.PullOn = 0; continue; }
+            long owes = WithoutLeaveTimes * (long)s.BuildAsk;
+            // shortcut: a house already finished and lived in is let stand for what they can pay; pull it down too when a household can be turned out of its home
+            if (h.Complete) { long pays = Math.Min(owes, Spare(f, s)); f.Coins -= pays; s.Treasury += pays; f.PullOn = 0; continue; }
+            if (!RefusesLeave(s, f) && Spare(f, s) >= owes) { f.Coins -= owes; s.Treasury += owes; f.PullOn = 0; f.HasLeave = true; continue; }
             if (Day == f.PullOn) { SeenPulling(s, new[] { h.Pitch.Middle }); continue; }
             f.PullOn = 0; f.Stock[(int)Ware.Plank] += h.Planks; h.Planks = 0; h.Household = -1; f.Home = null; Cleared(h, s); f.HouseThink = Day + 20;
             Tell("building", $"What the {NameOf(f)} family built in {s.Name} without leave has been pulled down.");
@@ -131,12 +139,11 @@ public sealed partial class Realm
     public Spell BuyLeave(Settler who, int soul)
     {
         if (GivesLeave(who, soul) is not { } s) return new(false, "They have no such leave to give you."); if (RefusesLeave(who, soul)) return new(false, "They will not have you build here.");
-        var begun = who.Leaves.Find(l => l is { Without: true, PullOn: 0 } && l.Place == s.Id); if (begun == null && who.Papers.Count >= PapersAtMost) return new(false, "You carry as many papers as you can keep in order.");
+        if (who.Papers.Count >= PapersAtMost) return new(false, "You carry as many papers as you can keep in order.");
         int price = s.BuildAsk; if (who.Coins < price) return new(false, "You have not enough."); who.Pay(-price); s.Treasury += price; who.Touch();
-        if (begun != null) { begun.Without = false; return new(true, $"You pay {price:N0}. What you have begun in {s.Name} is built with leave now."); }
         int hand = PlayerOf(soul) is { } by ? _settlers.IndexOf(by) : -2 - soul;
         who.TakePaper(new Paper { Id = ++_paperIds, Day = Day, Text = $"The bearer has leave to build on one plot in {s.Name}. {Souls[soul].Name}", Writer = hand, Hand = hand, BuildsIn = s.Id + 1, Skill = 1 });
-        return new(true, $"You pay {price:N0} for leave to build on one plot in {s.Name}. The first piece you set down marks it.");
+        return new(true, $"You pay {price:N0} for leave to build on one plot in {s.Name}. The next piece you set down there marks it.");
     }
     /// <summary>Whoever leads tells one of the village what to ask for a plot.</summary>
     public string OrderLeave(Settler who, int soul, int by)
