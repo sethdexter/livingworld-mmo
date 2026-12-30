@@ -84,7 +84,7 @@ void vertex() {
 	VERTEX = house.b < 0.0 ? vec3(0.0) : bent + rise_in(MODEL_MATRIX, rise_at(MODEL_MATRIX[3].xz));        // a building drawn some other way just now folds away to nothing
 
 	// Roofs and awnings slope; floors lie flat and are left out, as is all that is low enough to stand indoors.
-	up = (mat3(MODEL_MATRIX) * NORMAL).y / length(MODEL_MATRIX[1].xyz); up = p.y > max(1.9, roof_y - 0.3) && (up < 0.965 || p.y > roof_y + 0.6 && roof_y > 0.0) ? up : -1.0;
+	up = (mat3(MODEL_MATRIX) * NORMAL).y / length(MODEL_MATRIX[1].xyz); up = p.y > max(1.9, roof_y - 0.3) && (up < 0.99 || p.y > roof_y + 0.6 && roof_y > 0.0) ? up : -1.0;
 	height = p.y;
 	built = house.b;
 	lit = step(house.a, lit_share);
@@ -107,7 +107,7 @@ void fragment() {
 	vec3 c = texture(tex, UV).rgb;
 	float on = glass * lit;
 	ALBEDO = mix(c * tint * wash, c * vec3(0.16, 0.19, 0.25), glass) * (1.0 - 0.7 * on);
-	if (snow_lies > 0.0 && glass < 0.5 && ghost.a <= 0.0) { float light = dot(c, vec3(0.3, 0.55, 0.15)); ALBEDO = mix(ALBEDO, vec3(0.60, 0.66, 0.74) * (0.82 + 0.8 * light), smoothstep(0.42, 0.62, up + 0.30 * snow_lies + 0.5 * light - 0.10)); }
+	if (snow_lies > 0.0 && glass < 0.5 && ghost.a <= 0.0) { float light = dot(c, vec3(0.3, 0.55, 0.15)); ALBEDO = mix(ALBEDO, vec3(0.43, 0.49, 0.57) * (0.80 + 1.4 * min(light, 0.3)), smoothstep(0.42, 0.62, up + 0.30 * snow_lies + 0.5 * light - 0.10)); }
 	ROUGHNESS = mix(rough, 0.35, glass);
 	SPECULAR = 0.6 * glass;     // only window glass shines
 	EMISSION = c * glow * on;

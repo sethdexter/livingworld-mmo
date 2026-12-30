@@ -196,7 +196,7 @@ def rocks(name,seed,L,sub=2):
         V,I=ico(sub if i==0 else 1); q=V*A(1,sq,1)*(1+.10*np.sin(V@A(3,5,4)+r.random()*6))[:,None]
         for _ in range(11): n=r.normal(size=3)*A(1,.8,1); n/=np.linalg.norm(n); k=(.62+.22*r.random())*np.linalg.norm(n*A(1,sq,1)); q-=np.maximum(0,q@n-k)[:,None]*n
         T=(q*R)[I].reshape(-1,3,3); fn=np.cross(T[:,1]-T[:,0],T[:,2]-T[:,0]); fn/=np.maximum(np.linalg.norm(fn,axis=1,keepdims=True),1e-9); fn*=np.sign((fn*T.mean(1)).sum(1,keepdims=True)); P=T.reshape(-1,3); N=np.repeat(fn,3,0)*.75+(P/np.linalg.norm(P,axis=1,keepdims=True))*.25
-        th=np.arctan2(T.mean(1)[:,2],T.mean(1)[:,0]); u=(np.arctan2(P[:,2],P[:,0])-np.repeat(th,3)+np.pi)%(2*np.pi)-np.pi+np.repeat(th,3); h=P[:,1]/(R*sq)*.5+.5; m.add(P+A(*c),N,m.uv('rock',np.abs(u/np.pi),1-h),np.c_[.58+.50*h+.06*np.repeat(r.normal(size=len(T)),3),0*h,0*h,1+0*h],np.arange(len(P)))
+        F=np.repeat(fn,3,0); flat=F[:,1]>.70; L2=np.maximum(np.hypot(F[:,0],F[:,2]),1e-6); side=(P[:,0]*F[:,2]-P[:,2]*F[:,0])/L2; h=P[:,1]/(R*sq)*.5+.5; m.add(P+A(*c),N,m.uv('rock',np.clip(np.where(flat,P[:,0],side)/(2.4*R)+.5,0,1),np.clip(np.where(flat,.13+.11*P[:,2]/R,1-.92*h),0,1)),np.c_[.58+.50*h+.06*np.repeat(r.normal(size=len(T)),3),0*h,0*h,1+0*h],np.arange(len(P)))
     S[name]=m
 rocks('stone_1',21,[((0,.34,0),.92,.80),((.98,.14,.32),.46,.75),((-.72,.08,.66),.30,.8)]); rocks('stone_2',22,[((0,.26,0),1.02,.52),((-.70,.40,-.35),.60,.95)]); rocks('stone_3',23,[((0,.16,0),.44,.8),((.62,.10,.20),.32,.75),((-.35,.09,.55),.27,.7),((.20,.07,-.62),.22,.8),((-.66,.06,-.20),.18,.8)],1); rocks('stone_4',24,[((0,.62,0),.66,1.55),((.52,.22,.40),.50,.85),((-.50,.10,.42),.30,.7)])
 # what is left of a felled tree: the foot of it, and its rings

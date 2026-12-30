@@ -68,7 +68,7 @@ public partial class Land : Node3D
             AddChild(new MultiMeshInstance3D { Multimesh = mm, MaterialOverride = _wooden, ExtraCullMargin = 4000, CastShadow = name.EndsWith("_far") ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On }); return mm;
         }).ToArray();
         Undergrowth();
-        AddChild(_fields = new MeshInstance3D { MaterialOverride = _furrows = (ShaderMaterial)_solid.Duplicate(), ExtraCullMargin = Rise.Most, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off }); 
+        AddChild(_fields = new MeshInstance3D { MaterialOverride = _furrows = (ShaderMaterial)_solid.Duplicate(), ExtraCullMargin = Rise.Most, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off }); _furrows.SetShaderParameter("snowed", 2f); 
         AddChild(_bridges = new MeshInstance3D { MaterialOverride = _solid, ExtraCullMargin = Rise.Most });
         AddChild(_beds = new MeshInstance3D { MaterialOverride = _solid, ExtraCullMargin = Rise.Most });
         AddChild(_wall = new MeshInstance3D { MaterialOverride = _solid, ExtraCullMargin = Rise.Most });

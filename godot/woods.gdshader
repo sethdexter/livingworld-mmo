@@ -56,8 +56,8 @@ void fragment() {
 	c = mix(c, grey * vec3(1.5, 1.2, 0.65), sky_on.z * 0.6) * (1.0 - 0.25 * sky_on.x); c = mix(c, vec3(0.62, 0.68, 0.74), sky_on.y * (leaf ? 0.45 : 0.25));
 	// Snow lies on whatever looks up, thickest on the strokes that catch the light, so that leaves still show dark between.
 	if (snow_lies > 0.0) {
-		float lies = leaf ? smoothstep(0.75, 0.15, up + 0.55 * COLOR.r + 1.6 * light - 1.55 * (1.0 - snow_lies) - 0.12) : smoothstep(0.70, 0.45, up + 0.25 * snow_lies + 0.4 * light - 0.10);
-		c = mix(vec3(0.60, 0.66, 0.74) * (0.80 + 0.9 * light), c, lies);
+		float lies = leaf ? 1.0 - (0.35 + 0.6 * snow_lies) * smoothstep(0.62, 0.95, up * 0.75 + 0.45 * COLOR.r + 2.6 * light - 0.75 * (1.0 - snow_lies) - 0.10) : smoothstep(0.70, 0.45, up + 0.25 * snow_lies + 0.4 * light - 0.10);
+		c = mix(vec3(0.42, 0.48, 0.56) * (0.62 + 2.2 * min(light, 0.25)), c, lies);
 	}
 	// Leaves are lit as the crown they belong to is, from whichever side they are seen.
 	if (leaf && !FRONT_FACING) NORMAL = -NORMAL;

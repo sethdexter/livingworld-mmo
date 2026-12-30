@@ -17,7 +17,7 @@ uniform vec4 sight = vec4(0.0);
 // The weather on fields and woods: how wet, how white with frost and how burnt by a dry summer.
 uniform vec3 sky_on = vec3(0.0);
 global uniform float snow_lies;
-uniform float snowed = 0.0;     // 1 for what lies outside under the sky
+uniform float snowed = 0.0;     // 1 for what lies outside under the sky, 2 for fields, where it lies between the furrows too
 uniform float shade = 1.0;      // below 1 for what belongs to the ground, fields and undergrowth, to be as dark as the ground is
 varying vec3 spot;
 varying float flag;
@@ -48,7 +48,7 @@ void fragment() {
 	// Colours are given as they look. The renderers that light in linear colour need them turned; the older one does not.
 	vec3 c = mix(OUTPUT_IS_SRGB ? COLOR.rgb : pow(COLOR.rgb, vec3(2.2)), second_color, flag);
 	c *= shade; float grey = dot(c, vec3(0.3, 0.5, 0.2)); c = mix(c, grey * vec3(1.5, 1.2, 0.65), sky_on.z * 0.6) * (1.0 - 0.25 * sky_on.x); c = mix(c, vec3(0.62, 0.68, 0.74), sky_on.y * 0.4);
-	c = mix(c, vec3(0.58, 0.64, 0.72), snowed * snow_lies * 0.9 * smoothstep(0.45, 0.8, faces) * (1.0 - ember) * (0.72 + 0.28 * sin(spot.x * 1.9 + sin(spot.z * 1.3) * 2.0) * sin(spot.z * 2.3)));
+	c = mix(c, vec3(0.41, 0.47, 0.55), min(snowed, 1.0) * snow_lies * 0.9 * smoothstep(0.45, 0.8, faces + 0.45 * max(snowed - 1.0, 0.0)) * (1.0 - ember) * (0.72 + 0.28 * sin(spot.x * 1.9 + sin(spot.z * 1.3) * 2.0) * sin(spot.z * 2.3)));
 	ALBEDO = c * (1.0 - ember);
 	ROUGHNESS = rough;
 	SPECULAR = 0.0;
