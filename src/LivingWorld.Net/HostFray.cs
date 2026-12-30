@@ -514,7 +514,7 @@ public sealed partial class Host
         }
     }
     /// <summary>Whether somebody has already left what the hour had for them.</summary>
-    bool Loose(int id) => _guests.Values.Any(o => o.Brawl.Fray.Side(id) != null || o.Brawl.Chasers.ContainsKey(id) || o.Brawl.Rivals.ContainsKey(id) || o.Brawl.Escort.ContainsKey(id));
+    bool Loose(int id) => _guests.Values.Any(o => o.Brawl.Fray.Side(id) != null || o.Brawl.Chasers.ContainsKey(id) || o.Brawl.Rivals.ContainsKey(id) || o.Brawl.Escort.ContainsKey(id)) || _porters.ContainsKey(id);
     /// <summary>The hour has turned. Whoever the land no longer has, dead or gone, is let go.</summary>
     void Meet(Brawl b)
     {
