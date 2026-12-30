@@ -8,17 +8,17 @@ sealed partial class Dealings
 
     Sheet? FirePage()
     {
-        if (_realm.FireBy(At) is not { } f) return HearthPage(); double left = _realm.HoursLeft(f, Hour); bool burns = left > 0;
+        if (_realm.FireBy(At) is not { } f) return HearthPage(); double left = _realm.HoursLeft(f, Hour); bool burns = left > 0; var meal = new List<Line>(); MealRow(meal);
         return new(burns ? "A fire" : "A dead fire", burns ? $"The wood on it will last about {Math.Max(1, Math.Round(left)):0} hour{(left >= 1.5 ? "s" : "")}. It burns what is put on it and nothing more." : "Ashes. A log would set it going again.", new Line[]
         {
             new($"You carry {Me.Has(Ware.Log)} log{(Me.Has(Ware.Log) == 1 ? "" : "s")}.{(_realm.WhyNotFeed(Me, f, Hour) is { } why ? "\n" + Faint(why) : "")}", new Knob("firefeed", "Put a log on", _realm.WhyNotFeed(Me, f, Hour) == null)),
             new("A fire keeps wolves at a distance, and an evening by one among people does the heart good.", new Knob("firesit", "Sit down by it", burns)),
-        });
+        }.Concat(meal).ToArray());
     }
     /// <summary>A fireplace, anybody's: how its fire stands, and logs of their own to put in.</summary>
     Sheet? HearthPage()
     {
-        if (_realm.HearthAt(At) is not { } h) return null; var lines = new List<Line>(); HearthRow(lines, h);
+        if (_realm.HearthAt(At) is not { } h) return null; var lines = new List<Line>(); HearthRow(lines, h); MealRow(lines);
         return new(_realm.Burns(h, Hour) ? "A fire on the hearth" : "A cold hearth", h.Keeper == Me ? "The hearth is yours." : "It is somebody's hearth. Wood is wood, whoever brings it.", lines.ToArray());
     }
     void HearthRow(List<Line> rows, Hearth h)
@@ -28,12 +28,12 @@ sealed partial class Dealings
     }
     Sheet HeardPage() => new("What the keeper tells", $"{Me.Coins:N0} coins on you.", _heard.Select(t => new Line(t)).ToArray());
 
-    /// <summary>On the page about themselves: a fire to light where they stand, and the keeper's word for a drink where there is an inn or a bar.</summary>
+    /// <summary>On the page about themselves: a fire to light where they stand.</summary>
     void FireRows(List<Line> rows)
     {
         if (_realm.FireBy(At) == null) rows.Add(new($"A fire here: one log lights it and burns about {Realm.HoursALog:0} hours; it burns only what is put on it.{(_realm.WhyNoFire(Me, At) is { } why ? "\n" + Faint(why) : "")}", new Knob("firelight", "Light a fire", _realm.WhyNoFire(Me, At) == null)));
-        if (_realm.CheerAt(Me, At) is { } o && (o.Bar == null || AtBar() != null)) rows.Add(HearRow(o));
     }
+    /// <summary>What only an innkeeper offers: on their own page while they are by their inn, and at a bar somebody played keeps.</summary>
     Line HearRow(CheerToHave o) => new($"The keeper hears what is short, what work there is and who has come through, and tells it for a drink: {Coin(Realm.DrinkCosts(o))} coins.", new Knob("hear", "Stand them a drink and ask", Me.Coins >= Realm.DrinkCosts(o)));
 
     bool FireDo(string what, double now)

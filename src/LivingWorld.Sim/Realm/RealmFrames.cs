@@ -44,6 +44,8 @@ public readonly record struct Camp(int Id, string Name, Point Centre, int Trolls
 public sealed partial class RealmFrames
 {
     public readonly Realm Realm;
+    /// <summary>Who of the land is eating what somebody shared with them, and until when by the machine's clock.</summary>
+    public readonly Dictionary<int, (Ware What, long Until)> Meals = new();
     /// <summary>The person whose diary to keep. A view may set this from its own thread: each hour reads it once.</summary>
     public volatile int Follow = -1;
 

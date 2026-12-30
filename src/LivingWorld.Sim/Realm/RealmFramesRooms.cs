@@ -157,7 +157,7 @@ public sealed partial class RealmFrames
     /// <summary>The step before a doorway.</summary>
     static Point OutsideOf((Roof Roof, Point Sill) x) { double turn = x.Roof.Rooms.Door!.Value.Face * Math.PI / 180; var d = x.Roof.Rooms.Door.Value; return Rooms.On(x.Roof.Place, new Stand(d.X + (float)Math.Sin(turn) * 1.2f, 0, d.Z + (float)Math.Cos(turn) * 1.2f, 0)).At; }
     /// <summary>The way from one spot to another as it is walked: out by the door of the one and in by the door of the other, and not through the walls.</summary>
-    List<Point>? Walks(Point from, bool inside, Point to, out bool shut)
+    public List<Point>? Walks(Point from, bool inside, Point to, out bool shut)
     {
         var a = inside ? Doorway(from) : null; var b = Doorway(to); shut = false; if (a == null) a = Site(from); if (b == null) b = Site(to); if (a == null && b == null) return Realm.Skirt(Realm.Way(from, to), out shut); if (a?.Roof.Place == b?.Roof.Place) return null;      // no going out for what is under the same roof
         static Point Step((Roof Roof, Point Sill) x) => OutsideOf(x);
