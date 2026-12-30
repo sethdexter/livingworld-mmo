@@ -15,7 +15,7 @@ public partial class RealmHud
     public void AddFeel(Action<string> picks)
     {
         _picks = picks; var root = _prompt.GetParent<Control>(); root.AddChild(_marks = new BodyMarks { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false }); _marks.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect); root.MoveChild(_marks, 0);
-        _aimRows = new VBoxContainer(); _aimRows.AddThemeConstantOverride("separation", 3); _aims = Panel(_aimRows); _aims.Theme = Small(); _aims.AddThemeStyleboxOverride("panel", Framed(18)); _aims.Visible = false; root.GetChildren().OfType<VBoxContainer>().First().AddChild(_aims);
+        _aimRows = new VBoxContainer(); _aimRows.AddThemeConstantOverride("separation", 3); _aims = Panel(_aimRows); _aims.Theme = Small(); _aims.AddThemeStyleboxOverride("panel", Notebook); _aims.Visible = false; root.GetChildren().OfType<VBoxContainer>().First().AddChild(_aims);
     }
 
     public void Body(float health, bool limps, float breath, bool showBreath, float opening) { _marks.Visible = true; _marks.Health = health; _marks.Limps = limps; _marks.Breath = breath; _marks.ShowBreath = showBreath; _marks.Opening = opening; }

@@ -40,7 +40,7 @@ public partial class OnlineMain : Node3D
         if (To is { } to) (host, port, password) = to;
         AddChild(_hud = new RealmHud { Visible = false }); _hud.Command = id => { if (_guide && id == "folk:close") Guide(false); else { if (id.StartsWith("seek:")) Sought(); _visit.Do(id == "folk:close" ? "close" : id); } };
         var layer = new CanvasLayer(); AddChild(layer);
-        var root = new Control { Theme = new Theme { DefaultFont = GD.Load<FontFile>("res://fonts/Alegreya.ttf"), DefaultFontSize = 18 }, MouseFilter = Control.MouseFilterEnum.Ignore };
+        var look = RealmHud.NewLook(); look.DefaultFontSize = 18; var root = new Control { Theme = look, MouseFilter = Control.MouseFilterEnum.Ignore };
         root.SetAnchorsPreset(Control.LayoutPreset.FullRect); layer.AddChild(root);
         // It lies under every page, so that how they sleep can be read with their eyes shut.
         var under = new CanvasLayer { Layer = 0 }; AddChild(under); under.AddChild(_dark = new ColorRect { Color = new Color(0.035f, 0.032f, 0.028f), MouseFilter = Control.MouseFilterEnum.Ignore }); _dark.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);

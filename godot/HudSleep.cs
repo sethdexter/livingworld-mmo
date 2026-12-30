@@ -15,7 +15,7 @@ public partial class RealmHud
         Row(s.Where, minutes < 60 ? $"{minutes} min" : $"{minutes / 60} h {minutes % 60:00} min", 17, new Color(0.89f, 0.66f, 0.34f));
         Measure("Health", s.Health, s.Mended, new Color(0.7f, 0.36f, 0.26f)); Measure("Strength for work", s.Work, s.Eased, new Color(0.72f, 0.6f, 0.38f));
         box.AddChild(Line(s.Says, 14, new Color(0.78f, 0.71f, 0.59f), Wide));
-        _sleep = Panel(box); _sleep.Theme = Small(); _sleep.AddThemeStyleboxOverride("panel", Framed(18)); _sleep.MouseFilter = Control.MouseFilterEnum.Ignore; _prompt.GetParent().AddChild(_sleep);
+        _sleep = Panel(box); _sleep.Theme = Small(); _sleep.AddThemeStyleboxOverride("panel", Folder); _sleep.MouseFilter = Control.MouseFilterEnum.Ignore; _prompt.GetParent().AddChild(_sleep);
         _sleep.GrowHorizontal = Control.GrowDirection.Both; _sleep.GrowVertical = Control.GrowDirection.Begin; _sleep.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterBottom, Control.LayoutPresetMode.Minsize, 170);
 
         void Row(string left, string right, int size, Color colour) { var row = new HBoxContainer(); var l = Line(left, size, colour, 0); l.AutowrapMode = TextServer.AutowrapMode.Off; l.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill; var r = Line(right, 14, colour, 0); r.AutowrapMode = TextServer.AutowrapMode.Off; row.AddChild(l); row.AddChild(r); box.AddChild(row); }

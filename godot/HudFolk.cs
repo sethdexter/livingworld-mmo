@@ -50,7 +50,7 @@ public partial class RealmHud
         _footHelp.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomRight, Control.LayoutPresetMode.Minsize, 8);
         _footHelp.GrowHorizontal = Control.GrowDirection.Begin; _footHelp.GrowVertical = Control.GrowDirection.Begin;
         _folk = Placed(box, Control.LayoutPreset.TopRight, 14);
-        _folk.GrowHorizontal = Control.GrowDirection.Begin; _folk.Theme = Small(); _folk.AddThemeStyleboxOverride("panel", Framed(20));
+        _folk.GrowHorizontal = Control.GrowDirection.Begin; _folk.Theme = Small(); _folk.AddThemeStyleboxOverride("panel", Folder);
 
         var line = new HBoxContainer();
         line.AddThemeConstantOverride("separation", 10);
@@ -76,11 +76,10 @@ public partial class RealmHud
     Button Pictured(Texture2D pic, string id, string label, bool can) { string many = label.Split(' ')[0]; var b = Tile(pic, label, many.All(char.IsDigit) ? many : "", 44, 44, false, () => Command?.Invoke(id)); b.Disabled = !can; return b; }
     /// <summary>The server's grey words, light enough to read on a page the land shows through.</summary>
     static string Lit(string text) => text.Replace("#998c75", "#c7b596");
-    /// <summary>The look of a page: smaller words and buttons that are little more than words, so that the land shows through.</summary>
+    /// <summary>The look of a page: smaller words, with an edge to them so that they read over what shows through.</summary>
     Theme Small()
     {
-        var t = (Theme)Look.Duplicate(); t.DefaultFontSize = 15; t.SetFontSize("font_size", "Button", 14); t.SetConstant("outline_size", "RichTextLabel", 3); t.SetColor("font_outline_color", "RichTextLabel", new Color(0, 0, 0, 0.5f)); t.SetConstant("outline_size", "Label", 3); t.SetColor("font_outline_color", "Label", new Color(0, 0, 0, 0.5f)); t.SetStylebox("separator", "HSeparator", new StyleBoxLine { Color = new Color(0.72f, 0.5f, 0.3f, 0.5f), Thickness = 1 });
-        foreach (var (state, fill, edge) in new[] { ("normal", 0.05f, 0.4f), ("hover", 0.2f, 0.9f), ("pressed", 0.3f, 1f), ("disabled", 0f, 0.15f) }) { var s = new StyleBoxFlat { BgColor = new Color(0.9f, 0.68f, 0.4f, fill), BorderColor = new Color(0.72f, 0.5f, 0.3f, edge) }; s.SetBorderWidthAll(1); s.SetCornerRadiusAll(3); s.SetContentMarginAll(3); s.ContentMarginLeft = s.ContentMarginRight = 9; t.SetStylebox(state, "Button", s); }
+        var t = (Theme)Look.Duplicate(); t.DefaultFontSize = 15; t.SetFontSize("font_size", "Button", 14); t.SetConstant("outline_size", "RichTextLabel", 3); t.SetColor("font_outline_color", "RichTextLabel", new Color(0, 0, 0, 0.5f)); t.SetConstant("outline_size", "Label", 3); t.SetColor("font_outline_color", "Label", new Color(0, 0, 0, 0.5f));
         return t;
     }
     Button FolkButton(string id, string label, bool can)
@@ -123,7 +122,7 @@ public partial class RealmHud
     public void SetFolk(string title, string note, IReadOnlyList<TownRow> rows, LivingWorld.Net.Box? trade = null)
     {
         // The trade box sees to its own changes, so that typing in it is not cut short when a word beside it changes.
-        if (trade != null) _trade.Lay(trade); if (_trade.Visible != (trade != null)) { _trade.Visible = trade != null; _folk.CallDeferred(Control.MethodName.ResetSize); }
+        if (trade != null) _trade.Lay(trade); if (_trade.Visible != (trade != null)) { _trade.Visible = trade != null; _folk.AddThemeStyleboxOverride("panel", trade != null ? Tray : Folder); _folk.CallDeferred(Control.MethodName.ResetSize); }
         var sum = new StringBuilder(title).Append('|').Append(note);
         foreach (var r in rows) { sum.Append('\n').Append(r.Text); foreach (var b in r.Buttons) sum.Append('|').Append(b.Id).Append(b.Label).Append(b.Can); }
         string now = sum.ToString();
