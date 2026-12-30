@@ -31,7 +31,7 @@ public sealed partial class Realm
         if (!_settlers.Contains(by) || !_settlers.Contains(from) || by == from || Child(by) || from.Coins <= 0) return (0, false);
         // Its own reckoning, never the land's dice, so that a theft changes nothing else that happens.
         uint chance = unchecked((uint)(Day * 73856093) ^ (uint)(_settlers.IndexOf(by) * 19349663) ^ (uint)(by.Liftings * 83492791)) % 100; bool fumbled = chance < Math.Max(FumblesAtLeast, FumblesAtFirst - FumblesLess * by.Liftings); by.Liftings++; if (hour >= 0) by.LiftedHour = hour + 1; by.Touch();
-        if (fumbled || from.Coins <= 0) return (0, fumbled); long take = Math.Min(from.Coins, Math.Clamp(from.Coins / 10, 3, LiftsAtMost)); from.Pay(-take); by.Pay(take); return (take, false);
+        if (fumbled || from.Coins <= 0) return (0, fumbled); long take = Math.Min(from.Coins, Math.Clamp(from.Coins / 10, 3, LiftsAtMost)); Passes(from, by, take); return (take, false);
     }
 
     /// <summary>How likely a deed nobody saw leaves something to know the doer by, in a hundred: at first, less for each purse lifted and lock worked before, and at least.</summary>

@@ -32,6 +32,8 @@ public sealed class HostOptions
     public bool Outfit;
     /// <summary>For the same: the first who comes is a grown stranger with finished workshops in a village and stuff for a piece at each, and the others stand by.</summary>
     public bool Benches;
+    /// <summary>For pictures: the first village has a mint open, and whoever comes has a forge beside it and silver.</summary>
+    public bool Mint;
     /// <summary>For trying things out and for pictures: somebody new has a day's building agreed on a house that is going up, and comes to stand at its door.</summary>
     public bool Builds;
     /// <summary>For trying things out and for pictures: whoever is new carries what a tent takes, is hurt enough for sleep to mend, and stands on free ground at a village's edge, the next of them beside the first.</summary>
@@ -106,6 +108,7 @@ public sealed partial class Host : IDisposable
             _frames.HourSeconds = _o.SecondsPerHour; _frames.Skip(_o.Years * World.DaysPerYear * 24 + _o.Opens);
             // A first day lived hour by hour, so that everybody is where their days have taken them, and then on until the dark finds somebody on the road.
             if (_o.Roughs) for (int d = 0; d < 60 && (d == 0 || RoughTonight() == null); d++) for (int h = 0; h < 24; h++) _frames.Next();
+            if (_o.Mint) Realm.OutfitMint();
             _now = _frames.Next();
             if (_o.Robbers != "") for (int h = 0; h < 24 * 20 && !Shows(); h++) _now = _frames.Next();
         }

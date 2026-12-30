@@ -216,6 +216,7 @@ public sealed partial class Realm
         WildStock.Grow(Season); GardensGrow(); WolvesDay();
         PlayersDay();
         foreach (var m in Markets) { Trade(m); HorseFair(m); }
+        CoinageDay();
         Trolls(); if (Options.Trolls) MustersDay();
         GuildsDay(); ByresDay(); GrudgesDay(); Clues();
         if (DayOfYear == 90) foreach (var f in Families) if (!f.Gone) LookBack(f);
