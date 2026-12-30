@@ -32,7 +32,7 @@ public readonly record struct Thing(Job Craft, float X, float Y, float Built, in
     public static Own Of(Vessel kind) => kind == Vessel.Chest ? LivingWorld.Net.Own.Chest : kind == Vessel.Cart ? LivingWorld.Net.Own.Cart : (Own)((int)LivingWorld.Net.Own.Barrel + (int)kind - 1);
 }
 /// <summary>How things stand with a player: what F would do here, their purse and pack, the way to a job, and what they are busy with.</summary>
-public sealed record Standing(string Prompt, string Purse, string Way, Point To, Busy Doing, Along Along, float Swifter, Arm Arm, bool Limps, int Planks, int Blocks, bool Hooded, Chalk Chalk = default, float Pace = 0, byte Armour = 0, Palm Shows = Palm.Nothing, byte Arrows = 0, byte Limbs = 0, Point Lies = default, Does Hands = Does.Stand, bool Torch = false, Figure Looks = Figure.Townsman, int Seed = 0, Hold Holds = Hold.None, byte Bench = 0, Slumber Sleep = default);
+public sealed record Standing(string Prompt, string Purse, string Way, Point To, Busy Doing, Along Along, float Swifter, Arm Arm, bool Limps, int Planks, int Blocks, bool Hooded, Chalk Chalk = default, float Pace = 0, byte Armour = 0, Palm Shows = Palm.Nothing, byte Arrows = 0, byte Limbs = 0, Point Lies = default, Does Hands = Does.Stand, bool Torch = false, Figure Looks = Figure.Townsman, int Seed = 0, Hold Holds = Hold.None, byte Bench = 0, Slumber Sleep = default, float LiesUp = 0, float LiesFacing = 0);
 
 /// <summary>
 /// What a player does with the people of the land: buying, selling, jobs, beds, a stall, wood and wild food. Everything is worked out
@@ -94,7 +94,7 @@ sealed partial class Dealings
 
     // ---- what is at hand ----
 
-    enum Hand { Nothing, Coach, Doorway, Site, Marked, Spill, Chest, Home, Bar, Lodge, Bunk, Evening, HouseDoor, Ruin, Player, Sleeper, Fire, Job, Shop, Stall, Person, Door, Herd, Ground, Water, Tree, Store, Beasts, Board, TaxChest }
+    enum Hand { Nothing, Coach, Doorway, Site, Marked, Spill, Chest, Home, Bar, Lodge, Bunk, Evening, HouseDoor, Ruin, Player, Sleeper, Fire, Job, Shop, Stall, Person, Door, Herd, Ground, Water, Tree, Store, Beasts, Board, TaxChest, Rest }
 
     /// <summary>The house going up that they have a day's building on and stand by, on any side of it and not only at its door.</summary>
     Undertaking? OnSite() => Mine().FirstOrDefault(t => _realm.PiecesToday(t) > 0 && Map.Distance(t.Job.At, At) <= HireBoard.Near && _realm.Families[t.Job.Client].Home!.Pitch.Covers(At, 5));
@@ -137,6 +137,8 @@ sealed partial class Dealings
         }
         // A door before them, a player's or the land's own, unless something else is nearer.
         var beyond = _realm.DoorAt(At) is { } built && Faces(built.Door.Middle) ? built : ((Door Door, Settler Keeper)?)null; double toDoor = beyond is { } b2 ? Map.Distance(b2.Door.Middle, At) : double.MaxValue, first = Math.Min(near, chest != null ? Map.Distance(chest.At, At) : double.MaxValue);
+        // A seat, a bed or a stand at the bar, before the door and whoever is farther off than it.
+        var rest = _busy == Busy.None ? ToRest(HandReach) : null; double toRest = rest is { } r1 ? Map.Distance(r1.At, At) : double.MaxValue; if (toRest < first && toRest < toDoor) return (Hand.Rest, 0, null, RestPrompt(rest!.Value));
         if (beyond is { } b3 && toDoor < first) return (Hand.HouseDoor, 0, null, DoorPrompt(b3.Door, b3.Keeper == Me));
         if (Doorway() is { } way && Map.Distance(way.At, At) < first) return (Hand.Doorway, way.Key, null, DoorwayPrompt(way));
         if (chest != null && Map.Distance(chest.At, At) < near) return Theirs(chest);
@@ -200,9 +202,9 @@ sealed partial class Dealings
         // Somebody who was not at home is kept to until they are close by.
         if (_toSoul >= 0) { if (door == null && _realm.Souls[_toSoul] is { Alive: true } && _frames.Where(_toSoul, Part, Now) is { Indoors: false } o && Map.Distance(o.At, At) >= PersonReach) door = o.At; else _toSoul = -1; }
         var trail = Trail(); var stand = Stand() ?? (_toLand == null && door == null ? Along() : null); string way = trail != null ? "Boar tracks" : stand is { } st ? st.Way : door != null ? _toSoul >= 0 ? _realm.Souls[_toSoul].Name : Abode(_realm.Families[_toDoor]) : _toLand != null ? "your strip" : _heading is { } t ? Ready(t) || t.Job.Kind is not (TaskKind.Bring or TaskKind.Tend) ? What(t.Job) : $"needs {Realm.Counted(t.Job.Count - t.Did, t.Job.What)}" : "";
-        var look = _busy == Busy.None ? Look() : default; Beside = look.What == Hand.Person ? look.Id : -1;
+        var look = _busy == Busy.None || Perched ? Look() : default; if (Perched && !FromASeat(look.What)) look = (Hand.Nothing, 0, null, _perch!.Value.Kind == Rests.Bar ? "" : "F  get up"); Beside = look.What == Hand.Person ? look.Id : -1;
         _realm.SortPurse(Me, At); string purse = InKind($"{Me.Coins:N0} coins") + $"  ·  {Me.Weight} of {Me.Limit} kg{(Me.DayLeft(_realm.Day) is < 0.995 and var left ? $"  ·  {left * 100:0}% of today's work left" : "")}{(Me.DaysHungry > 0 ? $"  ·  hungry, {Me.DaysHungry} {(Me.DaysHungry == 1 ? "day" : "days")}" : "")}{(Me.DaysDry > 0 ? Me.DaysDry == 1 ? "  ·  thirsty" : $"  ·  parched, {Me.DaysDry} days" : "")}{(Me.Health < 100 ? $"  ·  {(Me.Limps ? "badly hurt" : "hurt")}, {Me.Health} of 100" : "")}{(Me.Hooded ? "  ·  hood up" : "")}";
-        return new(_busy == Busy.Raise ? SitePrompt(true) ?? "" : _busy == Busy.Lie ? "You are asleep.  Z  get up" : _busy == Busy.Ride ? "You ride in the wagon. A step gets you down." : _busy == Busy.Drive ? _realm.CoachList.FirstOrDefault(c => c.Held == Me)?.Bound is { } bound ? $"F  see to the wagon  ·  bound for {_realm.Places[bound].Name}" : "F  see to the wagon, or get down" : _busy != Busy.None ? "" : look.Prompt, purse, way, trail ?? stand?.To ?? door ?? _toLand?.At ?? _heading?.Job.At ?? default, _busy, new((byte)Math.Min(255, Me.Has(Ware.Beast)), Me.HasHorse, Me.Riding, Me.Hitched, Me.ByHorse, Me.ByHand, LivingWorld.Net.Along.Heaped(Me.Hauls)), (float)Math.Max(-0.9, (_busy == Busy.Drive && _drives != null ? _realm.DrivesAt(_drives) - 1 : Me.Swifter) - _realm.Hampered(Me) - Slowed), InHand, Me.Limps || _realm.WoundLeft(Me) > 0, Me.Has(Stuff.Plank), Me.Has(Stuff.Block), Me.Hooded, _chalk, Pace, Me.ArmourLeft > 0 ? (byte)Me.Armour : (byte)0, Shows, (byte)Math.Min(255, Me.Arrows), (byte)Lost.Bits(Me.LostLimbs), _busy == Busy.Lie && Me.LiesAt is { } lies ? lies : default, Handling, Me.TorchLit, Bench: _busy == Busy.Ride ? (byte)OnBench : _busy == Busy.Drive ? OnTheBox : (byte)0, Sleep: _busy == Busy.Lie ? _realm.Sleeping(Me, HourOfTheLand) : default);
+        return new(_busy == Busy.Raise ? SitePrompt(true) ?? "" : _busy == Busy.Lie ? "You are asleep.  Z  get up" : _busy == Busy.Ride ? "You ride in the wagon. A step gets you down." : _busy == Busy.Drive ? _realm.CoachList.FirstOrDefault(c => c.Held == Me)?.Bound is { } bound ? $"F  see to the wagon  ·  bound for {_realm.Places[bound].Name}" : "F  see to the wagon, or get down" : _busy != Busy.None && !Perched ? "" : look.Prompt, purse, way, trail ?? stand?.To ?? door ?? _toLand?.At ?? _heading?.Job.At ?? default, _busy, new((byte)Math.Min(255, Me.Has(Ware.Beast)), Me.HasHorse, Me.Riding, Me.Hitched, Me.ByHorse, Me.ByHand, LivingWorld.Net.Along.Heaped(Me.Hauls)), (float)Math.Max(-0.9, (_busy == Busy.Drive && _drives != null ? _realm.DrivesAt(_drives) - 1 : Me.Swifter) - _realm.Hampered(Me) - Slowed), InHand, Me.Limps || _realm.WoundLeft(Me) > 0, Me.Has(Stuff.Plank), Me.Has(Stuff.Block), Me.Hooded, _chalk, Pace, Me.ArmourLeft > 0 ? (byte)Me.Armour : (byte)0, Shows, (byte)Math.Min(255, Me.Arrows), (byte)Lost.Bits(Me.LostLimbs), Body?.At ?? default, Handling, Me.TorchLit, Bench: _busy == Busy.Ride ? (byte)OnBench : _busy == Busy.Drive ? OnTheBox : (byte)0, Sleep: _busy == Busy.Lie ? _realm.Sleeping(Me, HourOfTheLand) : default, LiesUp: (float)(Body?.Up ?? 0), LiesFacing: (float)(Body?.Facing ?? 0));
     }
 
     // ---- what takes a while ----
@@ -212,8 +214,8 @@ sealed partial class Dealings
     {
         _clock = now; if (now >= _drankAt + 1) { _drankAt = now; Drink(); March(); Alarmed(); Creeps(); }
         if (_day != Now.Day) { if (_day >= 0) Woken(); _day = Now.Day; }
-        if (Me.CheeredOn != _cheered) { if (_cheered != int.MinValue && Me.CheeredOn == _realm.Day && _busy == Busy.None) { _page = ""; _busy = Busy.Sit; _busyUntil = now + 1e9; _busyAt = At; _drinks = true; } _cheered = Me.CheeredOn; }
-        if (_busy != Busy.Sit) _drinks = false;
+        if (Me.CheeredOn != _cheered) { if (_cheered != int.MinValue && Me.CheeredOn == _realm.Day) { if (_busy == Busy.None) { _page = ""; Settles(ToRest(3, Rests.Seat) ?? new Perch(Rests.Bar, At, Up, (float)Facing), now); } _drinks = _busy == Busy.Sit; } _cheered = Me.CheeredOn; }
+        if (_busy != Busy.Sit) { _drinks = false; _perch = null; }
         // Asleep, the hours mend. Whoever was woken by somebody else is up already; a step away from where they lay gets them up too.
         if (_busy == Busy.Lie) { _realm.Resting(Me, HourOfTheLand); if (Me.RestsFrom <= 0) { _busy = Busy.None; return; } if (Map.Distance(At, _busyAt) > Strays) { GetUp(); return; } }
         if (_drives != null) DrivesOn(); if (_busy == Busy.Drive) return; if (_busy == Busy.Ride) { RidesOn(); return; }
@@ -490,7 +492,7 @@ sealed partial class Dealings
             case "torch": if (_busy != Busy.Lie && !Bound) _word = _realm.Torch(Me, InHand); return;
             case "lie":
                 if (_busy == Busy.Lie) GetUp();
-                else if (_busy == Busy.None && !Me.Riding && !Bound && _realm.Rest(Me, At, Facing, HourOfTheLand) is { Length: > 0 } lain) { _page = ""; _word = lain; _busy = Busy.Lie; _busyUntil = now + 1e9; _busyAt = At; }
+                else if (_busy == Busy.None && !Me.Riding && !Bound) LiesDown(ToRest(Realm.BedWithin, Rests.Bed) is { } bed && MayLie(bed) ? bed : null, now);
                 return;
         }
         if (BagDo(what) || TreeDo(what, now) || SwapDo(what) || AimDo(what)) return;
@@ -625,9 +627,9 @@ sealed partial class Dealings
     /// <summary>What their hands are at over a bench, for all to see: the work of its trade, for a stroke at a time or for a whole spell.</summary>
     /// <summary>They sat down to their evening's cheer and sit over it still, mug in hand, for all to see.</summary>
     bool _drinks; int _cheered = int.MinValue;
-    public Does Handling => _busy == Busy.Sit && _drinks ? Does.Drink : _busy == Busy.Craft ? _realm.ShopAt(Me, At) is { } x ? Folk.AtBench(x.Job) : Does.Knead : _busy == Busy.None && Environment.TickCount64 < _handsUntil && Map.Distance(At, _handsAt) < 0.5 ? _hands : Does.Stand;
+    public Does Handling => Perched && _perch!.Value.Kind == Rests.Bar ? Does.Talk : _busy == Busy.Sit && _drinks ? Does.Drink : Perched ? Does.Seated : _busy == Busy.Craft ? _realm.ShopAt(Me, At) is { } x ? Folk.AtBench(x.Job) : Does.Knead : _busy == Busy.None && Environment.TickCount64 < _handsUntil && Map.Distance(At, _handsAt) < 0.5 ? _hands : Does.Stand;
     /// <summary>The tool or the mug in their hand, for all to see.</summary>
-    public LivingWorld.Net.Hold Holds(Arm arm, int seed) => Shows != Palm.Nothing ? LivingWorld.Net.Hold.None : Tools.For(_busy, Handling, _realm.ShopAt(Me, At) is { } x ? x.Job : Job.None, arm, seed);
+    public LivingWorld.Net.Hold Holds(Arm arm, int seed) => Shows != Palm.Nothing ? LivingWorld.Net.Hold.None : Tools.For(_busy, _drinks ? Does.Drink : Handling, _realm.ShopAt(Me, At) is { } x ? x.Job : Job.None, arm, seed);
     /// <summary>They stand over somebody with their weapon raised, for all to see, for so long.</summary>
     public void Stands(int ms) => Bend(Does.Chop, ms);
     void Bend(Does work, int ms = 1600) { _hands = work; _handsAt = At; _handsUntil = Environment.TickCount64 + ms; }
@@ -648,9 +650,10 @@ sealed partial class Dealings
     void Work(Undertaking job) { var step = _realm.Work(job, At); _word = step.Say; if (step.Moved) Rebuilt = true; }
     void Use(double now)
     {
-        var (what, id, job, _) = Look();
+        var (what, id, job, _) = Look(); if (Perched && !FromASeat(what)) { _busy = Busy.None; return; }
         switch (what)
         {
+            case Hand.Rest: Rest(now); break;
             case Hand.Spill: TakeUp(); break;
             case Hand.Site: Raise(now); break;
             case Hand.Marked: if (LaysHere() is { } laid) { _word = laid; Bend(Does.Hammer); } else Open("mark"); break;

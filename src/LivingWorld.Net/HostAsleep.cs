@@ -8,7 +8,7 @@ public sealed partial class Host
     /// <summary>The number each sleeper goes by among everybody about, so that a sleeper cannot be told from one visit to the next.</summary>
     readonly Dictionary<Settler, long> _abed = new();
     /// <summary>How far a sleeper's cry carries to other players, in metres, and what a woken sleeper's blow does.</summary>
-    const double CryCarries = 40; const int WokenBlow = 14; const float BedHigh = 0.55f;
+    const double CryCarries = 40; const int WokenBlow = 14; internal const float BedHigh = 0.55f;
 
     /// <summary>Whoever plays them is here. They may lie asleep all the same, of their own will.</summary>
     bool Here(Settler s) { foreach (var g in _guests.Values) if (g.Deals.Me == s) return true; return false; }
@@ -21,7 +21,7 @@ public sealed partial class Host
         {
             if (s.LiesAt is not { } at || Here(s)) continue; if (!_abed.TryGetValue(s, out long key)) _abed[s] = key = ++_faces;       // whoever is here and lies down is seen as themselves
             ushort seed = OwnSeed(Realm.Settlers.ToList().IndexOf(s), s);
-            lay(key, Glimpse.Of(Realm.Child(s) ? Realm.PersonOf(s)!.Woman ? Figure.Girl : Figure.Boy : Folk.With(Arm.None, seed), seed, at, s.LiesAtHome ? 0.55 : 0, s.LiesFacing, s.Health > 0 ? Does.Sleep : Does.Fall, 5, hooded: s.Hooded, armour: s.ArmourLeft > 0 ? (int)s.Armour : 0, limbs: Lost.Bits(s.LostLimbs)), at);
+            lay(key, Glimpse.Of(Realm.Child(s) ? Realm.PersonOf(s)!.Woman ? Figure.Girl : Figure.Boy : Folk.With(Arm.None, seed), seed, at, s.LiesUp > 0 ? s.LiesUp : s.LiesAtHome ? 0.55 : 0, s.LiesFacing, s.Health > 0 ? Does.Sleep : Does.Fall, 5, hooded: s.Hooded, armour: s.ArmourLeft > 0 ? (int)s.Armour : 0, limbs: Lost.Bits(s.LostLimbs)), at);
         }
     }
 
