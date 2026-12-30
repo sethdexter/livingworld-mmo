@@ -16,7 +16,11 @@ public partial class RealmHud
     /// <summary>The picture of what a button on a page puts in or takes out, if it is a thing with one.</summary>
     static Texture2D? PicOf(string id) => id.Split(':') is { Length: >= 2 } p && int.TryParse(p[1], out int n) ? p[0] switch { "chestin" or "chestout" or "heapup" or "heapdown" => Pic((Ware)n), "cheststow" or "chestarm" => Pic((Arm)n), _ => null } : null;
 
-    const float Sq = 46; PanelContainer? _bag; Belongings? _bagWas; string _bagPick = "", _bagPicked = "";
+    const float Sq = 40; PanelContainer? _bag; Belongings? _bagWas; string _bagPick = "", _bagPicked = "";
+    // Each bag's picture: how many squares it is wide and high, and where on it the squares begin. They were cut so that the opening is as large as its squares.
+    static readonly (string Pic, float W, float H, float X, float Y)[] Opened = { ("open_pouch", 5.213f, 4.812f, 0.603f, 2.371f), ("open_satchel", 7.112f, 7.662f, 1.054f, 2.819f), ("open_pack", 9.9f, 12.088f, 1.937f, 4.93f) };
+    /// <summary>A see-through page with a thin painted edge.</summary>
+    static StyleBoxTexture Framed(float margin) { var s = new StyleBoxTexture { Texture = Pic("page_frame") }; s.SetTextureMarginAll(40); s.SetContentMarginAll(margin); return s; }
     static StyleBoxFlat Flat(Color c, float margin = 0) { var s = new StyleBoxFlat { BgColor = c }; s.SetCornerRadiusAll(2); s.SetContentMarginAll(margin); return s; }
 
     /// <summary>A thing as a picture on so many squares, with how many there are in its corner.</summary>
@@ -35,13 +39,13 @@ public partial class RealmHud
     {
         if (b == null) { _bag?.QueueFree(); _bag = null; _bagWas = null; _bagPick = ""; return; }
         if (_bag != null && ReferenceEquals(b, _bagWas) && _bagPick == _bagPicked) return; _bagWas = b; _bagPicked = _bagPick; _bag?.QueueFree();
-        var all = new VBoxContainer(); all.AddThemeConstantOverride("separation", 12); string said = ""; var does = new List<(string Id, string Label, bool Can)>();
+        var all = new VBoxContainer(); all.AddThemeConstantOverride("separation", 6); string said = ""; var does = new List<(string Id, string Label, bool Can)>();
         void Pick(string id) { _bagPick = _bagPick == id ? "" : id; if (_bagWas is { } now) Bag(now); }
         // Whatever is picked says what it is at the foot, with what can be done with it.
         Button Thing(string id, Texture2D? pic, string name, string count, float wide, float high, params (string, string, bool)[] can) { if (_bagPick == id) { said = name; does.AddRange(can); } return Tile(pic, name, count, wide, high, _bagPick == id, () => Pick(id)); }
 
-        var two = new HBoxContainer(); two.AddThemeConstantOverride("separation", 22); all.AddChild(two);
-        var worn = new VBoxContainer(); worn.AddThemeConstantOverride("separation", 5); two.AddChild(worn); const float Slot = 58;
+        var two = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.End }; two.AddThemeConstantOverride("separation", 6); all.AddChild(two);
+        var worn = new GridContainer { Columns = 2 }; worn.AddThemeConstantOverride("h_separation", 5); worn.AddThemeConstantOverride("v_separation", 5); var side = Panel(worn); side.AddThemeStyleboxOverride("panel", Framed(16)); side.SizeFlagsVertical = Control.SizeFlags.ShrinkEnd; two.AddChild(side); const float Slot = 48;
         void Empty(string what) => worn.AddChild(Tile(null, what, "", Slot, Slot, false, () => { }));
         void Weapon(Arm a, bool hand)
         {
@@ -54,14 +58,13 @@ public partial class RealmHud
         if (b.HasHood) worn.AddChild(Thing("hood", Pic("hood"), b.Hooded ? "Your hood is up." : "Your hood is down.", "", Slot, Slot, ("bag:hood", b.Hooded ? "Put it down" : "Put it up", true)));
         if (b.Arrows > 0) worn.AddChild(Thing("arrows", Pic("arrows"), $"{b.Arrows} arrows.", b.Arrows.ToString(), Slot, Slot));
 
-        var bags = new VBoxContainer(); bags.AddThemeConstantOverride("separation", 10); two.AddChild(bags);
-        var small = new HBoxContainer(); small.AddThemeConstantOverride("separation", 5); bags.AddChild(small);
+        var bags = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.End }; bags.AddThemeConstantOverride("separation", 0); two.AddChild(bags); var small = worn;
         double purse = b.Weight - b.Blocks * Labour.Weight[(int)Stuff.Block] - Enum.GetValues<Ware>().Sum(w => b.Has(w) * Settler.Heft(w));      // money that is goods weighs what they weigh
-        small.AddChild(Thing("coins", Pic("coins"), $"Your purse, worth {b.Coins:N0}{(purse >= 1 ? $", {purse:0} kg" : "")}.", b.Coins >= 10_000 ? $"{b.Coins / 1000}k" : b.Coins.ToString(), Sq + 8, Sq + 8, ("purse", "Look in it", true)));
-        if (b.Keys > 0) small.AddChild(Thing("keys", Pic("key"), b.Keys == 1 ? "A key. J says to what." : $"{b.Keys} keys. J says to what.", b.Keys > 1 ? b.Keys.ToString() : "", Sq + 8, Sq + 8));
-        if (b.Papers > 0) small.AddChild(Thing("papers", Pic("paper"), b.Papers == 1 ? "A paper. J reads it." : $"{b.Papers} papers. J reads them.", b.Papers > 1 ? b.Papers.ToString() : "", Sq + 8, Sq + 8));
-        if (b.Doses > 0) small.AddChild(Thing("doses", Pic("dose"), b.Doses == 1 ? "A dose of poison." : $"{b.Doses} doses of poison.", b.Doses > 1 ? b.Doses.ToString() : "", Sq + 8, Sq + 8));
-        if (b.Torch) small.AddChild(Thing("torch", Pic("torch"), "A lit torch. T puts it out.", "", Sq + 8, Sq + 8));
+        small.AddChild(Thing("coins", Pic("coins"), $"Your purse, worth {b.Coins:N0}{(purse >= 1 ? $", {purse:0} kg" : "")}.", b.Coins >= 10_000 ? $"{b.Coins / 1000}k" : b.Coins.ToString(), Slot, Slot, ("purse", "Look in it", true)));
+        if (b.Keys > 0) small.AddChild(Thing("keys", Pic("key"), b.Keys == 1 ? "A key. J says to what." : $"{b.Keys} keys. J says to what.", b.Keys > 1 ? b.Keys.ToString() : "", Slot, Slot));
+        if (b.Papers > 0) small.AddChild(Thing("papers", Pic("paper"), b.Papers == 1 ? "A paper. J reads it." : $"{b.Papers} papers. J reads them.", b.Papers > 1 ? b.Papers.ToString() : "", Slot, Slot));
+        if (b.Doses > 0) small.AddChild(Thing("doses", Pic("dose"), b.Doses == 1 ? "A dose of poison." : $"{b.Doses} doses of poison.", b.Doses > 1 ? b.Doses.ToString() : "", Slot, Slot));
+        if (b.Torch) small.AddChild(Thing("torch", Pic("torch"), "A lit torch. T puts it out.", "", Slot, Slot));
 
         (string, string, bool)[] Can(Ware w)
         {
@@ -73,24 +76,25 @@ public partial class RealmHud
         var laid = Bags.Lay(b.Has, b.HasPack, out _);
         for (int k = 0; k < (b.HasPack ? 3 : 2); k++)
         {
-            var (wide, high) = Bags.Size[k]; var bag = new VBoxContainer(); bag.AddThemeConstantOverride("separation", 3); bags.AddChild(bag); bag.AddChild(Line(new[] { "Belt pouch", "Satchel", "Back pack" }[k], 14, Dim, 0));
-            var grid = new Squares { Wide = wide, High = high, CustomMinimumSize = new Vector2(wide, high) * Sq, SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin }; bag.AddChild(grid);
+            var (wide, high) = Bags.Size[k]; var o = Opened[k]; var bag = new TextureRect { Texture = Pic(o.Pic), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, CustomMinimumSize = new Vector2(o.W, o.H) * Sq, SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter, SizeFlagsVertical = Control.SizeFlags.ShrinkEnd }; (k == 2 ? two : (Control)bags).AddChild(bag);
+            var grid = new Squares { Wide = wide, High = high, Position = new Vector2(o.X, o.Y) * Sq, Size = new Vector2(wide, high) * Sq }; bag.AddChild(grid);
             foreach (var p in laid.Where(p => (int)p.Bag == k)) { var t = Thing($"ware:{p.What}", Pic(p.What), Tells(p.What), p.Count > 1 ? p.Count.ToString() : "", p.W * Sq - 3, p.H * Sq - 3, does.Count == 0 ? Can(p.What) : Array.Empty<(string, string, bool)>()); t.Position = new Vector2(p.X, p.Y) * Sq + new Vector2(1.5f, 1.5f); grid.AddChild(t); }
         }
+        var foot = new VBoxContainer(); foot.AddThemeConstantOverride("separation", 5); var under = Panel(foot); under.AddThemeStyleboxOverride("panel", Framed(18)); under.SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd; all.AddChild(under); const float Foot = 470;
         // What no bag holds: over the shoulder, on the rope, or on the cart.
         var bagged = laid.GroupBy(p => p.What).ToDictionary(g => g.Key, g => g.Sum(p => p.Count)); var rest = Enum.GetValues<Ware>().Select(w => (W: w, N: b.Has(w) - bagged.GetValueOrDefault(w))).Where(r => r.N > 0).ToList();
         if (rest.Count > 0 || b.Blocks > 0)
         {
-            bags.AddChild(Line(b.Loaded ? "Over the shoulder, and on what goes with you" : "Over the shoulder", 14, Dim, 0)); var row = new HFlowContainer { CustomMinimumSize = new Vector2(6 * Sq, 0) }; row.AddThemeConstantOverride("h_separation", 4); row.AddThemeConstantOverride("v_separation", 4); bags.AddChild(row);
-            foreach (var (w, n) in rest) row.AddChild(Thing($"ware:{w}", Pic(w), Tells(w), n > 1 ? n.ToString() : "", Sq + 8, Sq + 8, does.Count == 0 ? Can(w) : Array.Empty<(string, string, bool)>()));
-            if (b.Blocks > 0) row.AddChild(Thing("blocks", Pic("block"), $"{Labour.Count(Stuff.Block, b.Blocks)}, {b.Blocks * Labour.Weight[(int)Stuff.Block]} kg.", b.Blocks.ToString(), Sq + 8, Sq + 8));
+            foot.AddChild(Line(b.Loaded ? "Over the shoulder, and on what goes with you" : "Over the shoulder", 14, Dim, 0)); var row = new HFlowContainer { CustomMinimumSize = new Vector2(Foot, 0) }; row.AddThemeConstantOverride("h_separation", 4); row.AddThemeConstantOverride("v_separation", 4); foot.AddChild(row);
+            foreach (var (w, n) in rest) row.AddChild(Thing($"ware:{w}", Pic(w), Tells(w), n > 1 ? n.ToString() : "", Slot, Slot, does.Count == 0 ? Can(w) : Array.Empty<(string, string, bool)>()));
+            if (b.Blocks > 0) row.AddChild(Thing("blocks", Pic("block"), $"{Labour.Count(Stuff.Block, b.Blocks)}, {b.Blocks * Labour.Weight[(int)Stuff.Block]} kg.", b.Blocks.ToString(), Slot, Slot));
         }
 
         var weight = new ProgressBar { ShowPercentage = false, MaxValue = b.Limit, Value = b.Weight, CustomMinimumSize = new Vector2(0, 4), MouseFilter = Control.MouseFilterEnum.Ignore }; weight.AddThemeStyleboxOverride("background", Flat(new Color(1, 0.92f, 0.78f, 0.12f))); weight.AddThemeStyleboxOverride("fill", Flat(b.Weight > b.Limit * 0.9 ? new Color(0.75f, 0.36f, 0.22f) : new Color(0.72f, 0.6f, 0.38f))); 
-        var foot = new VBoxContainer(); foot.AddThemeConstantOverride("separation", 5); all.AddChild(foot); foot.AddChild(weight); foot.AddChild(Line($"{b.Weight} of {b.Limit} kg", 14, Dim, 0));
+        foot.AddChild(weight); foot.AddChild(Line($"{b.Weight} of {b.Limit} kg", 14, Dim, 0));
         // The foot keeps its height, so that nothing jumps when something is picked.
-        var picked = new VBoxContainer { CustomMinimumSize = new Vector2(0, 66) }; foot.AddChild(picked); picked.AddChild(Line(said == "" ? "Click a thing to see what it is and what you can do with it." : said, 16, said == "" ? Dim : Ink, Slot + 22 + 6 * Sq)); var knobs = new HFlowContainer(); foreach (var (id, label, can) in does.DistinctBy(d => d.Id)) knobs.AddChild(FolkButton(id, label, can)); picked.AddChild(knobs);
-        _bag = Panel(all); _bag.AddThemeStyleboxOverride("panel", Flat(new Color(0.05f, 0.045f, 0.04f, 0.8f), 18)); _prompt.GetParent().AddChild(_bag); var bag_ = _bag; void Lie() { bag_.Size = bag_.GetCombinedMinimumSize(); var room = bag_.GetViewportRect().Size; bag_.Scale = Vector2.One * Math.Min(1, (room.Y - 32) / bag_.Size.Y); bag_.Position = new Vector2(room.X - bag_.Size.X * bag_.Scale.X - 32, (room.Y - bag_.Size.Y * bag_.Scale.Y) / 2); }
+        var picked = new VBoxContainer { CustomMinimumSize = new Vector2(0, 56) }; foot.AddChild(picked); picked.AddChild(Line(said == "" ? "Click a thing to see what it is and what you can do with it." : said, 15, said == "" ? Dim : Ink, Foot)); var knobs = new HFlowContainer(); foreach (var (id, label, can) in does.DistinctBy(d => d.Id)) knobs.AddChild(FolkButton(id, label, can)); picked.AddChild(knobs);
+        _bag = Panel(all); _bag.Theme = Small(); _bag.AddThemeStyleboxOverride("panel", new StyleBoxEmpty()); _prompt.GetParent().AddChild(_bag); var bag_ = _bag; void Lie() { bag_.Size = bag_.GetCombinedMinimumSize(); var room = bag_.GetViewportRect().Size; bag_.Scale = Vector2.One * Math.Min(1, (room.Y - 32) / bag_.Size.Y); bag_.Position = new Vector2(room.X - bag_.Size.X * bag_.Scale.X - 32, (room.Y - bag_.Size.Y * bag_.Scale.Y) / 2); }
         Lie(); Callable.From(() => { if (IsInstanceValid(bag_)) Lie(); }).CallDeferred();      // the words take their height only once they are laid out
     }
     static string Large(string s) => s.Length == 0 ? s : char.ToUpper(s[0]) + s[1..];
@@ -99,6 +103,6 @@ public partial class RealmHud
     partial class Squares : Control
     {
         public int Wide, High;
-        public override void _Draw() { for (int y = 0; y < High; y++) for (int x = 0; x < Wide; x++) DrawRect(new Rect2(x * Sq + 1.5f, y * Sq + 1.5f, Sq - 3, Sq - 3), new Color(1, 0.92f, 0.78f, 0.05f)); }
+        public override void _Draw() { for (int y = 0; y < High; y++) for (int x = 0; x < Wide; x++) DrawRect(new Rect2(x * Sq + 1.5f, y * Sq + 1.5f, Sq - 3, Sq - 3), new Color(1, 0.88f, 0.7f, 0.07f)); for (int y = 0; y < High; y++) for (int x = 0; x < Wide; x++) DrawRect(new Rect2(x * Sq + 1.5f, y * Sq + 1.5f, Sq - 3, Sq - 3), new Color(0.75f, 0.58f, 0.36f, 0.28f), false, 1); }
     }
 }
