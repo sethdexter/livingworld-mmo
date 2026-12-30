@@ -1,7 +1,7 @@
 namespace LivingWorld.Sim;
 
 /// <summary>The things that hold goods. A chest and a trunk shut, so they take coins, weapons and a lock; a barrel is for food and drink.</summary>
-public enum Vessel : byte { Chest, Barrel, Crate, Sack, Cupboard, Trunk, Basket, Shelf }
+public enum Vessel : byte { Chest, Barrel, Crate, Sack, Cupboard, Trunk, Basket, Shelf, Cart }
 
 /// <summary>What one kind of them is: its name, the piece it is drawn as, what it is made of, how many kilograms it holds, and whether it shuts.</summary>
 public readonly record struct Holder(string Name, string Piece, int Planks, int Cloth, double Holds, bool Shuts)
@@ -10,7 +10,10 @@ public readonly record struct Holder(string Name, string Piece, int Planks, int 
     {
         new("chest", "chest_ironbound", 4, 0, 150, true), new("barrel", "barrel", 2, 0, 120, false), new("crate", "crate", 2, 0, 100, false), new("sack", "sack", 0, 1, 40, false),
         new("cupboard", "cupboard", 3, 0, 80, false), new("trunk", "trunk_travel", 3, 0, 60, true), new("basket", "pack_basket", 0, 0, 20, false), new("shelf", "cloth_shelf", 2, 0, 30, false),
+        new("cart", "", Realm.PlanksForACart, 0, Settler.OnTheCart, false),      // not made here but as a cart, and drawn as a vehicle: RealmCarts.cs
     };
+    /// <summary>How many kinds are made on a floor of one's own: all but the cart, which is the last.</summary>
+    public static int Made => (int)Vessel.Cart;
     public static Holder Of(Vessel kind) => All[(int)kind];
     /// <summary>The kind a piece of the building kit stands for, if it holds anything.</summary>
     public static Vessel? Called(string piece) { for (int i = 0; i < All.Length; i++) if (All[i].Piece == piece) return (Vessel)i; return null; }
@@ -23,7 +26,7 @@ public readonly record struct Holder(string Name, string Piece, int Planks, int 
 /// It is planks and a place, no more: food in it goes off as in any larder, and whoever wants what is in it badly enough weighs the walls
 /// round it, the lock on it and who would see against that want.
 /// </summary>
-public sealed class Chest
+public sealed partial class Chest
 {
     public required int Id { get; init; } public required Settler Keeper { get; set; } public required Point At { get; init; }
     /// <summary>The day after which it was last gone through while its keeper was away, plus one.</summary>
@@ -32,7 +35,7 @@ public sealed class Chest
     public Vessel Kind { get; init; }
     public string Name => Holder.Of(Kind).Name; public double Room => Holder.Of(Kind).Holds; public bool Shuts => Holder.Of(Kind).Shuts;
     /// <summary>How many times longer food keeps in it than in a pack: longest in a barrel, least on an open shelf or in a basket.</summary>
-    public double Keeps => Kind == Vessel.Barrel ? 6 : Kind is Vessel.Basket or Vessel.Shelf ? 1.5 : 3;
+    public double Keeps => Kind == Vessel.Barrel ? 6 : Kind is Vessel.Basket or Vessel.Shelf or Vessel.Cart ? 1.5 : 3;
     public bool Takes(Ware w) => Kind != Vessel.Barrel || (int)w <= (int)Ware.Cheese || w == Ware.Ale;
     /// <summary>Whoever else last forced its lock, and what making that good costs, until it is told as a wrong (<see cref="Realm.BrokeIn"/>).</summary>
     public Settler? HarmedBy { get; internal set; } public long Harm { get; internal set; }
@@ -52,7 +55,7 @@ public sealed class Chest
     List<Money>? _lots; internal List<Money> Lots => _lots ??= new();
     public long Coins => Books.Coins; public int Has(Ware w) => (int)(Books.Stock[(int)w] + 1e-3f);
     public IEnumerable<Arm> Stowed => Arms.Select(a => a.Arm);
-    public double Weight { get { double sum = Arms.Count * Callings.Weighs[(int)Ware.Tool]; for (int w = 0; w < Callings.Wares; w++) sum += Books.Stock[w] * Callings.Weighs[w]; return sum; } }
+    public double Weight { get { double sum = Blocks * Labour.Weight[(int)Stuff.Block] + Arms.Count * Callings.Weighs[(int)Ware.Tool]; for (int w = 0; w < Callings.Wares; w++) sum += Books.Stock[w] * Callings.Weighs[w]; return sum; } }
     /// <summary>What happened to it lately, in words for its keeper.</summary>
     public string Word { get; internal set; } = ""; internal int WordOn = -1;
     /// <summary>
@@ -88,7 +91,7 @@ public sealed partial class Realm
     /// <summary>Why they cannot make a chest where they stand, in words for them, or null if they can.</summary>
     public string? WhyNoChest(Settler who, Point at, Vessel kind = Vessel.Chest)
     {
-        if (!_settlers.Contains(who)) return ""; var h = Holder.Of(kind); string a = $"A {h.Name}";
+        if (!_settlers.Contains(who) || kind == Vessel.Cart) return ""; var h = Holder.Of(kind); string a = $"A {h.Name}";
         if (OwnSquare(who, at) is not { } on) return $"{a} wants a floor of your own under it. Build something here first (B).";
         // A chest has a square to itself. The smaller things stand wherever there is room for them, several to a square.
         if (kind == Vessel.Chest ? _chests.Exists(c => Map.Distance(c.At, on) < 1.5) : _chests.Exists(c => Map.Distance(c.At, at) < Apart)) return (kind == Vessel.Chest ? "A chest stands" : "Something stands") + " here already.";
@@ -111,8 +114,8 @@ public sealed partial class Realm
     /// <summary>Takes an empty chest apart again. One plank is lost to the sawing.</summary>
     public bool BreakUp(Settler who, Point at, Vessel? kind = null)
     {
-        if (ChestOf(who, at, kind) is not { } c || c.Coins > 0 || c.Arms.Count > 0 || c.Papers.Count > 0 || Enum.GetValues<Ware>().Any(w => c.Has(w) > 0)) return false; var h = Holder.Of(c.Kind);
-        _chests.Remove(c); Give(who, at, Ware.Plank, Math.Max(0, h.Planks - 1)); Give(who, at, Ware.Cloth, h.Cloth); who.Touch(); return true;
+        if (ChestOf(who, at, kind) is not { } c || c.Coins > 0 || c.Arms.Count > 0 || c.Papers.Count > 0 || c.Blocks > 0 || Enum.GetValues<Ware>().Any(w => c.Has(w) > 0)) return false; var h = Holder.Of(c.Kind);
+        if (c.Kind == Vessel.Cart) who.HasCart = false; _chests.Remove(c); Give(who, at, Ware.Plank, Math.Max(0, h.Planks - 1)); Give(who, at, Ware.Cloth, h.Cloth); who.Touch(); return true;
     }
 
     /// <summary>Puts wares from the pack into their chest, as many as it will hold. Returns how many.</summary>
@@ -270,8 +273,8 @@ public sealed partial class Realm
             if (c.InWayOf != f.Id) { c.InWayOf = f.Id; c.InWaySince = Day; c.Keeper.Touch(); continue; }
             if (Day - c.InWaySince < RentHolds) continue;
             long coins = c.Coins; f.Coins += coins; c.Books.Coins = 0; for (int w = 0; w < Callings.Wares; w++) { f.Stock[w] += c.Books.Stock[w]; c.Books.Stock[w] = 0; }
-            f.Stock[(int)Ware.Tool] += c.Arms.Count; c.Arms.Clear(); c.Marks.Clear(); f.Stock[(int)Ware.Plank] += PlanksForAChest - 1; _chests.Remove(c); ChestsCleared++;
-            c.Keeper.ChestLost = $"The {NameOf(f)} family{(PlaceAt(c.At, 400) is { } s ? $" of {s.Name}" : "")} broke up the chest you left on ground they use now. What was in it is theirs{(coins > 0 ? $", {coins:N0} coins with it" : "")}."; c.Keeper.ChestLostOn = Day; c.Keeper.Touch();
+            f.Stock[(int)Ware.Tool] += c.Arms.Count; c.Arms.Clear(); c.Marks.Clear(); f.Stock[(int)Ware.Plank] += Math.Max(0, Holder.Of(c.Kind).Planks - 1); if (c.Kind == Vessel.Cart) c.Keeper.HasCart = false; _chests.Remove(c); ChestsCleared++;
+            c.Keeper.ChestLost = $"The {NameOf(f)} family{(PlaceAt(c.At, 400) is { } s ? $" of {s.Name}" : "")} broke up the {c.Name} you left on ground they use now. What was in it is theirs{(coins > 0 ? $", {coins:N0} coins with it" : "")}."; c.Keeper.ChestLostOn = Day; c.Keeper.Touch();
         }
     }
 

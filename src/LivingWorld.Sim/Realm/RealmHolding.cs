@@ -285,21 +285,6 @@ public sealed partial class Realm
         h.Word = $"{h.Word} {Math.Round(n):0} {Named((Ware)w)} went from your heap in the night.{(told ? $" A neighbour saw {p.Name} of the {NameOf(f)} family there. They are hungry." : "")}".Trim();
     }
 
-    // ---- a cart ----
-
-    /// <summary>What a cart of one's own takes to make: planks, and half the life of a tool.</summary>
-    public const int PlanksForACart = (int)CartPlanks;
-    public bool MakeCart(Settler who) { if (who.HasCart || who.Has(Ware.Tool) < 1 || !who.Spend(Ware.Plank, PlanksForACart)) return false; Blunts(who, 0.5); who.HasCart = true; who.Touch(); return true; }
-    /// <summary>Puts an ox of theirs before the cart, or takes it out again. It must not be loaded with more than a back can carry then.</summary>
-    public bool Hitch(Settler who, Point at) { if (!who.HasCart || who.Hitched || who.Riding || !InVillage(who, at, out var h) || h.Oxen < 1) return false; h.Books.Oxen--; who.Hitched = true; who.Touch(); return true; }
-    /// <summary>Puts their horse before the cart. It is with them, so that can be done anywhere.</summary>
-    public bool HitchHorse(Settler who) { if (!who.HasCart || who.Hitched || who.Riding || !who.HasHorse || who.HorseFed < 0.15 || who.HorseDry > 2) return false; who.Hitched = who.ByHorse = true; who.RodeOn = Day; who.Touch(); return true; }
-    /// <summary>Takes their cart by the shafts themselves, anywhere: a quarter of a tonne on it and no more, and slowly, so not far.</summary>
-    public bool TakeShafts(Settler who) { if (!who.HasCart || who.Hitched || who.Riding) return false; who.Hitched = who.ByHand = true; who.Touch(); return true; }
-    /// <summary>A cart put together out of the builder's pieces is a cart like any other: theirs, and by the shafts at once.</summary>
-    public bool CartBuilt(Settler who) { if (who.HasCart) return false; who.HasCart = true; return TakeShafts(who); }
-    public bool Unhitch(Settler who, Point at) { if (who.ByHand) { if (who.Weight > who.Limit - Settler.ByHandOnTheCart) return false; who.Hitched = who.ByHand = false; who.Touch(); return true; } if (who.ByHorse) { if (who.Weight > who.Limit - Settler.OnTheCart) return false; who.Hitched = who.ByHorse = false; who.Touch(); return true; } if (!who.Hitched || who.Weight > Labour.CarryLimit || Village(at) is not { } s || HoldingOf(who) is { } h && h.Place != s.Id) return false; who.Hitched = false; Hold(who, s, at).Books.Oxen++; who.Touch(); return true; }
-
     // ---- others' work ----
 
     /// <summary>Asks for so many people to come and work the land from tomorrow, for no more than so much a day each, out of the purse.</summary>
@@ -329,7 +314,7 @@ public sealed partial class Realm
             for (int w = 0; w <= (int)Ware.Cheese; w++) h.Books.Stock[w] *= (float)(Callings.Lasts[w] * Callings.Lasts[w]);
             if (!Places[h.Place].Living && Places.Where(s => s.Living).OrderBy(s => Map.Distance(s.Centre, h.At)).FirstOrDefault() is { } next) { h.Word = $"Nobody lives by your land any more. What you had there is looked after in {next.Name}."; h.Books.Place = next.Id; if (h.Strips.Count == 0) h.At = Near(next.Centre, next.Streets.Reach + 20, h.Books.Place); }
         }
-        foreach (var who in _settlers) if (who.Hitched && !who.ByHorse && !who.ByHand && _rng.Chance(1 / (OxYears * World.DaysPerYear))) { who.Hitched = false; Give(who, Ware.Meat, (int)MeatAHead); who.Touch(); }
+        foreach (var who in _settlers) if (who.Hitched && !who.ByHorse && !who.ByHand && _rng.Chance(1 / (OxYears * World.DaysPerYear))) { if (who.Stood is { } fell) StandCart(who, fell, 0); else who.Hitched = false; Give(who, Ware.Meat, (int)MeatAHead); who.Touch(); }
         _holdings.RemoveAll(h => h.Empty);
     }
 }

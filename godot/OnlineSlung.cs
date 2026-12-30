@@ -47,4 +47,15 @@ public partial class OnlineMain
         for (int i = 0; i < near.Count; i++) { _tour = near[i].Shown; _rig.GoalDist = 9; _rig.Pitch = 38; var to = WayOf(near[i].Facing); _rig.Yaw = Mathf.Atan2(-to.X, -to.Z) + 0.5f; await wait(1); _tour = near[i].Shown; await wait(0.1); await snap($"10-somebody-else-{i + 1}"); } _tour = null;
         GD.PrintErr($"bag: {_visit.Bag.Weight} of {_visit.Bag.Limit}, arms {string.Join(",", _visit.Bag.Arms.Select(a => a.Arm))}, seen {string.Join(" ", _visit.About.Values.GroupBy(q => q.Slung).Select(g => $"{g.Key.Back}/{g.Key.Bag}:{g.Count()}"))}; told '{string.Join(" / ", _told)}'");
     }
+
+    /// <summary>A cart by the shafts, set down, loaded, looked at from a little way off, and taken along again. HOST="--outfit --free-building yes".</summary>
+    async System.Threading.Tasks.Task Carting(Func<double, System.Threading.Tasks.Task> wait, Func<string, System.Threading.Tasks.Task> snap)
+    {
+        async System.Threading.Tasks.Task Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await wait(0.05); }
+        async System.Threading.Tasks.Task Press(string id, Func<bool> so) { _visit.Do(id); await Till(so, 6); await wait(0.4); }
+        var way = WayOf(_me.Facing); _visit.PutUp(_visit.Who, "cart", _me.Feet.X + way.X, _me.Feet.Z + way.Z, 0, 0); await Till(() => _visit.Bag is { Hauls: true }, 8); _me.Goal = _me.Feet + way * 6; await wait(2.5); _me.Goal = null; await wait(0.5); await snap("1-by-the-shafts");
+        OpenBag(true); await wait(1.5); await snap("2-with-the-cart-along"); await Press("bag:cart:unhitch", () => _visit.Bag!.Cart == CartIs.Here); await snap("3-set-down"); await Press($"bag:load:{(int)Ware.Cloth}:10000", () => _visit.Bag!.Has(Ware.Cloth) == 0); _hud.PickInBag("cart:" + Ware.Cloth); await wait(0.3); await snap("4-loaded"); OpenBag(false);
+        var at = _me.Feet; var cart = _visit.Things.First(t => t.Own == Own.Cart); _me.Face(new Vector3(cart.X, 0, -cart.Y)); await wait(1); GD.PrintErr($"cart: prompt '{_visit.Stands.Prompt}', full {cart.Logs}"); _rig.GoalDist = 9; _rig.Pitch = 30; await wait(1); await snap("5-it-stands");
+        _me.Goal = _me.Feet + way * 9; await wait(3.5); _me.Goal = null; await wait(0.5); OpenBag(true); await wait(1); await snap("6-left-behind"); OpenBag(false); _me.Goal = at; await Till(() => _me.Feet.DistanceTo(at) < 0.5f, 8); _me.Goal = null; await wait(0.5); await Press("bag:cart:shafts", () => _visit.Bag!.Hauls); GD.PrintErr($"cart: {_visit.Bag!.Cart}, {_visit.Bag.CartWeighs} kg on it, told '{string.Join(" / ", _told)}'");
+    }
 }

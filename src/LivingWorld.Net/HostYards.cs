@@ -55,7 +55,7 @@ public sealed partial class Host
         if (part.Piece != "cart" && g.Deals.PutUpFor(Yards.Names[w.Piece], new(w.X, -w.Z), w.Floor, w.Turns) is { } forThem) return forThem;
         // A chest, a bed and a hearth are the land's own things and no part of the building: each has its rules, and stands only on a floor of their own.
         // A cart is no part of a building: whoever puts one together has it by the shafts, and it goes with them.
-        if (part.Piece == "cart") return me.HasCart ? "You have a cart already. L: your cart." : !_o.FreeBuilding && !me.PutUp(part) ? $"{part.Label} takes {part.Planks} planks, and you carry {me.Has(Stuff.Plank)}." : Realm.CartBuilt(me) ? $"You have a cart, by the shafts. It holds {Settler.ByHandOnTheCart} kg more. L sets it down." : "You have a cart. L: your cart.";
+        if (part.Piece == "cart") return me.HasCart ? "You have a cart already. I: your cart." : !_o.FreeBuilding && !me.PutUp(part) ? $"{part.Label} takes {part.Planks} planks, and you carry {me.Has(Stuff.Plank)}." : Realm.CartBuilt(me) ? $"You have a cart, by the shafts. It holds {Settler.ByHandOnTheCart} kg more. I sets it down." : "You have a cart. I: your cart.";
         if (Homely(part.Piece) is not Own.None and var own) return aim.Floor > 0 ? "That stands on the ground floor." : g.Deals.Furnish(own, new(w.X, -w.Z), aim.Turn);
         if (yard.Lots.Refusal(aim) is { } refusal) return refusal;
         if (Realm.WhyNotBuild(Realm.Settlers[yard.Keeper], at) is { } why) return why;
