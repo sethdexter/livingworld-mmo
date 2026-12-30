@@ -54,7 +54,7 @@ public sealed class HostOptions
     public bool Rules, Acclaimed, Helps;
     /// <summary>With Rules: a morning when a guard goes with whoever gathers it. Acclaimed: they stand by somebody they could take on as a guard.</summary>
     public bool Guarded;
-    /// <summary>Whether death is for good. Off: what would have been a death is counted and they come round.</summary>
+    /// <summary>Whether death is for good: on in every land that is played, off in the tests. Off: what would have been a death is counted and they come round.</summary>
     public bool DeathIsFinal;
 }
 
@@ -69,7 +69,7 @@ public sealed partial class Host : IDisposable
     /// <summary>A player who is here now.</summary>
     sealed class Guest
     {
-        public required NetPeer Peer; public required int Id; public required Sealed Line; public bool Rode;
+        public required NetPeer Peer; /* How others last saw them, for the body they leave. */ public (Figure Figure, ushort Seed) Worn; public required int Id; public required Sealed Line; public bool Rode;
         /// <summary>Their line is gone, and there is nobody left to tell anything.</summary>
         public bool Gone;
         /// <summary>The open doors of the land's own buildings they were last told of.</summary>

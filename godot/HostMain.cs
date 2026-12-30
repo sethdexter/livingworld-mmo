@@ -18,7 +18,7 @@ public partial class HostMain : Node3D
     public override void _Ready()
     {
         Engine.MaxFps = 10; GetTree().AutoAcceptQuit = false;
-        var args = OS.GetCmdlineUserArgs(); var o = new HostOptions { Island = true, Years = 16, Wolves = true, Travel = true, Kin = true };
+        var args = OS.GetCmdlineUserArgs(); var o = new HostOptions { Island = true, Years = 16, Wolves = true, Travel = true, Kin = true, DeathIsFinal = true };
         for (int i = 0; i + 1 < args.Length; i++)
         {
             if (args[i] == "--free-building") o.FreeBuilding = args[i + 1] == "yes"; if (args[i] == "--falls") o.Falls = Enum.Parse<Sim.Falls>(args[i + 1], true); if (args[i] == "--seed") o.Seed = int.Parse(args[i + 1]); if (args[i] == "--players") o.MostPlayers = int.Parse(args[i + 1]); if (args[i] == "--years") o.Years = int.Parse(args[i + 1]); if (args[i] == "--port") o.Port = int.Parse(args[i + 1]);
