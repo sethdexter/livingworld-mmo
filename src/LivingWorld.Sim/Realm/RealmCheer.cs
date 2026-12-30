@@ -73,21 +73,21 @@ public sealed partial class Realm
     public int AleBy(Bar b) => _chests.Where(c => c.Keeper == b.Keeper && Map.Distance(c.At, b.At) < LogsWithin).Sum(c => c.Has(Ware.Ale));
 
     /// <summary>Why they cannot build a bar where they stand, in words for them, or null if they can.</summary>
-    public string? WhyNoBar(Settler who, Point at)
+    public string? WhyNoBar(Settler who, Point at, bool brought = false)
     {
         if (!_settlers.Contains(who)) return "";
         if (OwnSquare(who, at) is not { } on) return "A bar wants a floor of your own under it. Build something here first (B).";
         if (Furnished(on)) return "Something stands here already.";
         if (PlaceAt(on) is not { } s || s.Market.Seat != s.Id) return "People go for an evening's cheer where the market is held. Nobody would come out here for it.";
-        if (who.Has(Ware.Tool) < 1) return "You need a tool to build one.";
-        if (who.Has(Ware.Plank) < PlanksForABar || who.Has(Ware.Pot) < PotsForABar) return $"A bar takes {PlanksForABar} planks, and {PotsForABar} pots to drink from.";
+        if (!brought && who.Has(Ware.Tool) < 1) return "You need a tool to build one.";
+        if (!brought && (who.Has(Ware.Plank) < PlanksForABar || who.Has(Ware.Pot) < PotsForABar)) return $"A bar takes {PlanksForABar} planks, and {PotsForABar} pots to drink from.";
         if (who.DayLeft(Day) < 0.05) return "The day is done.";
         return null;
     }
     /// <summary>Lays out a bar where they stand and puts the rest of their day into it. It wants days of work before anything is served over it.</summary>
-    public Bar? MakeBar(Settler who, Point at)
+    public Bar? MakeBar(Settler who, Point at, bool brought = false)
     {
-        if (WhyNoBar(who, at) != null || OwnSquare(who, at) is not { } on || !who.Spend(Ware.Plank, PlanksForABar)) return null; who.Spend(Ware.Pot, PotsForABar);
+        if (WhyNoBar(who, at, brought) != null || OwnSquare(who, at) is not { } on || !brought && !who.Spend(Ware.Plank, PlanksForABar)) return null; if (!brought) who.Spend(Ware.Pot, PotsForABar);
         var b = new Bar { Id = _homeIds++, Keeper = who, At = on }; _bars.Add(b); b.Done = Math.Min(BarDays, Strength(who, 1)); who.Touch(); return b;
     }
     /// <summary>Puts what is left of their day into the bar they stand at. Returns the days of work it still wants.</summary>

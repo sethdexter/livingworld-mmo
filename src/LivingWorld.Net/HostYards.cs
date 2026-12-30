@@ -59,16 +59,17 @@ public sealed partial class Host
         if (part.Piece != "cart" && g.Deals.PutUpFor(Yards.Names[w.Piece], new(w.X, -w.Z), w.Floor, w.Turns) is { } forThem) return forThem;
         // A chest, a bed and a hearth are the land's own things and no part of the building: each has its rules, and stands only on a floor of their own.
         // A cart is no part of a building: whoever puts one together has it by the shafts, and it goes with them.
-        if (part.Piece == "cart") return me.HasCart ? "You have a cart already. I: your cart." : !_o.FreeBuilding && !me.PutUp(part) ? $"{part.Label} takes {part.Planks} planks, and you carry {me.Has(Stuff.Plank)}." : Realm.CartBuilt(me) ? $"You have a cart, by the shafts. It holds {Settler.ByHandOnTheCart} kg more. I sets it down." : "You have a cart. I: your cart.";
+        if (part.Piece == "cart" && me.HasCart) return "You have a cart already. I: your cart.";
+        if (part.Piece == "cart" && (_o.FreeBuilding || me.CanPutUp(part))) { if (!_o.FreeBuilding) me.PutUp(part); return Realm.CartBuilt(me) ? $"You have a cart, by the shafts. It holds {Settler.ByHandOnTheCart} kg more. I sets it down." : "You have a cart. I: your cart."; }
         // What is marked out here already is what they mean: they lay down what they have for it.
-        if (MarkAt(yard, aim) is { } there) return Bring(g, yard, there.Lot, there.Piece) ?? Still(yard, there.Lot, there.Piece);
-        if (Homely(part.Piece) == Own.Hearth && !me.CanPutUp(part))
+        var own = Homely(part.Piece); if ((MarkAt(yard, aim) ?? (own != Own.None ? MarkAt(yard, aim with { X = w.X, Z = w.Z }) : null)) is { } there) return Bring(g, yard, there.Lot, there.Piece) ?? Still(yard, there.Lot, there.Piece);
+        if (own != Own.None)
         {
-            // Nobody carries a hearth in one load. It is marked out on the very spot, for a square of the floor has room for one.
-            aim = aim with { X = w.X, Z = w.Z }; if (aim.Floor > 0) return "That stands on the ground floor."; if ((Realm.WhyNoHearth(Realm.Settlers[yard.Keeper], new(w.X, -w.Z), true) ?? plan.Refusal(aim)) is { } no) return no;
-            var laid = Mark(g, yard, aim); return Bring(g, yard, laid.Lot, laid.Piece) ?? Still(yard, laid.Lot, laid.Piece);
+            if (aim.Floor > 0) return "That stands on the ground floor."; if (own == Own.Tent || part.Planks + part.Blocks + part.Many == 0 || me.CanPutUp(part) || own == Own.Bed && me.Has(Stuff.Plank) >= part.Planks && me.Has(Ware.Hide) >= part.Many) return g.Deals.Furnish(own, new(w.X, -w.Z), aim.Turn);
+            // Nobody has to have all of it at once. It is marked out on the very spot, for a square of the floor has room for one.
+            aim = aim with { X = w.X, Z = w.Z }; if ((WhyNot(own, Realm.Settlers[yard.Keeper], new(w.X, -w.Z)) ?? plan.Refusal(aim)) is { } no) return no; if (own != Own.Hearth && part.Planks > 0 && me.Has(Ware.Tool) < 1) return "You need a tool to make one.";
+            var laid = Mark(g, yard, aim); return Bring(g, yard, laid.Lot, laid.Piece) ?? $"Marked out. {Still(yard, laid.Lot, laid.Piece)} Anybody may bring some.";
         }
-        if (Homely(part.Piece) is not Own.None and var own) return aim.Floor > 0 ? "That stands on the ground floor." : g.Deals.Furnish(own, new(w.X, -w.Z), aim.Turn);
         if (plan.Refusal(aim) is { } refusal) return refusal;
         if (Realm.WhyNotBuild(Realm.Settlers[yard.Keeper], at) is { } why) return why;
         if (yard.Lots.Count >= Yards.MostPieces) return "You have as much standing as one person can keep up.";
@@ -122,7 +123,7 @@ public sealed partial class Host
         yard.By.Remove(key); if (piece.Paid && Lots.PartOf(piece.Piece) is { } part)
         {
             // What they cannot carry lies where it stood.
-            var me = g.Deals.Me; int planks = part.Planks > 0 ? me.Take(Stuff.Plank, part.Planks) : 0, blocks = part.Blocks > 0 ? me.Take(Stuff.Block, part.Blocks) : 0; Realm.LeaveLying(me, new(lot.X + piece.X, -(lot.Z + piece.Z)), part.Planks - planks, part.Blocks - blocks);
+            var me = g.Deals.Me; int planks = part.Planks > 0 ? me.Take(Stuff.Plank, part.Planks) : 0, blocks = part.Blocks > 0 ? me.Take(Stuff.Block, part.Blocks) : 0; int many = part.Many > 0 ? me.Take(part.Of, part.Many) : 0; Realm.LeaveLying(me, new(lot.X + piece.X, -(lot.Z + piece.Z)), part.Planks - planks, part.Blocks - blocks, part.Many - many, part.Of);
         }
         Built(yard, lot); return true;
     }
@@ -207,7 +208,7 @@ public sealed partial class Host
             foreach (var lot in yard.Lots.All.ToList()) foreach (var piece in lot.Pieces.ToList())
             {
                 var square = ((int)MathF.Floor((lot.X + piece.X) / 2), (int)MathF.Floor((lot.Z + piece.Z) / 2)); if (!down.Contains(square) || !yard.Lots.Take(lot, piece)) continue; yard.By.Remove((lot.X, lot.Z, piece)); if (!changed.Contains(lot)) changed.Add(lot);
-                if (piece.Paid && Lots.PartOf(piece.Piece) is { } part) { var had = lies.GetValueOrDefault(square); lies[square] = (had.Planks + part.Planks, had.Blocks + part.Blocks); }
+                if (piece.Paid && Lots.PartOf(piece.Piece) is { } part) { var had = lies.GetValueOrDefault(square); lies[square] = (had.Planks + part.Planks, had.Blocks + part.Blocks); if (part.Many > 0) Realm.LeaveLying(keeper, new(lot.X + piece.X, -(lot.Z + piece.Z)), 0, 0, part.Many, part.Of); }
             }
             foreach (var ((x, z), (planks, blocks)) in lies) Realm.LeaveLying(keeper, new(x * 2 + 1, -(z * 2 + 1)), planks, blocks);
             foreach (var lot in changed) Built(yard, lot); bool fell = Realm.FellIn(keeper); int broke = keeper.BrokeOn == Realm.Day ? keeper.BrokeWithHome : 0; Realm.ClearedAway(keeper); broke = keeper.BrokeOn == Realm.Day ? keeper.BrokeWithHome - broke : 0; if (changed.Count == 0) continue;

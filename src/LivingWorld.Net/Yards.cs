@@ -13,7 +13,7 @@ sealed class Yard
     /// <summary>Who put up what was not put up by the keeper.</summary>
     public readonly Dictionary<(int X, int Z, Laid Piece), int> By = new();
     /// <summary>Pieces marked out and not up yet, and what has been brought for each. They stop nobody and keep no rain off.</summary>
-    public Lots Marks = new(); public readonly Dictionary<(int X, int Z, Laid Piece), (int Planks, int Blocks)> Brought = new();
+    public Lots Marks = new(); public readonly Dictionary<(int X, int Z, Laid Piece), Makings> Brought = new();
     /// <summary>What stands and what is marked out, as one, for aiming the next piece.</summary>
     public Lots Planned => Marks.All.Count == 0 ? Lots : new Lots { All = Lots.All.Concat(Marks.All).ToList() };
     public bool Lets(int who) => who == Keeper || Helpers.Contains(who);
@@ -163,20 +163,20 @@ sealed class Yards
         return (yard, may, lot, doors);
     }
 
-    internal static void WriteMark(BinaryWriter to, Marked m) { to.Write(m.Yard); to.Write(m.LotX); to.Write(m.LotZ); to.Write((ushort)Numbers[m.Piece.Piece]); to.Write(m.Piece.X); to.Write(m.Piece.Y); to.Write(m.Piece.Z); to.Write((ushort)m.Piece.Turn); to.Write((byte)Lots.FloorOf(m.Piece)); to.Write((byte)m.Planks); to.Write((byte)m.Blocks); }
-    internal static Marked ReadMark(BinaryReader from) => new(from.ReadInt32(), from.ReadInt32(), from.ReadInt32(), new Laid(Names[from.ReadUInt16()], from.ReadSingle(), from.ReadSingle(), from.ReadSingle(), from.ReadUInt16(), from.ReadByte()), from.ReadByte(), from.ReadByte());
+    internal static void WriteMark(BinaryWriter to, Marked m) { to.Write(m.Yard); to.Write(m.LotX); to.Write(m.LotZ); to.Write((ushort)Numbers[m.Piece.Piece]); to.Write(m.Piece.X); to.Write(m.Piece.Y); to.Write(m.Piece.Z); to.Write((ushort)m.Piece.Turn); to.Write((byte)Lots.FloorOf(m.Piece)); to.Write((byte)m.Planks); to.Write((byte)m.Blocks); to.Write((byte)m.Many); to.Write((byte)m.Of); }
+    internal static Marked ReadMark(BinaryReader from) => new(from.ReadInt32(), from.ReadInt32(), from.ReadInt32(), new Laid(Names[from.ReadUInt16()], from.ReadSingle(), from.ReadSingle(), from.ReadSingle(), from.ReadUInt16(), from.ReadByte()), from.ReadByte(), from.ReadByte(), from.ReadByte(), (Ware)from.ReadByte());
 
     // ---- keeping ----
 
-    sealed record KeptPiece(int X, int Z, Laid Piece, int By); sealed record KeptYard(int Keeper, int[] Helpers, string Lots, KeptPiece[] Others, string? Marks = null, KeptLoad[]? Brought = null); sealed record KeptLoad(int X, int Z, Laid Piece, int Planks, int Blocks);
-    public string Save() => JsonSerializer.Serialize(_all.Values.Where(y => y.Lots.All.Count > 0 || y.Marks.All.Count > 0 || y.Helpers.Count > 0).Select(y => new KeptYard(y.Keeper, y.Helpers.ToArray(), y.Lots.Save(), y.By.Select(b => new KeptPiece(b.Key.X, b.Key.Z, b.Key.Piece, b.Value)).ToArray(), y.Marks.All.Count > 0 ? y.Marks.Save() : null, y.Brought.Select(b => new KeptLoad(b.Key.X, b.Key.Z, b.Key.Piece, b.Value.Planks, b.Value.Blocks)).ToArray())));
+    sealed record KeptPiece(int X, int Z, Laid Piece, int By); sealed record KeptYard(int Keeper, int[] Helpers, string Lots, KeptPiece[] Others, string? Marks = null, KeptLoad[]? Brought = null); sealed record KeptLoad(int X, int Z, Laid Piece, int Planks, int Blocks, int Many = 0, Ware Of = default);
+    public string Save() => JsonSerializer.Serialize(_all.Values.Where(y => y.Lots.All.Count > 0 || y.Marks.All.Count > 0 || y.Helpers.Count > 0).Select(y => new KeptYard(y.Keeper, y.Helpers.ToArray(), y.Lots.Save(), y.By.Select(b => new KeptPiece(b.Key.X, b.Key.Z, b.Key.Piece, b.Value)).ToArray(), y.Marks.All.Count > 0 ? y.Marks.Save() : null, y.Brought.Select(b => new KeptLoad(b.Key.X, b.Key.Z, b.Key.Piece, b.Value.Planks, b.Value.Blocks, b.Value.Many, b.Value.Of)).ToArray())));
     /// <exception cref="JsonException">That is not something this wrote.</exception>
     public void Load(string text, int settlers)
     {
         foreach (var k in JsonSerializer.Deserialize<KeptYard[]>(text)!)
         {
             if (k.Keeper < 0 || k.Keeper >= settlers) continue; var y = Of(k.Keeper); y.Lots = Lots.Load(k.Lots); y.Helpers.UnionWith(k.Helpers); foreach (var o in k.Others) y.By[(o.X, o.Z, o.Piece)] = o.By;
-            if (k.Marks != null) y.Marks = Lots.Load(k.Marks); foreach (var b in k.Brought ?? Array.Empty<KeptLoad>()) y.Brought[(b.X, b.Z, b.Piece)] = (b.Planks, b.Blocks);
+            if (k.Marks != null) y.Marks = Lots.Load(k.Marks); foreach (var b in k.Brought ?? Array.Empty<KeptLoad>()) y.Brought[(b.X, b.Z, b.Piece)] = new(b.Planks, b.Blocks, b.Many, b.Of);
             foreach (var lot in y.Lots.All) Changed(lot);
         }
     }

@@ -72,20 +72,20 @@ public sealed partial class Realm
     bool Furnished(Point on) => _chests.Exists(c => Map.Distance(c.At, on) < 1.5) || _berths.Exists(b => Map.Distance(b.At, on) < 1.5) || _hearths.Exists(h => Map.Distance(h.At, on) < 1.5) || _bars.Exists(b => Map.Distance(b.At, on) < 1.5);
 
     /// <summary>Why they cannot make a bed where they stand, in words for them, or null if they can.</summary>
-    public string? WhyNoBed(Settler who, Point at)
+    public string? WhyNoBed(Settler who, Point at, bool brought = false)
     {
         if (!_settlers.Contains(who)) return "";
         if (OwnSquare(who, at) is not { } on) return "A bed wants a floor of your own under it. Build something here first (B).";
         if (Furnished(on)) return "Something stands here already.";
-        if (who.Has(Ware.Tool) < 1) return "You need a tool to make one.";
-        if (who.Has(Ware.Plank) < PlanksForABed || who.Has(Ware.Cloth) < ClothForABed && who.Has(Ware.Hide) < ClothForABed) return $"A bed takes {PlanksForABed} planks, and a length of cloth for the tick, or a hide to lie on.";
+        if (!brought && who.Has(Ware.Tool) < 1) return "You need a tool to make one.";
+        if (!brought && (who.Has(Ware.Plank) < PlanksForABed || who.Has(Ware.Cloth) < ClothForABed && who.Has(Ware.Hide) < ClothForABed)) return $"A bed takes {PlanksForABed} planks, and a length of cloth for the tick, or a hide to lie on.";
         if (who.DayLeft(Day) < ChestTakes - 0.01) return "There is not enough of the day left to make one.";
         return null;
     }
-    public Berth? MakeBed(Settler who, Point at)
+    public Berth? MakeBed(Settler who, Point at, Ware? brought = null)
     {
-        if (WhyNoBed(who, at) != null || OwnSquare(who, at) is not { } on || Strength(who, ChestTakes) <= 0 || !who.Spend(Ware.Plank, PlanksForABed)) return null; bool hide = !who.Spend(Ware.Cloth, ClothForABed) && who.Spend(Ware.Hide, ClothForABed);
-        Blunts(who, 0.1); var b = new Berth { Id = _homeIds++, Keeper = who, At = on, Hide = hide }; _berths.Add(b); who.Touch(); return b;
+        if (WhyNoBed(who, at, brought != null) != null || OwnSquare(who, at) is not { } on || Strength(who, ChestTakes) <= 0 || brought == null && !who.Spend(Ware.Plank, PlanksForABed)) return null; bool hide = brought is { } on1 ? on1 == Ware.Hide : !who.Spend(Ware.Cloth, ClothForABed) && who.Spend(Ware.Hide, ClothForABed);
+        if (brought == null) Blunts(who, 0.1); var b = new Berth { Id = _homeIds++, Keeper = who, At = on, Hide = hide }; _berths.Add(b); who.Touch(); return b;
     }
     /// <summary>Takes their bed apart. The tick comes away whole; one plank is lost to the sawing.</summary>
     public bool BreakUpBed(Settler who, Point at) { if (BedOf(who, at) is not { } b || !GivesBack(b)) return false; _berths.Remove(b); b.Let = false; Give(who, at, Ware.Plank, PlanksForABed - 1); Give(who, at, b.On, ClothForABed); who.Touch(); return true; }

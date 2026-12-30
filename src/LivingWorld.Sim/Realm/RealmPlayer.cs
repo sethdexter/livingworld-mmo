@@ -325,9 +325,9 @@ public sealed partial class Realm
         _wrongs.Add(c); HeldAgainst(c); Catches(who, saw, kind, but: kind == CrimeKind.Robbery ? victim : -1);      // whoever has a purse asked of them has answered already
         who.Touch(); return new(true, saw.Count == 0 ? "Nobody saw." : guards > 0 ? "A guard saw you." : saw.Count == 1 ? "Somebody saw you." : $"{saw.Count} people saw you.", coins, goods, saw.Count, guards);
     }
-    internal Deed TakeGoods(Settler who, int victim, int count, List<int> saw)
+    internal Deed TakeGoods(Settler who, int victim, int count, List<int> saw, Ware? only = null)
     {
-        var f = Families[Souls[victim].Family]; int best = -1; for (int w = 0; w < (int)Ware.Building; w++) if (f.Stock[w] >= 1 && who.RoomFor((Ware)w) > 0 && (best < 0 || f.Stock[w] * Callings.Remembered[w] > f.Stock[best] * Callings.Remembered[best])) best = w;
+        var f = Families[Souls[victim].Family]; int best = -1; for (int w = 0; w < (int)Ware.Building; w++) if ((only == null || (int)only == w) && f.Stock[w] >= 1 && who.RoomFor((Ware)w) > 0 && (best < 0 || f.Stock[w] * Callings.Remembered[w] > f.Stock[best] * Callings.Remembered[best])) best = w;
         if (best < 0) return new(false, "There is nothing here worth taking, or your pack is full.", 0, 0, 0, 0); int n = who.Take((Ware)best, (int)Math.Min(count, f.Stock[best])); f.Stock[best] -= n;
         Places[f.Place].Stolen += 0.015 * n * Places[f.Place].Market.Price[best];
         return Wronged(CrimeKind.Theft, who, victim, (long)(n * Places[f.Place].Market.Price[best]), 0, n, saw);
