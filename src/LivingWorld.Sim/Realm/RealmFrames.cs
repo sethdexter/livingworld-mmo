@@ -166,7 +166,7 @@ public sealed partial class RealmFrames
                 if (!begun && w.Nooks is { Count: > 0 } sat && next.Path == null && Doorway(b.At) is { } door)
                 {
                     var steps = new List<Nook>(); double needs = Crosses(door.Roof, steps, 0, sat[^1].At, sat[^1].Up, new Nook(0, door.Sill, Perch.Floor, 0, Pose.None, false));
-                    leaves = Math.Min(Math.Max(leaves, hour + sat[^1].From + needs), end - 0.01); foreach (var s in steps) sat.Add(s with { From = (float)Math.Max(sat[0].From, leaves - hour - needs + s.From) });
+                    leaves = Math.Min(Math.Max(leaves, hour + sat[^1].From + (sat.Count > 1 ? Map.Distance(sat[^2].At, sat[^1].At) * PerMetre : 0) + needs), end - 0.01); foreach (var s in steps) sat.Add(s with { From = (float)Math.Max(sat[0].From, leaves - hour - needs + s.From) });
                 }
                 if (b.Pose != Pose.None || b.Works) (w.Stances ??= new()).Add(new Stance((float)(leaves - hour), Pose.None)); b.Going = next; b.Pose = Pose.None; b.Works = false; b.Path = way; b.Gone = next.Path != null ? next.From : 0; b.Until = next.Path != null ? next.Until : TownPlan.Length(way); b.Hidden = false; b.Cart = next.Cart;
                 if (!begun) { path = way; w.Metres0 = b.Gone; w.Start = (float)(leaves - hour); begun = true; }
@@ -199,6 +199,7 @@ public sealed partial class RealmFrames
             {
                 float from = (float)Math.Clamp(when - hour, 0, 1); w.Nooks ??= new();
                 if (begun && Doorway(b.At) is { } door) { w.Nooks.Add(new Nook(from, door.Sill, Perch.Floor, 0, Pose.None, false, true)); Crosses(door.Roof, w.Nooks, from, door.Sill, Perch.Floor, place); }
+                else if (w.Nooks.Count > 0 && Doorway(b.At) is { } same) Crosses(same.Roof, w.Nooks, from, w.Nooks[^1].At, w.Nooks[^1].Up, place);
                 else w.Nooks.Add(place with { From = from });
             }
         }

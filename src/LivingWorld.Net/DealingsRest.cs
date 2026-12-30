@@ -19,10 +19,10 @@ sealed partial class Dealings
     bool MayLie(in Perch bed)
     {
         if (bed.Yard >= 0) return Yards.Find(bed.Yard)?.Lets(Who) == true; int family = bed.Family; var at = bed.At;
-        return family < 0 || Me.Bed == family || _realm.KinOf(Me)?.Id == family || _realm.Works.Any(w => w.Landlord == Me && Map.Distance(w.Place.At, at) < 12);
+        return family < 0 || Me.Bed == family || _realm.KinOf(Me)?.Id == family || _realm.Works.Any(w => w.Landlord == Me && w.Owner == family && Map.Distance(w.Place.At, at) < 12);
     }
     string RestPrompt(in Perch p) => p.Kind == Rests.Seat ? "F  sit down" : p.Kind == Rests.Bar ? "F  stand at the bar" : MayLie(p) ? "F  lie down in the bed" : p.Yard >= 0 ? "Somebody else's bed" : $"The {_realm.NameOf(_realm.Families[p.Family])} family's bed: rent one of them to lie in it";
-    void Rest(double now) { if (ToRest(HandReach) is not { } p || Me.Riding || Bound) return; if (p.Kind != Rests.Bed) Settles(p, now); else if (MayLie(p)) LiesDown(p, now); }
+    void Rest(double now) { if (ToRest(HandReach) is not { } p || Me.Riding || Bound) return; if (p.Kind != Rests.Bed) Settles(p, now); else if (MayLie(p)) LiesDown(p, now); if (_busy is Busy.Sit or Busy.Lie) _frames.Taken = _frames.Taken.Append((p.At, p.Up)).ToArray(); }      // theirs at once: the host counts again at its next look about
     void Settles(Perch p, double now) { _perch = p; _page = ""; _busy = Busy.Sit; _busyUntil = now + 1e9; _busyAt = At; }
     void LiesDown(Perch? bed, double now) { if (_realm.Rest(Me, At, Facing, HourOfTheLand, bed) is { Length: > 0 } lain) { _page = ""; _word = lain; _busy = Busy.Lie; _busyUntil = now + 1e9; _busyAt = At; } }
 

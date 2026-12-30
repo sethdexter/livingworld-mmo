@@ -146,17 +146,19 @@ public sealed partial class RealmFrames
         if (!_roofsKnown) Roofs(); if (!_roofs.TryGetValue(at, out var o)) o = UnderRoof(at); return o?.Rooms.Door is { } d ? (o, Rooms.On(o.Place, d).At) : null;
     }
     /// <summary>The way from one spot to another as it is walked: out by the door of the one and in by the door of the other, and not through the walls.</summary>
-    List<Point> Walks(Point from, bool inside, Point to, bool into)
+    List<Point>? Walks(Point from, bool inside, Point to, bool into)
     {
-        var a = inside ? Doorway(from) : null; var b = into ? Doorway(to) : null; if (a == null && b == null || a?.Roof == b?.Roof) return Realm.Way(from, to);
+        var a = inside ? Doorway(from) : null; var b = into ? Doorway(to) : null; if (a == null && b == null) return Realm.Way(from, to); if (a?.Roof == b?.Roof) return null;      // no going out for what is under the same roof
         static Point Step((Roof Roof, Point Sill) x) { double turn = x.Roof.Rooms.Door!.Value.Face * Math.PI / 180; var d = x.Roof.Rooms.Door.Value; return Rooms.On(x.Roof.Place, new Stand(d.X + (float)Math.Sin(turn) * 1.2f, 0, d.Z + (float)Math.Cos(turn) * 1.2f, 0)).At; }
         var way = Realm.Way(a is { } p ? Step(p) : from, b is { } q ? Step(q) : to); if (a != null) way.Insert(0, a.Value.Sill); if (b != null) way.Add(b.Value.Sill); return way;
     }
+    /// <summary>The part of an hour a metre indoors takes: none where nobody has said how long an hour is seen.</summary>
+    double PerMetre => HourSeconds > 0 ? 1 / (1.3 * HourSeconds) : 0;
     /// <summary>The steps over a building's own floor, each as the place they make for next, beginning at a part of the hour. Returns when they are there.</summary>
     double Crosses(Roof roof, List<Nook> into, double from, Point a, float up, Nook to)
     {
         float floor = roof.Rooms == Rooms.Tent ? 0 : Perch.Floor; var was = Rooms.Here(roof.Place, a, 0) with { Y = up - floor }; var way = roof.Rooms.Route(was, Rooms.Here(roof.Place, to.At, 0) with { Y = to.Up - floor });
-        for (int i = 0; i < way.Count; i++) { var (at, facing) = Rooms.On(roof.Place, way[i]); into.Add(i == way.Count - 1 ? to with { From = (float)from } : new Nook((float)from, at, way[i].Y + floor, facing, Pose.None, false)); from += Math.Sqrt((way[i].X - was.X) * (way[i].X - was.X) + (way[i].Z - was.Z) * (way[i].Z - was.Z)) / 1.3 / HourSeconds; was = way[i]; }
+        for (int i = 0; i < way.Count; i++) { var (at, facing) = Rooms.On(roof.Place, way[i]); into.Add(i == way.Count - 1 ? to with { From = (float)from } : new Nook((float)from, at, way[i].Y + floor, facing, Pose.None, false)); from += Math.Sqrt((way[i].X - was.X) * (way[i].X - was.X) + (way[i].Z - was.Z) * (way[i].Z - was.Z)) * PerMetre; was = way[i]; }
         return from;
     }
 
