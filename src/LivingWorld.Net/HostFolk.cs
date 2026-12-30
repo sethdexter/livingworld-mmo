@@ -91,13 +91,15 @@ public sealed partial class Host
             else if (moving && w.RoundAt(_part) is { } round) does = round.Going switch { Going.Runs => Does.Run, Going.Creeps => Does.Creep, _ => Does.Walk };
             else if (moving) does = w.Look is not (Look.Troll or Look.TrollWarrior or Look.Carter) && (w.Fights || w.Speed / _o.SecondsPerHour > Hurries) ? Does.Run : Does.Walk;
             else does = w.Fights && _part >= w.Stop ? Does.Fray : w.WorksAt(_part) && Folk.WorkOf(figure, w.Job) is not Does.Stand and var work ? work : Folk.Of(w.PoseAt(_part));
+            // Whoever minds a stall sells what they have made: nobody saws or hammers behind the counter.
+            bool sells = !moving && w.WorksAt(_part) && _now.Counters.Any(c => Map.Distance(c.At, at) < 2); if (sells && does < Does.Strike) does = Does.Serve;
             if (stares && does != Does.Fall) does = Does.Talk;      // they have dropped what they were at, and are calling out
             // Whoever has the household's cart has it as a player has theirs, and nothing else in hand or on the shoulder. What a wagon on the road has aboard is told the same way.
             if (w.HaulAt(_part) is { } haul && does is Does.Walk or Does.Run or Does.Stand) { Lay(w.Id, Seen(w.Id, figure, seed, at, facing, does, 0, w.Size > 0 ? w.Size : 1, along: new Along(0, haul.By == Team.Horse, false, true, haul.By == Team.Horse, haul.By == Team.Hand, Along.Heaped(haul.Kg))), at); continue; }
             if (figure is Figure.Wagon or Figure.HorseWagon) { Lay(w.Id, Seen(w.Id, figure, seed, at, facing, does, through, 1, along: new Along(0, false, false, false, false, false, Along.Heaped(CargoOf(w.Id)))), at); continue; }
             // On a horse of their household's, as a player on theirs. Where they get down to eat or talk it stands by them.
             bool sits = w.Rides && (does is Does.Stand or Does.Walk or Does.Run or Does.Creep); var along = w.Rides && does < Does.Strike ? new Along(0, true, sits, false, false) : default;
-            Lay(w.Id, Seen(w.Id, figure, seed, at, facing, does, through, w.Size > 0 ? w.Size : 1, does is Does.Fall or Does.Sleep ? default : Slung.Of(figure, w.Job, seed, moving && !w.Rides, w.WorksBefore && w.Path != null), w.Fights || does >= Does.Strike ? Hold.None : _gathers.Contains(w.Id) ? Hold.TaxBag : Rules(w.Id, does, Tools.For(w.Job, figure, does, seed, _now.Day, !moving && w.WorksAt(_part), true)),
+            Lay(w.Id, Seen(w.Id, figure, seed, at, facing, does, through, w.Size > 0 ? w.Size : 1, does is Does.Fall or Does.Sleep ? default : Slung.Of(figure, w.Job, seed, moving && !w.Rides, w.WorksBefore && w.Path != null), w.Fights || does >= Does.Strike ? Hold.None : _gathers.Contains(w.Id) ? Hold.TaxBag : Rules(w.Id, does, Tools.For(w.Job, figure, does, seed, _now.Day, !moving && !sells && w.WorksAt(_part), true)),
                 !moving && does == Does.Talk && _gathers.Contains(w.Id) ? Realm.PaysInCoin(at) ? Palm.Coins : Palm.Goods : !moving && does == Does.Talk ? RightIn(w.Id, at) : Palm.Nothing, along), at);
         }
         SeeWild(Put);
