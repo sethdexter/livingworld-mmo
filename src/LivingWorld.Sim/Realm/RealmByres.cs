@@ -131,7 +131,7 @@ public sealed partial class Realm
         {
             Croft? on = null; foreach (var x in f.Fields) if (x.Rough <= 0 && x.Dunged < 0.2 && x.Heart < 1.08 && (on == null || x.Heart < on.Heart)) on = x; if (on == null) break;
             double pace = LoadsADay * (f.HasCart && Strong(f) > 0 ? 1.8 : 0.8) * Tired(Map.Distance(on.At, s.Centre), 2), loads = Math.Min(Math.Min(f.Dung, left * pace), Math.Min(0.2 - on.Dunged, 1.1 - on.Heart) * on.Size * Croft.Acre / FieldFeeds);
-            if (loads <= 1e-6) break; double by = loads * FieldFeeds / (on.Size * Croft.Acre); on.Heart += by; on.Dunged += by + 1e-6; f.Dung -= loads; DungSpread += loads; left -= loads / pace; last = on;
+            if (loads <= 1e-6) break; if (f.HasCart && Strong(f) > 0) f.CartUsed = Day; double by = loads * FieldFeeds / (on.Size * Croft.Acre); on.Heart += by; on.Dunged += by + 1e-6; f.Dung -= loads; DungSpread += loads; left -= loads / pace; last = on;
         }
         return last;
     }
