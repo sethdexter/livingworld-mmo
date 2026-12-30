@@ -23,25 +23,35 @@ public static partial class Bags
     static readonly Ware[] BigFirst = Enum.GetValues<Ware>().Where(w => Shape(w).Of > 0).OrderByDescending(w => Shape(w).W * Shape(w).H).ToArray();
 
     /// <summary>Lays goods out in the bags, the bulky first and into the largest bag, small things into the pouch. What found no room is counted in <paramref name="over"/>.</summary>
-    public static List<Packed> Lay(Func<Ware, int> has, bool pack, out int over)
+    /// <param name="wished">Where its owner has put things, the last put first. It is kept to as long as everything still goes in.</param>
+    public static List<Packed> Lay(Func<Ware, int> has, bool pack, out int over, IReadOnlyList<Packed>? wished = null)
     {
         var all = new List<Packed>(); over = 0; var full = new[] { new bool[4, 2], new bool[5, 4], new bool[pack ? 6 : 0, pack ? 6 : 0] };
+        var bundles = BigFirst.ToDictionary(w => w, w => (has(w) + Shape(w).Of - 1) / Shape(w).Of);
+        foreach (var p in wished ?? [])
+        {
+            if (!bundles.TryGetValue(p.What, out int more) || more <= 0 || (int)p.Bag is < 0 or > 2) continue; var (wide, high, _) = Shape(p.What); if (!Free(full[(int)p.Bag], p.X, p.Y, wide, high)) continue;
+            Fill(full[(int)p.Bag], p.X, p.Y, wide, high); bundles[p.What]--; all.Add(p with { W = wide, H = high });
+        }
+        foreach (var g in all.GroupBy(p => p.What).ToList())      // the bundle that was not full stays the one that is not
+        {
+            int left = has(g.Key), of = Shape(g.Key).Of; foreach (var p in g.OrderByDescending(p => p.Count).ToList()) { int n = Math.Min(left, of); all[all.IndexOf(p)] = p with { Count = n }; left -= n; }
+        }
         foreach (var w in BigFirst)
         {
             var (wide, high, of) = Shape(w);
-            for (int left = has(w); left > 0; left -= of) if (Spot(wide, high) is { } p) all.Add(new((Bag)p.Bag, p.X, p.Y, wide, high, w, Math.Min(left, of))); else over += Math.Min(left, of);
+            for (int left = has(w) - all.Where(p => p.What == w).Sum(p => p.Count); left > 0; left -= of) if (Spot(wide, high) is { } p) all.Add(new((Bag)p.Bag, p.X, p.Y, wide, high, w, Math.Min(left, of))); else over += Math.Min(left, of);
         }
-        return all;
+        return over > 0 && wished != null ? Lay(has, pack, out over) : all;
+        static bool Free(bool[,] f, int x, int y, int wide, int high) { if (x < 0 || y < 0 || x + wide > f.GetLength(0) || y + high > f.GetLength(1)) return false; for (int j = 0; j < high; j++) for (int i = 0; i < wide; i++) if (f[x + i, y + j]) return false; return true; }
+        static void Fill(bool[,] f, int x, int y, int wide, int high) { for (int j = 0; j < high; j++) for (int i = 0; i < wide; i++) f[x + i, y + j] = true; }
         (int Bag, int X, int Y)? Spot(int wide, int high)
         {
             foreach (int b in wide * high == 1 ? new[] { 0, 1, 2 } : new[] { 2, 1, 0 })
             {
                 var f = full[b];
                 for (int y = 0; y + high <= f.GetLength(1); y++) for (int x = 0; x + wide <= f.GetLength(0); x++)
-                {
-                    bool free = true; for (int j = 0; j < high && free; j++) for (int i = 0; i < wide; i++) free &= !f[x + i, y + j]; if (!free) continue;
-                    for (int j = 0; j < high; j++) for (int i = 0; i < wide; i++) f[x + i, y + j] = true; return (b, x, y);
-                }
+                    if (Free(f, x, y, wide, high)) { Fill(f, x, y, wide, high); return (b, x, y); }
             }
             return null;
         }

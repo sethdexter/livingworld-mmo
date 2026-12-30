@@ -144,7 +144,7 @@ public partial class Crowd : Node3D
     /// The player's own stride uses the same lengths, so the player and the townsfolk walk alike.
     /// </summary>
     public const float WalkStride = 1.9f, RunStride = 2.9f;
-    const double TrollStride = 1.7, PorterStride = 1.2, WalkTurns = 2.2, RunTurns = 2.8;
+    public const double PorterStride = 1.2; const double TrollStride = 1.7, WalkTurns = 2.2, RunTurns = 2.8;
 
     /// <summary>Someone drawn from outside the hour's frame: a troll that has left its ranks to go for the player, or one the player brought down.</summary>
     public readonly record struct Extra(int Id, Look Look, Job Job, Vector3 At, float Facing, Clip Clip, float Phase, Clip Other = Clip.Idle, float OtherPhase = 0, float Mixed = 0, Arm? Arms = null, int Worn = -1, float Size = 1, bool Hooded = false, int Armour = 0, int Limbs = 0, bool Lit = false, Has[]? Has = null, bool Bare = false, int Bench = -1);       // Bench: the bench of a passenger wagon they ride on

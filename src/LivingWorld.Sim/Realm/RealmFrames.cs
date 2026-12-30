@@ -380,12 +380,12 @@ public sealed partial class RealmFrames
                 int id = side[i]; var p = r.Souls[id]; bool troll = p.Clan >= 0, band = troll || p.Gang >= 0; double depth = sign * (1.3 + i / files * gap + 0.5 * World.Own(id, day, 97)), across = (i % files - (Math.Min(files, side.Count) - 1) / 2.0) * gap + 0.7 * (World.Own(id, day, 98) - 0.5);
                 var spot = new Point(x.At.X + c * depth - s * across, x.At.Y + s * depth + c * across); var home = p.Clan >= 0 ? r.Clans[p.Clan].Camp : p.Gang >= 0 ? r.Clans[p.Gang].Camp : r.HomeOf(r.Families[p.Family]);
                 if (!_beings.TryGetValue(id, out var b)) _beings[id] = b = new Being { At = troll && Map.Distance(home, x.At) > 100 ? home : troll ? spot : home, Hidden = true, Pace = Map.WalkMetresPerHour };
-                bool march = troll && Map.Distance(b.At, x.At) > 900; if (march) b.Pace = Map.WarbandMetresPerHour * 1.15;
-                double far = Map.Distance(b.At, x.At) > 300 ? TownPlan.Length(r.Way(b.At, x.At)) : 300, leaves = Math.Max(0.5, x.Hour - 0.35 - far / b.Pace);
+                bool march = troll && Map.Distance(b.At, x.At) > 900; if (march) b.Pace = Map.WarbandMetresPerHour * 1.15; double strolls = b.Pace, goes = march ? b.Pace : Math.Max(b.Pace, Map.WalkMetresPerHour);       // to a fight they hurry
+                double far = Map.Distance(b.At, x.At) > 300 ? TownPlan.Length(r.Way(b.At, x.At)) : 300, leaves = Math.Max(0.5, x.Hour - 0.35 - far / goes);
                 var rest = b.Day.Where(e => !march && e.Leaves < leaves - 1).ToList(); b.Day.Clear(); foreach (var e in rest) b.Day.Enqueue(e);
-                b.Day.Enqueue(new Errand { Leaves = leaves, To = spot, Faces = new(spot.X - sign * c * 5, spot.Y - sign * s * 5), Says = away ? band ? "Stands against those who have come for them" : r.Clans[x.Clan].Folk ? "Marches out against the robbers" : "Marches out against the trolls" : "Takes what is to hand and goes to stand against the trolls" });
+                b.Day.Enqueue(new Errand { Leaves = leaves, Pace = goes, To = spot, Faces = new(spot.X - sign * c * 5, spot.Y - sign * s * 5), Says = away ? band ? "Stands against those who have come for them" : r.Clans[x.Clan].Folk ? "Marches out against the robbers" : "Marches out against the trolls" : "Takes what is to hand and goes to stand against the trolls" });
                 if (x.Fallen.Contains(id)) continue;
-                b.Day.Enqueue(new Errand { Leaves = x.Hour + 1 + 0.4 * World.Own(id, day, 99), To = home, Inside = true, Says = "Goes home, alive" });
+                b.Day.Enqueue(new Errand { Leaves = x.Hour + 1 + 0.4 * World.Own(id, day, 99), Pace = strolls, To = home, Inside = true, Says = "Goes home, alive" });
             }
         }
     }
@@ -501,7 +501,7 @@ public sealed partial class RealmFrames
             if (!_beings.TryGetValue(id, out var b)) { _beings[id] = b = new Being { At = home, Hidden = true }; if (f.CameBy is { Count: > 1 } road) { double all = TownPlan.Length(road), from = Math.Max(0, all - 2600); b.At = TownPlan.Along(road, from); b.Day.Enqueue(new Errand { Leaves = 9 + R(0), Path = road, From = from, Until = all, To = s.Centre, Cart = p.Grown(day) && !p.Woman, Says = $"Comes down the road to {s.Name}" }); b.Day.Enqueue(new Errand { Leaves = 9 + R(0), To = home, Inside = true, Says = r.HomeOf(f) == home && f.Home == null ? "Pitches the tent" : "Comes to the house" }); } }
             // Whatever yesterday left undone is dropped, unless they are on their way.
             else b.Day.Clear();
-            b.Pace = Map.WalkMetresPerHour * (0.88 + 0.3 * who.Brisk) * (age is < 10 or > 60 ? 0.8 : 1);
+            b.Pace = DayPace * (0.88 + 0.3 * who.Brisk) * (age is < 10 or > 60 ? 0.8 : 1);
             double wake = 5 + 2.6 * (1 - who.Early) + 0.7 * R(1) + (winter ? 0.7 : 0), quits = 15.2 + 2.6 * who.Diligent + 0.8 * R(2) - (winter ? 0.8 : 0), at = wake;
             void Go(double leaves, Point to, bool inside, string says, bool works = false, Point? faces = null, Pose pose = Pose.None) { at = Math.Max(at, leaves); b.Day.Enqueue(new Errand { Leaves = at, To = to, Inside = inside, Works = works, Faces = faces, Says = says, Pose = pose }); }
             // Home is the fireside: within doors for whoever has a roof, and by the fire before the tent for whoever has not.

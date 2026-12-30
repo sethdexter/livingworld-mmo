@@ -50,7 +50,7 @@ public static class Duel
 public sealed partial class Host
 {
     /// <summary>A guard of the land who is after a player.</summary>
-    sealed class Chaser { public Point At; public double Facing; public List<Point> Round = new(); public double Looked = -9, ReelsUntil; public bool Struck, Knew; /* Only come to look, at Goal until Until; Asked once there. */ public bool Looks, Asked; public Point Goal; public double Until, Swings = -9; }
+    sealed class Chaser { public readonly Wind Wind = new(); public Point At; public double Facing; public List<Point> Round = new(); public double Looked = -9, ReelsUntil; public bool Struck, Knew; /* Only come to look, at Goal until Until; Asked once there. */ public bool Looks, Asked; public Point Goal; public double Until, Swings = -9; }
     /// <summary>Somebody of the land who has had enough of a player's blows, and gives them back. Struck says whether it was they who were hit.</summary>
     sealed class Rival { public Chaser Goes = new(); public Look Look; public Job Job; public AllyDoing Doing; public double Clock, Since, Toward, Rests = 1.4; public bool Landed; public Arm Arm = Arm.Axe; /* One of a band of robbers. */ public bool Robs; }
     sealed class Brawl
@@ -153,6 +153,7 @@ public sealed partial class Host
             if (b.DownAt >= 0) { if (_time >= b.DownAt + (b.LaidBy != null ? Duel.Lies : Duel.Dark)) Rise(g); }
             // A blow asked for a moment too soon follows as soon as it can.
             else if (g.Blow is { } toward) { if (_time > g.BlowAt + WaitsFor) g.Blow = null; if (b.Arm is Arm.Bow or Arm.Longbow && me.Arrows <= 0) { g.Blow = null; g.Deals.Say("You have no arrows. A joiner's bench makes them from a plank."); } else if (_time >= b.HeldUntil && b.Fray.Strike(b.Arm, toward)) { g.Blow = null; if (b.Arm is Arm.Bow or Arm.Longbow) Realm.Looses(me); if (me.Riding) Realm.Mount(me, false); g.Deals.Stop(); g.Facing = toward; b.Spoilt = false; g.Leave = Math.Min(g.Leave, 1.5); } }
+            b.Fray.Runs(g.Gait == Gait.Run && b.DownAt < 0 && !b.Rooted(_time) && !me.Riding && !me.Hitched && g.Deals.Doing is not (Busy.Ride or Busy.Drive), delta);
             Notice(g); Learns(g); TellBody(g);
             if (b.Fray.Foes.Count == 0 && b.Fray.Allies.Count == 0 && !b.Fray.Swinging && !b.Fray.Springing && b.Fray.Breath >= 1 && b.Fray.Opening <= 0) continue;
             if (_time >= b.NerveAt + 0.4) { b.NerveAt = _time; Nerves(g); }
@@ -523,6 +524,8 @@ public sealed partial class Host
     /// <summary>A step nearer to somebody, straight if nothing is in the way, and by the lanes otherwise.</summary>
     void Follows(Chaser c, Point to, double pace, double delta)
     {
+        // They run for as long as anybody can, and then walk until they have their wind again.
+        if (!c.Wind.Runs(pace > Map.WalksASecond * 1.2, delta)) pace = Math.Min(pace, Map.WalksASecond);
         if (_time >= c.Looked + 1) { c.Looked = _time; c.Round = Open(c.At, to) ? new() : Realm.Way(c.At, to).Skip(1).ToList(); }
         while (c.Round.Count > 0 && Map.Distance(c.Round[0], c.At) < 0.5) c.Round.RemoveAt(0);
         var goal = c.Round.Count > 0 ? c.Round[0] : to; double d = Map.Distance(c.At, goal); if (d < 0.01) return; c.Facing = Math.Atan2(goal.Y - c.At.Y, goal.X - c.At.X); c.At = Map.Between(c.At, goal, Math.Min(1, pace * delta / d));

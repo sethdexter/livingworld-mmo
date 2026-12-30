@@ -42,7 +42,8 @@ public partial class OnlineMain : Node3D
         var layer = new CanvasLayer(); AddChild(layer);
         var root = new Control { Theme = new Theme { DefaultFont = GD.Load<FontFile>("res://fonts/Alegreya.ttf"), DefaultFontSize = 18 }, MouseFilter = Control.MouseFilterEnum.Ignore };
         root.SetAnchorsPreset(Control.LayoutPreset.FullRect); layer.AddChild(root);
-        root.AddChild(_dark = new ColorRect { Color = new Color(0.035f, 0.032f, 0.028f), MouseFilter = Control.MouseFilterEnum.Ignore }); _dark.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        // It lies under every page, so that how they sleep can be read with their eyes shut.
+        var under = new CanvasLayer { Layer = 0 }; AddChild(under); under.AddChild(_dark = new ColorRect { Color = new Color(0.035f, 0.032f, 0.028f), MouseFilter = Control.MouseFilterEnum.Ignore }); _dark.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         Label Text(int size, Control.LayoutPreset where, int margin)
         {
             var l = new Label(); l.AddThemeFontSizeOverride("font_size", size); l.AddThemeColorOverride("font_color", new Color(0.9f, 0.85f, 0.74f)); l.AddThemeColorOverride("font_shadow_color", new Color(0, 0, 0, 0.8f)); root.AddChild(l);
@@ -115,13 +116,13 @@ public partial class OnlineMain : Node3D
         if (Typing || Rooted) _runOn = false;
         var before = _me.Feet; var wish = Typing || Rooted && !Crawling ? Vector3.Zero : Wish(); bool run = !Typing && (Keys.Down(Keys.Run) || _runOn) || _blunders;
         if (_walkHeld) { if (!Input.IsMouseButtonPressed(MouseButton.Left) || _visit.Stands.Arm != Arm.None || Rooted || _building) _walkHeld = false; else if (Keys.Ground(_rig.Cam, GetViewport().GetMousePosition(), _me.Feet.Y) is { } on && on.DistanceTo(_me.Feet) is > 0.6f and < 400) _me.Sent = on; }
-        Busying(wish); Fighting((float)delta); _me.Swifter = _visit.Stands.Swifter; if (_visit.Stands.Along.Cart) run = false; if (_crouch || _sneak) { _me.Swifter = Math.Max(-0.9f, (1 + _me.Swifter) * (float)Protocol.SlyPace * 0.9f - 1); run = false; } if (Crawling) { _me.Swifter = -0.9f; run = false; } _me.Seat = _visit.Stands.Along.Riding ? Saddle : _visit.Stands.Doing == Busy.Drive ? 0.001f : 0;
+        Busying(wish); Fighting((float)delta); _me.Swifter = _visit.Stands.Swifter; if (_visit.Stands.Along.Cart) run = false; if (_crouch || _sneak) { _me.Swifter = Math.Max(-0.9f, (1 + _me.Swifter) * (float)Protocol.SlyPace * 0.9f - 1); run = false; } if (Crawling) { _me.Swifter = -0.9f; run = false; } if (run && Spent()) run = false; _me.Seat = _visit.Stands.Along.Riding ? Saddle : _visit.Stands.Doing == Busy.Drive ? 0.001f : 0;
         StandInTheWay(); Felling((float)delta, ref wish, ref run); Feeling((float)delta, ref wish, ref run); if (_visit.Gone == null) _me.Step((float)delta, wish, run, Springing ? null : Aim(), Springing);
         if (Protocol.Deep(_visit.Land, _frame, MyPoint) && !Protocol.Deep(_visit.Land, _frame, new Point(before.X, -before.Z))) { _me.GlobalPosition = before; _me.Goal = null; }
         if (_time >= _stoodAt + 1 / 15.0)
         {
             float went = _pace = new Vector2(_me.Feet.X - before.X, _me.Feet.Z - before.Z).Length() / Mathf.Max((float)delta, 0.001f); _stoodAt = _time;
-            _visit.Stand(MyPoint, _me.Feet.Y, _me.Facing, _me.Climbing ? Gait.Climb : _crouch ? _sneak ? Gait.Creep : Gait.Crouch : _sneak ? Gait.Sneak : went > (_me.Seat > 0 || _me.Carts ? 5.85f : (Player.WalkSpeed + Player.RunSpeed) / 2) ? Gait.Run : went > 0.5f ? Gait.Walk : Gait.Stand);
+            _visit.Stand(MyPoint, _me.Feet.Y, _me.Facing, _me.Climbing ? Gait.Climb : _crouch ? _sneak ? Gait.Creep : Gait.Crouch : _sneak ? Gait.Sneak : (_me.Seat > 0 || _me.Carts ? went > 5.85f : run && went > 0.5f) ? Gait.Run : went > 0.5f ? Gait.Walk : Gait.Stand);
         }
         if (_levelled != (_frame, _built.Raised)) { _levelled = (_frame, _built.Raised); Rise.Level(_houses.Grounds().Concat(_built.Grounds()), _frame.Crossings); } Rise.Look(_rig.Goal);
         Everybody((float)delta); _train = Follow(_train, (float)delta, _me.Feet, before, _poseAlong ?? _visit.Stands.Along, _me.Facing); PoseWagons((float)delta); LayOut();
@@ -180,7 +181,7 @@ public partial class OnlineMain : Node3D
     static string? Needs(string purse) => string.Join("  ·  ", purse.Split("  ·  ").Where(p => p.StartsWith("hungry") || p.StartsWith("thirsty") || p.StartsWith("parched") || p.StartsWith("hurt") || p.StartsWith("badly"))) is { Length: > 0 } needs ? needs : null;
     void PointTheWay()
     {
-        var s = _visit.Stands; _me.Hooded = s.Hooded || _poseHood; (_me.Worn, _me.Seed) = (WornBy(s.Looks, s.Seed), s.Seed); _me.Lit = s.Torch && _downAt < 0 && !_held && s.Doing != Busy.Lie; if (_poseArmour < 0) { _me.Armour = s.Armour; _me.Limbs = s.Limbs; } string prompt = s.Prompt.StartsWith(FellPrompt) && TreeBefore == null ? s.Prompt[FellPrompt.Length..] : s.Prompt; _hud.SetPrompt(prompt == "" ? null : prompt); _hud.SetPurse(Needs(s.Purse)); if (_bagOpen) _hud.Bag(_visit.Bag, MyPoint); var (at, what) = Heading(); if (what == "") { _hud.SetWay(null); return; }
+        var s = _visit.Stands; _me.Hooded = s.Hooded || _poseHood; (_me.Worn, _me.Seed) = (WornBy(s.Looks, s.Seed), s.Seed); _me.Lit = s.Torch && _downAt < 0 && !_held && s.Doing != Busy.Lie; if (_poseArmour < 0) { _me.Armour = s.Armour; _me.Limbs = s.Limbs; } string prompt = s.Prompt.StartsWith(FellPrompt) && TreeBefore == null ? s.Prompt[FellPrompt.Length..] : s.Prompt; _hud.SetPrompt(prompt == "" ? null : prompt); _hud.SetPurse(Needs(s.Purse)); _hud.Sleep(s.Doing == Busy.Lie ? s.Sleep : null); if (_bagOpen) _hud.Bag(_visit.Bag, MyPoint); var (at, what) = Heading(); if (what == "") { _hud.SetWay(null); return; }
         var to = Main.V(at) - _me.Feet; to.Y = 0; float yaw = _rig.Yaw, far = to.Length(), right = to.X * Mathf.Cos(yaw) - to.Z * Mathf.Sin(yaw), ahead = -to.X * Mathf.Sin(yaw) - to.Z * Mathf.Cos(yaw);
         _hud.SetWay($"{(far < 1000 ? $"{far:0} m" : $"{far / 1000:0.0} km")}  ·  {what}", Mathf.Atan2(right, ahead));
     }
@@ -190,10 +191,10 @@ public partial class OnlineMain : Node3D
         return Keys.Wish(_rig.Yaw, _lean + Keys.Lean(), ref _runOn);
     }
     /// <summary>Running on down a long road with no key held, and walking after the pointer while the button is held.</summary>
-    bool _runOn, _walkHeld;
+    bool _runOn, _walkHeld; float _dragged;
     /// <summary>With a weapon out the body is turned to the pointer, whatever way the feet go.</summary>
     (Frame?, int) _levelled;
-    float? Aim() => (_visit.Stands.Arm != Arm.None || PointerLeads) && (_shots == null || _points) && !Typing && !_building && !_bagOpen ? _rig.Shoulder ? Keys.Along(_rig.Cam, Pointer(GetViewport().GetMousePosition()), _me.Feet) : Keys.Toward(_rig.Cam, GetViewport().GetMousePosition(), _me.Feet) : null;
+    float? Aim() => _visit.Stands.Doing != Busy.Lie && (_visit.Stands.Arm != Arm.None || PointerLeads) && (_shots == null || _points) && !Typing && !_building && !_bagOpen ? _rig.Shoulder ? Keys.Along(_rig.Cam, Pointer(GetViewport().GetMousePosition()), _me.Feet) : Keys.Toward(_rig.Cam, GetViewport().GetMousePosition(), _me.Feet) : null;
     /// <summary>
     /// From behind the shoulder the pointer leads, weapon or none: the figure looks along it and the view comes round after it. Not while a
     /// page is open or something holds them where they are.
@@ -270,7 +271,9 @@ public partial class OnlineMain : Node3D
         if (e is InputEventMouseMotion look && Input.MouseMode == Input.MouseModeEnum.Captured) { _rig.Yaw -= look.Relative.X * 0.004f; _rig.Look(look.Relative.Y * 0.15f); }
         else if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click && _visit.Stands.Arm != Arm.None) { _runOn = false; StrikeAt(Pointer(click.Position)); }
         else if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } walk && !Rooted && _visit.Gone == null && Input.MouseMode != Input.MouseModeEnum.Captured) { if (Keys.Ground(_rig.Cam, Pointer(walk.Position), _me.Feet.Y) is { } hit && hit.DistanceTo(_me.Feet) < 400) { _me.Sent = hit; _walkHeld = true; _runOn = false; } }
-        else if (e is InputEventMouseMotion drag && (drag.ButtonMask & MouseButtonMask.Middle) != 0) { _rig.Yaw -= drag.Relative.X * 0.006f; _rig.Tilt(drag.Relative.Y * 0.2f); }
+        else if (e is InputEventMouseMotion drag && (drag.ButtonMask & MouseButtonMask.Middle) != 0) { _dragged += drag.Relative.Length(); _rig.Yaw -= drag.Relative.X * 0.006f; _rig.Tilt(drag.Relative.Y * 0.2f); }
+        // The middle button held and moved turns the view; clicked, it runs on until a walking key is touched.
+        else if (e is InputEventMouseButton { ButtonIndex: MouseButton.Middle } mid) { if (mid.Pressed) _dragged = 0; else if (_dragged < 6 && !Typing) { _runOn = !_runOn && !Rooted; _me.Goal = null; } }
         else if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp }) _rig.Zoom(1 / 1.12f);
         else if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelDown }) _rig.Zoom(1.12f);
         else if (e is InputEventKey { Pressed: true, Echo: false } key)
@@ -333,6 +336,7 @@ public partial class OnlineMain : Node3D
         if (OS.GetCmdlineUserArgs().Contains("--hired")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(8); await Hired(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--breath")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(9); await Breathless(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--raising")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Raising(Wait, Snap, OS.GetCmdlineUserArgs().Contains("--hut") ? "hut" : "house"); GetTree().Quit(0); return; }
+        if (OS.GetCmdlineUserArgs().Contains("--hands")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Handling(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--cart")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Carting(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--aims")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Aimless(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--plot")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Plotting(Wait, Snap); GetTree().Quit(0); return; }

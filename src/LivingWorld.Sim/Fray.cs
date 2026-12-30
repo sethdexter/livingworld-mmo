@@ -276,6 +276,10 @@ public sealed class Fray
     public bool Winds;
     /// <summary>How much breath they have, from 1 down to nothing.</summary>
     public double Breath { get; private set; } = 1;
+    /// <summary>What running leaves them. They never have more breath than this.</summary>
+    public readonly Wind Wind = new();
+    /// <summary>A moment of running, or of not running.</summary>
+    public void Runs(bool runs, double seconds) { Wind.Runs(runs, seconds, _who.DaysHungry > 0 ? 0.6 : 1); Breath = Math.Min(Breath, Wind.Left); }
     double _spring = -1, _springs, _restIn, _opening; Arm _arm;
     /// <summary>True while they are springing out of the way, and which way, as an angle on the map.</summary>
     public bool Springing => _spring >= 0;

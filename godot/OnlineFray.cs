@@ -28,7 +28,7 @@ public partial class OnlineMain
     }
     void Strike(double toward)
     {
-        var arm = _visit.Stands.Arm; if (arm == Arm.None || _downAt >= 0 || _held || _speak.Visible) return;
+        var arm = _visit.Stands.Arm; if (arm == Arm.None || _downAt >= 0 || _held || _speak.Visible || _visit.Stands.Doing == Busy.Lie) return;
         // With an empty quiver nothing is drawn or flies: the server is still asked, and says why.
         if (arm is Arm.Bow or Arm.Longbow && _visit.Stands.Arrows == 0) { _visit.Strike((float)toward); return; }
         // One asked for a moment too soon follows as soon as it can, and without the breath for it there is none.

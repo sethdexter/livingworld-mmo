@@ -6,7 +6,7 @@ using System.Collections.Generic;
 namespace LivingWorld.View;
 
 /// <summary>Where on a body a thing is held or worn.</summary>
-public enum Where { Right, Left, Pole, PoleDown, Palm, Hip, Pack, Strap, Belt, Pouch, Quiver, Back, BackOther, BackPole, BackPoleOther, BackShield, Face, Wrists, Band }
+public enum Where { Right, Left, Pole, PoleDown, Palm, Hip, Pack, Strap, Belt, Pouch, Quiver, Back, BackOther, BackPole, BackPoleOther, BackShield, Shoulder, Face, Wrists, Band }
 
 /// <summary>One thing on somebody: which model, and where.</summary>
 public readonly record struct Has(string Thing, Where Where);
@@ -100,6 +100,8 @@ public static class Things
             Where.Belt => (Body, new(new Basis(Vector3.Right, new Vector3(0, 0.34f, 0.94f), new Vector3(0, -0.94f, 0.34f)), new(-0.47f, 0.93f, 0.06f))), Where.Pouch => (Body, new(Turn(0, -28, 0), new(-0.24f, 0.83f, 0.27f))), Where.Quiver => (Body, new(Turn(0, 0, 18), new(-0.14f, 1.12f, -0.37f))),
             Where.Back => (Body, new(Across(-0.5f, sword), new Vector3(sword ? -0.27f : 0.14f, sword ? 1.36f : 0.86f, -0.36f))), Where.BackOther => (Body, new(Across(0.5f, sword), new Vector3(sword ? 0.27f : -0.14f, sword ? 1.36f : 0.86f, -0.42f))),
             Where.BackPole => (Body, new(Turn(0, 0, -6), new(-0.02f, 0.72f, -0.36f))), Where.BackPoleOther => (Body, new(Turn(0, 0, 14), new(0.10f, 0.72f, -0.42f))), Where.BackShield => (Body, new(new Basis(Vector3.Forward, Vector3.Up, Vector3.Right), new(0, 1.05f, -0.30f))),
+            // On the right shoulder, beside the head: long things point ahead.
+            Where.Shoulder => (Body, new(Turn(0, has.Thing is "plank" or "log" ? 90 : 0, 0).Scaled(Vector3.One * (has.Thing is "plank" or "log" ? 1.35f : 1f)), new(-0.35f, has.Thing is "grain" ? 1.25f : 1.30f, -0.04f))),
             Where.Face => (Head, new(Basis.Identity, Vector3.Zero)), Where.Wrists => (ForearmR, new(Basis.Identity, new(0.10f, -0.30f, 0))), _ => (2, new(Basis.Identity, new(0, -0.16f, 0))),
         };
     }
@@ -127,6 +129,7 @@ public static class Things
         if (inHand is Arm.Bow or Arm.Longbow && !lies) { string bow = NameOf(inHand); _has.Add(new(bow, Where.Left)); _has.Add(new($"{bow}_string{(drawn > 0 ? Math.Clamp((int)(drawn * Pulls), 1, Pulls - 1) : 0)}", Where.Left)); _has.Add(new("quiver", Where.Quiver)); }
         if (lies || sits || slung == default) return _has.ToArray();
         if (slung.Bag >= 3) { _has.Add(new(slung.Bag == 4 ? "backpack_full" : "backpack", Where.Pack)); _has.Add(new("backpack_straps", Where.Strap)); } else if (slung.Bag > 0) { _has.Add(new(slung.Bag == 2 ? "satchel_full" : "satchel", Where.Hip)); _has.Add(new("satchel_strap", Where.Strap)); }
+        if (slung.Load != Shouldered.Nothing) _has.Add(new(slung.Load switch { Shouldered.Planks => "plank", Shouldered.Logs => "log", Shouldered.Stone => "stone", Shouldered.Blocks => "block", _ => "grain" }, Where.Shoulder));
         bool first = true;
         foreach (var arm in new[] { slung.Back, slung.Other })
         {
