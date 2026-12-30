@@ -1002,13 +1002,13 @@
   },
   "market_stall_red": {
    "file": "prop_market_stall_red.gltf",
-   "description": "Free-standing market stall, red awning, about 2.4 x 1.8 m",
-   "triangles": 444
+   "description": "Market stall, red striped awning; counter at 0.93 m, front faces +Z",
+   "triangles": 1406
   },
   "market_stall_green": {
    "file": "prop_market_stall_green.gltf",
-   "description": "Free-standing market stall, green awning",
-   "triangles": 444
+   "description": "Market stall, green striped awning",
+   "triangles": 1406
   },
   "troll_tent": {
    "file": "prop_troll_tent.gltf",
@@ -1027,13 +1027,13 @@
   },
   "barrel": {
    "file": "prop_barrel.gltf",
-   "description": "Barrel",
-   "triangles": 48
+   "description": "Hooped barrel",
+   "triangles": 440
   },
   "crate": {
    "file": "prop_crate.gltf",
-   "description": "Crate",
-   "triangles": 48
+   "description": "Boarded crate",
+   "triangles": 268
   },
   "cart": {
    "file": "prop_cart.gltf",
@@ -1077,8 +1077,8 @@
   },
   "sack": {
    "file": "prop_sack.gltf",
-   "description": "Grain sack (food, transport)",
-   "triangles": 30
+   "description": "Sack tied at the neck",
+   "triangles": 192
   },
   "tree_fellable": {
    "file": "prop_tree_fellable.gltf",
@@ -1118,7 +1118,7 @@
   "chest_ironbound": {
    "file": "prop_chest_ironbound.gltf",
    "description": "Iron-bound chest, 0.9 m (storage)",
-   "triangles": 160
+   "triangles": 352
   },
   "cupboard": {
    "file": "prop_cupboard.gltf",
@@ -1178,12 +1178,12 @@
   "pack_basket": {
    "file": "prop_pack_basket.gltf",
    "description": "Wicker back-basket, 0.5 m; origin where it meets the back, hangs towards -Z",
-   "triangles": 88
+   "triangles": 1022
   },
   "market_stall_plain": {
    "file": "prop_market_stall_plain.gltf",
-   "description": "Empty stall: counter at 0.9 m, posts and bare frame, front faces +Z",
-   "triangles": 488
+   "description": "Market stall under old sailcloth",
+   "triangles": 1416
   },
   "ore_outcrop": {
    "file": "prop_ore_outcrop.gltf",
@@ -1298,7 +1298,7 @@
   "trough": {
    "file": "prop_trough.gltf",
    "description": "Water trough, 2 m",
-   "triangles": 216
+   "triangles": 226
   },
   "reed_clump": {
    "file": "prop_reed_clump.gltf",
@@ -1518,7 +1518,7 @@
   "market_scales": {
    "file": "prop_market_scales.gltf",
    "description": "Standing scales (trade)",
-   "triangles": 120
+   "triangles": 280
   },
   "wagon_covered": {
    "file": "prop_wagon_covered.gltf",
@@ -1658,7 +1658,7 @@
   "bucket_water": {
    "file": "prop_bucket_water.gltf",
    "description": "Bucket of water",
-   "triangles": 124
+   "triangles": 283
   },
   "firewood_stack": {
    "file": "prop_firewood_stack.gltf",
@@ -1789,6 +1789,16 @@
    "file": "prop_jail_keys.gltf",
    "description": "Ring of keys, 0.35 m",
    "triangles": 136
+  },
+  "market_stall_tarred": {
+   "file": "prop_market_stall_tarred.gltf",
+   "description": "Market stall under a tarred sheet",
+   "triangles": 1404
+  },
+  "market_stall_boards": {
+   "file": "prop_market_stall_boards.gltf",
+   "description": "Market stall with a roof of split boards",
+   "triangles": 1424
   }
  },
  "plans": {
@@ -46455,7 +46465,7 @@
     "pos": [
      0.0,
      0,
-     -0.95
+     -1.15
     ],
     "face": 0
    },
@@ -46465,7 +46475,7 @@
     "pos": [
      0.0,
      0,
-     1.0
+     1.2
     ],
     "face": 180
    }
@@ -46981,6 +46991,50 @@
      0.0,
      0,
      1.9
+    ],
+    "face": 180
+   }
+  ],
+  "market_stall_tarred": [
+   {
+    "use": "work",
+    "clip": "serve",
+    "pos": [
+     0.0,
+     0,
+     -1.15
+    ],
+    "face": 0
+   },
+   {
+    "use": "customer",
+    "clip": "idle",
+    "pos": [
+     0.0,
+     0,
+     1.2
+    ],
+    "face": 180
+   }
+  ],
+  "market_stall_boards": [
+   {
+    "use": "work",
+    "clip": "serve",
+    "pos": [
+     0.0,
+     0,
+     -1.15
+    ],
+    "face": 0
+   },
+   {
+    "use": "customer",
+    "clip": "idle",
+    "pos": [
+     0.0,
+     0,
+     1.2
     ],
     "face": 180
    }
