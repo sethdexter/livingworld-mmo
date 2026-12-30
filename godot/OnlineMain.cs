@@ -38,7 +38,7 @@ public partial class OnlineMain : Node3D
             if (args[i] == "--lean") _lean = args[i + 1] == "east" ? new(1, 0) : new(0, 1);
         }
         if (To is { } to) (host, port, password) = to;
-        AddChild(_hud = new RealmHud { Visible = false }); _hud.BeOnline(); _hud.Command = id => { if (_guide && id == "folk:close") Guide(false); else { if (id.StartsWith("seek:")) Sought(); _visit.Do(id == "folk:close" ? "close" : id); } };
+        AddChild(_hud = new RealmHud { Visible = false }); _hud.Command = id => { if (_guide && id == "folk:close") Guide(false); else { if (id.StartsWith("seek:")) Sought(); _visit.Do(id == "folk:close" ? "close" : id); } };
         var layer = new CanvasLayer(); AddChild(layer);
         var root = new Control { Theme = new Theme { DefaultFont = GD.Load<FontFile>("res://fonts/Alegreya.ttf"), DefaultFontSize = 18 }, MouseFilter = Control.MouseFilterEnum.Ignore };
         root.SetAnchorsPreset(Control.LayoutPreset.FullRect); layer.AddChild(root);
@@ -91,12 +91,12 @@ public partial class OnlineMain : Node3D
     void Begin()
     {
         if (_visit.ServerKey is { } key) _lands.LetIn(key);
-        AddChild(_rig = new Rig { Name = "Rig", MaxDist = 160, Bounds = new Vector4(-8200, 8200, -8200, 8200) });
-        AddChild(_houses = new Houses { Name = "Houses", Wider = true });
+        AddChild(_rig = new Rig { Name = "Rig" });
+        AddChild(_houses = new Houses { Name = "Houses" });
         AddChild(_land = new Land { Name = "Land" }); _land.Begin(_visit.Land, _houses.Kit); _land.Blocked = p => _houses.OnPlot(p, 1.5);
         AddChild(_crowd = new Crowd { Name = "Crowd" }); AddChild(_me = new Player { Name = "Player" }); _me.Ladders = _houses.Ladders = new Ladders();
         _houses.Take(_frame!); _land.Take(_frame!); _me.Teleport(Main.V(_visit.At)); _houses.SetPlayer(_me.Feet); _houses.MakeSolid();
-        BeginBuild(); BeginFeel(); _rig.OnFoot = true; _rig.Jump(_me.Feet + new Vector3(0, 1.1f, 0), 24, 0.5f, false); _wait.Visible = _dark.Visible = false; _hud.Visible = true; _begun = true; GuideAtFirst();
+        BeginBuild(); BeginFeel(); _rig.Jump(_me.Feet + new Vector3(0, 1.1f, 0), 24, 0.5f, false); _wait.Visible = _dark.Visible = false; _hud.Visible = true; _begun = true; GuideAtFirst();
     }
 
     public override void _Process(double delta)

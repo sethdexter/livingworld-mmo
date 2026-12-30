@@ -7,16 +7,16 @@ YOUR FRIEND
 2. The game is not signed yet, so Windows may show "Windows protected your PC". If they got the game from you, they choose "More info" and then "Run anyway".
 
 WHOEVER OPENS THE LAND
-1. Press "Play with others", at the top left.
+1. The game goes straight into your land. Press "Leave this land", at the bottom right, to come to the page "Play with others".
 2. Type a password.
 3. If friends come from another house, tick "Let friends in from the internet too". The game asks your router to let UDP port 24610 through, and to shut it again when you leave.
-4. Press "Open this land to others", or "Start a new land" for one that has everything new in the game. If Windows asks whether the game may use the network, allow it.
+4. Press "Open the shared land you left on" with its date, or "Start a new land" for one that has everything new in the game. If Windows asks whether the game may use the network, allow it.
 5. The address for friends stands at the top left. "Copy the address for friends" copies it. Send it to them with the password.
-The land is open for as long as you are in it. "Back to your own land" saves and shuts it.
+The land is open for as long as you are in it. "Leave this land" saves and shuts it.
 
 WHOEVER JOINS
-1. Press "Play with others".
-2. In the same house, the land is listed there by itself: press it. Otherwise type the address and the password, and press "Join".
+1. Start the game. If your friend's land is open in the same house, it takes you in by itself. If not, press "Leave this land" to come to the page "Play with others".
+2. A land in the same house is listed there: press it. Otherwise type the address and the password, and press "Join".
 
 WHILE YOU PLAY
 F1 shows how to play. It opens by itself the first time.
