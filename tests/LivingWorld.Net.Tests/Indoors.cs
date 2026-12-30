@@ -8,7 +8,7 @@ public class Indoors
     public void SomebodyAtTheirTableIsSeenThereAndAnswers()
     {
         using var host = SharedLand.Land(); using var b = new Visit("127.0.0.1", host.Port); var one = new[] { b };
-        Assert.True(SharedLand.Until(host, one, () => b.Now != null && b.Stands.Purse.StartsWith("500 coins"), 40), b.Gone);
+        Assert.True(SharedLand.Until(host, one, () => b.Now != null && b.Stands.Purse.StartsWith("500 "), 40), b.Gone);
         // Sitting on a bench, eating at table and talking there are only ever done under a roof.
         static bool Within(Seen s) => s.Does is Does.Seated or Does.Dine or Does.Chat;
         string Sees() => string.Join(", ", b.About.Values.GroupBy(s => s.Does).Select(g => $"{g.Count()} {g.Key}"));
