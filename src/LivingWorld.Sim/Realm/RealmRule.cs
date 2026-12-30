@@ -86,7 +86,7 @@ public sealed partial class Realm
         int homes = s.Families.Count; var (who, with) = s.Follows.GroupBy(x => x.Value).Select(g => (g.Key, g.Count())).OrderByDescending(x => x.Item2).ThenBy(x => x.Key).FirstOrDefault((-1, 0));
         int leads = homes < 3 ? -1 : with * 2 > homes ? who : s.Leader >= 0 && CanLead(s, Souls[s.Leader]) && s.Follows.Count(x => x.Value == s.Leader) * 5 >= homes * 2 ? s.Leader : -1; if (leads == s.Leader) return;
         if (s.Leader >= 0) { s.LedLast = s.Leader; s.LedUntil = Day; }
-        var was = s.Leader >= 0 ? Souls[s.Leader] : null; s.Leader = leads; s.Steward = -1; s.HeldFrom = -1; if (was != null && PlayerOf(was.Id) is { } lost && PlayerAway(lost)) lost._whileAsleep.Add(leads >= 0 ? $"{s.Name} does as {Souls[leads].Name} says now, and not as you do." : $"{s.Name} no longer does as you say."); s.HouseTax = 0; s.SaleTax = -1; s.GuardsWanted = -1; var watch = GuardsOf(s).Where(g => g.Id != leads).ToList();
+        var was = s.Leader >= 0 ? Souls[s.Leader] : null; s.Leader = leads; s.Steward = -1; s.HeldFrom = -1; if (was != null && PlayerOf(was.Id) is { } lost && PlayerAway(lost)) lost._whileAsleep.Add(leads >= 0 ? $"{s.Name} does as {Souls[leads].Name} says now, and not as you do." : $"{s.Name} no longer does as you say."); s._rightAsks = null; s.HouseTax = 0; s.SaleTax = -1; s.GuardsWanted = -1; var watch = GuardsOf(s).Where(g => g.Id != leads).ToList();
         if (leads >= 0) { Tell("rule", $"The households of {s.Name} do as {Souls[leads].Name} says from now on{(was == null ? "" : $", and not as {was.Name} does")}.{(watch.Count == 0 ? "" : watch.Count == 1 ? $" {watch[0].Name}, who guards it, answers to them now." : " Its guards answer to them now.")}"); if (!IsPlayed(leads)) SetsTax(s); }
         else Tell("rule", was!.Alive ? $"The households of {s.Name} no longer do as {was.Name} says, and see to things together again." : $"{was.Name}, who led {s.Name}, is gone. Its households see to things together until they settle on somebody.");
     }
@@ -96,7 +96,7 @@ public sealed partial class Realm
         double comes = 0, needs = s.Keeps + Math.Max(0, s.Wish - s.Treasury) / 60; foreach (int i in s.Families) { var f = Families[i]; comes += f.Income; foreach (int m in f.Members) if (Souls[m].Calling == Job.Guard) needs += Souls[m].Pay; }
         var p = Souls[s.Leader]; double asks = 0.02 + Math.Clamp(0.5 * needs / Math.Max(1, comes), 0, 0.15) + 0.4 * Math.Max(0, Own(p.Seed, 0, 401) - 0.6);
         if (s.Follows.Count(x => x.Value == s.Leader) < s.Families.Count * 0.7 && p.Nature.Careful > 0.4) asks = Math.Min(asks, s.HouseTax * 0.6);
-        s.HouseTax = Math.Round(asks, 2);
+        s.HouseTax = Math.Round(asks, 2); SetsRights(s, Own(p.Seed, 0, 401), s.Treasury >= s.Wish ? 0 : needs / Math.Max(1, comes));
     }
 
     /// <summary>
@@ -182,5 +182,5 @@ public sealed partial class Realm
     }
     /// <summary>Who leads a place and what they ask, as anybody there could say it. Null where nobody does.</summary>
     public string? RuleOf(int place) => place < 0 || place >= Places.Count || Places[place] is not { Leader: >= 0 } s ? null :
-        $"{s.Name} does as {Souls[s.Leader].Name} says. {(s.HouseTax > 0 ? $"{InAHundred(s.HouseTax)} of what each household has coming in is asked for at its door once a week" : "Nothing is asked of the households")}{(s.SaleTax >= 0 ? $", and {InAHundred(s.SaleTax)} of every sale" : "")}.{(Keeping(s) is >= 0 and var k ? $" While they are away {Souls[k].Name} keeps it." : "")}";
+        $"{s.Name} does as {Souls[s.Leader].Name} says. {(s.HouseTax > 0 ? $"{InAHundred(s.HouseTax)} of what each household has coming in is asked for at its door once a week" : "Nothing is asked of the households")}{(s.SaleTax >= 0 ? $", and {InAHundred(s.SaleTax)} of every sale" : "")}.{(Keeping(s) is >= 0 and var k ? $" While they are away {Souls[k].Name} keeps it." : "")}" + string.Concat(Enum.GetValues<Right>().Where(r => s.AsksFor(r) > 0).Select(r => $" {RightPrice(s, r)}."));
 }

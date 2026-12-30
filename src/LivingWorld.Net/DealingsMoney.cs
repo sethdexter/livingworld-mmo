@@ -70,7 +70,7 @@ sealed partial class Dealings
             case "melt": return Bent(Does.Hammer, () => N(1) < Me.Purse.Count ? _realm.Melt(Me, at, Me.Purse[N(1)]) : "That has changed.");
             case "meltbad": return Bent(Does.Hammer, () => N(1) < Me.Refused.Count ? _realm.Melt(Me, at, Me.Refused[N(1)]) : "That has changed.");
             case "strike": return Bent(Does.Hammer, () => _realm.StrikeCoin(Me, at, N(1) / 100.0, N(2) >= 0 && N(2) < _realm.Mints.Count ? _realm.Mints[N(2)] : null));
-            case "mineore": return Bent(Does.Mine, () => _realm.Mines(Me, at));
+            case "mineore": return Bent(Does.Mine, () => _realm.Mines(Me, at, Saw()));
             case "bury": return Bent(Does.Fork, () => _realm.Bury(Me, at, N(1)));
             case "digup": return Bent(Does.Fork, () => _realm.DigUp(Me, at));
             case "borrow": return Shown(_realm.Borrow(Me, N(1), N(2) < 0 ? null : (Ware)N(2)));

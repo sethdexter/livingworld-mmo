@@ -54,7 +54,7 @@ public sealed partial class Host
     /// <summary>What passes between whoever buys a right and whoever sells it: coins first, and then the paper. Whoever is caught without one pays there and then.</summary>
     Palm RightIn(int soul, Point at)
     {
-        if (!_rights.TryGetValue(soul, out var c) || Map.Distance(Realm.StandsFor(c, soul).At, at) > 1) return Palm.Nothing; bool given = _dealt.TryGetValue(c, out var d) && _time > d.Since + 5; var coins = Realm.PaysInCoin(at) ? Palm.Coins : Palm.Goods;
+        if (!_rights.TryGetValue(soul, out var c) || Map.Distance(Realm.StandsFor(c, soul).At, at) > 3) return Palm.Nothing; bool given = _dealt.TryGetValue(c, out var d) && _time > d.Since + 5; var coins = Realm.PaysInCoin(at) ? Palm.Coins : Palm.Goods;
         return c.Paid == 0 ? Palm.Nothing : c.Caught ? soul == c.Who == !given ? coins : Palm.Nothing : soul == c.Who == given ? Palm.Paper : coins;
     }
     /// <summary>What they say to each other over it, once both stand there. Once a second.</summary>
@@ -63,7 +63,7 @@ public sealed partial class Host
         foreach (var gone in _dealt.Keys.Where(c => !_rights.ContainsValue(c)).ToList()) _dealt.Remove(gone);
         foreach (var c in _rights.Values.Distinct())
         {
-            bool There(int id) => !Loose(id) && _frames.Where(id, _part, _now) is { Indoors: false } w && Map.Distance(w.At, Realm.StandsFor(c, id).At) < 0.7; if (!There(c.Who)) continue; bool both = There(c.By); if (c.Caught && !both) continue;
+            bool There(int id) => !Loose(id) && _frames.Where(id, _part, _now) is { Indoors: false } w && Map.Distance(w.At, Realm.StandsFor(c, id).At) < 3; if (!There(c.Who)) continue; bool both = There(c.By); if (c.Caught && !both) continue;
             var (at, to) = Realm.StandsFor(c, c.Who); string sum = Realm.PaysInCoin(at) ? $"{c.Paid:N0}" : $"{c.Paid:N0} in goods";
             if (!_dealt.TryGetValue(c, out var d)) { _dealt[c] = (_time, false); if (c.Caught) Says(c.By, to, $"You have no {c.What} right here. You know what it costs.", 1); else Says(c.Who, at, $"The {c.What} right for my household: {sum}.", 1); }
             else if (!d.Answered && _time > d.Since + 4) { _dealt[c] = d with { Answered = true }; if (c.Caught) Says(c.Who, at, c.Paid > 0 ? $"Take {sum}, then. My house has to live." : "I have nothing to give you.", 1); else if (both) Says(c.By, to, $"Here is the paper. It is good for {Realm.RightDays} days.", 1); }
