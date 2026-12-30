@@ -70,7 +70,12 @@ sealed partial class Dealings
     public static bool CarryAnything;
 
     /// <summary>Their own cart, if it stands within reach.</summary>
-    Chest? MyCart() => _realm.CartOf(Me) is { } c && Map.Distance(c.At, At) < Chest.Near ? c : null;
+    // A cart from a land kept before carts stood anywhere is stood here the first time it is wanted.
+    Chest? MyCart()
+    {
+        if (Me.HasCart && !Me.Hitched && _realm.CartOf(Me) == null) _realm.StandCart(Me, At, 0);
+        return _realm.CartOf(Me) is { } c && Map.Distance(c.At, At) < Chest.Near ? c : null;
+    }
     /// <summary>What they do at their bag, wherever they stand. False if it was something else.</summary>
     bool BagDo(string what)
     {
