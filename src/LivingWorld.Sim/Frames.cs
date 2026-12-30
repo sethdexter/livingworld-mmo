@@ -13,7 +13,7 @@ public enum Pose : byte { None, Sits, Cooks, Eats, Sleeps, Talks, Warms, Plays, 
 /// Somebody's own place under a roof from a part of the hour on: where it is on the map, how high its floor or bed lies, which way they face there,
 /// what they are at, and whether that is their work. Nobody is nowhere: the bed, the bench, the hearth and the work bench are the ones the building is drawn with.
 /// </summary>
-public readonly record struct Nook(float From, Point At, float Up, float Facing, Pose Pose, bool Works);
+public readonly record struct Nook(float From, Point At, float Up, float Facing, Pose Pose, bool Works, bool Enters = false);     // Enters: the doorway, where they come in from outside and not from their last place
 
 /// <summary>One person's movement through one hour. Holds everything a client needs to draw them and nothing more.</summary>
 /// <summary>What somebody takes up where they stand, from a part of the hour on.</summary>
@@ -54,6 +54,9 @@ public struct Walker
     public readonly Pose PoseAt(double t) { if (RoundAt(t) is { } round && round.Pose != Pose.None) return round.Pose; var pose = PoseBefore; if (Stances != null) foreach (var s in Stances) { if (s.From > t) break; pose = s.Pose; } return pose; }
     /// <summary>Whether they are at their work at a given part of the hour, wherever they stand then.</summary>
     public readonly bool WorksAt(double t) { if (RoundAt(t) is { } round && round.Pose != Pose.None) return false; bool works = WorksBefore; if (Stances != null) foreach (var s in Stances) { if (s.From > t) break; works = s.Works; } return works; }
+    public List<Haul>? Hauls;               // the stretches of the way they go with a cart, in order
+    /// <summary>The cart they have with them at a part of the hour, if they have one.</summary>
+    public readonly Haul? HaulAt(double t) { if (Hauls != null) foreach (var h in Hauls) if (t >= h.From && t < h.Until) return h; return null; }
     public List<Round>? Rounds;             // how they go to and fro about where they stand, in order; null when they keep still
 
     /// <summary>The leg of their round they are on, if they are on one.</summary>
@@ -88,8 +91,8 @@ public struct Walker
         at = default; moving = false; if (Nooks == null) return false; int i = -1; for (int k = 0; k < Nooks.Count && Nooks[k].From <= t; k++) i = k; if (i < 0) return false;
         at = Nooks[i];
         // Setting out, they first cross the room to where the way begins; coming in, from where it ended to their place.
-        if (Path != null && t <= Start && Map.Distance(at.At, From) * perMetre is var leaves && leaves > Start - t) { Walk(ref at, at.At, at.Up, From, 0, 1 - (Start - t) / leaves); moving = true; }
-        else if ((i > 0 || at.From > 0) && (i > 0 ? Nooks[i - 1].At : To) is var from && Map.Distance(from, at.At) * perMetre is var takes && takes > t - at.From) { Walk(ref at, from, i > 0 ? Nooks[i - 1].Up : 0, at.At, at.Up, (t - at.From) / takes); moving = true; }
+        if (Path != null && t <= Start && TownPlan.Along(Path, Metres0) is var door && Map.Distance(at.At, door) * perMetre is var leaves && leaves > Start - t) { Walk(ref at, at.At, at.Up, door, at.Up, 1 - (Start - t) / leaves); moving = true; }
+        else if (i > 0 && !at.Enters && Nooks[i - 1].At is var from && Map.Distance(from, at.At) * perMetre is var takes && takes > t - at.From) { Walk(ref at, from, Nooks[i - 1].Up, at.At, at.Up, (t - at.From) / takes); moving = true; }
         return true;
         static void Walk(ref Nook s, Point a, float up0, Point b, float up1, double k) => s = s with { At = Map.Between(a, b, k), Up = (float)(up0 + (up1 - up0) * k), Facing = (float)Math.Atan2(b.Y - a.Y, b.X - a.X), Pose = Pose.None, Works = false };
     }
@@ -152,6 +155,11 @@ public readonly record struct Home(Plot Place, Design Design, Laid[]? Standing, 
     public int StillToGoUp(float hour) { int left = 0; while (left < Today && GoesUpAt(Today - 1 - left, Today) > hour) left++; return left; }
 }
 
+/// <summary>A part of the hour in which somebody has a cart with them: what draws it, and what is on it in kilograms.</summary>
+public readonly record struct Haul(float From, float Until, Team By, int Kg);
+/// <summary>A household's cart where it stands for a part of the hour: its axle, which way its shafts point, what is on it, and what is still before it.</summary>
+public readonly record struct CartStands(int Family, Point At, float Facing, int Kg, Team By, float From, float Until);
+
 /// <summary>Everything visible in the world for one hour, copied out so the simulation can run ahead on another thread.</summary>
 public sealed class Frame
 {
@@ -166,6 +174,8 @@ public sealed class Frame
     public byte[] HouseWork = Array.Empty<byte>();
     public bool[] HouseLived = Array.Empty<bool>();
     public WorldEvent[] News = Array.Empty<WorldEvent>();
+    /// <summary>The land's own carts, wherever one stands and nobody has it by the shafts.</summary>
+    public CartStands[] Carts = Array.Empty<CartStands>();
     public Battle[] Battles = Array.Empty<Battle>();
     public (Point From, Point To, BandGoal Goal, BandState State, int Size)[] Bands = Array.Empty<(Point, Point, BandGoal, BandState, int)>();
     public string[] Diary = Array.Empty<string>();

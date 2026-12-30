@@ -1,5 +1,15 @@
 namespace LivingWorld.Sim;
 
+/// <summary>A place somebody takes with their whole body: a seat, one side of a bed, or a stand at a bar.</summary>
+public enum Rests : byte { Seat, Bed, Bar }
+/// <summary>One such place on the map, how high over the ground a body is there and which way it faces, and whose it is: a household of the land (-1 for nobody's), or a player's yard.</summary>
+public readonly record struct Perch(Rests Kind, Point At, float Up, float Facing, int Family = -1, int Yard = -1)
+{
+    /// <summary>How high the floor of a building lies over the ground, as the view stands it (Houses.Footing).</summary>
+    public const float Floor = 0.16f;
+    public bool Is(Point at, double up) => Map.Distance(at, At) < 0.3 && Math.Abs(up - Up) < 0.6;
+}
+
 /// <summary>
 /// Nobody is nowhere. Whoever is out of sight under a roof is at a real thing in that building: in bed, on the bench at the table, at the
 /// hearth with the pot, at the bench of their trade, on their own patch of floor. Which one follows from what they are doing that hour,
@@ -13,6 +23,10 @@ public sealed partial class RealmFrames
         public Plot Place; public Rooms Rooms = Rooms.Tent; public readonly List<int> Dwell = new(), Came = new(); public int AtBench = -1;
         /// <summary>The household whose roof it is, and where the chest stands that it keeps what it has in. -1 for a roof that is nobody's home.</summary>
         public int Family = -1; public Point Store;
+        /// <summary>The household that keeps what is not a home: an inn's keepers, or -1.</summary>
+        public int Keepers = -1;
+        /// <summary>Who sits on each seat, by the last word of them; whether they still do is for whoever asks to see.</summary>
+        public int[]? Sat;
         /// <summary>Their number here: those of the house in their own order, which keeps each in their own bed, and then whoever comes in, as they come.</summary>
         public int Slot(int id, out bool dwells)
         {
@@ -31,6 +45,32 @@ public sealed partial class RealmFrames
     public bool SameRoof(Point a, Point b)
     {
         foreach (var roof in _roofs.Values) if (Map.Distance(roof.Place.At, a) < 30 && roof.Rooms.Covers(roof.Place, a) && roof.Rooms.Covers(roof.Place, b)) return true;
+        return false;
+    }
+
+    /// <summary>The seats, beds and stands at a bar of the building somebody is in, with no inner wall between: the very ones its own people use.</summary>
+    public IEnumerable<Perch> Perches(Point by)
+    {
+        if (!_roofsKnown) Roofs();
+        foreach (var o in _roofs.Values)
+        {
+            if (Map.Distance(o.Place.At, by) >= 30 || !o.Rooms.Covers(o.Place, by)) continue; var here = Rooms.Here(o.Place, by, 0);
+            foreach (var (kind, all) in new[] { (Rests.Seat, o.Rooms.Seats), (Rests.Bed, o.Rooms.Beds), (Rests.Bar, o.Rooms.Bar) })
+                foreach (var s in all) if (!o.Rooms.Walled(here, s)) { var (at, facing) = Rooms.On(o.Place, s); yield return new(kind, at, s.Y + Perch.Floor, facing, o.Family >= 0 ? o.Family : o.Keepers); }
+        }
+    }
+    /// <summary>Places players have taken, which the land's people leave to them. Set anew by whoever runs the land, never changed after.</summary>
+    public (Point At, float Up)[] Taken = Array.Empty<(Point, float)>();
+    bool IsHeld(Roof roof, in Stand s) { if (Taken.Length == 0) return false; var at = Rooms.On(roof.Place, s).At; double up = s.Y + Perch.Floor; return Array.Exists(Taken, t => Map.Distance(t.At, at) < 0.3 && Math.Abs(t.Up - up) < 0.6); }
+    /// <summary>Whether somebody has a place already, or is on their way to it this hour.</summary>
+    public bool IsTaken(in Perch p, Frame now, double part)
+    {
+        foreach (var t in Taken) if (p.Is(t.At, t.Up)) return true;
+        for (int i = 0; i < now.Count; i++)
+        {
+            ref readonly var w = ref now.Walkers[i]; if (w.Nooks is not { } nooks) continue; bool about = w.At(part, out _, out _, out _);
+            for (int k = 0; k < nooks.Count; k++) if (p.Is(nooks[k].At, nooks[k].Up) && (nooks[k].From > part || !about && (k + 1 == nooks.Count || nooks[k + 1].From > part))) return true;
+        }
         return false;
     }
 
@@ -53,7 +93,7 @@ public sealed partial class RealmFrames
                 }
                 roof.Dwell.AddRange(f.Members);
             }
-        foreach (var w in r.Works) if (w.Done && Rooms.OfPlan(w.Plan) is { } rooms) _roofs[w.Place.At] = new Roof { Place = w.Place, Rooms = rooms };
+        foreach (var w in r.Works) if (w.Done && Rooms.OfPlan(w.Plan) is { } rooms) _roofs[w.Place.At] = new Roof { Place = w.Place, Rooms = rooms, Keepers = w.Owner };
         // shortcut: a tent somebody pitched today is canvas overhead from tomorrow's dawn; push roofs mid-day if rain under a fresh tent matters.
         foreach (var t in r.OwnTents) _roofs.TryAdd(t.At, new Roof { Place = new(t.At, t.Facing, 0) });
         // A household that has moved on still lies where it lay down last night, until it rises and goes.
@@ -100,6 +140,28 @@ public sealed partial class RealmFrames
         return Realm.TakeGoods(who, victim, count, Onlookers(at, hourPart, shown, tread, who.TorchLit, low), only);
     }
 
+    /// <summary>The building whose doorway somebody at home there goes in and out by, and the middle of that doorway. Null for a tent, or a roof with no door.</summary>
+    (Roof Roof, Point Sill)? Doorway(Point at)
+    {
+        if (!_roofsKnown) Roofs(); if (!_roofs.TryGetValue(at, out var o)) o = UnderRoof(at); return o?.Rooms.Door is { } d ? (o, Rooms.On(o.Place, d).At) : null;
+    }
+    /// <summary>The way from one spot to another as it is walked: out by the door of the one and in by the door of the other, and not through the walls.</summary>
+    List<Point>? Walks(Point from, bool inside, Point to, bool into)
+    {
+        var a = inside ? Doorway(from) : null; var b = into ? Doorway(to) : null; if (a == null && b == null) return Realm.Way(from, to); if (a?.Roof == b?.Roof) return null;      // no going out for what is under the same roof
+        static Point Step((Roof Roof, Point Sill) x) { double turn = x.Roof.Rooms.Door!.Value.Face * Math.PI / 180; var d = x.Roof.Rooms.Door.Value; return Rooms.On(x.Roof.Place, new Stand(d.X + (float)Math.Sin(turn) * 1.2f, 0, d.Z + (float)Math.Cos(turn) * 1.2f, 0)).At; }
+        var way = Realm.Way(a is { } p ? Step(p) : from, b is { } q ? Step(q) : to); if (a != null) way.Insert(0, a.Value.Sill); if (b != null) way.Add(b.Value.Sill); return way;
+    }
+    /// <summary>The part of an hour a metre indoors takes: none where nobody has said how long an hour is seen.</summary>
+    double PerMetre => HourSeconds > 0 ? 1 / (1.3 * HourSeconds) : 0;
+    /// <summary>The steps over a building's own floor, each as the place they make for next, beginning at a part of the hour. Returns when they are there.</summary>
+    double Crosses(Roof roof, List<Nook> into, double from, Point a, float up, Nook to)
+    {
+        float floor = roof.Rooms == Rooms.Tent ? 0 : Perch.Floor; var was = Rooms.Here(roof.Place, a, 0) with { Y = up - floor }; var way = roof.Rooms.Route(was, Rooms.Here(roof.Place, to.At, 0) with { Y = to.Up - floor });
+        for (int i = 0; i < way.Count; i++) { var (at, facing) = Rooms.On(roof.Place, way[i]); into.Add(i == way.Count - 1 ? to with { From = (float)from } : new Nook((float)from, at, way[i].Y + floor, facing, Pose.None, false)); from += Math.Sqrt((way[i].X - was.X) * (way[i].X - was.X) + (way[i].Z - was.Z) * (way[i].Z - was.Z)) * PerMetre; was = way[i]; }
+        return from;
+    }
+
     /// <summary>
     /// Where somebody under a roof is at this moment, and how they are seen there; null for whoever is under no roof the land's people built (a troll in its hut).
     /// Whoever has nothing in hand when their own bedtime has come lies down, and is up again at their own hour: nobody stands the night through in an inn.
@@ -108,13 +170,29 @@ public sealed partial class RealmFrames
     Nook? Place(int id, Being b, double when)
     {
         var r = Realm; if (id < 0 || id >= r.Souls.Count || r.Souls[id] is not { Clan: < 0 } p) return null;
+        // Whoever is held is in the cell they were put in, and seen there: asleep by night, and sitting it out by day.
+        if (p.Jail >= 0) return new Nook(0, b.At, Rooms.OfPlan("jail") is { Floor: [var low, ..] } ? low.Y : 0, b.Facing, when < 6 || when >= 21.5 ? Pose.Sleeps : Pose.Sits, false);
         if (!_roofsKnown) Roofs();      // a land kept from before rooms knows none until now; without this nobody is seen indoors until its next morning
-        if (!_roofs.TryGetValue(b.At, out var roof)) foreach (var (at, o) in _roofs) if (Map.Distance(at, b.At) < 1.6) { roof = o; break; }
-        if (roof == null) return null;
+        if (!_roofs.TryGetValue(b.At, out var roof)) { foreach (var (at, o) in _roofs) if (Map.Distance(at, b.At) < 1.6) { roof = o; break; } roof ??= UnderRoof(b.At); }
+        // Out of sight with no roof over them, as after a fight by the road: they are on the open ground where they are, and seen there.
+        if (roof == null) return new Nook(0, b.At, 0, b.Facing, b.Pose != Pose.None ? b.Pose : when < 6 || when >= 21.5 ? Pose.Sleeps : Pose.Sits, false);
         var pose = b.Pose; bool works = b.Works; int day = r.Day - 1, slot = roof.Slot(id, out bool dwells);
         if (pose == Pose.None && !works) { bool winter = day % World.DaysPerYear >= 90; if (when >= BedOf(p, day, winter) || when < Hours(p, day, winter).Wake) pose = Pose.Sleeps; }
         bool bench = works && (roof.AtBench < 0 || roof.AtBench == id); if (bench) roof.AtBench = id;
-        var (stand, seen) = roof.Rooms.For(slot, pose, works, bench, dwells); var (on, facing) = Rooms.On(roof.Place, stand);
-        return new Nook(0, on, stand.Y, facing, seen, works && seen == Pose.None);
+        var (stand, seen) = roof.Rooms.For(slot, pose, works, bench, dwells); 
+        // Nobody sits on the floor or stands about while there is a seat: their own if it is free, or else any that is.
+        var seats = roof.Rooms.Seats; if (roof.Sat == null) Array.Fill(roof.Sat = new int[seats.Length], -1); for (int i = 0; i < seats.Length; i++) if (roof.Sat[i] == id) roof.Sat[i] = -1;
+        bool sits = seen is Pose.Seated or Pose.Dines or Pose.Chats or Pose.Drinks;
+        if (sits || !works && !Array.Exists(roof.Rooms.Bar, x => x == stand) && pose is Pose.Sits or Pose.Eats or Pose.Talks or Pose.Drinks or Pose.Chats)
+        {
+            int own = Array.IndexOf(seats, stand), at = -1; bool Free(int i) => !(roof.Sat[i] is >= 0 and var o && _beings.TryGetValue(o, out var other) && other.Hidden && other.At == b.At) && !IsHeld(roof, seats[i]);
+            if (own >= 0 && Free(own)) at = own; else for (int i = 0; i < seats.Length && at < 0; i++) if (Free(i)) at = i;
+            if (at >= 0) { roof.Sat[at] = id; stand = seats[at]; seen = pose switch { Pose.Eats => Pose.Dines, Pose.Talks or Pose.Chats => Pose.Chats, Pose.Drinks => Pose.Drinks, _ => Pose.Seated }; }
+            else if (sits && roof.Rooms.Floor.Length > 0) { stand = roof.Rooms.Floor[slot % roof.Rooms.Floor.Length]; seen = pose == Pose.Eats ? Pose.Eats : dwells ? Pose.Sits : Pose.Talks; }
+        }
+        var (on, facing) = Rooms.On(roof.Place, stand);
+        // A player has that seat, bed or stand: there is the floor.
+        if (roof.Rooms.Floor.Length > 0 && IsHeld(roof, stand)) { stand = roof.Rooms.Floor[slot % roof.Rooms.Floor.Length]; (on, facing) = Rooms.On(roof.Place, stand); if (seen != Pose.Sleeps) seen = Pose.Talks; }
+        return new Nook(0, on, stand.Y + (roof.Rooms == Rooms.Tent ? 0 : Perch.Floor), facing, seen, works && seen == Pose.None);
     }
 }

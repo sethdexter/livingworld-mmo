@@ -304,7 +304,7 @@ public class PlayedInTheRealm
         {
             foreach (var s in r.Places) foreach (var j in r.Board(s.Id))
             {
-                if (kinds.Contains(j.Kind) || j.Kind is TaskKind.Clear || r.TakeJob(who, j) is not { } t) continue;
+                if (kinds.Contains(j.Kind) || j.Kind is TaskKind.Clear or TaskKind.Field or TaskKind.Craft || j is { Kind: TaskKind.Build, Target: < 0 } || r.TakeJob(who, j) is not { } t) continue;
                 Whole(r); long had = who.Coins; if (j.Kind is TaskKind.Bring or TaskKind.Tend && who.Take(j.What, j.Count) < j.Count) { r.GiveUp(t); continue; }
                 var step = r.Work(t, j.At); Assert.True(step.Moved, step.Say); if (!step.Finished) { continue; }
                 Assert.Equal(j.Pay, step.Paid); Assert.Equal(had + j.Pay, who.Coins); done++; kinds.Add(j.Kind);
@@ -312,6 +312,32 @@ public class PlayedInTheRealm
             f.Skip(24);
         }
         Assert.True(done >= 2 && kinds.Count >= 2, $"{done} jobs of {kinds.Count} kinds"); Whole(r);
+    }
+
+    [Fact]
+    public void ADayBesideAHouseholdIsTheirGainAndIsPaid()
+    {
+        var (f, r, who) = Start(); var done = new HashSet<TaskKind>();
+        for (int d = 0; d < 120 && done.Count < 2; d++)
+        {
+            foreach (var s in r.Places) foreach (var j in r.Board(s.Id).Where(j => j.Kind is TaskKind.Field or TaskKind.Craft && !done.Contains(j.Kind)).Take(1))
+            {
+                if (who.DayLeft(r.Day) < 1 || r.TakeJob(who, j) is not { } t) continue; long had = who.Coins; var home = r.Families[j.Client]; Whole(r);
+                double Got() => j.Kind == TaskKind.Craft ? home.Stock[(int)j.What] : r.Commons.SelectMany(c => c.Strips).Where(x => x.Family == home.Id).Sum(x => x.Sown + x.Tended + x.Reaped - x.Rough); double before = Got(); JobStep step;
+                Assert.False(r.Work(t, new(j.At.X + 400, j.At.Y)).Moved);
+                do { step = r.Work(t, t.Job.At); Assert.True(step.Moved, step.Say); Whole(r); } while (!step.Finished);
+                Assert.True(Got() > before); Assert.Equal(had + step.Paid, who.Coins); Assert.InRange(step.Paid, 1, j.Pay); if (t.Did == j.Count) { Assert.Equal(j.Pay, step.Paid); Assert.True(who.DayLeft(r.Day) < 0.01); done.Add(j.Kind); }
+            }
+            f.Skip(24);
+        }
+        Assert.Equal(2, done.Count);
+    }
+
+    [Fact]
+    public void MostHouseholdsWantSomethingDone()
+    {
+        var (_, r, _) = Start(); var homes = r.Families.Count(f => !f.Gone); var want = r.Places.SelectMany(s => r.Board(s.Id)).Where(j => j.Client >= 0).Select(j => j.Client).Distinct().Count();
+        Assert.True(want > homes * 0.4, $"{want} of {homes}");
     }
 
     [Fact]

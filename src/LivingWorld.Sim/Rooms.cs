@@ -18,8 +18,10 @@ public sealed class Rooms
 {
     /// <summary>Two to a bed. Seats are on benches and stools. Floor is every free patch of the ground floor, the nearest to the fire first, facing it.</summary>
     public Stand[] Beds = Array.Empty<Stand>(), Seats = Array.Empty<Stand>(), Floor = Array.Empty<Stand>();
-    /// <summary>The middle of the doorway that has a door hung in it, if there is one.</summary>
+    /// <summary>The middle of the doorway people go in and out by, if there is one: one with a door hung in it, or else the one nearest the front.</summary>
     public Stand? Door;
+    /// <summary>The first flight up from the ground floor, if there is one: its foot, its top, and the step off it.</summary>
+    public Stand[]? Flight;
     /// <summary>At the hearth with the pot, and at the bench of whatever trade is carried on here.</summary>
     public Stand? Cook, Work;
     /// <summary>Where a guest stands at the bar, facing whoever serves; and the free floor as places for small groups of two or three who stand turned to one another, group after group.</summary>
@@ -54,6 +56,8 @@ public sealed class Rooms
         }
         return false;
     }
+    /// <summary>Whether an inner wall of the ground floor stands between a spot on it and a place here.</summary>
+    public bool Walled(in Stand from, in Stand to) => to.Y < 1 && Walled(from.X, from.Z, to.X, to.Z);
     static double Off(float ax, float az, float bx, float bz) => Math.Sqrt((ax - bx) * (ax - bx) + (az - bz) * (az - bz));
     bool Passes(float ax, float az, float bx, float bz)
     {
@@ -77,6 +81,17 @@ public sealed class Rooms
         if (came[a] < 0) return null; var way = new List<(float X, float Z)>(); for (int c = a; ; c = came[c]) { way.Add(_walk[c]); if (c == b) break; }
         // Straight on past every turn that need not be made.
         for (int i = 0; i + 2 < way.Count; i++) while (i + 2 < way.Count && Passes(way[i].X, way[i].Z, way[i + 2].X, way[i + 2].Z)) way.RemoveAt(i + 1);
+        return way;
+    }
+    /// <summary>Every turn on the way from one place to another, and the other at the end of it: over the floor, and by the stairs if one of them is above. Straight there where no way is known.</summary>
+    public List<Stand> Route(Stand from, Stand to)
+    {
+        // shortcut: only the first flight is known, and nothing of the rooms above; give the storeys their own floors when houses of three are common.
+        bool down = from.Y > 1.5f, up = to.Y > 1.5f; var way = new List<Stand>();
+        void Over(Stand a, Stand b) { if (Across(a, b) is { } turns) foreach (var (x, z) in turns) way.Add(new Stand(x, 0, z, 0)); way.Add(b); }
+        if (down != up && Flight is { } f) { if (up) { Over(from, f[0]); way.Add(f[1]); way.Add(f[2]); way.Add(to); } else { way.Add(f[2]); way.Add(f[1]); way.Add(f[0]); Over(f[0], to); } }
+        else if (!up && !down) Over(from, to); else way.Add(to);
+        for (int i = 0; i < way.Count - 1; i++) { var a = i > 0 ? way[i - 1] : from; way[i] = way[i] with { Face = (float)(Math.Atan2(way[i].X - a.X, way[i].Z - a.Z) * 180 / Math.PI) }; }
         return way;
     }
     /// <summary>A place on the map as a stand here: the other way round from <see cref="On"/>.</summary>
@@ -121,7 +136,7 @@ public sealed class Rooms
         Stand Move(Stand s) => s with { X = s.X + by.X, Z = s.Z + by.Z };
         rooms.Beds = rooms.Beds.Select(Move).ToArray(); rooms.Seats = rooms.Seats.Select(Move).ToArray(); rooms.Floor = rooms.Floor.Select(Move).ToArray(); rooms.Bar = rooms.Bar.Select(Move).ToArray(); rooms.Cells = rooms.Cells.Select(c => (c.X + by.X, c.Z + by.Z)).ToArray();
         rooms.Stops = rooms.Stops.Select(s => (Move(s.At), s.Pose)).ToArray(); rooms._walk = rooms._walk.Select(c => (c.X + by.X, c.Z + by.Z)).ToArray(); rooms._inner = rooms._inner.Select(c => (c.X + by.X, c.Z + by.Z, c.Along)).ToArray();
-        if (rooms.Door is { } d) rooms.Door = Move(d); if (rooms.Cook is { } c) rooms.Cook = Move(c); if (rooms.Work is { } w) rooms.Work = Move(w); return rooms;
+        if (rooms.Door is { } d) rooms.Door = Move(d); rooms.Flight = rooms.Flight?.Select(Move).ToArray(); if (rooms.Cook is { } c) rooms.Cook = Move(c); if (rooms.Work is { } w) rooms.Work = Move(w); return rooms;
     });
 
     /// <summary>Under canvas there is only the ground: side by side, feet to the mouth of the tent, and where there are many, a second row between the first.</summary>
@@ -141,6 +156,7 @@ public sealed class Rooms
         static bool Ground(in Laid p) => p.Y < 1;
         var tables = pieces.Where(p => p.Piece == "table").ToList(); var doors = pieces.Where(p => p.Piece.Contains("_door") && (p.Piece.StartsWith("wall_") || p.Piece.StartsWith("partition_"))).ToList();
         foreach (var d in doors) if (Ground(d) && d.Piece.StartsWith("wall_") && pieces.Any(q => q.Piece is "door_plank" or "door_barn" && Ground(q) && Math.Abs(q.X - d.X) + Math.Abs(q.Z - d.Z) < 1.2)) rooms.Door ??= new(d.X, 0, d.Z, d.Turn);
+        foreach (var d in doors.Where(d => Ground(d) && d.Piece.StartsWith("wall_")).OrderByDescending(d => d.Z)) rooms.Door ??= new(d.X, 0, d.Z, d.Turn);
         // As a door sees a spot on its own storey: its +z is out of doors. An inner door has a room on either side.
         bool InDoorway(float x, float y, float z, float deep, bool inner)
         {
@@ -159,6 +175,7 @@ public sealed class Rooms
             if (Ground(p)) foreach (var (x, z) in Bulk(p.Piece)) { var q = At(p, new Stand(x, 0, z, 0)); keep.Add((q.X, q.Z)); }
             if (Ground(p) && thing && p.Piece is ("barrel" or "crate" or "sack" or "back_bar" or "meat_rack")) held.Add((p.X, p.Z));
             if (!Uses.TryGetValue(p.Piece, out var uses)) continue;
+            if (Ground(p) && (p.Piece.StartsWith("stairs_plank") || p.Piece == "ladder_plank")) rooms.Flight ??= new[] { "foot", "top", "step_off" }.Select(u => At(p, Array.Find(uses, x => x.Use == u).At)).ToArray();
             if (Ground(p) && thing) foreach (var (use, at, clip) in uses) if (use is "work" or "open" or "take" or "tend") { stops.Add((At(p, at), use != "work" ? Pose.Reaches : clip switch { "hammer" => Pose.Hammers, "saw" => Pose.Saws, "chop" => Pose.Chops, "fork" => Pose.Tends, "serve" => Pose.Serves, "knead" => Pose.Kneads, _ => Pose.Reaches })); break; }
             foreach (var (use, at, _) in uses)
                 switch (use)

@@ -62,7 +62,7 @@ public sealed partial class Realm
     // ---- those who stand beside them ----
 
     /// <summary>With more heart than the first somebody comes to help, and with less than the second they get away while they can.</summary>
-    const double Helps = 0.5, Falters = 0.3;
+    public const double Helps = 0.5, Falters = 0.3;
 
     /// <summary>
     /// How much somebody would risk just now to stand beside a settler against trolls, from about 0 to 1: the odds as they see them, their

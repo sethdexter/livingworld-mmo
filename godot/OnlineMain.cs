@@ -125,7 +125,7 @@ public partial class OnlineMain : Node3D
             _visit.Stand(MyPoint, _me.Feet.Y, _me.Facing, _me.Climbing ? Gait.Climb : _crouch ? _sneak ? Gait.Creep : Gait.Crouch : _sneak ? Gait.Sneak : (_me.Seat > 0 || _me.Carts ? went > 5.85f : run && went > 0.5f) ? Gait.Run : went > 0.5f ? Gait.Walk : Gait.Stand);
         }
         if (_levelled != (_frame, _built.Raised)) { _levelled = (_frame, _built.Raised); Rise.Level(_houses.Grounds().Concat(_built.Grounds()), _frame.Crossings); } Rise.Look(_rig.Goal);
-        Everybody((float)delta); _train = Follow(_train, (float)delta, _me.Feet, before, _poseAlong ?? _visit.Stands.Along, _me.Facing); PoseWagons((float)delta); LayOut();
+        Everybody((float)delta); _train = Follow(_train, (float)delta, _me.Feet, before, _poseAlong ?? _visit.Stands.Along, _me.Facing); PoseWagons((float)delta); LayOut(); Teams((float)delta);
 
         // From behind the shoulder the mouse is the view itself, as in any third person game: it is held, and Alt lets it go to press something.
         // A swing, a blow taken or work in hand does not let it go: only a page, typing or building does.
@@ -168,13 +168,11 @@ public partial class OnlineMain : Node3D
         if (wish != Vector3.Zero || _me.Goal != null) { _busySince = -2; _me.Rest(); _me.Held = Tool.None; }
         if (_busySince >= 0 && Hammering(doing, _time - _busySince)) return;
         if (_busySince >= 0 && WorkAt(doing is Busy.Craft or Busy.Sit && _visit.Stands.Hands is not Does.Stand and var hands ? hands : Folk.At(doing), _time - _busySince) is var (clip, phase) && clip != Clip.Idle) _me.Work(clip, phase); else if (_busySince >= 0) _me.Rest();
-        // Asleep, the body is drawn where it lies: on the bed, if that is what they lay down in.
-        if (doing == Busy.Lie && _busySince >= 0)
+        // Asleep, in a seat or at a bar, the body is drawn where the server has it: in the bed, on the bench, along the tent.
+        if (doing is Busy.Lie or Busy.Sit && _busySince >= 0 && _visit.Stands is var s && s.Lies != default)
         {
-            // Under canvas they lie on the ground along the tent, head inside, as everybody else sees them lie.
-            var lies = _visit.Stands.Lies; double? tent = _visit.Things.Where(t => t.Own == Own.Tent && Map.Distance(new(t.X, t.Y), lies) < 1.5).Select(t => (double?)(t.Grain * Math.PI / 180)).FirstOrDefault() ?? _frame?.Tents.Where(t => Map.Distance(t.At, lies) < 1.5).Select(t => (double?)t.Facing).FirstOrDefault();
-            var to = Main.V(lies) - _me.Feet; to.Y = 0; if (to.Length() is > 0.05f and < 4) _me.Aside = to + (tent == null ? Vector3.Up * 0.55f : Vector3.Zero);
-            if (tent is { } opens) _me.Face(_me.Feet + new Vector3((float)Math.Cos(opens), 0, -(float)Math.Sin(opens)));
+            var to = Main.V(s.Lies) - _me.Feet; to.Y = 0; if (to.Length() < 4) _me.Aside = to + Vector3.Up * (s.LiesUp - _me.Feet.Y);
+            _me.Face(_me.Feet + new Vector3(Mathf.Cos(s.LiesFacing), 0, -Mathf.Sin(s.LiesFacing)));
         }
     }
     /// <summary>Of how they stand, only what wants seeing to: hunger, thirst and wounds. The rest is on the bag page.</summary>
@@ -194,7 +192,7 @@ public partial class OnlineMain : Node3D
     bool _runOn, _walkHeld; float _dragged;
     /// <summary>With a weapon out the body is turned to the pointer, whatever way the feet go.</summary>
     (Frame?, int) _levelled;
-    float? Aim() => _visit.Stands.Doing != Busy.Lie && (_visit.Stands.Arm != Arm.None || PointerLeads) && (_shots == null || _points) && !Typing && !_building && !_bagOpen ? _rig.Shoulder ? Keys.Along(_rig.Cam, Pointer(GetViewport().GetMousePosition()), _me.Feet) : Keys.Toward(_rig.Cam, GetViewport().GetMousePosition(), _me.Feet) : null;
+    float? Aim() => _visit.Stands.Doing is not (Busy.Lie or Busy.Sit) && (_visit.Stands.Arm != Arm.None || PointerLeads) && (_shots == null || _points) && !Typing && !_building && !_bagOpen ? _rig.Shoulder ? Keys.Along(_rig.Cam, Pointer(GetViewport().GetMousePosition()), _me.Feet) : Keys.Toward(_rig.Cam, GetViewport().GetMousePosition(), _me.Feet) : null;
     /// <summary>
     /// From behind the shoulder the pointer leads, weapon or none: the figure looks along it and the view comes round after it. Not while a
     /// page is open or something holds them where they are.
@@ -209,14 +207,21 @@ public partial class OnlineMain : Node3D
     /// <summary>The beasts, the horse and the cart that go along with somebody. Nothing is made for those who have none.</summary>
     Train? Follow(Train? train, float delta, Vector3 feet, Vector3 was, Along a, float facing)
     {
-        if (train == null) { if (a == default) return null; AddChild(train = new Train()); }
+        if (train == null)
+        {
+            if (a == default) return null; AddChild(train = new Train());
+            // A cart that stood there is the one they take: it goes on from how it stood and does not swing round at once.
+            if (a.Cart) { Thing? stood = null; float least = 8; foreach (var t in _stoodCarts) { float far = new Vector3(t.X, feet.Y, -t.Y).DistanceTo(feet); if (far < least) { least = far; stood = t; } } if (stood is { } on) { float way = Mathf.DegToRad(on.Grain); train.Go(delta, new Vector3(on.X, feet.Y, -on.Y) + Trailing.Way(way) * (a.ByHand ? 2.85f : 5.65f), default, 0, true, a.Horse && !a.ByHorse, a.ByHorse, false, way, a.ByHand, a.Load); } }
+        }
         train.Go(delta, feet, feet - was, a.Led, a.Cart, a.Horse && !a.ByHorse, a.ByHorse, a.Riding, facing, a.ByHand, a.Load); return train;
     }
     /// <summary>The players' workshops, as far as they are built, their heaps, and their chests, beds, hearths and bars.</summary>
-    readonly List<OmniLight3D> _fireLights = new();
+    readonly List<OmniLight3D> _fireLights = new(); readonly List<(Train Train, Thing Is)> _teams = new(); List<Thing> _stoodCarts = new();
+    /// <summary>Beasts that wait before a cart breathe and shift where they stand.</summary>
+    void Teams(float delta) { foreach (var (train, t) in _teams) { float way = Mathf.DegToRad(t.Grain); train.Go(delta, new Vector3(t.X, 0, -t.Y) + Trailing.Way(way) * 5.65f, default, 0, true, false, t.Built > 2.5f, false, way, false, t.Logs); } }
     void LayOut()
     {
-        if (_laid == _visit.Things && _laidOn == Rise.Version) return; _laidOn = Rise.Version; _laid = _visit.Things; _crowd.Stood.Clear(); foreach (var n in _lies) n.QueueFree(); _lies.Clear(); foreach (var batch in _gear.Values) batch.Clear(); int heaps = 0;
+        if (_laid == _visit.Things && _laidOn == Rise.Version) return; _laidOn = Rise.Version; _stoodCarts = (_laid ?? Array.Empty<Thing>()).Concat(_visit.Things).Where(t => t.Own == Own.Cart).Distinct().ToList(); _laid = _visit.Things; _crowd.Stood.Clear(); foreach (var n in _lies) n.QueueFree(); _lies.Clear(); foreach (var batch in _gear.Values) batch.Clear(); int heaps = 0, teams = 0;
         foreach (var t in _laid)
         {
             var at = new Vector3(t.X, 0, -t.Y);
@@ -225,6 +230,8 @@ public partial class OnlineMain : Node3D
             // A passenger wagon that stands idle: the vehicle itself, unhitched, pointing the way it was drawn up.
             if (t.Own == Own.Wagon) { var kind = Vehicle.Named("coach_open"); var stood = new Hauled(); float way = Mathf.DegToRad(t.Grain); stood.Go(kind, at, way, kind.Pull); int part = 0, parts = 0; stood.Draw(kind, (_, _) => parts++); int up = t.Built >= 1 ? parts : 1 + (int)(t.Built * parts); stood.Draw(kind, (mesh, xf) => { if (part++ < up) (_wagons ??= new Yard(this)).Put(mesh, stood.OnGround * xf); }); if (t.Built >= 1) _crowd.Stood.Add(stood); continue; }      // half built, the body lies there and the wheels come one by one
             // Somebody's cart that stands where it was set down, with something on it if it is loaded.
+            // With a beast still before it, it is drawn as it is when somebody leads it, standing.
+            if (t.Own == Own.Cart && t.Built > 1.5f) { if (teams == _teams.Count) { var waits = new Train(); AddChild(waits); _teams.Add((waits, default)); } _teams[teams] = (_teams[teams].Train, t); _teams[teams++].Train.Visible = true; continue; }
             if (t.Own == Own.Cart) { var kind = Vehicle.Named("cart"); var stood = new Hauled(); float way = Mathf.DegToRad(t.Grain); stood.Go(kind, at + Trailing.Way(way) * kind.Pull, way, kind.Pull); void Draws(Mesh mesh, Transform3D xf) => (_wagons ??= new Yard(this)).Put(mesh, stood.OnGround * xf); stood.Draw(kind, Draws); Train.Loaded(t.Logs, stood.Body, Draws); continue; }
             int piece = t.Own != Own.None ? _houses.Kit.Pieces.FindIndex(p => p.Name == Thing.Kit[(int)t.Own]) : Callings.Of(t.Craft) is { } c ? _houses.Kit.Pieces.FindIndex(p => p.Name == c.Bench) : -1; if (piece < 0) continue;
             if (t.Own is not (Own.None or Own.Fire or Own.Ashes or Own.Tent or Own.Dug or Own.Scales or Own.Lying)) at.Y = Houses.Footing;       // the things of a home stand on its floor, a footing above the ground
@@ -234,7 +241,7 @@ public partial class OnlineMain : Node3D
             batch.Put(new Transform3D(Basis.Identity, at), 0.5f, 1, t.Built >= 1 ? Kit.AllBuilt : t.Built, 1);
             if (t.Craft != Job.None && HearthOf(t.Craft) is { } hearth && _houses.Kit.Pieces.FindIndex(p => p.Name == hearth) is >= 0 and var h) { if (!_gear.TryGetValue(h, out var fires)) _gear[h] = fires = new KitBatch(this, _houses.Kit.Pieces[h].Mesh); fires.Put(new Transform3D(Basis.Identity, at + Behind), 0.5f, 1, t.Built >= 1 ? Kit.AllBuilt : t.Built, 1); }
         }
-        while (heaps < _heaps.Count) _heaps[heaps++].Heap(null); foreach (var batch in _gear.Values) batch.Upload(); _wagons?.Upload(); LayPieces();
+        while (teams < _teams.Count) { _teams[teams].Train.QueueFree(); _teams.RemoveAt(teams); } while (heaps < _heaps.Count) _heaps[heaps++].Heap(null); foreach (var batch in _gear.Values) batch.Upload(); _wagons?.Upload(); LayPieces();
         var lit = _laid.Where(t => t.Own == Own.Fire || t.Own == Own.Hearth && t.Logs > 0).Take(6).ToList();       // a hearth burns while there are logs in it        // light from the fires in sight
         while (_fireLights.Count < lit.Count) { var l = new OmniLight3D { OmniRange = 9, LightColor = new Color(1f, 0.58f, 0.26f), OmniAttenuation = 1.3f, LightEnergy = 2.2f, ShadowEnabled = false }; AddChild(l); _fireLights.Add(l); }
         for (int i = 0; i < _fireLights.Count; i++) { _fireLights[i].Visible = i < lit.Count; if (i < lit.Count) _fireLights[i].Position = Rise.Up(new Vector3(lit[i].X, 0.9f, -lit[i].Y)); }
@@ -311,6 +318,7 @@ public partial class OnlineMain : Node3D
         if (OS.GetCmdlineUserArgs().Contains("--seen")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Seeing(Wait, Snap, OS.GetCmdlineUserArgs().Contains("--shows")); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--handwork")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Handworking(Wait, Snap, OS.GetCmdlineUserArgs().Contains("--watch")); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--nap")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Napping(Wait, Snap, OS.GetCmdlineUserArgs().Contains("--watch")); GetTree().Quit(0); return; }
+        if (OS.GetCmdlineUserArgs().Contains("--rests")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Resting(Snap, OS.GetCmdlineUserArgs().Contains("--watch")); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--torches")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await ByTorchlight(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--rule")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Ruling(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--saddle")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await InTheSaddle(Wait, Snap); GetTree().Quit(0); return; }
@@ -345,6 +353,7 @@ public partial class OnlineMain : Node3D
         if (OS.GetCmdlineUserArgs().Contains("--axe")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Axing(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--craft")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(1); await Crafting(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--stall")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(1); await Stalling(Wait, Snap); GetTree().Quit(0); return; }
+        if (OS.GetCmdlineUserArgs().Contains("--daywork")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await DayWorking(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--ask")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(1); await Asking(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--robbers")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(1); await Robbing(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--bell")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(1); await Belling(Wait, Snap); GetTree().Quit(0); return; }

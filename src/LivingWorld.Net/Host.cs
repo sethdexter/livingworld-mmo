@@ -40,6 +40,8 @@ public sealed class HostOptions
     public bool Mint;
     /// <summary>For trying things out and for pictures: somebody new has a day's building agreed on a house that is going up, and comes to stand at its door.</summary>
     public bool Builds;
+    /// <summary>For pictures: whoever joins has given their word on a day in a household's field, and stands on it.</summary>
+    public bool DayWork;
     /// <summary>For the picture run: the first two newcomers stand by a passenger wagon, one with the whole wagon paid for, so that it goes in the morning, and one with a seat.</summary>
     public bool Rides;
     /// <summary>For looking at a wagon company: the first two who come have a finished wagon each by the largest market, and three of the village wait for a ride.</summary>
@@ -145,7 +147,7 @@ public sealed partial class Host : IDisposable
             if (_o.Acclaimed) while (_now.Hour != 10) _now = _frames.Next();
             if (_o.Steward) LeavesASteward();
             if (_o.Helps && !_o.Acclaimed) for (int h = 0; h < 960 * 24 && !Realm.Places.Any(AtIt); h++) _now = _frames.Next();
-            if (_o.Robbers != "") for (int h = 0; h < 24 * (_o.Robbers == "hanged" ? 1200 : 20) && !Shows(); h++) _now = _frames.Next();
+            if (_o.Robbers != "") for (int h = 0; h < 24 * (_o.Robbers is "hanged" or "cell" ? 1200 : 20) && !Shows(); h++) _now = _frames.Next();
         }
         if (_o.Wolves) Realm.Wolves = true; if (_o.Travel) Realm.Coaches = true; Realm.DeathIsFinal = _o.DeathIsFinal; _self = Self(); _salt = SHA256.HashData(_self.ExportECPrivateKey()); _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000, BroadcastReceiveEnabled = true, UnconnectedMessagesEnabled = true };
         _ears.ConnectionRequestEvent += r =>

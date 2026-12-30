@@ -132,6 +132,22 @@ public sealed partial class Realm
         }
     }
 
+    /// <summary>How many households make a village that wants a house to drink in. Claude's number.</summary>
+    public const int WantsAnInn = 7;
+    /// <summary>A village of some size with nowhere to sit of an evening: somebody sociable of it who can pay for the house, and has no trade to give up for it, opens one.</summary>
+    void VillageInns()
+    {
+        foreach (var s in Places)
+        {
+            if (!s.Living || s.Works.Exists(w => w.Plan is "inn" or "waystation")) continue; var homes = s.Families.Select(i => Families[i]).Where(f => !f.Gone && Roofed(f)).ToList(); if (homes.Count < WantsAnInn) continue;
+            double cost = CostOf("waystation", s.Market);
+            var f = homes.Where(x => x.Trip == null && x.Coins >= cost * 0.45 && Head(x) is { Calling: Job.None or Job.Farmer or Job.Merchant or Job.Brewer } && !Works.Any(w => w.Owner == x.Id && !Structure.IsByre(w.Plan))).OrderByDescending(x => Head(x)!.Nature.Sociable).FirstOrDefault();
+            if (f == null || !Build(s, "waystation", f.Id, p => -0.6 * Map.Distance(p, s.Centre))) continue;
+            var host = Head(f)!; s.Market.Hands[(int)host.Calling]--; s.Market.Hands[(int)Job.Innkeeper]++; host.Calling = host.Spare = Job.Innkeeper; host.SinceDay = Day; host.ThinkDay = Day + 400;
+            Tell("inn", $"{host.Name} means to keep an inn in {s.Name}, where there was nowhere to sit of an evening.");
+        }
+    }
+
     /// <summary>A place near by that nobody lives in any more. Its walls and wells still stand.</summary>
     Settlement? Deserted(Point at, double near) => Places.Where(o => !o.Living && Map.Distance(o.Centre, at) < near).OrderBy(o => Map.Distance(o.Centre, at)).FirstOrDefault();
 
@@ -208,7 +224,7 @@ public sealed partial class Realm
             Tread.Grow(10); Trample(); foreach (int c in _waded.Keys.ToArray()) if ((_waded[c] *= 0.95) < 0.2) _waded.Remove(c);
             foreach (var w in Works) if (w.Plan == "bridge" && w.Done && !Over.Bridged(Land.At(w.Place.At))) { Over.Bridge(Land.Round(w.Place.At, 45).Where(c => Land.Kind[c] is Terrain.River or Terrain.Brook && Math.Abs((Land.Middle(c).X - w.Place.At.X) * -Math.Sin(w.Place.Facing) + (Land.Middle(c).Y - w.Place.At.Y) * Math.Cos(w.Place.Facing)) < 16).ToList()); }
         }
-        if (Day % 30 == 29) { Over.Weigh(); WaysideInns(); Enterprise(); Regrow(); WildStock.Carry(Fields); }
+        if (Day % 30 == 29) { Over.Weigh(); WaysideInns(); VillageInns(); Enterprise(); Regrow(); WildStock.Carry(Fields); }
     }
 
     /// <summary>The way a cart takes from the square of one place to the square of another: out by the lanes, over the land, and in by the lanes.</summary>

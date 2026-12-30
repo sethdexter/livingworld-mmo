@@ -40,9 +40,9 @@ public sealed partial class Realm
         if (cut) foreach (var j in Board(place).Where(j => j.Client < 0).OrderByDescending(j => j.Pay).Take(Jobs)) if (JobTerm(who, j) is var t && !all.Exists(x => x.Id == t.Id)) all.Add(t);
         return all;
     }
-    /// <summary>What the households of a place are known to want done, the best paid first: the work, where to call on whoever wants it, and why this one could not have it, if they could not.</summary>
-    public List<(RealmJob Job, Point Door, string? No)> Hearsay(Settler who, int place, int most = 10)
-        => Board(place).Where(j => j.Client >= 0 && !Families[j.Client].Gone).OrderByDescending(j => j.Pay).Take(most).Select(j => (j, CalledAt(Families[j.Client]), WhyNot(who, j, listed: true))).ToList();
+    /// <summary>What the households of a place are known to want done, one thing of each household before a second of any, the best paid first: the work, where to call on whoever wants it, and why this one could not have it, if they could not.</summary>
+    public List<(RealmJob Job, Point Door, string? No)> Hearsay(Settler who, int place, int most = Jobs)
+        => Board(place).Where(j => j.Client >= 0 && !Families[j.Client].Gone).GroupBy(j => j.Client).SelectMany(g => g.OrderByDescending(j => j.Pay).Select((j, nth) => (j, nth))).OrderBy(x => x.nth).ThenByDescending(x => x.j.Pay).Select(x => x.j).Take(most).Select(j => (j, CalledAt(Families[j.Client]), WhyNot(who, j, listed: true))).ToList();
     /// <summary>Where a household is called on: at the door of its own house once that has a roof; until then at the door of whoever it lodges with, or at its tent.</summary>
     public Point CalledAt(Family f)
     {

@@ -180,7 +180,7 @@ public sealed partial class Host
         }
         Waylays(); Escorts(delta);
         if (_time >= _chaseAt + 0.5) { _chaseAt = _time; foreach (var g in _guests.Values) Sought(g); }
-        foreach (var g in _guests.Values) if (g.Brawl.Chasers.Count > 0) Chase(g, delta);
+        Outcries(); foreach (var g in _guests.Values) if (g.Brawl.Chasers.Count > 0) Chase(g, delta);
         foreach (var g in _guests.Values) if (g.Brawl.Rivals.Count > 0) Rivals(g, delta);
     }
     bool Parries(Guest g) => g.Brawl.Guards && g.Brawl.Arm is not (Arm.None or Arm.SwordAndShield or Arm.Bow or Arm.Longbow) && _time - g.Brawl.GuardAt <= Duel.Parry && !g.Deals.Me.Riding && !g.Brawl.Rooted(_time) && !g.Brawl.Fray.Swinging;
