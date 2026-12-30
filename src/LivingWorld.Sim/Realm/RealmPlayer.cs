@@ -147,7 +147,7 @@ public sealed partial class Realm
         s.Market.SoldToday[(int)what] += n; s.Market.PaidToday[(int)what] += cost; Know(who, family); return (n, paid);
     }
     /// <summary>Fells a tree for logs, out of the same wood everybody lives by. Returns the logs that went in the pack.</summary>
-    public int CutTree(Settler who, Point at, int logs) { int c = Land.At(at); if (c < 0) return 0; int n = (int)Math.Ceiling(Land.Fell(c, logs) - 0.01); Give(who, at, Ware.Log, n); return n; }
+    public int CutTree(Settler who, Point at, int logs) { int c = Land.At(at); if (c < 0) return 0; int n = Math.Min(logs, Land.LogsIn(Land.Trees[c])); if (n <= 0) return 0; Land.Fell(c, n); Give(who, at, Ware.Log, n); return n; }
 
     // ---- jobs ----
 

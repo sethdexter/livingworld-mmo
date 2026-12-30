@@ -18,16 +18,22 @@ public partial class OnlineMain
     void BeginFelling()
     {
         AddChild(_puffs = new Puffs { Name = "Puffs" });
+        _visit.TreeFell += (tree, by) => { var at = Main.V(tree); if (_land.TreeNear(at, 0.1f) is not { } one) return; if (_tree?.At == one.At) LeaveTree(); _land.Topple(one, Main.V(by)); _others++; _sounds.Play(Noise.Creak, 0.9f, at.DistanceTo(_me.Feet)); };
         _land.Landed = (at, size) => { float far = at.DistanceTo(_me.Feet); _sounds.Play(Noise.Crash, 1, far); Shake(0.35f * size / (1 + far / 12)); _puffs.Leaves(at); };
     }
-    const string FellPrompt = "F  fell a tree  ·  ";
+    const string FellPrompt = "F  fell a tree";
+    /// <summary>What to say of what is before them: the tree if there is one, and else whatever F would do without it.</summary>
+    string Prompted(string prompt)
+    {
+        if (!prompt.StartsWith(FellPrompt)) return prompt; var rest = prompt.Split("  ·  ").Skip(1); return string.Join("  ·  ", TreeBefore == null ? rest : rest.Where(p => !p.StartsWith("F  ")).Prepend(FellPrompt));
+    }
     /// <summary>The tree right before them. The server knows where there is wood, but only the view knows where each tree stands.</summary>
     StandingTree? TreeBefore => _land.TreeNear(_me.Feet, 2.5f, _me.Facing);
     /// <summary>F, if it has to do with a tree. False if it is for the server.</summary>
     bool AtTree()
     {
         if (_tree != null) { Presses(); return true; }
-        if (!_visit.Stands.Prompt.StartsWith("F  fell a tree") || _visit.Page != null || Rooted) return false; if (TreeBefore is not { } tree) return true;
+        if (!_visit.Stands.Prompt.StartsWith(FellPrompt) || _visit.Page != null || Rooted) return false; if (TreeBefore is not { } tree) return !Prompted(_visit.Stands.Prompt).Contains("F  ");
         _treeSide = RealmMain.SideOf(tree, _me.Feet, _rig.Yaw); (_tree, _walksUntil, _atTree, _cut, _needs) = (tree, _time + 9, false, 0, Realm.StrokesFor(tree.Size)); _me.Goal = null; _me.Held = Tool.Axe; return true;
     }
     void LeaveTree() { if (_tree == null) return; _tree = null; _hud.Stroke(-1, 0, 0, 0); _me.Rest(); if (_visit.Stands.Doing != Busy.Fell) _me.Held = Tool.None; }
@@ -65,7 +71,8 @@ public partial class OnlineMain
                 // The one they face, if there is one.
                 if (_land.TreeNear(at, 4) is not { } tree || (tree.At - at).Normalized().Dot(new Vector3(Mathf.Cos(s.Facing), 0, -Mathf.Sin(s.Facing))) < 0.5f) continue; _cutters[s.Id] = cuts = (tree, _time);
             }
-            if (_time < cuts.Since + Realm.StrokesFor(cuts.Tree.Size) * Labour.StrokeSeconds) continue; _cutters.Remove(s.Id); if (_tree?.At == cuts.Tree.At) continue; _land.Topple(cuts.Tree, at); _others++; _sounds.Play(Noise.Creak, 0.9f, far);
+            // As long as the slowest take: of a player's tree the server tells before that.
+            if (_time < cuts.Since + 1 + Realm.StrokesFor(cuts.Tree.Size) * Labour.StrokeSeconds * Realm.FellingEase / Mastery.Fells(Mastery.Least)) continue; _cutters.Remove(s.Id); if (_tree?.At == cuts.Tree.At) continue; _land.Topple(cuts.Tree, at); _others++; _sounds.Play(Noise.Creak, 0.9f, far);
         }
         if (_cutters.Count > 0) foreach (int id in _cutters.Keys.Where(id => !_visit.About.ContainsKey(id)).ToList()) _cutters.Remove(id);
     }
@@ -79,7 +86,7 @@ public partial class OnlineMain
         {
             string prompt = _visit.Stands.Prompt; if (_land.TreeNear(_me.Feet, RealmMain.TreeReach) is { } next) { _me.Goal = RealmMain.SideOf(next, _me.Feet, _rig.Yaw); await Till(() => _me.Goal == null, 9); _me.Goal = null; _me.Face(next.At); }
             AtTree(); if (_tree == null) { GD.Print($"axe: no tree, '{prompt}'"); break; } await Till(() => _visit.Stands.Doing == Busy.Fell, 20); double from = _time; int clean = 0; bool shot = n > 0;
-            while (_tree != null && _time < from + 30) { if (!_pressed && !_bitten && _strokeAt > RealmMain.Bites - 0.08) { Presses(); if (_clean) clean++; } if (!shot && _cut >= 4) { shot = true; await snap("1-cutting"); } await wait(0.005); }
+            while (_tree != null && _time < from + 60) { if (!_pressed && !_bitten && _strokeAt > RealmMain.Bites - 0.08) { Presses(); if (_clean) clean++; } if (!shot && _cut >= 4) { shot = true; await snap("1-cutting"); } await wait(0.005); }
             took = _time - from; await wait(1.1); if (n == 0) await snap("2-falling"); await wait(1.5); if (n == 0) await snap("3-down"); felled++; GD.Print($"axe: tree {n + 1} in {took:0.0} s with {clean} clean strokes, told '{string.Join(" / ", _told)}'"); await wait(1);
         }
         await wait(0.5); await snap("4-after"); await Till(() => _others > 0, 30); await wait(1); await snap("5-somebody-else"); GD.Print($"axe: {felled} felled, {_others} seen felled by others, {_visit.Stands.Purse}");

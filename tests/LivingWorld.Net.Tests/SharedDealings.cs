@@ -300,11 +300,15 @@ public class SharedDealings
         foreach (string odd in new[] { FormattableString.Invariant($"tree:1.5:{tree.X + 9}:{tree.Y}"), FormattableString.Invariant($"tree:9:{tree.X}:{tree.Y}"), "tree:NaN:0:0", "tree:1.5", "tree:::", "cut:1", "cut:7" }) { t.Do(t.A, odd); Assert.Equal(Busy.None, t.A.Doing); }
         // Hacking away without a pause gets nobody further than their arms allow, and a step away ends it.
         t.Do(t.A, ask); Assert.Equal(Busy.Fell, t.A.Doing); Assert.True(t.A.Stands().Pace > 0.5); for (int i = 0; i < 50; i++) t.Do(t.A, "cut:1"); Assert.Equal(Busy.Fell, t.A.Doing); Assert.Equal(0, t.A.Me.Has(Ware.Log)); t.A.At = new(t.A.At.X + 2, t.A.At.Y); t.Wait(t.A, 1); Assert.Equal(Busy.None, t.A.Doing); t.A.At = Sim_(c);
-        // Seven strokes, or four clean ones.
-        foreach (var (cut, least, most) in new[] { ("cut:0", 6, 8), ("cut:1", 3, 5) })
+        // Thirty strokes, or fifteen clean ones.
+        foreach (var (cut, least, most) in new[] { ("cut:0", 29, 31), ("cut:1", 14, 16) })
         {
-            int had = t.A.Me.Has(Ware.Log), n = 0; t.Do(t.A, ask); while (t.A.Doing == Busy.Fell && n < 20) { t.Wait(t.A, 1.2); t.Do(t.A, cut); n++; } Assert.InRange(n, least, most); Assert.Equal(had + logs, t.A.Me.Has(Ware.Log)); Assert.True(t.A.Downed); t.A.Downed = false;
+            int had = t.A.Me.Has(Ware.Log), n = 0; t.Do(t.A, ask); while (t.A.Doing == Busy.Fell && n < 50) { t.Wait(t.A, 1.2); t.Do(t.A, cut); n++; } Assert.InRange(n, least, most); Assert.Equal(had + logs, t.A.Me.Has(Ware.Log)); Assert.True(t.A.Downed); t.A.Downed = false;
         }
+        // A sapling with the last log of the wood here can be cut from the bare ground beside it, and then there is nothing left.
+        int bare = LivingWorld.Sim.Land.At(new(Sim_(c).X + LivingWorld.Sim.Land.Cell, Sim_(c).Y)); foreach (int i in LivingWorld.Sim.Land.Round(Sim_(c), 60)) land.Trees[i] = 0; land.Trees[c] = (byte)LivingWorld.Sim.Land.WoodFor(1); double edge = Sim_(c).X + LivingWorld.Sim.Land.Cell / 2.0;
+        t.A.At = new(edge + 1, Sim_(c).Y); Assert.Equal(bare, LivingWorld.Sim.Land.At(t.A.At)); Assert.Contains("fell a tree", t.A.Stands().Prompt); int before = t.A.Me.Has(Ware.Log); string last = FormattableString.Invariant($"tree:0.4:{edge - 1}:{Sim_(c).Y}"); t.Do(t.A, last); Assert.Equal(Busy.Fell, t.A.Doing);
+        for (int n = 0; n < 12 && t.A.Doing == Busy.Fell; n++) { t.Wait(t.A, 1.2); t.Do(t.A, "cut:0"); } Assert.Equal(before + 1, t.A.Me.Has(Ware.Log)); Assert.Equal(0, land.Trees[c]); t.Do(t.A, last); Assert.True(t.A.Barren); Assert.DoesNotContain("fell a tree", t.A.Stands().Prompt);
         bool Clear(int i) { t.A.At = Sim_(i); return t.A.Stands().Prompt.Contains("fell a tree"); }
         static Point Sim_(int i) => LivingWorld.Sim.Land.Middle(i);
     }

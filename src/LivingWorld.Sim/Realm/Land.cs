@@ -135,6 +135,10 @@ public sealed partial class Land
                 if ((x - cx) * (x - cx) + (y - cy) * (y - cy) <= n * n) yield return y * Side + x;
     }
 
+    /// <summary>The whole logs in so much standing timber, and the timber so many logs take. What is drawn, and what comes of an axe, are both reckoned by these, so that every tree seen has its wood.</summary>
+    public static int LogsIn(int wood) => (int)(wood * LogsInACell / 255);
+    public static int WoodFor(int logs) => (int)Math.Ceiling(logs * 255 / LogsInACell);
+
     /// <summary>Fells so many logs in a cell. Returns how many there were to fell.</summary>
     internal double Fell(int c, double logs)
     {

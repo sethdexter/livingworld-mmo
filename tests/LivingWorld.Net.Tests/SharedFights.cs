@@ -14,6 +14,14 @@ public class SharedFights
         var field = Field(host); Place(host, a, field); Place(host, b, new(field.X + apart, field.Y));
         a.Do("arm"); Assert.True(Until(host, both, () => a.Stands.Arm == Arm.Axe && Mate(host, a, b) is { } m && Math.Abs(m.X - field.X - apart) < 0.03)); return (host, a, b, both, host.Realm.Settlers[0], host.Realm.Settlers[1]);
     }
+    [Fact]
+    public void ATreeOnePlayerFellsIsSeenToFallByAnother()
+    {
+        var (host, a, b, both, ann, _) = Pair(); using var _h = host; var at = a.At; var tree = new Point(at.X + 1, at.Y + 1); lock (Of<object>(host, "_gate")) host.Realm.Land.Trees[LivingWorld.Sim.Land.At(tree)] = 255;
+        Point? seen = null; int own = 0; b.TreeFell += (t, _) => seen = t; a.TreeFell += (_, _) => own++; a.Do(FormattableString.Invariant($"tree:0.35:{tree.X}:{tree.Y}")); Assert.True(Until(host, both, () => a.Stands.Doing == Busy.Fell, 5));
+        var beat = System.Diagnostics.Stopwatch.StartNew(); int n = 0; Assert.True(Until(host, both, () => { if (beat.Elapsed.TotalSeconds > n * 1.2) { n++; a.Do("cut:1"); } return seen != null; }, 20));
+        Assert.True(Map.Distance(seen!.Value, tree) < 0.05); Assert.Equal(0, own); Assert.Equal(1, ann.Has(Ware.Log));
+    }
     /// <summary>Open ground with nobody about but near enough to a village.</summary>
     internal static Point Field(Host host)
     {
