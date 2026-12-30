@@ -69,7 +69,8 @@ public sealed partial class Realm
     }
 
     bool OwesRight(Settler who, Settlement s, Right r) => s.Leader >= 0 && Enum.IsDefined(r) && s.AsksFor(r) > 0 && LedBy(who) != s
-        && !(KinOf(who) is { } f && f.Place == s.Id && f.HoldsRight(r, Day))
+        // Whoever lives there and is not of the trade takes for their own hearth and table, as every household of the village does.
+        && !(KinOf(who) is { } f && f.Place == s.Id && (f.HoldsRight(r, Day) || PersonOf(who)!.Calling != TradesWithRights[(int)r]))
         && !who.Papers.Any(x => x.Right == (int)r + 1 && x.RightAt == s.Id + 1 && Day - x.Day is >= 0 and < RightDays);
     public Right? NeedsRight(Settler who, Point at, Right r) => PlaceAt(at, 1500) is { } s && Map.Distance(at, s.Centre) <= 1500 && OwesRight(who, s, r) ? r : null;
     public string WarnRight(Settler who, Point at, Right r)

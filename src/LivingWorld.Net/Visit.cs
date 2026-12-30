@@ -44,6 +44,8 @@ public sealed class Visit : IDisposable
 
     /// <summary>Something has happened to our own body.</summary>
     public event Action<Blow>? Felt;
+    /// <summary>Somebody near has brought a tree down: where it stood, and where they stand.</summary>
+    public event Action<Point, Point>? TreeFell;
     /// <summary>How our own body is, as last told.</summary>
     /// <summary>What we could do, as last told: our jobs, what is worth doing near by, and what to work towards. "heart:" and "way:" with an id pick one.</summary>
     public Aims Aims { get; private set; } = Aims.None;
@@ -191,6 +193,7 @@ public sealed class Visit : IDisposable
             case Tells.Bag: Bag = Belongings.Unpack(from); return;
             case Tells.Pegs: { var all = new Point[from.GetByte()][]; for (int i = 0; i < all.Length; i++) { all[i] = new Point[from.GetByte()]; for (int k = 0; k < all[i].Length; k++) all[i][k] = new(from.GetFloat(), from.GetFloat()); } Pegs = all; return; }
             case Tells.Body: Body = new(from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetFloat()); BodyTold?.Invoke(); return;
+            case Tells.Tree: TreeFell?.Invoke(new(from.GetFloat(), from.GetFloat()), new(from.GetFloat(), from.GetFloat())); return;
             case Tells.Blow: Felt?.Invoke((Blow)from.GetByte()); return;
             case Tells.Built:
                 using (var lots = new BinaryReader(Protocol.Open(from.GetRemainingBytesMemory()))) for (int i = lots.ReadInt32(); i > 0; i--) { var (yard, may, lot, doors) = Yards.Read(lots); if (_built.TryGetValue((yard, lot.X, lot.Z), out var was)) { if (lot.Pieces.Any(p => Yards.IsDoor(p) && was.Lot.Pieces.Contains(p) && (Door(was.Lot, p) == DoorIs.Open) != doors.Contains((p, DoorIs.Open)))) { DoorMoved = new(lot.X, -lot.Z); DoorsMoved++; } foreach (var k in _doors.Keys.Where(k => k.Lot == was.Lot).ToList()) _doors.Remove(k); } foreach (var d in doors) _doors[(lot, d.Piece)] = d.Is; if (lot.Pieces.Count == 0) _built.Remove((yard, lot.X, lot.Z)); else _built[(yard, lot.X, lot.Z)] = (may, lot); }

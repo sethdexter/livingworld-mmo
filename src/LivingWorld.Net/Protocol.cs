@@ -4,7 +4,7 @@ using LivingWorld.Sim;
 namespace LivingWorld.Net;
 
 /// <summary>What the server tells a player's game.</summary>
-enum Tells : byte { Welcome, Ground, Hour, Folk, Put, Heard, Stands, Page, Word, Things, Blow, Built, Site, Body, Aims, Pegs, Doors, Bag, Marks }
+enum Tells : byte { Welcome, Ground, Hour, Folk, Put, Heard, Stands, Page, Word, Things, Blow, Built, Site, Body, Aims, Pegs, Doors, Bag, Marks, Tree }
 /// <summary>What a player's game tells the server. It may ask for anything; the server decides.</summary>
 enum Asks : byte { At, Say, Do, Strike, Guard, Hand, Note, Spring }
 

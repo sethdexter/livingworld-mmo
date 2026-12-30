@@ -76,6 +76,14 @@ public sealed class House
         return all;
     }
 
+    /// <summary>The same with the furniture last, and where that begins: what there is to walk round while the house is altered.</summary>
+    internal List<Laid> Within(out int shell)
+    {
+        var plan = Plan; var all = new List<Laid>(); var things = new List<Laid>(); for (int i = 0; i < plan.Length; i++) if (_up == null || _up[i]) (i < _shell ? all : things).Add(plan[i]);
+        if (_old != null) foreach (var p in _old) (p.Piece.StartsWith("wall_") || p.Piece.StartsWith("partition_") || p.Piece.StartsWith("floor_") || p.Piece.StartsWith("stairs") || p.Piece.StartsWith("fireplace") ? all : things).Add(p);
+        shell = all.Count; all.AddRange(things); return all;
+    }
+
     /// <summary>
     /// Every piece standing, with those the village's own builders put up on this day last, and how many those are. A day's building is
     /// so many pieces: whoever looks on sees them go up one after another through the working day, not all at once.

@@ -55,7 +55,6 @@ sealed partial class Dealings
     /// <summary>A step back is no reason for a page to close.</summary>
     const double Slack = 2;
     // Asked of the land itself: what is drawn may be some days old, and nobody should cut at what is no longer there.
-    const int WoodToFell = 12;
 
     readonly RealmFrames _frames; readonly Realm _realm; public readonly Settler Me;
     /// <summary>Where they are now, and the hour that is on for everybody. Set before each call.</summary>
@@ -100,7 +99,7 @@ sealed partial class Dealings
     Undertaking? OnSite() => Mine().FirstOrDefault(t => _realm.PiecesToday(t) > 0 && Map.Distance(t.Job.At, At) <= HireBoard.Near && _realm.Families[t.Job.Client].Home!.Pitch.Covers(At, 5));
     string JobPrompt(Undertaking job) => _realm.PiecesToday(job) is not (> 0 and var go) ? "F  " + What(job.Job) : !_realm.CanPutUp(job) ? "F  call it a day's building: no planks left here for what is marked  ·  or bring your own" : $"B  put up what is marked: {Raising.Named(_realm.PiecesWanted(job).Take(go))}  ·  {go} to go";
 
-    (Hand What, int Id, Undertaking? Job, string Prompt) Look()
+    (Hand What, int Id, Undertaking? Job, string Prompt) LookAbout()
     {
         if (_realm.SpillAt(At, SpillReach) is { } lies) return (Hand.Spill, 0, null, lies.Of == Me ? "F  take up what is yours here" : lies.Free ? "F  take what lies here" : "F  take what lies here, which is not yours");
         // Whoever stands at an outline with something for it means to lay it down.
@@ -163,7 +162,7 @@ sealed partial class Dealings
         if (_realm.HearthOf(Me, At) is { } own && Faces(own.At)) return (Hand.Home, 0, null, "F  see to your hearth");
         if (_realm.TentFor(Me, At) != null) return (Hand.Nothing, 0, null, _realm.TentOfTheirOwn(Me) != null ? "Z  lie down in your tent  ·  J  strike it" : "Z  lie down in your family's tent");
         if (AtWater()) return (Hand.Water, 0, null, "F  fish  ·  P  pick what grows");
-        if (Sim.Land.At(At) is >= 0 and var c2 && _realm.Land.Trees[c2] >= WoodToFell) return (Hand.Tree, 0, null, "F  fell a tree  ·  H  hunt  ·  P  pick what grows" + (Me.Has(Ware.Log) > 0 ? "  ·  U  split logs into planks" : ""));
+        if (WoodBy()) return (Hand.Tree, 0, null, "H  hunt  ·  P  pick what grows" + (Me.Has(Ware.Log) > 0 ? "  ·  U  split logs into planks" : ""));
         return (Hand.Nothing, 0, null, "");
     }
     IEnumerable<Undertaking> Mine() => _realm.Tasks.Where(t => t.Who == Me && t.State == JobState.Open);
@@ -209,10 +208,13 @@ sealed partial class Dealings
 
     // ---- what takes a while ----
 
+    /// <summary>How much of their stamina what they are at takes in a second: heavy work empties them in forty seconds. Out of breath, the work waits until some of it is back.</summary>
+    public double Effort => _busy switch { Busy.Fell or Busy.Till or Busy.Clear or Busy.Raise or Busy.Split => 1 / 40.0, Busy.Craft => 1 / 60.0, Busy.Fish or Busy.Hunt or Busy.Gather or Busy.Mind => 1 / 120.0, _ => 0 };
+    public bool Puffed;
     void Begin(Busy what, double now, double takes) { if (_busy != Busy.None) return; _beside = null; _page = ""; _busy = what; _busyUntil = now + takes; _busyAt = At; _word = what switch { Busy.Fish => "You wait over the water." + _realm.WarnRight(Me, At, Right.Fish), Busy.Hunt => "You go quietly, and look for tracks." + _realm.WarnRight(Me, At, Right.Game), Busy.Gather => "You look through what grows here.", Busy.Split => "You split your logs into planks. Walk off to stop.", _ => "" }; }
     public void Goes(double now)
     {
-        _clock = now; if (now >= _drankAt + 1) { _drankAt = now; Drink(); March(); Alarmed(); Creeps(); }
+        if (Puffed && Effort > 0) { _busyUntil += now - _clock; if (_busy != Busy.Fell) _word = "You stop for breath."; } _clock = now; if (now >= _drankAt + 1) { _drankAt = now; Drink(); March(); Alarmed(); Creeps(); }
         if (_day != Now.Day) { if (_day >= 0) Woken(); _day = Now.Day; }
         if (Me.CheeredOn != _cheered) { if (_cheered != int.MinValue && Me.CheeredOn == _realm.Day) { if (_busy == Busy.None) { _page = ""; Settles(ToRest(3, Rests.Seat) ?? new Perch(Rests.Bar, At, Up, (float)Facing), now); } _drinks = _busy == Busy.Sit; } _cheered = Me.CheeredOn; }
         if (_busy != Busy.Sit) { _drinks = false; _perch = null; } if (_busy == Busy.None) _beside = null;
