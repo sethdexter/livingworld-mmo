@@ -926,6 +926,10 @@ public partial class Land : Node3D
         if (_kit.Has("camp_tent"))
             for (int i = 0; i < _frame.Tents.Length; i++)
                 Prop("camp_tent").Put(At(_frame.Tents[i].At, _frame.Tents[i].Facing), Mix(i, 3) % Wonk.Seeds, Size, Kit.AllBuilt, 2);
+        // Robbers live under the same canvas as anybody without a house, back among the trees.
+        if (_kit.Has("camp_tent"))
+            foreach (var camp in _frame.Camps)
+                if (camp.Folk) for (int k = 0; k < camp.Huts.Length; k++) Prop("camp_tent").Put(At(camp.Huts[k].At, camp.Huts[k].Facing), Mix(camp.Id * 53 + k, 3) % Wonk.Seeds, Size, Kit.AllBuilt, 2);
         if (_kit.Has("well"))
             foreach (var work in _frame.Works)
                 if (work.Plan == "well" && work.Standing > 0) Prop("well").Put(At(work.Place.At, work.Place.Facing), 1, Size, Kit.AllBuilt, 2);
@@ -1072,7 +1076,7 @@ public partial class Land : Node3D
             var hide = new Color(0.27f, 0.21f, 0.15f);
             foreach (var camp in _campsShown)
             {
-                for (int k = 0; k < camp.Huts.Length; k++)
+                for (int k = 0; k < camp.Huts.Length && !camp.Folk; k++)
                 {
                     uint h = Mix(camp.Id * 53 + k, 11);
                     float wide = 3.2f + 1.4f * Pal.Unit(h), high = 4.2f + 1.6f * Pal.Unit(h >> 8);

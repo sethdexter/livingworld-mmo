@@ -33,7 +33,7 @@ public sealed partial class RealmFrames
     }
     /// <summary>When somebody goes to bed: late risers late, children early, and everybody earlier in the dark of the year.</summary>
     static double BedOf(Soul p, int day, bool winter) => 20.4 + 1.9 * (1 - p.Nature.Early) + 0.6 * World.Own(p.Seed, day, 138) - (winter ? 0.6 : 0) - (p.Years(day) < 12 ? 1.2 : 0);
-    bool Away(Family f, int id) => Realm.Away(Realm.Souls[id]) || Realm.EscortOf(id) != null || f.Went?.Who == id || f.Trip?.Who == id;
+    bool Away(Family f, int id) => Realm.Away(Realm.Souls[id]) || Realm.OnHire(id) || f.Went?.Who == id || f.Trip?.Who == id;
 
     /// <summary>The household's fireside today: where it is, whether there is wood, who cooks, and when they eat.</summary>
     Hearthside Hearth(Family f, int day)

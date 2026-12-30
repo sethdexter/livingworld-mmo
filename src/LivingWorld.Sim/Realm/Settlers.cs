@@ -94,18 +94,18 @@ public sealed partial class Structure
     public int Standing => Done ? Pieces : (int)(Pieces * Share);
 
     /// <summary>What each asks for: cells across and deep, pieces, planks, blocks and days.</summary>
-    internal const int JailPieces = 60;
+    internal const int JailPieces = 63;
     internal static readonly Dictionary<string, (int Wide, int Deep, int Pieces, double Planks, double Stone, double Days)> Plans = new()
     {
         ["well"] = (1, 1, 1, 6, 30, 24), ["windmill"] = (3, 3, 44, 140, 30, 24), ["barn"] = (3, 2, 57, 90, 0, 12), ["inn"] = (4, 4, 183, 380, 60, 60), ["waystation"] = (4, 2, 140, 260, 40, 40),
         // Planks as the pieces of each take them.
         ["byre_small"] = (2, 2, 37, 78, 0, 8), ["byre"] = (3, 2, 49, 102, 0, 10), ["byre_long"] = (4, 2, 61, 126, 0, 13),
-        ["sawmill"] = (3, 2, 58, 90, 0, 12), ["market_hall"] = (4, 2, 113, 260, 40, 40), ["chapel"] = (4, 2, 129, 170, 160, 60), ["watchtower"] = (1, 1, 61, 110, 20, 18), ["jail"] = (2, 2, JailPieces, 50, 110, 26), ["bridge"] = (3, 4, 6, 90, 40, 20), ["wall"] = (0, 0, 1, 0, 0, 0), ["notice_board"] = (1, 1, 1, 3, 0, 1),
+        ["sawmill"] = (3, 2, 58, 90, 0, 12), ["market_hall"] = (4, 2, 113, 260, 40, 40), ["chapel"] = (4, 2, 129, 170, 160, 60), ["watchtower"] = (1, 1, 61, 110, 20, 18), ["jail"] = (3, 2, JailPieces, 50, 110, 26), ["bridge"] = (3, 4, 6, 90, 40, 20), ["wall"] = (0, 0, 1, 0, 0, 0), ["notice_board"] = (1, 1, 1, 3, 0, 1),
     };
 }
 
 /// <summary>A trader on the road, with what is on the cart.</summary>
-public sealed class Journey
+public sealed partial class Journey
 {
     public int Who, From, To;
     public List<Point> Path = new(); public double Metres, Gone, Before;

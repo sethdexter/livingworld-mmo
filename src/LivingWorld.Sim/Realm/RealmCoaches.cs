@@ -113,7 +113,7 @@ public sealed partial class Realm
     public Wayfarer? Abroad(int soul) => _wayfarers.Count == 0 ? null : _wayfarers.Find(w => w.Who == soul && w.Away);
     /// <summary>Whether a household's horses are out with its coach.</summary>
     bool Harnessed(Family f) => _coaches.Count > 0 && CoachOf(f) is { } c && (c.At != c.Home || c.Left == Day || c.OnTheRoad);
-    bool OnTheRoad(int soul) => _escorts.ContainsKey(soul) || _coaches.Count + _wayfarers.Count > 0 && (_coaches.Exists(c => c.Driver == soul && (c.At != c.Home || c.OnTheRoad)) || Abroad(soul) != null);
+    bool OnTheRoad(int soul) => OnHire(soul) || _coaches.Count + _wayfarers.Count > 0 && (_coaches.Exists(c => c.Driver == soul && (c.At != c.Home || c.OnTheRoad)) || Abroad(soul) != null);
     public static int SeatsOf(int horses) => horses <= 0 ? 0 : horses == 1 ? 3 : 6;
     double PaceOf(Family f) => CoachPace * (0.45 + 0.55 * f.Fed) * (f.Horses > 1 ? 1 : 0.85) * (Season == 3 ? 0.8 : 1);
     /// <summary>Metres between two market villages by road, or nothing if there is no way.</summary>

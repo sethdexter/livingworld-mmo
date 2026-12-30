@@ -58,6 +58,7 @@ public sealed partial class Host
                 var (does, k) = r.Doing switch { AllyDoing.Swinging => (Does.Strike, r.Clock / Combat.Of(r.Arm).Seconds), AllyDoing.Reeling => (Does.Reel, r.Clock), AllyDoing.Resting => (Does.Stand, 0), _ => (Does.Run, 0) };
                 loose.Add(id); Put(id, Folk.With(r.Arm, SeedOf(id)), SeedOf(id), r.Goes.At, r.Goes.Facing, does, k, 1);
             }
+            foreach (var (id, c) in b.Escort) { loose.Add(id); double since = _time - c.Swings; bool swings = since < 0.9; Put(id, Figure.Guard, SeedOf(id), c.At, c.Facing, swings ? Does.Strike : c.Asked || b.Stopped is { Blows: true } && _time > c.Swings + 2 ? Does.Walk : Does.Stand, swings ? since / 0.9 : 0, 1); }
             foreach (var (id, c) in b.Chasers) { loose.Add(id); bool reels = _time < c.ReelsUntil; Put(id, Figure.Guard, SeedOf(id), c.At, c.Facing, reels ? Does.Reel : Does.Run, reels ? Combat.Winded - (c.ReelsUntil - _time) : 0, 1); }
         }
         for (int i = 0; i < _now.Count; i++)
@@ -70,7 +71,7 @@ public sealed partial class Host
                 continue;
             }
             if (!moving && _turned.TryGetValue(w.Id, out var look)) facing = Math.Atan2(look.Y - at.Y, look.X - at.X);
-            ushort seed = SeedOf(w.Id); var figure = w.Look == Look.Carter && w.ByHorse ? Figure.HorseWagon : Folk.Of(w.Look, w.Job, seed, w.Fights); double through = 0; Does does;
+            ushort seed = SeedOf(w.Id); var figure = w.Look == Look.Carter && w.ByHorse ? Figure.HorseWagon : Folk.Of(w.Look, !moving && w.PoseAt(_part) is Pose.Bound or Pose.Stocks ? Job.None : w.Job, seed, w.Fights); double through = 0; Does does;
             if (_part >= w.FallsAt) { does = Does.Fall; through = (_part - w.FallsAt) * _o.SecondsPerHour; }
             else if (moving && w.RoundAt(_part) is { } round) does = round.Going switch { Going.Runs => Does.Run, Going.Creeps => Does.Creep, _ => Does.Walk };
             else if (moving) does = w.Look is not (Look.Troll or Look.TrollWarrior or Look.Carter) && (w.Fights || w.Speed / _o.SecondsPerHour > Hurries) ? Does.Run : Does.Walk;

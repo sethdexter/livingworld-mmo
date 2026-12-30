@@ -84,7 +84,7 @@ public sealed partial class Realm
         foreach (var k in _passes.Keys.ToArray()) if ((_passes[k] *= 0.97) < 1) _passes.Remove(k);
         _holdups.RemoveAll(h => h.Day < Day - 2); foreach (var s in Places) s.Robbed *= 0.985;
         foreach (var c in Clans) foreach (int i in c.Members) if (Souls[i] is { Gang: >= 0 } p) Held(p);
-        JailDay(); EscortsDay();
+        JailDay(); EscortsDay(); FollowsDay();
         void Held(Soul p) { p.Taken = Day; p.ThinkDay = Day + 5; p.Doing = Doing.Rest; p.Acting = Job.None; p.AtHome = false; p.At = default; p.For = -1; }
     }
 
@@ -107,10 +107,10 @@ public sealed partial class Realm
     int BroughtBack(int place) { int n = 0; foreach (int i in _held) if (Souls[i].Jail == place || Families[Souls[i].Family].Place == place) n++; return Math.Min(4, n); }
     /// <summary>Those who are held now.</summary>
     readonly List<int> _held = new(); public IReadOnlyList<int> HeldNow => _held;
-    bool CouldGo(Soul p)
+    bool CouldGo(Soul p, bool asked = false)
     {
-        if (!p.Alive || p.Clan >= 0 || p.Family < 0 || Away(p) || p.Played || p.Sick || p.Health < 0.45 || p.Years(Day) is < World.OfAge or > 52 || p.Taken == Day || _settlers.Exists(s => s.Soul == p.Id)) return false;
-        if (p.Calling is Job.Guard or Job.Coachman or Job.Merchant or Job.Innkeeper or Job.Priest or Job.Healer || KeepsFor(p.Id) || Marches(p.Id) || OnTheRoad(p.Id)) return false;
+        if (!p.Alive || p.Clan >= 0 || p.Family < 0 || Away(p) || p.Played || p.Sick || p.Health < 0.45 || p.Years(Day) is < World.OfAge or > 52 || p.Taken == Day && !asked || _settlers.Exists(s => s.Soul == p.Id)) return false;
+        if (p.Calling is Job.Guard or Job.Coachman or Job.Merchant or Job.Innkeeper or Job.Priest or Job.Healer || KeepsFor(p.Id) || Marches(p.Id) || OnTheRoad(p.Id) || OnHire(p.Id)) return false;
         var f = Families[p.Family]; return f.Trip == null && !(Adults(f) < 2 && f.Members.Count > 1);       // nobody leaves children alone
     }
 
@@ -227,7 +227,7 @@ public sealed partial class Realm
     {
         int n = g.Members.Count + g.With.Count; long over = g.Coins - (long)(g.Members.Count * plain * 12), each = over / Math.Max(1, n); if (each <= 0) return;
         foreach (int i in g.Members) if (Souls[i] is { Family: >= 0 } p && !Families[p.Family].Gone) { Families[p.Family].Coins += each; g.Coins -= each; }
-        foreach (var w in g.With) { w.Pay(each); w.Touch(); g.Coins -= each; }
+        foreach (var w in g.With) { g.Shares[w] = g.Shares.GetValueOrDefault(w) + each; g.Coins -= each; }
     }
     /// <summary>Each of them thinks of home: with enough put by to pay what they owe and live on, or when the woods feed them worse than home would.</summary>
     void WouldGoHome(Soul p, Clan g, double pay, bool starving)
@@ -242,7 +242,7 @@ public sealed partial class Realm
     void GangLoses(Soul p)
     {
         if (p.Gang < 0) return; var g = Clans[p.Gang]; g.Members.Remove(p.Id); g.Lurk?.Members.Remove(p.Id); p.Gang = -1; if (g.Runner == p.Id) g.Runner = -1; if (p.Clan < 0) { p.Calling = p.Left == Job.Warrior ? Job.None : p.Left; p.SinceDay = Day; p.ThinkDay = Day + 1; }
-        if (g.Members.Count > 0 || g.With.Count > 0) return; Ends(g, p);
+        if (g.Members.Count > 0) return; foreach (var w in g.With.ToArray()) { CollectShare(g, w); w.Pay(g.Coins / g.With.Count); } if (g.With.Count > 0) { g.Coins %= g.With.Count; g.With.Clear(); g.Leader = null; } Ends(g, p);
     }
     void Ends(Clan g, Soul? last)
     {
@@ -266,10 +266,10 @@ public sealed partial class Realm
     /// does not, by what they are like and by who is with them.
     /// </summary>
     /// <returns>Null if nobody stepped out.</returns>
-    HoldupEnd? Stops(Clan g, Soul victim, IReadOnlyList<int> beside, double along, Point at, out bool killed)
+    HoldupEnd? Stops(Clan g, Soul victim, IReadOnlyList<int> beside, double along, Point at, out bool killed, double more = 0)
     {
-        killed = false; var band = g.Lurk!.Members.Where(i => Fit(i)).ToList(); int with = g.With.Count(w => w.StoodAt is { } p && w.StoodOn == Day && Map.Distance(p, g.Lurk.At) < 200); if (band.Count + with == 0 || Families[victim.Family].Members.Exists(i => Souls[i].Gang == g.Id)) return null;
-        double ours = band.Sum(i => Strength(Souls[i])) + with, theirs = Strength(victim) + beside.Sum(i => _escorts.ContainsKey(i) ? GuardStrength * (0.7 + 0.3 * Souls[i].Health) : Strength(Souls[i])), odds = ours * ours / (ours * ours + theirs * theirs), bold = band.Count == 0 ? 0.5 : band.Average(i => Souls[i].Nature.Restless);
+        killed = false; var band = g.Lurk!.Members.Where(i => Fit(i)).ToList(); int with = g.With.Count(w => w.Stood is { } p && w.StoodOn >= Day - 1 && Map.Distance(p, g.Lurk.At) < 200); if (band.Count + with == 0 || Families[victim.Family].Members.Exists(i => Souls[i].Gang == g.Id)) return null;
+        double ours = band.Sum(i => Strength(Souls[i])) + with, theirs = more + Strength(victim) + beside.Sum(i => _escorts.ContainsKey(i) ? GuardStrength * (0.7 + 0.3 * Souls[i].Health) : Strength(Souls[i])), odds = ours * ours / (ours * ours + theirs * theirs), bold = band.Count == 0 ? 0.5 : band.Average(i => Souls[i].Nature.Restless);
         if (odds < 0.62 - 0.3 * bold) return null;
         bool gives = _rng.Chance(Math.Clamp(0.3 + 0.6 * victim.Nature.Careful + 0.8 * (odds - 0.6), 0.05, 0.97)); var end = gives ? HoldupEnd.Yields : _rng.Chance(odds) ? HoldupEnd.Robbed : HoldupEnd.BeatsThemOff;
         if (!gives)
@@ -278,6 +278,8 @@ public sealed partial class Realm
             var hurt = end == HoldupEnd.Robbed ? victim : band.Count > 0 ? Souls[band[_rng.Next(band.Count)]] : null;
             if (hurt != null) { hurt.Health = Math.Min(hurt.Health, 0.45); killed = _rng.Chance(end == HoldupEnd.Robbed ? 0.12 * (1.4 - Families[victim.Family].Hunger) : 0.2) && !hurt.Played; if (killed) { hurt.FellDay = Day; if (hurt == victim) { if (band.Count > 0) Souls[band[_rng.Next(band.Count)]].Killings++; } else { GangLoses(hurt); if (hurt.Family >= 0) Die(hurt, "robbing on the road"); else hurt.Alive = false; } } }
         }
+        // Whoever is played and lay in wait with them did it as much as they did, and was seen.
+        if (end != HoldupEnd.BeatsThemOff && with > 0) foreach (var w in g.With) if (w.Stood is { } p && w.StoodOn >= Day - 1 && Map.Distance(p, g.Lurk.At) < 200) Wronged(CrimeKind.Robbery, w, victim.Id, 0, 0, 0, new List<int> { victim.Id });
         _holdups.Add(new Holdup(Day, g.Id, victim.Id, along, at, band, beside, end, killed)); if (end == HoldupEnd.BeatsThemOff) { var s = Places[Families[victim.Family].Place]; g.Wary[s.Id] = Math.Min(1, g.Wary.GetValueOrDefault(s.Id) + 0.1); Tell("robbery", $"{victim.Name} of {s.Name} is set upon by robbers on the road and beats them off."); }
         return end;
     }
@@ -291,7 +293,7 @@ public sealed partial class Realm
     /// <summary>A cart meets a band. True if that is all it meets today.</summary>
     bool CartStopped(Clan g, Family f, Journey t, double hit)
     {
-        var p = Souls[t.Who]; if (Stops(g, p, t.Guards, hit, TownPlan.Along(t.Path, hit), out bool dead) is not { } end) return false; if (end == HoldupEnd.BeatsThemOff) return true;
+        var p = Souls[t.Who]; if (Stops(g, p, t.Guards, hit, TownPlan.Along(t.Path, hit), out bool dead, 1.1 * t.Sworn.Count(w => ByTheCart(w, t))) is not { } end) return false; if (end == HoldupEnd.BeatsThemOff) return true;
         double part = end == HoldupEnd.Yields ? Handed : ByForce, food = 0, worth = 0; var m = Places[t.To].Market;
         for (int w = 0; w < Callings.Wares; w++) { float n = (float)(t.Cargo[w] * part); if (n <= 0) continue; t.Cargo[w] -= n; if (w < (int)Ware.Building) worth += n * m.Price[w]; if (Callings.Food((Ware)w)) food += n * Callings.Feeds[w]; else g.Loot[w] += n; }
         long purse = (long)(Math.Max(0, f.Coins) * (end == HoldupEnd.Yields ? PurseHanded : PurseBeaten)); f.Coins -= purse; g.Coins += purse; g.Food += food; TookFrom(g, Places[f.Place], worth + purse, t.From, t.To, end == HoldupEnd.Yields ? 0.2 : 0.4);
@@ -340,7 +342,7 @@ public sealed partial class Realm
     }
     void PaysGuards(Family f, Journey t)
     {
-        foreach (int i in t.Guards.ToArray()) { if (f.Coins < t.GuardPay) { t.Guards.Remove(i); continue; } var g = Families[Souls[i].Family]; f.Coins -= t.GuardPay; g.Coins += t.GuardPay; g.Took += t.GuardPay; Learn(Souls[i], Job.Guard); }
+        PaysSworn(f, t); foreach (int i in t.Guards.ToArray()) { if (f.Coins < t.GuardPay) { t.Guards.Remove(i); continue; } var g = Families[Souls[i].Family]; f.Coins -= t.GuardPay; g.Coins += t.GuardPay; g.Took += t.GuardPay; Learn(Souls[i], Job.Guard); }
     }
 
     // ---- other bands ----

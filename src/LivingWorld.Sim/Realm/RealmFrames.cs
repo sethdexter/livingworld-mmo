@@ -107,7 +107,7 @@ public sealed partial class RealmFrames
         {
             var p = r.Souls[id]; if (p.Played) continue;        // whoever plays them walks them
             bool grown = p.Grown(day), troll = p.Clan >= 0; var job = !grown ? Job.None : p.Doing == Doing.Rest || p.Acting == Job.None ? p.Calling : p.Acting;
-            walkers[n++] = Hour(b, _hour, new Walker { Id = id, Job = job, Hooded = r.HoodUp(p, _hour), Look = troll ? p.Calling == Job.Warrior || _stays.Contains(id) && _cornered.Contains(p.Clan) ? Look.TrollWarrior : Look.Troll : !grown ? Look.Child : p.Calling == Job.Guard || r.EscortOf(id) != null ? Look.Guard : Look.Commoner, FallsAt = 2, Lane = true, Size = troll && p.Years(day) < 14 ? 0.4f + 0.6f * p.Years(day) / 14 : 1, Across = (float)((World.Own(p.Seed, 15) - 0.5) * 2.2) }, id == following ? _diary : null);
+            walkers[n++] = Hour(b, _hour, new Walker { Id = id, Job = job, Hooded = r.HoodUp(p, _hour), Look = troll ? p.Calling == Job.Warrior || _stays.Contains(id) && _cornered.Contains(p.Clan) ? Look.TrollWarrior : Look.Troll : !grown ? Look.Child : p.Calling == Job.Guard || r.OnHire(id) ? Look.Guard : Look.Commoner, FallsAt = 2, Lane = true, Size = troll && p.Years(day) < 14 ? 0.4f + 0.6f * p.Years(day) / 14 : 1, Across = (float)((World.Own(p.Seed, 15) - 0.5) * 2.2) }, id == following ? _diary : null);
         }
         foreach (var x in f.Fights)
         {
@@ -487,7 +487,7 @@ public sealed partial class RealmFrames
         bool near = s.Market.Seat == s.Id, market = near || f.Marketed == day && Map.Distance(s.Centre, r.Places[s.Market.Seat].Centre) < 9000; int buyer = -1, water = -1; double b0 = 9, w0 = 9;
         foreach (int id in f.Members)
         {
-            var p = r.Souls[id]; if (p.Sick || r.Away(p) || r.EscortOf(id) != null || f.Went?.Who == id || f.Trip?.Who == id || minding.ContainsKey(id)) continue; int age = p.Years(day);
+            var p = r.Souls[id]; if (p.Sick || r.Away(p) || r.OnHire(id) || f.Went?.Who == id || f.Trip?.Who == id || minding.ContainsKey(id)) continue; int age = p.Years(day);
             double idle = (p.Doing == Doing.Rest ? 0 : p.AtHome ? 1 : 2) + World.Own(p.Seed, day, 74); if (age >= 14 && idle < b0) { b0 = idle; buyer = id; } if (age is >= 8 and < 75 && idle - (age < 14 ? 1 : 0) < w0) { w0 = idle - (age < 14 ? 1 : 0); water = id; }
         }
         if (!market || World.Own(f.Id, day, 75) > 0.8) buyer = -1;
@@ -503,6 +503,7 @@ public sealed partial class RealmFrames
             void Go(double leaves, Point to, bool inside, string says, bool works = false, Point? faces = null, Pose pose = Pose.None) { at = Math.Max(at, leaves); b.Day.Enqueue(new Errand { Leaves = at, To = to, Inside = inside, Works = works, Faces = faces, Says = says, Pose = pose }); }
             // Home is the fireside: within doors for whoever has a roof, and by the fire before the tent for whoever has not.
             Point seat = default; void Home(string says) => Go(at, seat, !h.Out, says, faces: h.Fire, pose: h.Out ? Pose.Sits : Pose.None);
+            if (r.Follows(id) != null) continue;
             if (r.EscortOf(id) is { } cart) { var drives = r.Souls[cart.Trip?.Who ?? cart.Went?.Who ?? cart.Members[0]]; Road(b, cart, id, Hours(drives, day, winter).Wake, home, 1 + id % 3); continue; }
             if (r.TrodToday(id) is { } trod)
             {
@@ -900,6 +901,8 @@ public sealed partial class RealmFrames
         string trade = !p.Grown(day) ? "child" : r.Byname(p) is { } by ? by : p.Calling == Job.None ? "no trade" : Callings.Of(p.Calling)?.Name ?? "no trade", line = $"{char.ToUpper(trade[0])}{trade[1..]}, aged {p.Years(day)}";
         if (p.Alive && p.Clan >= 0) { var clan = r.Clans[p.Clan]; return (p.Name, $"Troll {(p.Calling == Job.Warrior ? "warrior" : p.Years(day) < 14 ? "child" : "forager")}, aged {p.Years(day)}", new[] { p.Doing == Doing.Travel ? "Lies in wait by the road" : _ran.Contains(p.Id) ? $"Has run from {clan.Name}'s camp until the stranger is gone" : _stays.Contains(p.Id) ? $"Stays by its hut at {clan.Name}'s camp, whoever comes" : $"Lives at {clan.Name}'s camp, {clan.Members.Count} strong", clan.Food <= 0 ? p.Health < 0.9 ? p.Years(day) < 14 ? "Thin: the pot is short at the camp, and the youngest eat last" : "Thin: the pot is short at the camp, and there is not enough even for all the grown" : "The pot is short at the camp. Those who bring the food in eat first" : clan.Food < clan.Members.Count * 4 ? "They are hungry" : "They have enough to eat", p.Nature.InWords() }); }
         if (!p.Alive || p.Family < 0) return (p.Name, line, new[] { "Dead or gone." });
+        if (r.GangOf(p) is { } band) return ("Somebody with their face hidden", $"A robber, aged about {p.Years(day) / 10 * 10}", new[] { p.Doing == Doing.Travel ? "Lies in wait beside the road" : $"Lives in the woods, at {band.Name}'s camp", $"{band.Members.Count} of them are together" });
+        if (p.Jail >= 0) return (p.Name, line, new[] { $"Held in {r.Places[p.Jail].Name} for what they took on the road{(p.Killings > 0 ? ", and for killing" : "")}", p.HeardOn > r.Day ? "They are still to be heard" : $"To be let out in {Math.Max(1, p.FreeOn - r.Day)} days", $"From {r.Places[r.Families[p.Family].Place].Name}" });
         var f = r.Families[p.Family]; var s = r.Places[f.Place]; var facts = new List<string>();
         facts.Add(f.Trip is { } t && t.Who == id ? t.Stays >= 0 && !t.Homeward ? $"Trading in {r.Places[t.To].Name}" : t.Homeward ? $"On the road home from {r.Places[t.To].Name}" : $"On the road to {r.Places[t.To].Name}" : p.Sick ? $"Sick at home in {s.Name}" : $"Lives in {s.Name}");
         if (p.Service >= 0 && p.Service == p.Family && r.Head(f) is { } keeps && keeps != p) { int ago = r.Day - p.ServiceDay; var own = p.ServiceFrom >= 0 ? r.Families[p.ServiceFrom] : null; facts.Add($"Has lived with {keeps.Name}'s household {(ago <= 1 ? "since yesterday" : ago < 2 * World.DaysPerYear ? "for " + ago + " days" : "for " + ago / World.DaysPerYear + " years")}: {(own is { Gone: false } ? $"their own, the {r.NameOf(own)} family, could not feed them" : "their own household could not feed them")}"); }
