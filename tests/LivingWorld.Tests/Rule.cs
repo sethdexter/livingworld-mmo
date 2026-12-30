@@ -9,6 +9,27 @@ public class Rule
     static Realm Grown(int years = 2) { var r = new Realm(new RealmOptions { Seed = 3 }); r.RunDays(years * World.DaysPerYear); return r; }
 
     [Fact]
+    public void RightsArePaidIntoTheChestAndThePaperGoesWithItsBearer()
+    {
+        var r = Grown(); var me = r.SettleAsChild()!; r.Acclaim(me); var s = r.LedBy(me)!;
+        int other = r.Souls.First(p => r.CanOrder(me, p.Id)).Id;
+        var rights = Enum.GetValues<Right>().Where(x => Realm.HasGround(s, x)).ToArray();
+        foreach (var x in rights) r.OrderRight(me, other, x, 10);
+        long chest = s.Treasury; bool bought = false;
+        for (int d = 0; d < 10 && !bought; d++)
+        {
+            r.RunDays(1); Assert.Equal(r.CoinsBrought, r.CountCoins());
+            bought = s.Families.Any(i => rights.Any(x => r.Families[i].HoldsRight(x, r.Day)));
+        }
+        Assert.True(bought); Assert.True(s.Treasury >= chest + 10);
+        var visitor = r.Settle(500); var right = rights[0]; Assert.Equal(right, r.NeedsRight(visitor, s.Centre, right));
+        r.Poached(visitor, s.Centre, right, new() { other }); r.Poached(visitor, s.Centre, right, new() { other });
+        Assert.Equal(CrimeKind.Rule, Assert.Single(r.Wrongs, w => w.By == visitor).Kind);
+        chest = s.Treasury; Assert.True(r.BuyRight(visitor, me.Soul, right).Done); Assert.Equal(chest + 10, s.Treasury);
+        Assert.Null(r.NeedsRight(visitor, s.Centre, right)); Assert.Equal(r.CoinsBrought, r.CountCoins());
+    }
+
+    [Fact]
     public void AVillageComesToFollowSomebodyAndTheirTaxGoesFromTheHousesToItsChest()
     {
         var r = Grown(); int rounds = 0; Settlement? led = null;
