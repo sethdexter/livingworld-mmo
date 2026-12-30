@@ -123,7 +123,7 @@ public sealed partial class Host : IDisposable
             }
             if (_o.Company)
             {
-                var big = Realm.Places.Where(s => s.Living && s.Market.Seat == s.Id).OrderByDescending(s => s.Families.Count).First(); for (int k = 0; k < 2; k++) { var who = Realm.Settle(5000); if (Realm.OutfitWagon(who, big) is not { } own) break; _riders.Enqueue(who); if (k == 0) _riderAt = new Point(own.Stand.X + 2.5 * Math.Cos(own.Facing + Math.PI / 2), own.Stand.Y + 2.5 * Math.Sin(own.Facing + Math.PI / 2)); }
+                var big = Realm.Places.Where(s => s.Living && s.Market.Seat == s.Id).OrderByDescending(s => s.Families.Count).First(); for (int k = 0; k < 2; k++) { var who = Realm.Settle(5000); if (Realm.OutfitWagon(who, big) is not { } own) break; _riders.Enqueue(who); }
                 var mine = Realm.CoachList.First(c => c.Owner != null); _frames.Skip(24); Realm.OutfitRiders(mine, Realm.Offers(mine).OrderByDescending(o => o.Pays).First().To, 3); for (int h = 0; h < 24; h++) if (_frames.Next().Hour % 24 == 8) break;
                 _log($"company: in {big.Name}, {string.Join("; ", Realm.Offers(mine).Select(o => $"to {Realm.Places[o.To].Name} {o.Metres:0} m, {o.Riders.Count} riders, {o.Kg:0} kg, {o.Pays} coins"))}");
             }

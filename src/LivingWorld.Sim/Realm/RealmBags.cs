@@ -6,7 +6,7 @@ public enum Bag { Pouch, Satchel, Pack }
 public readonly record struct Packed(Bag Bag, int X, int Y, int W, int H, Ware What, int Count);
 
 /// <summary>How goods lie in bags. Everything takes squares by its bulk; what is too long or too heavy for any bag goes over the shoulder. The same reckoning says what fits and draws the page.</summary>
-public static class Bags
+public static partial class Bags
 {
     /// <summary>What one person carries on foot, in kilograms, and how many weapons: one in the hand and one on the back.</summary>
     public const int OnFoot = 40, ArmsAtMost = 2;
@@ -57,7 +57,9 @@ public sealed partial class Settler
     /// <summary>What they carry on foot, in kilograms.</summary>
     public int OnFoot => Measured ? Bags.OnFoot : Labour.CarryLimit;
     /// <summary>What is on a cart or in saddlebags needs no room in a bag.</summary>
-    bool Squares => Measured && !Hitched && !HasHorse;
+    internal bool Squares => Measured && !Hitched && !HasHorse;
+    /// <summary>Whether all they have goes into their bags, or need not.</summary>
+    internal bool Fits { get { if (!Squares) return true; Bags.Lay(Has, HasPack, out int over); return over == 0; } }
     int InSquares(Ware w, int most)
     {
         var (_, _, of) = Bags.Shape(w); if (!Squares || of == 0 || most <= 0) return most; int had = Has(w), n = most;

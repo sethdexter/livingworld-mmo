@@ -19,6 +19,13 @@ sealed partial class Dealings
         return (new(horse.X - back * c + x * s, horse.Y - back * s - x * c), Folk.RidesHigh + bench * 0.01 + 0.001);
     }
 
+    /// <summary>Where somebody gets down: beside their bench, or at the nearest other bench or side from which it is not into a house or water.</summary>
+    static Point DownBy(Realm realm, Point horse, double facing, int bench)
+    {
+        for (double aside = 1.5; aside < 4; aside++) for (int k = 0; k < 6; k++) if (BenchAt(horse, facing, (bench + k) % 6, aside).At is var p && realm.Clear(p)) return p;
+        return BenchAt(horse, facing, bench, 1.5).At;
+    }
+
     int _rides = -1;
     /// <summary>The wagon within reach: one that stands idle, or today's before it leaves and after it has come in. With where it is seen.</summary>
     (Coach C, Realm.Run? Run, Point At)? WagonBy(double reach = 6)
@@ -89,7 +96,7 @@ sealed partial class Dealings
     public Point? Bench(Frame now, double part)
     {
         if (_busy != Busy.Ride) return null;
-        foreach (var w in Wagons(_realm, _frames, now, part)) if (w.C.Id == _rides) { Off = BenchAt(w.At, w.Facing, OnBench, 1.5).At; return BenchAt(w.At, w.Facing, OnBench).At; }
+        foreach (var w in Wagons(_realm, _frames, now, part)) if (w.C.Id == _rides) { Off = DownBy(_realm, w.At, w.Facing, OnBench); return BenchAt(w.At, w.Facing, OnBench).At; }
         return null;
     }
     /// <summary>The bench they sit on, and where they stand when they get down: beside the wheels, not in the wagon.</summary>

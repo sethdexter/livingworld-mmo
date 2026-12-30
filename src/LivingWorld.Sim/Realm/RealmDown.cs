@@ -83,7 +83,7 @@ public sealed partial class Realm
         foreach (var x in _booths) if (x.Keeper == from) { x.Keeper = to; n++; }
         foreach (var x in _berths) if (x.Keeper == from) { x.Keeper = to; n++; }
         foreach (var x in _hearths) if (x.Keeper == from) { x.Keeper = to; n++; }
-        foreach (var x in _chests) if (x.Keeper == from) { x.Keeper = to; n++; }
+        foreach (var x in _chests) if (x.Keeper == from && (x.Kind != Vessel.Cart || !to.HasCart)) { x.Keeper = to; if (x.Kind == Vessel.Cart) (from.HasCart, to.HasCart) = (false, true); n++; }
         foreach (var x in _holdings) if (x.Keeper == from) { x.Keeper = to; n++; }
         foreach (var x in _coaches) if (x.Owner == from) { x.Owner = to; n++; }
         foreach (var x in _steads) if (x.Keeper == from) { x.Keeper = to; n++; }

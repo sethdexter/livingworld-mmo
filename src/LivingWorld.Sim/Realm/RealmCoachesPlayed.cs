@@ -42,6 +42,8 @@ public sealed partial class Realm
         var near = MarketBy(at)!; for (double k = -7; k <= 1; k += 2) { var p = new Point(at.X + k * Math.Cos(facing), at.Y + k * Math.Sin(facing)); if (Land.Wet(p) || !near.Streets.Open(p) || near.Streets.OnPlot(p, 1.4)) return "There is no room for it here. It is seven paces long."; }
         return _coaches.Exists(o => Map.Distance(o.Stand, at) < 7) ? "Another wagon stands here." : null;
     }
+    /// <summary>Whether somebody could be set down here: on dry ground, and in nobody's house.</summary>
+    public bool Clear(Point p) => !Land.Wet(p) && (Village(p) is not { } s || s.Streets.Open(p) && !s.Streets.OnPlot(p));
     /// <summary>The planks, the iron and the leather go into a wagon that stands where it is begun. It takes some days' work yet.</summary>
     public Coach? BeginWagon(Settler who, Point at, double facing)
     {
