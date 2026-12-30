@@ -89,7 +89,9 @@ public sealed partial class Host
     /// <summary>A troll or a club gets no farther into a house than its doorway.</summary>
     bool Open(Point a, Point b) => Open(a, b, 0);
     /// <summary>Whether a blow from one player, aimed that way, can land on another: the one rule for swings and for arrows.</summary>
-    bool InTheWay(Guest g, Guest o, Weapon with, double toward) => o.Brawl.DownAt < 0 && !Realm.Child(g.Deals.Me) && !Realm.Child(o.Deals.Me) && Math.Abs(o.Up - g.Up) < OutOfReach && Ahead(g.At, toward, o.At, with.Reach, Combat.ArcOf(with.Arm)) && Between(g.At, o.At, Math.Min(g.Up, o.Up));
+    bool InTheWay(Guest g, Guest o, Weapon with, double toward) => o.Brawl.DownAt < 0 && !Realm.Child(g.Deals.Me) && !Realm.Child(o.Deals.Me) && Math.Abs(o.Up - g.Up) < OutOfReach && Ahead(g.At, toward, BodyAt(o), with.Reach, Combat.ArcOf(with.Arm)) && Between(g.At, BodyAt(o), Math.Min(g.Up, o.Up));
+    /// <summary>Where a blow finds them: in the seat or the bed they are in, and not where they stood before they took it.</summary>
+    static Point BodyAt(Guest o) => o.Deals.Body?.At ?? o.At;
     bool Open(Point a, Point b, double up) => !_yards.Between(a, b, up, true) && Through(a, b) < 0.9;
     /// <summary>Between two people: not through a house. Two who are in the same one can get at each other.</summary>
     bool Between(Point a, Point b, double up = 0) => Open(a, b, up) || Solid(a) && Solid(b) && Map.Distance(a, b) < 4 && !_yards.Between(a, b, up, true);
@@ -197,7 +199,7 @@ public sealed partial class Host
         double least = double.MaxValue; Guest? hit = null; int troll = -1; bool young = Realm.Child(g.Deals.Me);
         foreach (var o in _guests.Values)
         {
-            if (o == g) continue; double d = Map.Distance(o.At, g.At);
+            if (o == g) continue; double d = Map.Distance(BodyAt(o), g.At);
             if (!slipped.Contains(o) && d < least && InTheWay(g, o, with, toward)) { least = d; hit = o; troll = -1; }
             foreach (var f in o.Brawl.Fray.Foes) if (Map.Distance(f.At, g.At) is var e && e < least && g.Up < OutOfReach && Ahead(g.At, toward, f.At, with.Reach, Combat.ArcOf(with.Arm)) && Open(g.At, f.At)) { least = e; hit = o; troll = f.Id; }
         }
@@ -205,7 +207,10 @@ public sealed partial class Host
         for (int i = 0; i < _now.Count; i++)
         {
             // Nobody strikes a child, and whoever is in a fight of their own already looks after themselves.
-            ref readonly var w = ref _now.Walkers[i]; if (young || w.Look is Look.Child or Look.Troll or Look.TrollWarrior || _part >= w.FallsAt || !w.At(_part, out var p, out double facing, out _) || Map.Distance(p, g.At) is var d && d >= least || g.Up >= OutOfReach) continue;
+            ref readonly var w = ref _now.Walkers[i]; if (young || w.Look is Look.Child or Look.Troll or Look.TrollWarrior || _part >= w.FallsAt) continue;
+            // Whoever is under a roof is struck where they sit, lie or stand there, and not through its wall.
+            double up = 0; if (!w.At(_part, out var p, out double facing, out _)) { if (!w.Inside(_part, 1 / (1.3 * _o.SecondsPerHour), out var nook, out _)) continue; (p, facing, up) = (nook.At, nook.Facing, nook.Up); if (Map.Distance(p, g.At) < least && _houses.Between(g.At, p, g.Up)) continue; }
+            if (Map.Distance(p, g.At) >= least || Math.Abs(up - g.Up) >= OutOfReach) continue;
             if (Realm.Souls[w.Id] is { Alive: true, Clan: < 0, Family: >= 0 } && (!Loose(w.Id) || g.Brawl.Rivals.ContainsKey(w.Id) || g.Brawl.Chasers.ContainsKey(w.Id)) && Ahead(g.At, toward, p, with.Reach, Combat.ArcOf(with.Arm)) && Between(g.At, p)) { least = Map.Distance(p, g.At); soul = w.Id; stood = p; turned = facing; }
         }
         if (soul >= 0) { Beats(g, soul, stood, turned, with); return; }
@@ -249,7 +254,7 @@ public sealed partial class Host
         if (_time - g.Brawl.StruckAt > Duel.Began) g.Brawl.Struck.Clear(); g.Brawl.StruckAt = _time; g.Brawl.Struck.Add(id);
         if (came.Died) { _set.Remove((me, id)); g.Brawl.Rivals.Remove(id); g.Brawl.Chasers.Remove(id); g.Deals.Do("close", _time); Dies(id, at, facing, true); g.Deals.Say($"{name} is dead. {came.Deed?.Say}"); Rouse(g, at); return; }
         if (came.Deed is { } deed) g.Deals.Say($"You have struck {name}. {deed.Say}"); Rouse(g, at); if (p.Health <= Realm.BeatenDown) g.Deals.Say($"{name} is beaten and can take no more. Another blow would kill them.");
-        if (g.Brawl.Rivals.TryGetValue(id, out var r)) { if (r.Doing != AllyDoing.Swinging || with.Fells || with.Breaks) { r.Doing = AllyDoing.Reeling; r.Clock = 0; } } else if (p.Calling != Job.Guard) Flies(id, at);
+        if (g.Brawl.Rivals.TryGetValue(id, out var r)) { if (r.Doing != AllyDoing.Swinging || with.Fells || with.Breaks) { r.Doing = AllyDoing.Reeling; r.Clock = 0; } } else if (p.Calling != Job.Guard) { if (Upright(id) != null) _stares[id] = (g, _time + Glares, false); Flies(id, at); }
         else if (!Loose(id) || g.Brawl.Chasers.ContainsKey(id))
         {
             // A guard who is struck needs no name to go by. The blow stops them for a moment and no longer.
@@ -335,11 +340,24 @@ public sealed partial class Host
     /// <summary>From where they stand they run home by the lanes, as fast as they can, and in at the door.</summary>
     void Bolts(int id, Point at, Point? to = null)
     {
-        var home = to ?? Realm.HomeOf(Realm.Families[Realm.Souls[id].Family]); var way = Realm.Way(at, home); double far = TownPlan.Length(way), start = _part + 0.5 / _o.SecondsPerHour, takes = far / Runs / _o.SecondsPerHour;
+        var home = to ?? Realm.HomeOf(Realm.Families[Realm.Souls[id].Family]); var way = Realm.Way(at, home);
+        // From under a roof they go out by its door. Whoever is at home already gets up, and is there still.
+        if (Upright(id) is { } up && Map.Distance(up.At, at) < 0.1)
+        {
+            if (_frames.Walks(at, true, home, out _) is { } round) way = round;
+            else { for (int i = 0; i < _now.Count; i++) if (_now.Walkers[i] is var w && w.Id == id) _now.Walkers[i] = new Walker { Id = id, Look = w.Look, Job = w.Job, Hooded = w.Hooded, From = at, To = at, HiddenBefore = true, HiddenAfter = true, Indoors = true, Nooks = new() { up }, Facing = w.Facing, FallsAt = 2, Size = w.Size }; return; }
+        }
+        double far = TownPlan.Length(way), start = _part + 0.5 / _o.SecondsPerHour, takes = far / Runs / _o.SecondsPerHour;
         for (int i = 0; i < _now.Count; i++) if (_now.Walkers[i] is var w && w.Id == id)
             _now.Walkers[i] = far < 1 || start >= 0.999 ? new Walker { Id = id, Look = w.Look, Job = w.Job, Hooded = w.Hooded, From = at, To = at, Facing = w.Facing, FallsAt = 2, Size = w.Size }
                 : new Walker { Id = id, Look = w.Look, Job = w.Job, Hooded = w.Hooded, From = at, To = start + takes > 1 ? TownPlan.Along(way, far * (1 - start) / takes) : home, Path = way, Metres1 = Math.Min(far, far * (1 - start) / takes), Start = (float)start, Stop = (float)Math.Min(1, start + takes), HiddenAfter = to == null && start + takes <= 1, FallsAt = 2, Size = w.Size };
         if (_hasReady && to == null) for (int i = 0; i < _ready.Count; i++) if (_ready.Walkers[i] is var w && w.Id == id) _ready.Walkers[i] = new Walker { Id = id, Look = w.Look, Job = w.Job, Hooded = w.Hooded, From = home, To = home, HiddenBefore = true, HiddenAfter = true, FallsAt = 2, Size = w.Size };
+    }
+    /// <summary>Where somebody is under a roof, on their feet: out of the bed and up from the bench. Null if they are not under one.</summary>
+    Nook? Upright(int id)
+    {
+        for (int i = 0; i < _now.Count; i++) if (_now.Walkers[i] is var w && w.Id == id) return !w.At(_part, out _, out _, out _) && w.Inside(_part, 1 / (1.3 * _o.SecondsPerHour), out var n, out _) ? n with { From = 0, Up = n.Pose == Pose.Sleeps ? Math.Max(0, n.Up - BedHigh) : n.Up, Pose = Pose.None, Works = false, Enters = false } : null;
+        return null;
     }
     /// <summary>Metres a second somebody makes who is running from a blow, and how far from home they still make for it. Whoever is out on the roads has only the road.</summary>
     const double Runs = 4.6, ByHome = 600;
@@ -470,10 +488,10 @@ public sealed partial class Host
     /// <summary>Somebody of the land falls here and now. They lie as they fell for the rest of this hour, and the next if they are dead.</summary>
     void Dies(int id, Point at, double facing, bool dead)
     {
-        _warriors.RemoveAll(w => w.Id == id); Lay(_now, (float)_part); if (dead && _hasReady) Lay(_ready, 0);
+        var floor = Upright(id) is { } up ? new List<Nook> { up } : null; _warriors.RemoveAll(w => w.Id == id); Lay(_now, (float)_part); if (dead && _hasReady) Lay(_ready, 0);
         void Lay(Frame f, float falls)
         {
-            for (int i = 0; i < f.Count; i++) if (f.Walkers[i].Id == id) { ref var w = ref f.Walkers[i]; w = new Walker { Id = id, Look = w.Look, Job = w.Job, Hooded = w.Hooded, From = at, To = at, Facing = (float)facing, FallsAt = falls, Size = w.Size }; }
+            for (int i = 0; i < f.Count; i++) if (f.Walkers[i].Id == id) { ref var w = ref f.Walkers[i]; w = new Walker { Id = id, Look = w.Look, Job = w.Job, Hooded = w.Hooded, From = at, To = at, Facing = (float)facing, FallsAt = falls, Size = w.Size, Nooks = floor }; }
         }
     }
 
