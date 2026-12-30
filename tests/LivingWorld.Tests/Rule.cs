@@ -16,7 +16,7 @@ public class Rule
         var rights = Enum.GetValues<Right>().Where(x => Realm.HasGround(s, x)).ToArray();
         foreach (var x in rights) r.OrderRight(me, other, x, 10);
         long chest = s.Treasury; bool bought = false;
-        for (int d = 0; d < 10 && !bought; d++)
+        for (int d = 0; d < 40 && !bought; d++)
         {
             r.RunDays(1); Assert.Equal(r.CoinsBrought, r.CountCoins());
             bought = s.Families.Any(i => rights.Any(x => r.Families[i].HoldsRight(x, r.Day)));
@@ -92,5 +92,18 @@ public class Rule
         // Another who plays may be named, and gives the orders while the leader is away, and only then.
         Settler? other = null; for (int i = 0; i < 40 && other == null; i++) if (r.SettleAsChild() is { } next && r.CanName(me, next.Soul)) other = next;
         if (other != null) { r.NameSteward(me, other.Soul); Assert.Null(r.LedBy(other)); r.LieDown(me, at, 0); Assert.Same(home, r.LedBy(other)); Assert.Equal("You lead nobody.", r.StandDown(other)); r.EndSteward(other, other.Soul); Assert.Null(r.LedBy(other)); }
+    }
+
+    [Fact]
+    public void TheChestStandsInWhicheverBuildingTheLeaderNames()
+    {
+        foreach (string plan in new[] { "market_hall", "chapel", "inn", "waystation" }) Assert.NotNull(Rooms.OfPlan(plan)!.Coffer);
+        // Whoever leads villages here sees to a chest indoors, standing before it.
+        var frames = new RealmFrames(new Realm(new RealmOptions { Seed = 3 })) { HourSeconds = 60 }; var r = frames.Realm; r.RunDays(5 * World.DaysPerYear); int stood = 0;
+        for (int h = 0; h < 24 * 10; h++) { var f = frames.Next(); foreach (var s in r.Places.Where(s => s.ChestIn >= 0)) for (int i = 0; i < f.Count; i++) if (f.Walkers[i].Nooks is { } n && n.Exists(x => Map.Distance(x.At, s.AtChest) < 0.05 && x.Pose == Pose.Talks)) stood++; }
+        var halls = r.Places.Where(s => s.ChestIn >= 0).ToList(); Assert.NotEmpty(halls); Assert.All(halls, s => { var w = r.TownHall(s)!; Assert.True(Rooms.OfPlan(w.Plan)!.Covers(w.Place, s.ChestAt)); }); Assert.True(stood > 0, "nobody was seen at a chest in a town hall");
+        // A player who leads names another, and it is carried there overnight.
+        var me = r.SettleAsChild()!; r.Acclaim(me); var home = r.LedBy(me)!; foreach (var w in r.Halls(home)) { Assert.Contains("town hall", r.NameHall(me, w.Id)); r.RunDays(1); if (r.LedBy(me) != home) break; Assert.Equal(w.Id, home.ChestIn); Assert.True(Rooms.OfPlan(w.Plan)!.Covers(w.Place, home.ChestAt)); }
+        r.StandDown(me); Assert.Equal("That is not yours to say.", r.NameHall(me, home.Hall)); Assert.Equal(r.CoinsBrought, r.CountCoins());
     }
 }

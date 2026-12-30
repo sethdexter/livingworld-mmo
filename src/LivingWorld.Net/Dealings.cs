@@ -150,7 +150,7 @@ sealed partial class Dealings
         foreach (var abed in Asleep) if (abed != Me && abed.LiesAt is { } liesAt && Map.Distance(liesAt, At) < near && Faces(liesAt, PersonReach)) return (Hand.Sleeper, _realm.Settlers.ToList().IndexOf(abed), null, "F  bend over whoever lies asleep here");
         if (who >= 0) return (plays ? Hand.Player : Hand.Person, who, null, "F  speak to whoever stands here");
         if (_realm.BoardBy(At) is { } board && Faces(board.Place.At, 2.4)) return (Hand.Board, board.Id, null, "F  read the notice board");
-        if (_realm.ChestBy(At) is { } keeps && Faces(keeps.ChestAt, 2)) return (Hand.TaxChest, keeps.Id, null, $"F  look at the chest of {keeps.Name}");
+        if (TaxChestHere() is { } keeps && Faces(keeps.ChestAt, 2)) return (Hand.TaxChest, keeps.Id, null, $"F  look at the chest of {keeps.Name}");
         // A house that is lived in has a door to knock at, also while it is being added to.
         foreach (var h in _realm.Houses) if (h is { Household: >= 0, Stage: House.Finished } && AtDoor(h) && Map.Distance(h.Pitch.Door, At) <= toRuin) return (Hand.Door, h.Household, null, $"F  knock at the {_realm.NameOf(_realm.Families[h.Household])} family's door");
         if (TentBy(DoorReach) is { } camp && Faces(camp.Tent.At, DoorReach) && Map.Distance(camp.Tent.At, At) <= toRuin) return (Hand.Door, camp.Id, null, $"F  call at the {_realm.NameOf(camp)} family's tent");
@@ -370,6 +370,7 @@ sealed partial class Dealings
             else if (_realm.GuardPay(Me, id) is { } wage) lines.Add(new($"They would guard {mine_.Name} for {wage:N0} a day out of its chest.", new Knob($"guardhire:{id}", "Take them on as a guard", mine_.Treasury >= wage * Realm.GuardDays)));
             lines.Add(new($"You {(mine_.Leader == Me.Soul ? "lead" : "keep")} {mine_.Name}{(mine_.Leader == Me.Soul ? "" : $" for {_realm.Souls[mine_.Leader].Name}, who is away")}. Tell them what each household is to pay: {Realm.InAHundred(mine_.HouseTax)} of what it has coming in now.", new Knob($"tax:{id}:0:-5", "Less", mine_.HouseTax > 0), new Knob($"tax:{id}:0:5", "More", mine_.HouseTax < 1)));
             lines.Add(new($"And of every sale: {(mine_.SaleTax < 0 ? $"what the place needs, {Realm.InAHundred(mine_.Dues)} just now" : $"{Realm.InAHundred(mine_.SaleTax)}")}.", new Knob($"tax:{id}:1:-5", "Less", mine_.SaleTax != 0), new Knob($"tax:{id}:1:5", "More", mine_.SaleTax < 1), new Knob("standdown", "Lead them no more", mine_.Leader == Me.Soul)));
+            HallRows(lines, mine_, id);
         }
         StewardRow(lines, id);
         if (_realm.TollAsked(Me, id) is { } toll && _realm.PassFor(Me, f.Place) == null) lines.Add(new(Faint("This place is wary of strangers just now. Its guards ask a toll of whoever is not of the place."), new Knob($"pass:{id}", $"Pay the toll of {toll:N0} for a pass", Me.Coins >= toll)));
@@ -534,8 +535,9 @@ sealed partial class Dealings
             case "follow": _word = Person(N(1)) == null ? "They have gone." : _realm.AskToFollow(Me, N(1)); break;
             case "guardhire": _word = Person(N(1)) == null ? "They have gone." : _realm.HireGuard(Me, N(1)); break;
             case "guardgo": _word = Person(N(1)) == null ? "They have gone." : _realm.LetGuardGo(Me, N(1)); break;
-            case "taxtake": Hold(_realm.PaysInCoin(At) ? Palm.Coins : Palm.Goods); _word = _realm.ChestBy(At) is { } keeps && keeps.Id == N(1) ? _realm.TakeFromChest(Me, keeps, N(2) / 100.0, Saw(), Now.Hour) : "You are not at it."; break;
+            case "taxtake": Hold(_realm.PaysInCoin(At) ? Palm.Coins : Palm.Goods); _word = TaxChestHere() is { } keeps && keeps.Id == N(1) ? _realm.TakeFromChest(Me, keeps, N(2) / 100.0, Saw(), Now.Hour) : "You are not at it."; break;
             case "tax": _word = Person(N(1)) == null ? "They have gone." : _realm.OrderTax(Me, N(1), N(2) == 1, N(3)); break;
+            case "hall": _word = Person(N(1)) == null && TaxChestHere() == null ? "They have gone." : _realm.NameHall(Me, N(2)); break;
             case "steward": _word = StandsBy(N(1)) ? _realm.NameSteward(Me, N(1)) : "They have gone."; break;
             case "nosteward": _word = N(1) == Me.Soul || StandsBy(N(1)) ? _realm.EndSteward(Me, N(1)) : "They have gone."; break;
             case "standdown": _word = _realm.StandDown(Me); break;

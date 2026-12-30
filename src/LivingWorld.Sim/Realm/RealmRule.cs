@@ -63,7 +63,7 @@ public sealed partial class Realm
         StewardDay(s);
         if (s.Leader >= 0 && (Day + s.Id) % 30 == 13 && !IsPlayed(s.Leader) && !NotThere(s.Leader)) SetsTax(s);
         if (Day % 7 == (MarketDay(s.Market) + 3) % 7) CollectsTax(s);
-        if (s.Leader >= 0 && s.HouseTax > 0) SetsDownAChest(s); HelpsThemselves(s);
+        if (s.Leader >= 0 && s.HouseTax > 0) SetsDownAChest(s); SeesToTheHall(s); HelpsThemselves(s);
     }
 
     /// <summary>Each household thinks again whom it goes along with. A few of them settle on somebody they like or think well of, and the more do the readier the rest are.</summary>

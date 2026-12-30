@@ -206,6 +206,8 @@ public sealed partial class RealmFrames
         if (!_roofs.TryGetValue(b.At, out var roof)) { foreach (var (at, o) in _roofs) if (Map.Distance(at, b.At) < 1.6) { roof = o; break; } roof ??= UnderRoof(b.At); }
         // Out of sight with no roof over them, as after a fight by the road: they are on the open ground where they are, and seen there.
         if (roof == null) return new Nook(0, b.At, 0, b.Facing, b.Pose != Pose.None ? b.Pose : when < 6 || when >= 21.5 ? Pose.Sleeps : Pose.Sits, false);
+        // At the chest of the place, in its town hall.
+        if (b.Pose == Pose.Talks && r.Places.Exists(s => s.ChestIn >= 0 && Map.Distance(s.AtChest, b.At) < 0.05)) return new Nook(0, b.At, Perch.Floor, b.Facing, Pose.Talks, false);
         var pose = b.Pose; bool works = b.Works; int day = r.Day - 1, slot = roof.Slot(id, out bool dwells);
         if (pose == Pose.None && !works) { bool winter = day % World.DaysPerYear >= 90; if (when >= BedOf(p, day, winter) || when < Hours(p, day, winter).Wake) pose = Pose.Sleeps; }
         bool bench = works && (roof.AtBench < 0 || roof.AtBench == id); if (bench) roof.AtBench = id;

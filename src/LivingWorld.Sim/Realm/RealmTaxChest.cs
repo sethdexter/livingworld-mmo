@@ -1,6 +1,6 @@
 namespace LivingWorld.Sim;
 
-// The chest a place keeps its money in once somebody leads it and taxes it. It stands in the open by the square, and what lies in it pays the
+// The chest a place keeps its money in once somebody leads it and taxes it. It stands in the town hall (RealmTownHall.cs), or by the square while there is none, and what lies in it pays the
 // guards and what the place builds. Whoever leads can take from it. Nothing stops them but what people think of it: those who saw it hold it
 // against them, and so does everybody they tell. What nobody saw nobody knows.
 

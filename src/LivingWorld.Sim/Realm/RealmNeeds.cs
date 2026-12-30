@@ -120,6 +120,8 @@ public sealed partial class Realm
         }
         // A jail is worth to a place what it goes on losing to people it cannot hold.
         Raise("jail", (s.Robbed + 0.5 * s.Stolen) * 0.4 * Ahead);
+        // Whoever is taxed wants what they pay kept under a roof, once nothing would do the place more good.
+        if (s.ChestDay > 0 && s.Leader >= 0 && !s.Works.Exists(IsPublic)) Raise("market_hall", 1.05 * CostOf("market_hall", m));
         if (m.Seat == s.Id)
         {
             // A roof over the stalls saves what a wet day costs, one in six.
