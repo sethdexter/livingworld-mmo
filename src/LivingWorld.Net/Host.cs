@@ -36,7 +36,7 @@ public sealed class HostOptions
     public bool Mint;
     /// <summary>For trying things out and for pictures: somebody new has a day's building agreed on a house that is going up, and comes to stand at its door.</summary>
     public bool Builds;
-    /// <summary>For the picture run: a newcomer stands by a passenger wagon with the whole wagon paid for, so that it goes in the morning.</summary>
+    /// <summary>For the picture run: the first two newcomers stand by a passenger wagon, one with the whole wagon paid for, so that it goes in the morning, and one with a seat.</summary>
     public bool Rides;
     /// <summary>For trying things out and for pictures: whoever is new carries what a tent takes, is hurt enough for sleep to mend, and stands on free ground at a village's edge, the next of them beside the first.</summary>
     public bool Camps;
@@ -110,9 +110,10 @@ public sealed partial class Host : IDisposable
             _frames.HourSeconds = _o.SecondsPerHour; _frames.Skip(_o.Years * World.DaysPerYear * 24 + _o.Opens);
             // A first day lived hour by hour, so that everybody is where their days have taken them, and then on until the dark finds somebody on the road.
             // For the picture run: the whole wagon is paid for by whoever comes first, and the land goes on to the hour before it leaves.
-            if (_o.Rides && Realm.CoachList.FirstOrDefault(c => Realm.CoachAt(c.Stand, 0.1) == c && c.At == c.Home && Realm.CoachGoes(c).Any()) is { } idle)
+            Coach? Idle() => Realm.CoachList.FirstOrDefault(c => Realm.CoachAt(c.Stand, 0.1) == c && c.At == c.Home && Realm.CoachGoes(c).Any()); if (_o.Rides) for (int d = 0; d < 3 * World.DaysPerYear && Idle() == null; d++) _frames.Skip(24);
+            if (_o.Rides && Idle() is { } idle)
             {
-                var goes = Realm.CoachGoes(idle).First(); _rider = Realm.Settle(Math.Max(goes.Whole, goes.Seat) + 100); _riderAt = new Point(idle.Stand.X + 2.5 * Math.Cos(idle.Facing + Math.PI / 2), idle.Stand.Y + 2.5 * Math.Sin(idle.Facing + Math.PI / 2)); string? no = Realm.TakeSeat(_rider, idle, goes.To, true); Frame? f = null;
+                var goes = Realm.CoachGoes(idle).First(); var rider = Realm.Settle(Math.Max(goes.Whole, goes.Seat) + 100); var mate = Realm.Settle(goes.Seat); _riders.Enqueue(rider); _riders.Enqueue(mate); _riderAt = new Point(idle.Stand.X + 2.5 * Math.Cos(idle.Facing + Math.PI / 2), idle.Stand.Y + 2.5 * Math.Sin(idle.Facing + Math.PI / 2)); string? no = Realm.TakeSeat(rider, idle, goes.To, true) ?? Realm.TakeSeat(mate, idle, goes.To, false); Frame? f = null;
                 for (int h = 0; h < 96 && !(f != null && Realm.RodeToday(idle.Driver) is { } run && run.Day == f.Day && f.Hour % 24 >= run.Hour - 2); h++) f = _frames.Next();
                 _log($"rides: the wagon of {Realm.Places[idle.Home].Name} stood at {idle.Stand.X:0}, {idle.Stand.Y:0}, paid to {Realm.Places[goes.To].Name}, {goes.Metres:0} m ({no ?? "paid"}); it leaves at {Realm.RodeToday(idle.Driver)?.Hour}, now hour {f?.Hour % 24}; {Realm.CoachList.Count} wagons in the land");
             }
@@ -269,7 +270,7 @@ public sealed partial class Host : IDisposable
         if (g.Leave >= 0 && !(Protocol.Deep(Realm.Land, _now, at) && !Protocol.Deep(Realm.Land, _now, g.At)) && !_yards.Between(g.At, at, feet, false, g.Who) && !_houses.Between(g.At, at, feet)) { g.At = at; g.Up = Math.Clamp(up, 0, 40); return true; }
         g.Leave = Math.Max(g.Leave + far, 0); g.Puts++; g.Stepped = 0; PutBack++; var w = new NetDataWriter(); w.Put((byte)Tells.Put); w.Put(g.Puts); w.Put((float)g.At.X); w.Put((float)g.At.Y); Send(g, w); return false;
     }
-    readonly HouseWalls _houses = new(); Settler? _rider; Point _riderAt;       // the picture run's rider, until they come
+    readonly HouseWalls _houses = new(); readonly Queue<Settler> _riders = new(); Point _riderAt;       // the picture run's riders, until they come
     /// <summary>As high as anybody gets in the open, on a step or a stone; how far from the middle of a building of the land's it may still bear them; and how far from a piece somebody built.</summary>
     const float OnFoot = 0.65f; const double WorkBears = 24, PieceBears = 3;
     /// <summary>
