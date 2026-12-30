@@ -12,6 +12,7 @@ public partial class OnlineMain
     /// <summary>Once a frame: the player's own things.</summary>
     void Bearing()
     {
+        Opened();
         var arm = _visit.Stands.Arm; var does = _downAt >= 0 ? Does.Down : _held ? _roped ? Does.Bound : Does.Stocks : _visit.Stands.Hands != Does.Stand ? _visit.Stands.Hands : _visit.Stands.Doing != Busy.None ? Folk.At(_visit.Stands.Doing) : Does.Stand;
         var hand = _visit.Stands.Doing switch { Busy.Fell or Busy.Clear => Arm.Axe, Busy.Raise => Arm.Hammer, Busy.Hunt => Arm.Spear, _ => _visit.Stands.Hands != Does.Stand || _visit.Stands.Doing != Busy.None ? Arm.None : arm };
         var hold = _poseHold ?? _visit.Stands.Holds; if (_poseBow >= -1) (hand, hold) = (Arm.Longbow, Hold.None);
@@ -24,12 +25,19 @@ public partial class OnlineMain
 
     // ---- the bag page ----
 
+    /// <summary>A chest or the like lies open beside the bags. It opens the bag page with it, and shuts with it.</summary>
+    bool _opened;
+    void Opened()
+    {
+        bool now = _visit.Bag?.Open != null && _visit.Page != null; if (now == _opened) return; _opened = now;
+        if (now) { _hud.SetSheet(null); _hud.SetOpen(_visit.Page); OpenBag(true); } else { _hud.SetOpen(null); OpenBag(false); if (_visit.Page != null) _hud.SetSheet(_visit.Page); }
+    }
     bool _bagOpen; (float Dist, float Yaw, float Pitch, bool Shoulder) _viewWas;
     /// <summary>Opens the bag, or shuts it. From behind the shoulder the view stays as it is. Else it comes round, low, to the front of the figure, whose things these are, and goes back where it was.</summary>
     void OpenBag(bool open)
     {
-        if (open == _bagOpen) return; _bagOpen = open; if (!open) { _hud.Bag(null); if (!_rig.Level) return; _rig.Level = false; (_rig.GoalDist, _, _rig.Pitch, _rig.Shoulder) = _viewWas; _rig.TurnTo(_viewWas.Yaw); return; }
-        if (_longOpen) LongRun(false); if (_guide) Guide(false); _visit.Do("close"); _hud.ClearFlash(); _viewWas = (_rig.GoalDist, _rig.Yaw, _rig.Pitch, _rig.Shoulder);
+        if (open == _bagOpen) return; _bagOpen = open; if (!open) { if (_opened) { _opened = false; _visit.Do("close"); } _hud.Bag(null); if (!_rig.Level) return; _rig.Level = false; (_rig.GoalDist, _, _rig.Pitch, _rig.Shoulder) = _viewWas; _rig.TurnTo(_viewWas.Yaw); return; }
+        if (_longOpen) LongRun(false); if (_guide) Guide(false); if (!_opened) _visit.Do("close"); _hud.ClearFlash(); _viewWas = (_rig.GoalDist, _rig.Yaw, _rig.Pitch, _rig.Shoulder);
         if (_rig.Shoulder) return; _rig.Level = true;
         var way = WayOf(_me.Facing); _rig.Pitch = 12; float front = Mathf.Atan2(way.X, way.Z);
         // From the front if nothing stands between, else from the side that is most open, and nearer in a small room.
