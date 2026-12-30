@@ -146,7 +146,7 @@ public sealed partial class Host
             {
                 var d = g.Deals; d.At = g.At; d.Now = _now; d.Part = _part; d.InHand = g.Brawl.Arm; Build(g); bool did = g.Wants.Count > 0; if (!did && !look) continue;
                 while (g.Wants.TryDequeue(out var what)) if (what == "arm") NextArm(g); else if (what.StartsWith("bag:hold:")) NextArm(g, int.TryParse(what[9..], out int hold) ? hold : -1); else if (!g.Brawl.Rooted(_time) && what.StartsWith("/write ")) d.Wrote(what[7..]); else if (!g.Brawl.Rooted(_time)) { d.Do(what, _time); if (what.StartsWith("heart:") || what.StartsWith("way:")) g.AimedAt = -9; }
-                d.Goes(_time);
+                d.Puffed = g.Brawl.Fray.Wind.Spent; d.Goes(_time);
                 // Down from a wagon they stand beside it, or where it had them if there is a wall or deep water, and their own screen is told so.
                 if (d.Mounts is { } box) { d.Mounts = null; g.Facing = (float)d.MountsFacing; Move(g, box); }
                 bool rides = d.Doing is Busy.Ride or Busy.Drive; if (g.Rode && !rides) Move(g, Map.Distance(g.At, d.Off) > 4 || Protocol.Deep(Realm.Land, _now, d.Off) || _yards.Between(g.At, d.Off, 0, false, g.Who) || _houses.Between(g.At, d.Off, 0) ? g.At : d.Off); g.Rode = rides;

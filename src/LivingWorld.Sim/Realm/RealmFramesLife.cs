@@ -186,7 +186,7 @@ public sealed partial class RealmFrames
         if (Map.Distance(home, s.Centre) > 140) return Out(s, home, 12 + 40 * p.Nature.Restless, p.Seed + day * 5 + game);
         int k = (int)(R(110 + game) * (1 + Math.Min(3, s.People / 40))); var spot = Out(s, s.Centre, 16 + 14 * k, s.Id * 131 + day * 7 + k); 
         // Each has ground of their own there: the middle of it is nobody's, or all who found their own place taken would stand on it.
-        for (int i = 0; i < 12; i++) { var to = Map.About(spot, 4.5, p.Seed + game + i * 977); if (!Realm.Land.Wet(to) && s.Streets.Open(to) && Map.Distance(to, spot) > 0.8) return to; }
+        for (int i = 0; i < 12; i++) { var to = Map.About(spot, 4.5, p.Seed + game + i * 977); if (!Realm.Land.Wet(to) && s.Streets.Open(to) && !s.Streets.OnPlot(to, 0.4) && Map.Distance(to, spot) > 0.8) return to; }
         return Map.About(spot, 1.5, p.Seed + game);
     }
 

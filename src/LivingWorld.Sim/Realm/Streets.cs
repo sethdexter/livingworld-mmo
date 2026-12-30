@@ -4,7 +4,7 @@ namespace LivingWorld.Sim;
 /// The ground of one settlement: what stands on it, how people get about between, and where the next house goes. Nobody
 /// lays out streets. Families build against each other round the well, and the lanes are what must be left open.
 /// </summary>
-public sealed class Streets
+public sealed partial class Streets
 {
     const int Fine = Treading.Fine;
     /// <summary>How near two houses may stand; the ground before a front that nobody may build on; and the furthest anybody is made to go round a new house.</summary>

@@ -162,7 +162,10 @@ public sealed partial class RealmFrames
                 if (begun && b.Hidden) break;       // indoors until the hour is out
                 b.Day.Dequeue(); b.Coach = next.Coach; if (next.Pace > 0) b.Pace = next.Pace; if (!Readies(w.Id, next)) continue; pace = Math.Max(500, b.Pace * Drags(next));
                 b.Rides = (next.Works || b.Works || next.Path != null) && !next.Cart && next.By == Team.None && next.Coach == 0 && Realm.Rides(Realm.Souls[w.Id]);       // whoever has the cart walks at the shafts or by the beast
-                var way = next.Path ?? (Map.Distance(b.At, next.To) < 1 ? null : Walks(b.At, b.Hidden, next.To, true));
+                if (next.Path == null && !next.Inside && Doorway(next.To) == null && Site(next.To) == null) next.To = Realm.Outside(next.To, next.Works ? 0 : 0.3);
+                bool shut = false; if (next.Path is { } road && next.Coach == 0) { next.Path = Realm.Skirt(Part(road, next.From, next.Until)); next.From = 0; next.Until = TownPlan.Length(next.Path); } var way = next.Path ?? (Map.Distance(b.At, next.To) < 1 ? null : Walks(b.At, b.Hidden, next.To, out shut));
+                // A yard with walls all round is no place to spend an hour: whoever only wants to be out of doors stays before the door, or where they are.
+                if (shut && !next.Works && !next.Inside) { if (b.Hidden && Doorway(b.At) is { } mine) { next.To = OutsideOf(mine); way = Walks(b.At, true, next.To, out _); } else { next.To = b.At; way = null; } }
                 if (next.Says != "") b.Says = next.Says; if (next.Says != "") diary?.Add($"{(int)leaves:00}:{(int)(leaves % 1 * 60):00}  {next.Says}");
                 if (way == null || way.Count < 2) { Arrive(next, leaves); if (b.Hidden != w.HiddenBefore && !begun) { w.HiddenBefore = b.Hidden; } continue; }
                 // Whoever is within goes over the floor to the door first.
@@ -191,7 +194,7 @@ public sealed partial class RealmFrames
         if (b.Coach > 0) { w.Coach = b.Coach; if (b.Coach == 1) { w.Look = Look.Carter; w.ByHorse = true; } }
         w.Rides = b.Rides && !(b.Hidden && path == null);
         w.To = b.At; w.HiddenAfter = b.Hidden; w.Indoors = b.Hidden; w.Pose = b.Going == null ? b.Pose : Pose.None; if (path == null) { w.Works = b.Works; w.Facing = b.Facing; if (b.Going == null) b.Cart = false; return w; }
-        w.Path = path; w.Metres1 = w.Metres0 + walked; w.Stop = (float)Math.Clamp(t - hour, w.Start + 0.001, 1); w.Works = b.Works && b.Going == null; w.Facing = b.Facing;
+        w.Path = path; w.Across = (float)Realm.Room(path, w.Across); w.Metres1 = w.Metres0 + walked; w.Stop = (float)Math.Clamp(t - hour, w.Start + 0.001, 1); w.Works = b.Works && b.Going == null; w.Facing = b.Facing;
         if (hauls != null) Hauled(ref w, hauls);
         return w;
 

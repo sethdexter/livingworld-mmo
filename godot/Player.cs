@@ -107,22 +107,25 @@ public partial class Player : CharacterBody3D
     }
     float _plannedAt, _clock;
     /// <summary>How far ahead a way is looked for, how wide a square of ground is tried, how thin the body is taken to be in trying it, and how many squares at most are tried in one look.</summary>
-    const float PlanReach = 13, PlanCell = 0.4f, PlanRadius = 0.22f, PlanEvery = 0.35f; const int PlanTries = 2500;
+    const float PlanReach = 13, PlanCell = 0.4f, PlanRadius = 0.26f, PlanEvery = 0.35f; const int PlanTries = 2500;
 
+    /// <summary>Tells water too deep to wade from ground, for whoever looks for a way.</summary>
+    public Func<Vector3, bool>? Wet;
     /// <summary>True if a body a little thinner than the player's fits at a spot: the thinness lets a way through a doorway be found on squares that do not line up with it.</summary>
-    bool Fits(PhysicsDirectSpaceState3D space, Vector3 feet)
+    bool Fits(PhysicsDirectSpaceState3D space, Vector3 feet, bool whole = false)
     {
-        _thin ??= new PhysicsShapeQueryParameters3D { Shape = new CylinderShape3D { Radius = PlanRadius, Height = Height - StepHeight - 0.1f }, CollisionMask = Kit.WallLayer };
-        _thin.Transform = new Transform3D(Basis.Identity, feet + new Vector3(0, StepHeight + 0.05f + (Height - StepHeight) / 2, 0));
-        return space.IntersectShape(_thin, 1).Count == 0;
+        if (Wet?.Invoke(feet) == true) return false;
+        ref var body = ref whole ? ref _whole : ref _thin; body ??= new PhysicsShapeQueryParameters3D { Shape = new CylinderShape3D { Radius = whole ? Radius + 0.02f : PlanRadius, Height = Height - StepHeight - 0.1f }, CollisionMask = Kit.WallLayer };
+        body.Transform = new Transform3D(Basis.Identity, feet + new Vector3(0, StepHeight + 0.05f + (Height - StepHeight) / 2, 0));
+        return space.IntersectShape(body, 1).Count == 0;
     }
-    PhysicsShapeQueryParameters3D? _thin;
+    PhysicsShapeQueryParameters3D? _thin, _whole;
 
-    /// <summary>True if the body can walk straight from one spot to another on the level.</summary>
-    bool Straight(PhysicsDirectSpaceState3D space, Vector3 from, Vector3 to)
+    /// <summary>True if the body can walk straight from one spot to another on the level. Its whole breadth is reckoned with, but for the first half metre, where it may be leaving a wall, unless <paramref name="thin"/>.</summary>
+    bool Straight(PhysicsDirectSpaceState3D space, Vector3 from, Vector3 to, bool thin = false)
     {
         float far = new Vector2(to.X - from.X, to.Z - from.Z).Length(); int n = Mathf.Max(1, Mathf.CeilToInt(far / 0.3f));
-        for (int i = 1; i <= n; i++) if (!Fits(space, from.Lerp(to, i / (float)n) with { Y = from.Y })) return false;
+        for (int i = 1; i <= n; i++) if (!Fits(space, from.Lerp(to, i / (float)n) with { Y = from.Y }, !thin && far * i / n > 0.5f)) return false;
         return true;
     }
 
@@ -134,7 +137,7 @@ public partial class Player : CharacterBody3D
         // A way once found is kept to, a stretch at a time, for as long as it stays open: looking afresh at every step makes for dithering between two ways round.
         if (_route.Count > 0)
         {
-            int ahead = -1; for (int i = Mathf.Min(_route.Count - 1, 40); i >= 0; i--) if (Straight(space, at, _route[i] with { Y = at.Y })) { ahead = i; break; }
+            int ahead = -1; for (int i = Mathf.Min(_route.Count - 1, 40); i >= 0; i--) if (Straight(space, at, _route[i] with { Y = at.Y }, i < 3)) { ahead = i; break; }
             if (ahead >= 0 && (ahead > 0 || new Vector2(_route[0].X - at.X, _route[0].Z - at.Z).Length() > 0.35f)) { var spot = _route[ahead] with { Y = at.Y }; _route.RemoveRange(0, ahead); if (_goal is not { } g || g.DistanceTo(spot) > 0.05f) { _goal = spot; _goalLeft = float.MaxValue; _stalled = 0; } return; }
             _route.Clear();
         }
@@ -151,8 +154,11 @@ public partial class Player : CharacterBody3D
         var came = new System.Collections.Generic.Dictionary<(int, int), (int, int)> { [start] = start }; var cost = new System.Collections.Generic.Dictionary<(int, int), float> { [start] = 0 };
         var open = new System.Collections.Generic.PriorityQueue<(int X, int Z), float>(); open.Enqueue(start, 0);
         float Left((int X, int Z) c) => new Vector2(c.X - goal.X, c.Z - goal.Z).Length();
-        float edge = (PlanReach - 1) / PlanCell; bool Edge((int X, int Z) c) { if (new Vector2(c.X - start.X, c.Z - start.Z).Length() < edge) return false; var s = Spot(c); foreach (var been in _turned) if (new Vector2(been.X - s.X, been.Z - s.Z).Length() < 5) return false; return true; }       // not back to where a way was already looked for
-        bool Free((int X, int Z) c) { if (Mathf.Abs(c.X - start.X) > reach || Mathf.Abs(c.Z - start.Z) > reach) return false; if (!_tried.TryGetValue(c, out bool ok)) _tried[c] = ok = Fits(space, Spot(c)); return ok; }
+        bool near = far < 9;       // so near that whatever way there is lies within what is looked at
+        float edge = (PlanReach - 1) / PlanCell; bool Edge((int X, int Z) c) { if (near || new Vector2(c.X - start.X, c.Z - start.Z).Length() < edge) return false; var s = Spot(c); foreach (var been in _turned) if (new Vector2(been.X - s.X, been.Z - s.Z).Length() < 5) return false; return true; }       // not back to where a way was already looked for
+        // What it costs to cross a square: more where the shoulders brush a wall, as in a doorway, and nought where there is no crossing it.
+        int Tight((int X, int Z) c) { if (Mathf.Abs(c.X - start.X) > reach || Mathf.Abs(c.Z - start.Z) > reach) return 0; if (!_tried.TryGetValue(c, out int cost_)) _tried[c] = cost_ = Fits(space, Spot(c), true) ? 1 : Fits(space, Spot(c)) ? 5 : 0; return cost_; }
+        bool Free((int X, int Z) c) => Tight(c) > 0;
         // Where the looking ends: at the place, or at whichever square it would have gone on from, which is the one on the likeliest way round.
         // The looking ends at the place, or at the rim of what can be told from here, at whichever square there lies on the shortest way.
         (int X, int Z) best = start; bool found = false, out_ = false; int tries = 0; float least = Left(start);
@@ -164,19 +170,25 @@ public partial class Player : CharacterBody3D
             {
                 if (dx == 0 && dz == 0) continue; var n = (c.X + dx, c.Z + dz);
                 if (!Free(n) || (dx != 0 && dz != 0 && (!Free((c.X + dx, c.Z)) || !Free((c.X, c.Z + dz))))) continue;      // no cutting a corner
-                float g = cost[c] + (dx != 0 && dz != 0 ? 1.414f : 1); if (cost.TryGetValue(n, out float had) && had <= g) continue;
+                float g = cost[c] + (dx != 0 && dz != 0 ? 1.414f : 1) * Tight(n); if (cost.TryGetValue(n, out float had) && had <= g) continue;
                 cost[n] = g; came[n] = c; open.Enqueue(n, g + Left(n));
             }
+        }
+        // No way to a place so near: it is taken up, or shut. They go as near as they can and stay there, not off round the houses to look for another.
+        if (near && !found)
+        {
+            if (best == start || least > Left(start) - 1) { if (!NextTurning()) Goal = null; return; }
+            to = Spot(best); if (_vias.Count == 0) _sent = to; found = true;
         }
         if (best == start || (!found && !out_ && least > Left(start) - 1)) { Send(far > PlanReach ? aim : to); return; }      // shut in, or shut out: the feet try it, and give up at the wall
         var way = new System.Collections.Generic.List<(int X, int Z)>(); for (var c = best; c != start; c = came[c]) way.Add(c); way.Reverse();
         // The furthest square of the way that can be walked to straight.
-        int next = 0; for (int i = Mathf.Min(way.Count - 1, 40); i > 0; i--) if (Straight(space, at, Spot(way[i]))) { next = i; break; }
+        int next = 0; for (int i = Mathf.Min(way.Count - 1, 40); i > 0; i--) if (Straight(space, at, Spot(way[i]), i < 3)) { next = i; break; }
         _route.Clear(); for (int i = next; i < way.Count; i++) _route.Add(Spot(way[i])); if (found) _route.Add(to with { Y = at.Y });
         Send(next == way.Count - 1 && found ? to : Spot(way[next]));
     }
     readonly System.Collections.Generic.List<Vector3> _route = new(), _turned = new();
-    readonly System.Collections.Generic.Dictionary<(int, int), bool> _tried = new(); Vector3 _triedAt = new(1e9f, 0, 0);
+    readonly System.Collections.Generic.Dictionary<(int, int), int> _tried = new(); Vector3 _triedAt = new(1e9f, 0, 0);
     Vector3? _goal;
     float _goalLeft, _stalled;
     /// <summary>How long to push at something in the way of a goal before giving it up, in seconds.</summary>
@@ -405,7 +417,7 @@ public partial class Player : CharacterBody3D
         moved.Y = 0;
         float went = moved.Length();
         bool going = went > 0.5f * delta && (wish.LengthSquared() > 0.01f || _pace.LengthSquared() > 0.6f);
-        if (went < 0.2f * delta && wish.LengthSquared() > 0.01f) _pace *= 0.5f;       // against a wall there is no way to keep
+        if (went < 0.3f * _pace.Length() * delta && wish.LengthSquared() > 0.01f) _pace *= Mathf.Exp(-40 * delta);       // against a wall there is no way to keep; by the clock, or at many frames a second nobody would ever set off
         if (aim is { } faces) _facing = Mathf.LerpAngle(_facing, faces, 1 - Mathf.Exp(-18 * delta));
         else if (going && wish.LengthSquared() > 0.01f) _facing = Mathf.LerpAngle(_facing, Mathf.Atan2(-wish.Z, wish.X), 1 - Mathf.Exp(-14 * delta));
         Animate(delta, Seat > 0 ? going && run ? Clip.RideTrot : Clip.Ride : going ? run ? Clip.Run : Pulls ? Clip.Push : Wounded ? Clip.Limp : Burdened ? Clip.Carry : Clip.Walk : Clip.Idle, went);
