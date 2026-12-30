@@ -123,7 +123,7 @@ public sealed partial class Host : IDisposable
         else
         {
             var realm = new Realm(new RealmOptions { Seed = _o.Seed, Island = _o.Island, Wolves = _o.Wolves, Coaches = _o.Travel }); _frames = new RealmFrames(realm); _log($"A new land, seed {_o.Seed}. Letting {_o.Years} years go by.");
-            _frames.HourSeconds = _o.SecondsPerHour; _frames.Skip(_o.Years * World.DaysPerYear * 24 + _o.Opens);
+            _frames.HourSeconds = _o.SecondsPerHour; _frames.Skip(_o.Years * World.DaysPerYear * 24 + _o.Opens, r => { if (r.Day % (5 * World.DaysPerYear) == 0) _log($"The land is growing: {r.Day / World.DaysPerYear} of {_o.Years} years gone by."); return false; });
             // A first day lived hour by hour, so that everybody is where their days have taken them, and then on until the dark finds somebody on the road.
             // For the picture run: the whole wagon is paid for by whoever comes first, and the land goes on to the hour before it leaves.
             Coach? Idle() => Realm.CoachList.FirstOrDefault(c => Realm.CoachAt(c.Stand, 0.1) == c && c.At == c.Home && Realm.CoachGoes(c).Any()); if (_o.Rides) for (int d = 0; d < 3 * World.DaysPerYear && Idle() == null; d++) _frames.Skip(24);

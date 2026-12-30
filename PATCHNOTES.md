@@ -2,6 +2,29 @@
 
 Newest first. Every build sent to `game-build` adds its entry here. Times are UK.
 
+## Version 68: 30 December 2026, 23:40
+Not yet tried on Windows, and none of it has been seen on screen.
+
+**New lands**
+- "Start a land 40 years in.cmd" starts a new island that has already grown for 40 years. It takes a few minutes to grow, and the waiting page shows how far it has got.
+
+**Food and fighting**
+- Eat from your bag at any time: double-click food, or right-click and "Eat one". You sit down to it and others see it.
+- Share a meal round a burning fire, with players and villagers. A villager at their meal may share theirs with you.
+- People who sit, lie in bed or stand indoors can be hurt, but not through a house wall.
+- Whoever is sent to jail is tied and walked to the cell by a guard.
+- A wound or a limp slows you less as your health comes back.
+
+**Work and trades**
+- Break stone at a quarry face (F) and burn a log to charcoal at a lit fire.
+- Sawyers saw out in the yard, scribes have work, and nobody saws or hammers behind a stall.
+- Villagers use their carts more, also to fetch water, and break up a cart they have not needed for 20 days.
+- "Stand them a drink and ask" is only on an innkeeper's own page.
+
+**Look**
+- Market stalls show the goods they sell, with new barrels, crates and sacks.
+- Furniture, props, posts, beams and doors touched up.
+
 ## Version 67: 30 December 2026, 21:35
 Not yet tried on Windows.
 
