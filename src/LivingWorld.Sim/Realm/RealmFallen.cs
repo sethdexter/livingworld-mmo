@@ -54,6 +54,7 @@ public sealed partial class Realm
         {
             foreach (int k in who.Keys.ToArray()) if (who.DropKey(k)) s.Keys.Add(k); foreach (var p in who.Papers.ToArray()) if (who.DropPaper(p)) (s.Papers ??= new()).Add(p);
             foreach (var arm in Enum.GetValues<Arm>()) if (arm != Arm.None && who.Owns(arm)) { if (who.Unmark(arm) is { } mark) s.Marks.Add(mark); s.Arms.Add(who.Lose(arm)); }
+            s.Arms.AddRange(who.Packed.Arms); s.Marks.AddRange(who.Packed.Marks); foreach (var (a, left) in who.Packed.Suits) _spills.Add(new Spill { Of = who, At = at, Day = Day, Free = free, Armour = a, ArmourLeft = left }); who.Packed.Arms.Clear(); who.Packed.Marks.Clear(); who.Packed.Suits.Clear();
             (s.Clothes, s.Mends) = who.Wears(0, 0); (s.Armour, s.ArmourLeft) = (who.Armour, who.ArmourLeft); who.Armour = Armour.None; who.ArmourLeft = 0; s.Arrows = who.Arrows; who.Arrows = 0; s.Pack = who.HasPack; who.HasPack = false;
         }
         if (s.Empty) return null; _spills.Add(s); return s;
@@ -79,10 +80,10 @@ public sealed partial class Realm
         if (s.Coins > 0) { got.Add($"{s.Coins:N0} coins"); who.Pocket(Draw(s.Lots, s.Coins)); s.Coins = 0; }
         if (s.Keys.Count > 0) { got.Add(s.Keys.Count == 1 ? "a key" : $"{s.Keys.Count} keys"); foreach (int k in s.Keys) who.TakeKey(k); s.Keys.Clear(); }
         if (s.Papers is { Count: > 0 } lying && who.Papers.Count < PapersAtMost) { int fit = Math.Min(lying.Count, PapersAtMost - who.Papers.Count); got.Add(fit == 1 ? "a paper" : $"{fit} papers"); foreach (var p in lying.ToArray()) if (who.Papers.Count < PapersAtMost) { who.TakePaper(p); lying.Remove(p); } }
-        foreach (var a in s.Arms.ToArray()) if (!who.Owns(a.Arm) && who.RoomForArm) { who.Gain(a.Arm, a.Condition, a.Mends); who.SetMark(a.Arm, Pull(s.Marks, a.Arm)); s.Arms.Remove(a); got.Add(Combat.Of(a.Arm).Name); value += (long)price[(int)Ware.Tool]; }
+        foreach (var a in s.Arms.ToArray()) if (Gets(who, a, s.Marks)) { s.Arms.Remove(a); got.Add(Combat.Of(a.Arm).Name); value += (long)price[(int)Ware.Tool]; }
         if (s.Pack && !who.HasPack) { who.HasPack = true; s.Pack = false; got.Add("a back pack"); }
         if (s.Arrows > 0) { who.Arrows += s.Arrows; got.Add($"{s.Arrows} arrows"); s.Arrows = 0; }
-        if (s.Armour != Armour.None && who.Armour == Armour.None) { who.Armour = s.Armour; who.ArmourLeft = s.ArmourLeft; got.Add(Named(s.Armour)); value += (long)(3 * price[(int)Ware.Tool]); s.Armour = Armour.None; }
+        if (s.Armour != Armour.None && Gets(who, (s.Armour, s.ArmourLeft))) { got.Add(Named(s.Armour)); value += (long)(3 * price[(int)Ware.Tool]); s.Armour = Armour.None; }
         if (s.Clothes > who.Condition(Gear.Clothes)) { who.Wears(s.Clothes, s.Mends); s.Clothes = 0; got.Add("the clothes"); value += (long)price[(int)Ware.Cloth]; }
         for (int w = 0; w < Callings.Wares; w++) if (s.Goods[w] > 0 && who.Take((Ware)w, s.Goods[w]) is > 0 and var n) { s.Goods[w] -= n; got.Add($"{n} {Named((Ware)w)}"); value += (long)(n * price[w]); }
         if (s.Blocks > 0 && who.Take(Stuff.Block, s.Blocks) is > 0 and var b) { s.Blocks -= b; got.Add(Labour.Count(Stuff.Block, b)); value += (long)(b * price[(int)Ware.Stone]); }
@@ -96,7 +97,7 @@ public sealed partial class Realm
         {
             var place = Nearest(s.At); var f = place.Families.Select(i => Families[i]).Where(f => !f.Gone).OrderBy(f => f.Coins).FirstOrDefault(); _spills.Remove(s);
             if (f == null) { place.Treasury += s.Coins; continue; }
-            f.Coins += s.Coins; for (int w = 0; w < Callings.Wares; w++) f.Stock[w] += s.Goods[w]; f.Stock[(int)Ware.Stone] += s.Blocks; if (s.Pack) f.Stock[(int)Ware.Leather] += Bags.LeatherForAPack; f.Stock[(int)Ware.Tool] += s.Arms.Count; if (s.Clothes > Upkeep.Rags) f.Stock[(int)Ware.Cloth]++;
+            f.Coins += s.Coins; for (int w = 0; w < Callings.Wares; w++) f.Stock[w] += s.Goods[w]; f.Stock[(int)Ware.Stone] += s.Blocks; if (s.Pack) f.Stock[(int)Ware.Leather] += Bags.Leather(Slings.Pack); f.Stock[(int)Ware.Tool] += s.Arms.Count; if (s.Clothes > Upkeep.Rags) f.Stock[(int)Ware.Cloth]++;
         }
     }
 

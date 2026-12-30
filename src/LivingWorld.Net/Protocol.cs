@@ -14,7 +14,7 @@ public enum Gait : byte { Stand, Walk, Run, Climb, Crouch, Sneak, Creep }
 /// <summary>What both ends agree on.</summary>
 public static class Protocol
 {
-    public const int Port = 24610, SayAtMost = 200, NoteAtMost = 600, DoAtMost = 120;
+    public const int Port = 24610, SayAtMost = 200, NoteAtMost = 600, DoAtMost = 200;
     /// <summary>How far off people are told of, and workshops and heaps, and how far a voice carries, in metres.</summary>
     public const double SeesPeople = 500, SeesThings = 300;
     /// <summary>How far a whisper, plain talk and a yell carry, in metres. A wall between halves it and breaks the words; a whisper does not pass one.</summary>
@@ -40,7 +40,7 @@ public static class Protocol
     /// <summary>Raise this when a message changes its meaning and not only its shape.</summary>
     /// <summary>The longest password a land can have, in letters.</summary>
     public const int PasswordAtMost = 64;
-    const int Version = 66;
+    const int Version = 67;
     /// <summary>How many of the last steps a player's game tells of each time.</summary>
     internal const int Steps = 6;
 

@@ -128,7 +128,8 @@ public static class Things
         }
         if (inHand is Arm.Bow or Arm.Longbow && !lies) { string bow = NameOf(inHand); _has.Add(new(bow, Where.Left)); _has.Add(new($"{bow}_string{(drawn > 0 ? Math.Clamp((int)(drawn * Pulls), 1, Pulls - 1) : 0)}", Where.Left)); _has.Add(new("quiver", Where.Quiver)); }
         if (lies || sits || slung == default) return _has.ToArray();
-        if (slung.Bag >= 3) { _has.Add(new(slung.Bag == 4 ? "backpack_full" : "backpack", Where.Pack)); _has.Add(new("backpack_straps", Where.Strap)); } else if (slung.Bag > 0) { _has.Add(new(slung.Bag == 2 ? "satchel_full" : "satchel", Where.Hip)); _has.Add(new("satchel_strap", Where.Strap)); }
+        if (slung.Bag is >= 1 and <= 5) _has.Add(new("pouch", Where.Pouch));
+        if (slung.Bag is 3 or 4 or 7) { _has.Add(new(slung.Bag == 4 ? "backpack_full" : "backpack", Where.Pack)); _has.Add(new("backpack_straps", Where.Strap)); } else if (slung.Bag is 1 or 2 or 6) { _has.Add(new(slung.Bag == 2 ? "satchel_full" : "satchel", Where.Hip)); _has.Add(new("satchel_strap", Where.Strap)); }
         if (slung.Load != Shouldered.Nothing) _has.Add(new(slung.Load switch { Shouldered.Planks => "plank", Shouldered.Logs => "log", Shouldered.Stone => "stone", Shouldered.Blocks => "block", _ => "grain" }, Where.Shoulder));
         bool first = true;
         foreach (var arm in new[] { slung.Back, slung.Other })

@@ -15,7 +15,7 @@ public sealed partial class Settler
     /// <summary>What their cart takes as it is drawn now, in kilograms.</summary>
     public int CartHolds => ByHand ? ByHandOnTheCart : OnTheCart;
     /// <summary>How many kilograms they can take along.</summary>
-    public int Limit => OnFoot + (Hitched ? CartHolds : 0) + (HasHorse ? InTheBags : 0);
+    public int Limit => OnFoot + (Hitched ? CartHolds : 0) + BySaddle;
 }
 
 /// <summary>

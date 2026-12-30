@@ -32,6 +32,7 @@ sealed partial class Dealings
         else lines.Add(c.Locked || shut ? new($"{(c.Locked ? "There is a lock on it" : "The door here is locked, and what is behind it does not go out by itself")}. To break it takes a quarter of the day, and the edge off a tool.{(!tool ? "\n" + Faint("You have no tool.") : !day ? "\n" + Faint("There is not enough of the day left.") : "")}", new Knob("chestrob:" + id, "Break it open and take what is in it", tool && day))
             : new("There is no lock on it.", new Knob("chestrob:" + id, "Take what is in it", true)));
         if ((c.Locked || shut) && !(c.Locked && !shut && _realm.HoldsKey(Me, c))) lines.Add(new("Or work the lock open quietly with a tool. It takes as long, it may not give, and it breaks nothing.", new Knob("chestpick:" + id, "Work the lock open", tool && day)));
+        if (c.Kind > Vessel.Cart && !shut) lines.Add(Wears(c, "Take it, with all that is in it"));
         lines.Add(new(Faint(c.Locked || shut ? "It is breaking in and theft, if anybody sees it." : "It is theft, if anybody sees it.")));
         return new($"A {c.Name}", "It is not yours.", lines.ToArray());
     }
@@ -63,12 +64,23 @@ sealed partial class Dealings
         var inside = Enum.GetValues<Ware>().Where(w => c.Has(w) > 0).ToList(); var stowed = c.Stowed.ToList(); double within = _realm.Within(c);
         string stands = Stands(within, _realm.RoofOver(c.Keeper, c.At)); bool mine = c.Keeper == Me;
         // What is in it is seen in its squares, and moved there: Bag.cs.
-        rows.Add(new($"{(c.Locked ? "It is locked." : c.Shuts ? "It has no lock." : c.Kind == Vessel.Barrel ? "It takes food and drink." : "It does not shut.")} {stands}\n{Faint($"What is in it does not fall with you. Food keeps {(c.Kind == Vessel.Barrel ? "six times" : c.Keeps < 2 ? "half again" : "three times")} as long in it as in your pack, and a hungry neighbour, a troll or another player may come for it.")}{(mine ? News(c) : "")}"));
+        rows.Add(new($"{(c.Locked ? "It is locked." : c.Shuts ? "It has no lock." : c.Kind == Vessel.Barrel ? "It takes food and drink." : "It does not shut.")} {stands}\n{Faint($"What is in it does not fall with you. {(c.Keeps == 1 ? "Food goes off in it as it does on you" : $"Food keeps {(c.Kind == Vessel.Barrel ? "six times" : c.Keeps < 2 ? "half again" : "three times")} as long in it as in your pack")}, and a hungry neighbour, a troll or another player may come for it.")}{(mine ? News(c) : "")}"));
+        if (c.Kind > Vessel.Cart) rows.Add(Wears(c, "Put it on"));
         if (!mine) return;
         if (c.Shared || Yards.Find(Who)?.Helpers.Count > 0) rows.Add(new(c.Shared ? "Those you let build with you use this chest as their own. If it is locked, each needs a key to it. You hear what they take." : "You could share this chest with those you let build with you. They could take anything in it.", new Knob($"chestshare:{(c.Shared ? 0 : 1)}", c.Shared ? "Share it no more" : "Share it", true)));
         if (!c.Locked && c.Shuts) rows.Add(_realm.LockOffer(Me, At) is { } o ? new($"{_realm.Souls[o.Who].Name} the smith would put a lock on it for {Coin(o.Price)}, out of a tool's worth of iron. Without a tool of their own nobody gets through a lock.", new Knob("crafts", "Speak to them", true)) : new(Faint("No smith near here has the iron to spare for a lock.")));
         KeyRows(rows, c, mine);
-        if (c.Coins == 0 && inside.Count == 0 && stowed.Count == 0 && c.Keys.Count == 0 && c.Papers.Count == 0) rows.Add(new("It is empty.", new Knob("chestbreak", "Take it apart", true)));
+        if (c.Coins == 0 && inside.Count == 0 && stowed.Count == 0 && !c.Armours.Any() && c.Keys.Count == 0 && c.Papers.Count == 0 && c.Kind < Vessel.Pouch) rows.Add(new("It is empty.", new Knob("chestbreak", "Take it apart", true)));
+    }
+
+    /// <summary>The button that puts on a bag that lies there.</summary>
+    Line Wears(Chest c, string label) { var one = Bags.Of(c.Kind); bool can = !Me.On.HasFlag(one) && (one != Slings.Saddlebags || Me.HasHorse); return new(can ? "" : Faint(one == Slings.Saddlebags ? Me.HasHorse ? "Your horse has saddlebags on already." : "You have no horse to put them on." : $"You have a {Bags.Named(one)} on already."), new Knob("chestwear:" + c.Id, one == Slings.Saddlebags && label == "Put it on" ? "Put them on your horse" : label, can)); }
+    /// <summary>Puts on the bag before them. If it was somebody else's that is theft, for whoever sees it.</summary>
+    string PutsOn(int id)
+    {
+        if (AtHand() is not { } c || c.Id != id) return "That has changed."; bool theirs = c.Keeper != Me && !Shares(c); if (theirs && (_realm.LockedOut(Me, c.Keeper, c.At) || _realm.Child(Me) || _realm.Child(c.Keeper))) return _realm.Child(Me) ? "You are too young for that." : _realm.Child(c.Keeper) ? "It is a child's. Nobody robs a child." : "The door here is locked.";
+        if (_realm.PutOn(Me, c, out long worth) is { } why) return why; Open("");
+        string on = c.Kind == Vessel.Saddlebags ? "Your horse has them on." : $"You put on the {c.Name}."; return theirs ? $"{on} {_realm.Wronged(CrimeKind.Theft, Me, c.Keeper, At, worth, Saw()).Say}".TrimEnd() : on;
     }
 
     /// <summary>What a button for that does. Null if it is none of these.</summary>
@@ -101,6 +113,7 @@ sealed partial class Dealings
             case "chestmake": return _realm.MakeChest(Me, at) != null ? "It is made, and stands where you stood." : _realm.WhyNoChest(Me, at) ?? "It cannot be made here.";
             case "chestbreak": return _realm.BreakUp(Me, at) ? "You take it apart and keep the planks." : "It is not empty.";
             case "chestshare": return !_realm.Share(Me, at, N(1) > 0) ? "That has changed." : N(1) > 0 ? "Those you let build with you may use it now." : "It is yours alone again.";
+            case "chestwear": return PutsOn(N(1));
             case "chestrob": return Robbed(N(1));
             case "chestpick": return Robbed(N(1), true);
         }
