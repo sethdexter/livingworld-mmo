@@ -17,7 +17,7 @@ public readonly record struct Along(byte Led, bool Horse, bool Riding, bool Cart
     public static byte Heaped(int kilograms) => (byte)(kilograms < 5 ? 0 : kilograms < 80 ? 1 : kilograms < 200 ? 2 : 3);
 }
 /// <summary>What a player has made for a home of their own: things of the land, and no pieces of the building they stand in.</summary>
-public enum Own : byte { None, Chest, Bed, Hearth, Bar, Door, Fire, Ashes, Barrel, Crate, Sack, Cupboard, Trunk, Basket, Shelf, Tent, Dug, Scales, Wagon, Lying, Cart, Pouch, Satchel, Pack, Saddlebags }      // a new kind of vessel goes in before Tent, with a new Protocol.Version
+public enum Own : byte { None, Chest, Bed, Hearth, Bar, Door, Fire, Ashes, Barrel, Crate, Sack, Cupboard, Trunk, Basket, Shelf, Tent, Dug, Scales, Wagon, Lying, Cart, Pouch, Satchel, Pack, Saddlebags, Sign }      // a new kind of vessel goes in before Tent, with a new Protocol.Version
 /// <summary>Something of a player's that stands on the ground: the gear of a workshop as far as it is built, or, with no craft, a heap of grain and logs, or something of their home.</summary>
 public readonly record struct Thing(Job Craft, float X, float Y, float Built, int Grain, int Logs, Own Own = Own.None)
 {
@@ -26,7 +26,7 @@ public readonly record struct Thing(Job Craft, float X, float Y, float Built, in
     /// <summary>The same, read again. Null where no piece lies.</summary>
     public (Handwork Of, float Done, bool InFire, float Heat)? Lies => Craft == Job.None || (Grain & 255) is 0 || (Grain & 255) > Realm.Handworks.Length ? null : (Realm.Handworks[(Grain & 255) - 1], (Grain >> 8 & 127) / 100f, (Grain & 1 << 15) != 0, (Grain >> 16 & 15) / 15f);
     /// <summary>The kit's pieces for the things of a home, by <see cref="Own"/>.</summary>
-    public static readonly string[] Kit = new[] { "", "chest_ironbound", "bed", "fireplace_stone", "bar_counter", "", "fire_open", "campfire" }.Concat(Holder.All.Take(Holder.Made).Skip(1).Select(h => h.Piece)).Append("camp_tent").Append("dung_heap_small").Append("market_scales").Append("").Append("sack").Append("").Concat(Enumerable.Repeat("", 4)).ToArray();
+    public static readonly string[] Kit = new[] { "", "chest_ironbound", "bed", "fireplace_stone", "bar_counter", "", "fire_open", "campfire" }.Concat(Holder.All.Take(Holder.Made).Skip(1).Select(h => h.Piece)).Append("camp_tent").Append("dung_heap_small").Append("market_scales").Append("").Append("sack").Append("").Concat(Enumerable.Repeat("", 5)).ToArray();
     /// <summary>How a thing that holds goods is told of: a chest as ever, the others after everything else, in the order of <see cref="Vessel"/>.</summary>
     public static Vessel? Holds(Own own) => own == LivingWorld.Net.Own.Chest ? Vessel.Chest : own is >= LivingWorld.Net.Own.Barrel and < LivingWorld.Net.Own.Tent ? (Vessel)(own - LivingWorld.Net.Own.Barrel + 1) : null;
     public static Own Of(Vessel kind) => kind == Vessel.Chest ? LivingWorld.Net.Own.Chest : kind >= Vessel.Cart ? LivingWorld.Net.Own.Cart + (kind - Vessel.Cart) : (Own)((int)LivingWorld.Net.Own.Barrel + (int)kind - 1);
@@ -329,6 +329,8 @@ sealed partial class Dealings
     void Rights(List<Line> lines, int soul)
     {
         foreach (var r in Enum.GetValues<Right>()) if (_realm.SellsRight(Me, soul, r) is { } s) lines.Add(new($"{s.Name} {Realm.RightPrice(s, r)}", new Knob($"buyright:{soul}:{(int)r}", $"Buy it for {s.AsksFor(r):N0}", Me.Coins >= s.AsksFor(r) && Me.Papers.Count < Realm.PapersAtMost)));
+        if (_realm.GivesLeave(Me, soul) is { } at) lines.Add(_realm.RefusesLeave(Me, soul) ? new(Faint($"They give you no leave to build in {at.Name}.")) : new($"In {at.Name} nobody builds without leave.", new Knob($"buyleave:{soul}", $"Leave for one plot, {at.BuildAsk:N0}", Me.Coins >= at.BuildAsk)));
+        if (_realm.RefusedBy(Me, soul) is { } barred) lines.Add(new(barred ? "Their household gets no leave to build here." : "Their household may ask for leave to build here.", new Knob($"noleave:{soul}", barred ? "Let them ask again" : "Give them none", true)));
     }
     Sheet? Hands(int id)
     {
@@ -367,6 +369,7 @@ sealed partial class Dealings
         if (_realm.CanOrder(Me, id) && _realm.LedBy(Me) is { } mine_)
         {
             foreach (var r in Enum.GetValues<Right>()) if (Realm.HasGround(mine_, r)) lines.Add(new(Realm.RightPrice(mine_, r), new Knob($"right:{id}:{(int)r}:-50", "Less", mine_.AsksFor(r) > 0), new Knob($"right:{id}:{(int)r}:50", "More", mine_.AsksFor(r) < Realm.RightAtMost)));
+            lines.Add(new(Realm.LeavePrice(mine_), new Knob($"leave:{id}:-50", "Less", mine_.BuildAsk > 0), new Knob($"leave:{id}:50", "More", mine_.BuildAsk < Realm.RightAtMost)));
             if (_realm.CanLetGo(Me, id)) lines.Add(new($"They guard {mine_.Name}, and answer to you while you lead it.", new Knob($"guardgo:{id}", "Let them go", true)));
             else if (_realm.GuardPay(Me, id) is { } wage) lines.Add(new($"They would guard {mine_.Name} for {wage:N0} a day out of its chest.", new Knob($"guardhire:{id}", "Take them on as a guard", mine_.Treasury >= wage * Realm.GuardDays)));
             lines.Add(new($"You {(mine_.Leader == Me.Soul ? "lead" : "keep")} {mine_.Name}{(mine_.Leader == Me.Soul ? "" : $" for {_realm.Souls[mine_.Leader].Name}, who is away")}. Tell them what each household is to pay: {Realm.InAHundred(mine_.HouseTax)} of what it has coming in now.", new Knob($"tax:{id}:0:-5", "Less", mine_.HouseTax > 0), new Knob($"tax:{id}:0:5", "More", mine_.HouseTax < 1)));
@@ -530,6 +533,9 @@ sealed partial class Dealings
             case "finish": _word = Felled(N(1)) is { } felled ? _realm.Child(Me) ? "You are too young for that." : Finishes(felled.Who) : "They are gone."; Open(""); break;
             case "eatwith": _word = StandsBy(N(1)) && AtMeal(N(1)) ? _realm.EatWith(Me, N(1)) : "They have finished."; Open(""); break;
             case "buyright": _word = StandsBy(N(1)) ? _realm.BuyRight(Me, N(1), (Right)N(2)).Say : "They have gone."; Open(""); break;
+            case "buyleave": _word = StandsBy(N(1)) ? _realm.BuyLeave(Me, N(1)).Say : "They have gone."; Open(""); break;
+            case "leave": _word = StandsBy(N(1)) ? _realm.OrderLeave(Me, N(1), N(2)) : "They have gone."; break;
+            case "noleave": _word = StandsBy(N(1)) ? _realm.Refuses(Me, N(1)) : "They have gone."; break;
             case "right": _word = StandsBy(N(1)) ? _realm.OrderRight(Me, N(1), (Right)N(2), N(3)) : "They have gone."; break;
             case "pass": _word = Person(N(1)) == null ? "They have gone." : _realm.BuyPass(Me, N(1)).Say; Open(""); break;
             case "follow": _word = Person(N(1)) == null ? "They have gone." : _realm.AskToFollow(Me, N(1)); break;
@@ -652,7 +658,7 @@ sealed partial class Dealings
     /// <summary>They stand over somebody with their weapon raised, for all to see, for so long.</summary>
     public void Stands(int ms) => Bend(Does.Chop, ms);
     void Bend(Does work, int ms = 1600) { _hands = work; _handsAt = At; _handsUntil = Environment.TickCount64 + ms; }
-    static Palm HeldFor(string knob) => knob switch { "redeem" or "pin" or "unpin" or "givepaper" or "tear" or "compare" or "paperput" or "papertake" or "forgepass" or "forgeslip" or "forgewill" or "will" or "slip" => Palm.Paper, "buyright" or "pass" or "permit" or "bribe" => Palm.Coins, "dose" or "brewpoison" => Palm.Vial, _ => Palm.Nothing };
+    static Palm HeldFor(string knob) => knob switch { "redeem" or "pin" or "unpin" or "givepaper" or "tear" or "compare" or "paperput" or "papertake" or "forgepass" or "forgeslip" or "forgewill" or "will" or "slip" => Palm.Paper, "buyright" or "buyleave" or "pass" or "permit" or "bribe" => Palm.Coins, "dose" or "brewpoison" => Palm.Vial, _ => Palm.Nothing };
     public List<int> Saw(Stir? how = null)
     {
         var saw = new List<int>(); var tread = how ?? Stirs;

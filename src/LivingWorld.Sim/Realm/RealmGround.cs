@@ -41,9 +41,10 @@ public sealed partial class Realm
 
     void GroundDay()
     {
+        SeesPlots();
         foreach (var st in _steads)
         {
-            st.Rents.Clear(); st.Word = ""; var who = st.Keeper;
+            st.Rents.Clear(); st.Word = st.LeaveOn == Day ? st.LeaveWord : ""; var who = st.Keeper;
             foreach (var c in st.Cells) if (Crowds(c) is { } s) st.Rents[s.Id] = st.Rents.GetValueOrDefault(s.Id) + RentOn(s, c);
             foreach (var (place, rent) in st.Rents) st.Owed[place] = st.Owed.GetValueOrDefault(place) + rent;
             foreach (int place in st.Owed.Keys.ToList())
@@ -52,7 +53,7 @@ public sealed partial class Realm
                 long pays = Math.Min(who.Coins, (long)st.Owed[place]); if (pays > 0) { who.Pay(-pays); s.Treasury += pays; st.Owed[place] -= pays; who.Touch(); }
                 if (!st.Rents.ContainsKey(place) && st.Owed[place] < 1) { st.Owed.Remove(place); continue; }
                 if (Late(st, s, RentHolds)) st.Word = $"{st.Word} {s.Name} holds what you built there against the {st.Owed[place]:N0} you owe for the ground.".Trim();
-                else if (Late(st, s, RentWaits)) st.Word = $"{st.Word} You owe {s.Name} {st.Owed[place]:N0} in ground rent. They will have no more of it until that is paid.".Trim();
+                else if (Late(st, s, RentWaits)) st.Word = $"{st.Word} You owe {s.Name} {st.Owed[place]:N0} for the ground. They will have no more of it until that is paid.".Trim();
             }
         }
         _steads.RemoveAll(st => st.Cells.Count == 0 && st.Owed.Count == 0 && st.Ways.Count == 0 && st.Down.Count == 0);

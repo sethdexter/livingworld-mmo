@@ -414,7 +414,7 @@ public sealed partial class Realm
         if (EmptyElsewhere(f, s, known.Count > 0, double.MaxValue) is { } there) { f.GoesTo = there.Id; return false; }
         var head = Head(f)!; Point? work = Callings.Of(head.Calling) is { Site: not (Haunt.Home or Haunt.Round or Haunt.Garden or Haunt.Fields) } c && s.Lie.Far[(int)c.Site] < 3000 ? s.Lie.At[(int)c.Site] : f.Fields.Count > 0 ? f.Fields[0].At : null;
         bool trade = needs.Trade != Job.None;
-        if (s.Streets.Look(ref _rng, head.Nature, known, work, Architect.FrontFor(needs), 2 + _rng.Next(3), trade) is not { } pitch) return false;
+        if (s.Streets.Look(ref _rng, head.Nature, known, work, Architect.FrontFor(needs), 2 + _rng.Next(3), trade) is not { } pitch || !GetsLeave(f, s, true)) return false;
         TakeGround(pitch, s);
         f.Home = new House { Id = Houses.Count, Household = f.Id, Pitch = pitch }; f.Home.Begin(Architect.For(needs, pitch)); Houses.Add(f.Home);
         return true;

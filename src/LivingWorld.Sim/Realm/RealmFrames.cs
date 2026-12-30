@@ -580,14 +580,15 @@ public sealed partial class RealmFrames
             // Whoever buys a right does it at the seller's door first thing. Whoever is caught without one is stopped at their work.
             if (!watch && !r.Collects(s, id) && s.RightCalls(day) is { Count: > 0 } calls)
             {
-                int buys = calls.Count(c => !c.Caught && c.By == id), turn = 0;
-                if (buys > 0) { var (door, before) = r.StandsFor(calls.First(c => !c.Caught && c.By == id), id); Go(8.6, door, false, "Sells rights to the village's ground at the door", false, before, Pose.Talks); at = Math.Max(at, 9.8 + 0.3 * buys); }
+                int buys = calls.Count(c => !c.Caught && !c.Pulls && c.By == id), turn = 0;
+                if (buys > 0) { var (door, before) = r.StandsFor(calls.First(c => !c.Caught && !c.Pulls && c.By == id), id); Go(8.6, door, false, "Sells rights to the village's ground at the door", false, before, Pose.Talks); at = Math.Max(at, 9.8 + 0.3 * buys); }
                 foreach (var c1 in calls)
                 {
+                    if (c1.Pulls) { if (c1.Who == id || c1.By == id) { var (by1, wall) = r.StandsFor(c1, id); Go(Math.Max(at, 10), by1, false, "Pulls down what was built without leave", false, wall, Pose.Hammers); at = Math.Max(at + 2, 13); } continue; }
                     if (!c1.Caught) turn++; if (c1.Who != id && (!c1.Caught || c1.By != id)) continue; var (own1, their) = r.StandsFor(c1, id);
-                    if (!c1.Caught) { Go(8.8 + 0.3 * turn, own1, false, $"Goes to {r.Souls[c1.By].Name} to buy the {c1.What} right", false, their, Pose.Talks); at += 0.4; continue; }
-                    if (c1.Who == id) { Go(at + 0.3, own1, false, $"Goes to work without the {c1.What} right", true, Map.About(own1, 3, p.Seed + day)); Go(11, own1, false, "", false, their, Pose.Talks); }
-                    else Go(10.2, own1, false, $"Goes after {r.Souls[c1.Who].Name}, who has no {c1.What} right", false, their, Pose.Talks);
+                    if (!c1.Caught) { Go(8.8 + 0.3 * turn, own1, false, c1.What == "building" ? $"Goes to {r.Souls[c1.By].Name} for leave to build" : $"Goes to {r.Souls[c1.By].Name} to buy the {c1.What} right", false, their, Pose.Talks); at += 0.4; continue; }
+                    if (c1.Who == id) { Go(at + 0.3, own1, false, c1.What == "building" ? "Builds without leave" : $"Goes to work without the {c1.What} right", true, Map.About(own1, 3, p.Seed + day)); Go(11, own1, false, "", false, their, Pose.Talks); }
+                    else Go(10.2, own1, false, c1.What == "building" ? $"Goes after {r.Souls[c1.Who].Name}, who builds without leave" : $"Goes after {r.Souls[c1.Who].Name}, who has no {c1.What} right", false, their, Pose.Talks);
                     at = Math.Max(at + 0.5, 11.6);
                 }
             }
