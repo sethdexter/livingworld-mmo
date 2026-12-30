@@ -13,7 +13,7 @@ public partial class OnlineMain
     {
         async Task Real(double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (Time.GetTicksMsec() < end) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
         async Task<bool> Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); return so(); }
-        async Task Shoot(string name) { RenderingServer.RenderLoopEnabled = true; for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); await snap(name); RenderingServer.RenderLoopEnabled = false; }
+        async Task Shoot(string name) => await snap(name);
         async Task Go(Vector3 to, float near = 0.6f) { for (int i = 0; i < 60 && new Vector2(to.X - _me.Feet.X, to.Z - _me.Feet.Z).Length() > near; i++) { var way = Round(MyPoint, new(to.X, -to.Z)); _me.Goal = way.Count < 2 ? to : Main.V(way[Math.Min(way.Count - 1, 3)]); await Real(0.4); } _me.Goal = null; await Real(0.4); }
         double Hour() => _frame!.Hour + Math.Min(_visit.Part, 1); void Note(string what) => GD.PrintErr($"nap: {Hour():0.0} {what}: {_visit.Stands.Purse} / {_visit.Stands.Prompt} / {_told.LastOrDefault()}");
         RenderingServer.RenderLoopEnabled = false; _rig.Zoom(0.3f); _rig.Zoom(1.3f); await Till(() => _visit.Things.Any(t => t.Craft != Job.None), 20);

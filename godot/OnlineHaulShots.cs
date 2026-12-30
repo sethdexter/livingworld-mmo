@@ -19,7 +19,7 @@ public partial class OnlineMain
 
     async System.Threading.Tasks.Task Hauling(Func<double, System.Threading.Tasks.Task> wait, Func<string, System.Threading.Tasks.Task> snap)
     {
-        async System.Threading.Tasks.Task Shoot(string name) { RenderingServer.RenderLoopEnabled = true; for (int i = 0; i < 4; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); await snap(name); RenderingServer.RenderLoopEnabled = false; }
+        async System.Threading.Tasks.Task Shoot(string name) => await snap(name);
         RenderingServer.RenderLoopEnabled = false; var start = _me.Feet;
         // Round a corner with each: straight, then sharp to the side.
         async System.Threading.Tasks.Task Turn(string name, Along along) { _poseAlong = along; _me.Goal = start + new Vector3(9, 0, 0); await wait(2.6); await Shoot(name + "-1"); _me.Goal = start + new Vector3(9, 0, 9); await wait(1.0); await Shoot(name + "-2"); await wait(0.5); _me.Goal = start; await wait(4); }

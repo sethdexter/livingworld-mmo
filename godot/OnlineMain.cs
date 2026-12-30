@@ -255,7 +255,15 @@ public partial class OnlineMain : Node3D
     {
         dir = System.IO.Path.GetFullPath(dir); System.IO.Directory.CreateDirectory(dir); var lean = _lean; _lean = Vector2.Zero;
         async Task Wait(double s) { double until = _time + s; while (_time < until) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
-        async Task Snap(string name) { if (DisplayServer.GetName() == "headless") return; await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SaveJpg(System.IO.Path.Combine(dir, name + ".jpg"), 0.9f); }
+        // Without a graphics card one drawn frame takes a second or more, so nothing is drawn but the pictures themselves. A scenario that switches drawing on itself keeps its own timing.
+        RenderingServer.RenderLoopEnabled = false;
+        async Task Snap(string name)
+        {
+            if (DisplayServer.GetName() == "headless") return; bool dark = !RenderingServer.RenderLoopEnabled;
+            if (dark) { RenderingServer.RenderLoopEnabled = true; await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SaveJpg(System.IO.Path.Combine(dir, name + ".jpg"), 0.9f);
+            if (dark) RenderingServer.RenderLoopEnabled = false;
+        }
         if (OS.GetCmdlineUserArgs().Contains("--seen")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Seeing(Wait, Snap, OS.GetCmdlineUserArgs().Contains("--shows")); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--handwork")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Handworking(Wait, Snap, OS.GetCmdlineUserArgs().Contains("--watch")); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--nap")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Napping(Wait, Snap, OS.GetCmdlineUserArgs().Contains("--watch")); GetTree().Quit(0); return; }
