@@ -2,10 +2,10 @@
 usage: touch_up.py <build_kit.py> <textures_dir> <out_dir> [kit.json, to be brought up to date]
 Everything is made as build_kit.py makes it, in the same sizes, places and paints, but a wooden block comes out as a hewn timber: grain along it, edges worn off, legs a
 little crooked, and a wide one made up of boards. Stone blocks of props lose their sharp edges. Run it after build_kit.py and before fences.py, market.py and vehicles.py."""
-import sys, json, zlib, os, math
+import sys, json, zlib, os, math, ast
 SRC, TEX, OUT = sys.argv[1:4]; KIT = sys.argv[4] if len(sys.argv) > 4 else None; os.makedirs(OUT, exist_ok=True)
 import numpy as np
-WOODS, STONES = {'planks', 'blackoak', 'red', 'teal', 'bluegrey'}, {'stone', 'rock'}; HAND = dict(prop=False)
+WOODS, STONES = {'planks', 'blackoak', 'red', 'teal', 'bluegrey'}, {'stone', 'rock'}; HAND = dict(prop=False, true=False)
 src = open(SRC).read(); cut = src.index('\nPIECES = {'); end = src.index("for f, _, _ in MATS.values(): shutil.copyfile"); end = min(end, src.index('\ndef render('))
 sys.argv = [SRC, TEX, OUT]; G = {'__name__': 'kit'}
 
@@ -55,11 +55,18 @@ def hewn(self, lo, hi, mat):
                 for k in range(n): a, b = lo.copy(), hi.copy(); a[o], b[o] = x[k], x[k + 1]; p = rng.uniform(0, .006); a[ax], b[ax] = (lo[ax] + p, lo[ax] + t + p) if side == 0 else (hi[ax] - t - p, hi[ax] - p); timber(self, a, b, up, mat, rng, .006, 0, .006)
         return
     if D[M] >= .34 and not prop and D[L] < 4 * D[M]: return plain(self, tuple(lo), tuple(hi), mat)
-    timber(self, lo, hi, int(L), mat, rng, min(.042, D[S] * .27), (min(.020, D[S] * .17) if prop else 0), (.012 if prop else 0))
+    timber(self, lo, hi, int(L), mat, rng, min(.042, D[S] * .27), (min(.020, D[S] * .17) if prop and not HAND['true'] else 0), (.012 if prop else 0))
 
 exec(compile(src[:cut], SRC, 'exec'), G); G['Mesh'].plain_box = G['Mesh'].box; G['Mesh'].box = box
+# remake.py's new shapes take the place of build_kit.py's of the same name, now or as soon as build_kit.py gets to them.
+for n in ast.parse(src[:end]).body:                                         # every tool to hand from the start: new pieces use some that build_kit.py makes further down
+    if isinstance(n, ast.FunctionDef) and n.name not in G: exec(compile(ast.Module([n], []), SRC, 'exec'), G)
+mine = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'remake.py'); G.update(HAND=HAND, zlib=zlib); before = dict(G)
+exec(compile(open(mine).read(), mine, 'exec'), G); REMADE = {k: v for k, v in G.items() if callable(v) and before.get(k) is not v}
+def kinds(name, new):
+    old = G[name]; G[name] = lambda kind, *a, **k: new[kind]() if kind in new else old(kind, *a, **k)
+kinds('site', G['SITES'])
 # The lists of pieces and of props are filled in turn; which hand is wanted is told by the name of whatever is being filled.
-import ast
 tree = ast.parse(src[:end]); first = src[:cut].count('\n') + 1
 def names(n):
     t = n.targets[0] if isinstance(n, ast.Assign) else n.value.func.value if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call) and isinstance(n.value.func, ast.Attribute) else None
@@ -68,13 +75,17 @@ def names(n):
 for n in tree.body:
     if n.lineno <= first: continue
     HAND['prop'] = names(n) != 'PIECES'; exec(compile(ast.Module([n], []), SRC, 'exec'), G)
+    if isinstance(n, ast.FunctionDef):
+        if n.name in REMADE: G[n.name] = REMADE[n.name]
+        if n.name in ('trade', 'life'): kinds(n.name, G[{'trade': 'TRADES', 'life': 'LIVES'}[n.name]])
+G['MATS']['iron'] = G['MATS']['wrought']                      # iron is dark, not the pale scree it was first painted with
 # Left as they are: floors and stairs, which people stand on, whatever has a maker of its own since, and what has no wood or stone in it.
 SKIP = ('floor_', 'stairs_', 'steps_', 'town_', 'bridge_', 'fence_', 'palisade', 'paving', 'windmill', 'waterwheel'); OWN = {'barrel', 'crate', 'sack', 'pack_basket', 'chest_ironbound', 'market_scales', 'trough', 'bucket_water', 'market_stall_red', 'market_stall_green', 'market_stall_plain', 'fence_rail', 'fence_wattle', 'fence_gate', 'ship_cog', 'coach_open', 'coach_passenger', 'coach_load_goods', 'wagon_covered'}
 kit = json.load(open(KIT)) if KIT else None; was = now = 0
 for kind, pre in (('PIECES', ''), ('PROPS', 'prop_')):
     for name, (mesh, _) in G[kind].items():
-        if name in OWN or kind == 'PIECES' and name.startswith(SKIP) or not (WOODS | STONES) & set(mesh.prims): continue
+        if name in OWN or kind == 'PIECES' and name.startswith(SKIP) or name not in ('hay_bale', 'log_pile', 'straw_pallet') and not (WOODS | STONES) & set(mesh.prims): continue
         mesh.write(f'{OUT}/{pre}{name}.gltf')
         if kit and name in kit[kind.lower()]: e = kit[kind.lower()][name]; was += e['triangles']; e['triangles'] = mesh.tris(); now += e['triangles']
 if kit:
-    json.dump(kit, open(KIT, 'w'), indent=1, ensure_ascii=False); print('triangles', was, 'to', now)
+    kit['materials']['iron']['texture'] = kit['materials']['wrought']['texture']; json.dump(kit, open(KIT, 'w'), indent=1, ensure_ascii=False); print('triangles', was, 'to', now)
