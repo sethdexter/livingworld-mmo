@@ -4,8 +4,10 @@ public static partial class Bags
 {
     /// <summary>What of all somebody has with a cart they keep on their body, by ware: what goes in a bag, the small first, as far as there is room and strength for it. The rest is on the cart.</summary>
     /// <param name="room">How many kilograms their body can still take beside what never leaves it.</param>
-    public static int[] OnTheBody(Func<Ware, int> has, bool pack, bool squares, double room)
+    /// <param name="stowed">How many of each their owner has put on the cart themselves.</param>
+    public static int[] OnTheBody(Func<Ware, int> all, bool pack, bool squares, double room, int[]? stowed = null)
     {
+        int has(Ware w) => Math.Max(0, all(w) - (stowed != null && (int)w < stowed.Length ? stowed[(int)w] : 0));
         var keep = new int[Callings.Wares]; keep[(int)Ware.Beast] = has(Ware.Beast);
         for (int k = BigFirst.Length - 1; k >= 0; k--)
         {
@@ -19,6 +21,11 @@ public static partial class Bags
 
 public sealed partial class Settler
 {
+    /// <summary>What they put on the cart that goes along with them with their own hands, by ware.</summary>
+    internal int[]? Stowed;
+    /// <summary>With a cart along: how many of each ware they have on their own body, the rest being on the cart.</summary>
+    public int[] OnBody() => OnBody(Stowed);
+    internal int[] OnBody(int[]? stowed) => Bags.OnTheBody(Has, HasPack, Measured && !HasHorse, OnFoot + (HasHorse ? InTheBags : 0) - (Weight - Enum.GetValues<Ware>().Sum(w => Has(w) * Heft(w)) - Has(Stuff.Block) * Labour.Weight[(int)Stuff.Block]), stowed);
     /// <summary>About how many kilograms are on the cart they have along: all that goes in no bag, and what is more than a body carries.</summary>
     public int Hauls => !Hitched ? 0 : Math.Max(Weight - OnFoot, (int)Enum.GetValues<Ware>().Where(w => Bags.Shape(w).Of == 0).Sum(w => Has(w) * Heft(w)) + Has(Stuff.Block) * Labour.Weight[(int)Stuff.Block]);
 }
@@ -68,7 +75,7 @@ public sealed partial class Realm
     bool Fetched(Settler who)
     {
         who.Touch(); if (CartOf(who) is not { } c) return true; _chests.Remove(c);
-        foreach (var w in Enum.GetValues<Ware>()) if (c.Has(w) is > 0 and var n) Give(who, c.At, w, n);
+        who.Stowed = Enum.GetValues<Ware>().Select(c.Has).ToArray(); foreach (var w in Enum.GetValues<Ware>()) if (c.Has(w) is > 0 and var n) Give(who, c.At, w, n);
         if (c.Blocks > 0 && who.Take(Stuff.Block, c.Blocks) is var took && took < c.Blocks) LeaveLying(who, c.At, 0, c.Blocks - took);
         if (c.Coins > 0) who.Pocket(LotsOf(c, c.Coins)); return true;
     }
@@ -83,10 +90,28 @@ public sealed partial class Realm
     public void StandCart(Settler who, Point at, double facing)
     {
         if (!who.HasCart || CartOf(who) != null) return; who.Hitched = who.ByHand = who.ByHorse = false;
-        var c = new Chest { Id = _chestIds++, Keeper = who, At = at, Kind = Vessel.Cart, Facing = facing }; _chests.Add(c); who.Touch(); if (who.Weight <= who.Limit && who.Fits) return;
+        var c = new Chest { Id = _chestIds++, Keeper = who, At = at, Kind = Vessel.Cart, Facing = facing }; _chests.Add(c); who.Touch(); var stowed = who.Stowed; who.Stowed = null; if (who.Weight <= who.Limit && who.Fits && stowed == null) return;
         c.Blocks = who.Has(Stuff.Block); if (c.Blocks > 0) who.Spend(Stuff.Block, c.Blocks); double goods = Enum.GetValues<Ware>().Sum(w => who.Has(w) * Settler.Heft(w));
-        var keep = Bags.OnTheBody(who.Has, who.HasPack, who.Squares, who.Limit - (who.Weight - goods));
+        var keep = Bags.OnTheBody(who.Has, who.HasPack, who.Squares, who.Limit - (who.Weight - goods), stowed);
         foreach (var w in Enum.GetValues<Ware>()) if (who.Has(w) - keep[(int)w] is > 0 and var n && who.Spend(w, n)) c.Books.Stock[(int)w] += n;
+    }
+    /// <summary>Moves goods from their body to the cart they have along, or back if the number is below nought. Returns how many moved.</summary>
+    public int Stow(Settler who, Ware w, int count)
+    {
+        if (!who.Hitched || w == Ware.Beast || count == 0) return 0; var keep = who.OnBody(); int each(int i) => who.Has((Ware)i) - keep[i]; var on = Enumerable.Range(0, Callings.Wares).Select(each).ToArray(); int k = (int)w, had = on[k];
+        if (count > 0)
+        {
+            double load = on.Select((n, i) => n * Settler.Heft((Ware)i)).Sum() + who.Has(Stuff.Block) * Labour.Weight[(int)Stuff.Block], heft = Settler.Heft(w); int holds = who.ByHand ? Settler.ByHandOnTheCart : Settler.OnTheCart;
+            on[k] += Math.Min(Math.Min(count, keep[k]), heft <= 0 ? int.MaxValue : (int)Math.Max(0, (holds - load) / heft)); if (on[k] == had) return 0; who.Stowed = on; who.Touch(); return on[k] - had;
+        }
+        for (int n = Math.Min(-count, had); n > 0; n--) { on[k] = had - n; if (who.OnBody(on)[k] < keep[k] + n) continue; who.Stowed = on; who.Touch(); return n; }
+        return 0;
+    }
+    /// <summary>Lays goods down off the cart they have along and not out of their bags.</summary>
+    public int LayDownOffTheCart(Settler who, Point at, Ware w, int count)
+    {
+        if (!who.Hitched || w == Ware.Beast) return 0; var keep = who.OnBody(); int on = who.Has(w) - keep[(int)w], n = LayDown(who, at, w, Math.Min(count, on)); if (n <= 0) return 0;
+        var stowed = Enumerable.Range(0, Callings.Wares).Select(i => who.Has((Ware)i) - keep[i]).ToArray(); who.Stowed = stowed; return n;
     }
     /// <summary>Puts dressed blocks on a cart that stands by them, or takes them off if the number is below nought. Returns how many moved.</summary>
     public int MoveBlocks(Chest? c, Settler who, int count)
