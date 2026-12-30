@@ -55,7 +55,7 @@ public sealed partial class Host
     sealed class Rival { public Chaser Goes = new(); public Look Look; public Job Job; public AllyDoing Doing; public double Clock, Since, Toward, Rests = 1.4; public bool Landed; public Arm Arm = Arm.Axe; /* One of a band of robbers. */ public bool Robs; }
     sealed class Brawl
     {
-        public required Fray Fray; public Arm Arm; public bool Guards; public double GuardAt = -9, SlowedUntil; public bool Tied, Roped; public Arm HitWith; public Body Told; public double ToldAt = -9; public (Arm Arm, int Level) Was; public double DownAt = -1, ShakenUntil, HeldUntil, NerveAt, HitAt = -9, HitByAt; public Guest? HitBy; public Guest? LaidBy; public Point FellAt; public int DownBy = -1; public int Hour = -1; public bool Spoilt;
+        public required Fray Fray; public Arm Arm; public bool Guards; public double GuardAt = -9, SlowedUntil; public bool Tied, Roped; public Arm HitWith; public Body Told; public double ToldAt = -9; public (Arm Arm, int Level) Was; public double DownAt = -1, ShakenUntil, HeldUntil, NerveAt, HitAt = -9, HitByAt; public Guest? HitBy; public Guest? LaidBy; public (Settler Who, Point From, double At)? Over; public Point FellAt; public int DownBy = -1; public int Hour = -1; public bool Spoilt;
         public readonly Dictionary<int, Chaser> Chasers = new(); public readonly Dictionary<int, (Look Look, Job Job)> Beside = new();
         /// <summary>Those who are striking back at them, whom they have struck of late, and who had hold of them when they went down.</summary>
         public readonly Dictionary<int, Rival> Rivals = new(); public readonly HashSet<int> Struck = new(); public double RouseAt, StruckAt = -999; public int TakenBy = -1;
@@ -145,7 +145,7 @@ public sealed partial class Host
             var b = g.Brawl; var me = g.Deals.Me; if (b.Hour != hour) { if (b.Hour >= 0) { me.Rest(Math.Max(1, hour - b.Hour)); Meet(b); } b.Hour = hour; }
             if (!me.Owns(b.Arm)) b.Arm = Arm.None;
             // Dead for good, and in their next life: set down where that one begins.
-            if (me.Reborn is { } born) { me.Reborn = null; b.LaidBy = null; b.BroughtTo = null; b.TakenBy = -1; b.DownAt = -1; b.HitBy = null; b.Fray.Foes.Clear(); b.Fray.Allies.Clear(); b.Beside.Clear(); Move(g, Clear(born)); g.Deals.Say(me.DeathWord); continue; }
+            if (me.Reborn is { } born) { BeginsAnew(g, born); continue; } if (b.Over != null) StandsOver(g);
             if (g.Deals.Slowed > 0 && _time >= b.SlowedUntil) g.Deals.Slowed = 0;
             if (b.Guards && b.Arm == Arm.SwordAndShield && b.DownAt < 0 && !me.Riding && !b.Rooted(_time) && !b.Fray.Swinging) b.Fray.Tire(Duel.ShieldTires * delta);
             if (b.HeldUntil > 0 && _time >= b.HeldUntil) { b.HeldUntil = 0; Tell(g, Blow.Freed); g.Deals.Say(b.Cell == null && b.Roped ? "You work the ropes loose." : b.Cell != null ? "The door is unbarred, and they let you out." : "They let you out of the stocks."); b.Roped = false; if (b.Cell is { } gaol) { b.Cell = null; Move(g, Clear(gaol.Centre)); } }
@@ -351,6 +351,8 @@ public sealed partial class Host
     {
         var b = g.Brawl; var me = g.Deals.Me; b.DownAt = _time; b.DownBy = troll; b.Fray.Break(); b.Chasers.Clear(); g.Blow = null; g.Deals.LetGo(); g.Deals.Stop(); g.Deals.Do("close", _time); if (me.Riding) Realm.Mount(me, false); Tell(g, Blow.Down);
         string again = Realm.GoesDown(me, by != null ? "blows" : IsBeast(troll) ? "beasts" : troll >= 0 ? "trolls" : "blows", by != null ? Realm.Leaves(b.HitBy == by ? b.HitWith : by.Brawl.Arm) : IsBeast(troll) ? Wound.Cut : Wound.Break) ? " You were wounded already: once death is for good, this could have been yours." : "";
+        // Struck down with a wound still on them: that was their death.
+        if (me.Reborn != null) { by?.Deals.Say("They were wounded already, and that was more than they could take. They are dead." + Killing(by, me, g.At, Recently(me, by.Deals.Me))); return; }
         if (by == null) { g.Deals.Say("You are struck down." + again); return; }
         bool fair = Recently(me, by.Deals.Me);
         if (BroughtIn(g, by) is { } said) { Realm.Fall(me, g.At, _o.Falls, fair); by.Deals.Say(said); _began.Remove((me, by.Deals.Me)); _began.Remove((by.Deals.Me, me)); return; }
@@ -376,10 +378,32 @@ public sealed partial class Host
         if (_guests.Values.FirstOrDefault(o => o.Id == id) is not { } g || g == by || !g.Brawl.Roped || g.Brawl.HeldUntil <= _time || Map.Distance(g.At, by.At) > Realm.HandsReach || Math.Abs(g.Up - by.Up) > 1 || !Between(by.At, g.At)) return "They are not bound.";
         g.Brawl.HeldUntil = 0; g.Brawl.Roped = false; Tell(g, Blow.Freed); g.Deals.Say("Somebody cuts you loose."); return "You cut them loose.";
     }
+    public const double FinishTakes = 3;
+    /// <summary>They stand over somebody struck down and raise what they have in hand: it takes a while, all can see it, and it comes to nothing if they are moved, struck or stopped.</summary>
     string Finish(Guest by, Settler victim)
     {
+        if (_guests.Values.FirstOrDefault(o => o.Deals.Me == victim) is not { } g || g == by || g.Brawl.LaidBy == null || g.Brawl.DownAt < 0 || Map.Distance(g.At, by.At) > Realm.HandsReach * 2) return "They are gone.";
+        if (by.Brawl.Over != null) return "You are at it already."; by.Blow = null; by.Brawl.Over = (victim, by.At, _time); by.Deals.Stands((int)(FinishTakes * 1000)); g.Deals.Say("They stand over you to finish it. Plead, or hope that somebody comes."); return "You stand over them. Hold still.";
+    }
+    void StandsOver(Guest by)
+    {
+        var (victim, from, since) = by.Brawl.Over!.Value; if (Map.Distance(from, by.At) > 0.5 || by.Brawl.DownAt >= 0 || by.Brawl.HitAt > since || by.Blow != null) { by.Brawl.Over = null; by.Deals.Stands(0); by.Deals.Say("You leave it."); return; }
+        if (_time < since + FinishTakes) return; by.Brawl.Over = null; by.Deals.Say(Finished(by, victim));
+    }
+    /// <summary>What a killing is held as, unless they who died began it. The dead tell nobody who it was.</summary>
+    string Killing(Guest by, Settler victim, Point at, bool fair) => fair ? "" : " " + Realm.Wronged(CrimeKind.Killing, by.Deals.Me, victim, at, 0, by.Deals.Saw(), unaware: true).Say;
+    /// <summary>Dead for good, and in their next life: the body stays where it fell, and they are set down where that life begins.</summary>
+    void BeginsAnew(Guest g, Point born)
+    {
+        var b = g.Brawl; var me = g.Deals.Me; if (g.Stood != null) LiesDead(g.Face, g.Worn.Figure, g.Worn.Seed, g.At, g.Facing); NewFace(g);
+        me.Reborn = null; b.LaidBy = null; b.BroughtTo = null; b.TakenBy = b.RobbedBy = b.DownBy = -1; b.Stopped = null; b.DownAt = -1; b.HitBy = null; b.Over = null; b.Tied = b.Roped = false; b.HeldUntil = 0; b.Cell = null; b.Fray.Foes.Clear(); b.Fray.Allies.Clear(); b.Beside.Clear(); b.Chasers.Clear();
+        foreach (var (id, r) in b.Rivals) Flies(id, r.Goes.At); b.Rivals.Clear(); g.Blow = null; g.Deals.LetGo(); g.Deals.Stop(); Tell(g, Blow.Freed); Move(g, Clear(born)); g.Deals.Dead();
+    }
+    string Finished(Guest by, Settler victim)
+    {
         var g = _guests.Values.FirstOrDefault(o => o.Deals.Me == victim); if (g == null || g == by || g.Brawl.LaidBy == null || g.Brawl.DownAt < 0 || Map.Distance(g.At, by.At) > Realm.HandsReach * 2) return "They are gone.";
-        bool fair = Recently(victim, by.Deals.Me); g.Brawl.Tied = false; Realm.Finish(victim); Realm.Fall(victim, g.At, _o.Falls, fair); g.Brawl.LaidBy = null; g.Brawl.DownAt = _time; _began.Remove((victim, by.Deals.Me)); _began.Remove((by.Deals.Me, victim));
+        bool fair = Recently(victim, by.Deals.Me); g.Brawl.Tied = false; Realm.Finish(victim); if (_o.DeathIsFinal) { _began.Remove((victim, by.Deals.Me)); _began.Remove((by.Deals.Me, victim)); return "It is done. They are dead." + (fair ? " They began it, and nobody can hold it against you." : Killing(by, victim, g.At, false)); }
+        Realm.Fall(victim, g.At, _o.Falls, fair); g.Brawl.LaidBy = null; g.Brawl.DownAt = _time; _began.Remove((victim, by.Deals.Me)); _began.Remove((by.Deals.Me, victim));
         g.Deals.Say("You are given the finishing blow. Death is not for good yet, so you will come round, and it has been counted.");
         return fair ? "It is done. They began it, and nobody can hold it against you." : "It is done. " + Realm.Wronged(CrimeKind.Killing, by.Deals.Me, victim, g.At, 0, by.Deals.Saw()).Say;
     }
@@ -429,10 +453,14 @@ public sealed partial class Host
     {
         var me = g.Deals.Me; var by = g.Brawl.HitBy;
         if (by != null && g.Brawl.DownAt < 0 && _time - g.Brawl.HitByAt < Duel.Fresh) { Realm.Hurt(me, 1000); Down(g, by, -1); }
+        bool lay = g.Brawl.LaidBy != null;
         // Whoever goes while they lie struck down leaves what they carry where they lay, as if it had been finished.
         if (g.Brawl.LaidBy is { } over) { Realm.Fall(me, g.At, _o.Falls, Recently(me, over.Deals.Me)); g.Brawl.LaidBy = null; }
         foreach (var (id, r) in g.Brawl.Rivals) Flies(id, r.Goes.At); g.Brawl.Rivals.Clear();
-        if (me.Health <= 0) g.At = Clear(Realm.PlaceAt(g.At, 1e9)!.Centre);
+        if (me.Reborn is { } born) g.At = born;
+        // Going away while they lie there is no way out: they stay where they fell, robbed and open to whoever stands over them.
+        else if (_o.DeathIsFinal && lay) me.ComeRound();
+        else if (me.Health <= 0) g.At = Clear(Realm.PlaceAt(g.At, 1e9)!.Centre);
     }
     void Move(Guest g, Point to) { if (Map.Distance(to, g.At) > 8) NewFace(g); g.At = to; g.Trod = null; g.Up = 0; g.Leave = 4; g.Puts++; g.Stepped = 0; var w = new NetDataWriter(); w.Put((byte)Tells.Put); w.Put(g.Puts); w.Put((float)to.X); w.Put((float)to.Y); Send(g, w); }
     void Tell(Guest g, Blow what) { var w = new NetDataWriter(); w.Put((byte)Tells.Blow); w.Put((byte)what); Send(g, w); }

@@ -13,6 +13,8 @@ public sealed class TaxCall
 {
     /// <summary>The household, or -1 for what a played person has built in the place.</summary>
     public int Family = -1; public Point At, Faces; public long Asked, Paid; public TaxSaid Said;
+    /// <summary>They pay because a guard stands there.</summary>
+    public bool Forced;
 }
 
 public sealed partial class Settlement
@@ -81,8 +83,8 @@ public sealed partial class Realm
         int homes = s.Families.Count; var (who, with) = s.Follows.GroupBy(x => x.Value).Select(g => (g.Key, g.Count())).OrderByDescending(x => x.Item2).ThenBy(x => x.Key).FirstOrDefault((-1, 0));
         int leads = homes < 3 ? -1 : with * 2 > homes ? who : s.Leader >= 0 && CanLead(s, Souls[s.Leader]) && s.Follows.Count(x => x.Value == s.Leader) * 5 >= homes * 2 ? s.Leader : -1; if (leads == s.Leader) return;
         if (s.Leader >= 0) { s.LedLast = s.Leader; s.LedUntil = Day; }
-        var was = s.Leader >= 0 ? Souls[s.Leader] : null; s.Leader = leads; s.HouseTax = 0; s.SaleTax = -1;
-        if (leads >= 0) { Tell("rule", $"The households of {s.Name} do as {Souls[leads].Name} says from now on{(was == null ? "" : $", and not as {was.Name} does")}."); if (!IsPlayed(leads)) SetsTax(s); }
+        var was = s.Leader >= 0 ? Souls[s.Leader] : null; s.Leader = leads; s.HouseTax = 0; s.SaleTax = -1; s.GuardsWanted = -1; var watch = GuardsOf(s).Where(g => g.Id != leads).ToList();
+        if (leads >= 0) { Tell("rule", $"The households of {s.Name} do as {Souls[leads].Name} says from now on{(was == null ? "" : $", and not as {was.Name} does")}.{(watch.Count == 0 ? "" : watch.Count == 1 ? $" {watch[0].Name}, who guards it, answers to them now." : " Its guards answer to them now.")}"); if (!IsPlayed(leads)) SetsTax(s); }
         else Tell("rule", was!.Alive ? $"The households of {s.Name} no longer do as {was.Name} says, and see to things together again." : $"{was.Name}, who led {s.Name}, is gone. Its households see to things together until they settle on somebody.");
     }
     /// <summary>A villager who leads asks for a share of what the place needs, and for more if they are grasping; one who sees people turning away asks for less.</summary>
@@ -105,14 +107,16 @@ public sealed partial class Realm
         double Willing(Soul p) => p.Nature.Diligent + (p.Id == s.Leader ? 0.1 : p.Family == leads.Family ? 0.2 : 0.5 * FeelingAbout(p, s.Leader)) + 0.1 * Own(p.Id, Day, 403);
         var goes = Able(s).Where(p => !p.Played && p.Years(Day) >= World.OfAge && p.Doing != Doing.Travel && Families[p.Family].Trip?.Who != p.Id && TrodToday(p.Id) == null && p.Calling != Job.Guard && s.Follows.GetValueOrDefault(p.Family, -1) == s.Leader).Select(p => (P: p, Will: Willing(p))).Where(x => x.Will > 0.5).OrderByDescending(x => x.Will).FirstOrDefault().P;
         if (goes == null) return;
-        s.TaxedOn = Day; s.Collector = goes.Id; s.TaxCalls.Clear(); double comes = 0; int grown = 0;
+        s.TaxedOn = Day; s.Collector = goes.Id; s.Escort = Able(s).FirstOrDefault(p => p is { Calling: Job.Guard, Played: false } && p.Id != goes.Id && p.Doing != Doing.Travel && p.Doing != Doing.Rest && !NightWatch(p, Day))?.Id ?? -1; s.TaxCalls.Clear(); double comes = 0; int grown = 0;
         foreach (int i in s.Families)
         {
             var f = Families[i]; if (f.Gone || Head(f) is not { } head) continue; comes += f.Income; grown += Adults(f);
             long asked = (long)Math.Round(s.HouseTax * 7 * Math.Max(0, f.Income)); if (asked < 1) continue; bool follows = s.Follows.GetValueOrDefault(i, -1) == s.Leader;
             // Nobody hands over what they are to eat on: a day's plain food for each of them stays in the house.
             long can = Math.Clamp(f.Coins - (long)(Eats(f) * s.Market.Plain), 0, asked); var said = follows ? can < asked ? TaxSaid.Poor : TaxSaid.Pays : head.Nature.Careful > 0.5 ? TaxSaid.Hides : TaxSaid.Refuses;
-            long paid = said switch { TaxSaid.Refuses => 0, TaxSaid.Hides => can / 3, _ => can }; f.Coins -= paid; s.Treasury += paid; var (at, faces) = TaxDoor(f); s.TaxCalls.Add(new() { Family = i, At = at, Faces = faces, Asked = asked, Paid = paid, Said = said });
+            // Few turn away somebody who has a guard beside them. They pay, and do not forget it.
+            bool forced = said == TaxSaid.Refuses && s.Escort >= 0 && head.Nature.Restless < 0.7; if (forced) { said = can < asked ? TaxSaid.Poor : TaxSaid.Pays; Moves(head, s.Leader, -0.05); }
+            long paid = said switch { TaxSaid.Refuses => 0, TaxSaid.Hides => can / 3, _ => can }; f.Coins -= paid; s.Treasury += paid; var (at, faces) = TaxDoor(f); s.TaxCalls.Add(new() { Family = i, At = at, Faces = faces, Asked = asked, Paid = paid, Said = said, Forced = forced });
             if (s.HouseTax > TaxFelt && f.Id != leads.Family) Moves(head, s.Leader, -0.5 * (s.HouseTax - TaxFelt));
         }
         // Whoever plays and has built in the place is asked for what one grown person there would be. It comes out of what they carry, and what they do not carry is not found.

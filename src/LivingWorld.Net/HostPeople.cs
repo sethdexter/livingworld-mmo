@@ -30,6 +30,7 @@ public sealed partial class Host
         {
             // A land put back from an older copy may not know somebody any more. They begin again.
             if (_known.TryGetValue(secret, out var k) && k.Who < Realm.Settlers.Count) { who = Realm.Settlers[k.Who]; at = new Point(k.X, k.Y); stocks = k.Stocks; roped = k.Roped && stocks > 0; }
+            else if (_o.Horses) { who = Realm.Settle(NewcomersCoins); Realm.OutfitHorse(who); at = _now.Walkers.Where(w => w is { Rides: true, Works: true }).Select(w => _frames.Where(w.Id, _part, _now)?.At).FirstOrDefault(p => p != null) is { } by ? Clear(new Point(by.X + 5, by.Y)) : Arrival(); }
             else if (_o.Outfit) { who = Realm.Settle(NewcomersCoins); Realm.Outfit(who); at = Realm.Souls.Where(p => p is { Alive: true, Calling: Job.Guard, Family: >= 0 }).OrderBy(p => Realm.NightWatch(p, Realm.Day) ? 1 : 0).Select(p => Realm.PostOf(Realm.Places[Realm.Families[p.Family].Place], p.Id)).FirstOrDefault(p => p != null) is { } post ? Clear(post.Looks) : Realm.Works.FirstOrDefault(w => w is { Plan: Realm.NoticeBoard, Done: true }) is { } board ? Clear(new Point(board.Place.At.X + 3 * Math.Cos(board.Place.Facing), board.Place.At.Y + 3 * Math.Sin(board.Place.Facing))) : Arrival(); }
             else if (_o.Mint && Realm.Mints.FirstOrDefault(x => x.Work >= 0) is { } mint) { who = Realm.Settle(NewcomersCoins * 4); at = Realm.OutfitForge(who, Realm.Works.First(w => w.Id == mint.Work)); }
             else if (_riders.TryDequeue(out var rides)) { who = rides; at = Realm.CoachesOf(rides).FirstOrDefault() is { } own ? new Point(own.Stand.X + 2.5 * Math.Cos(own.Facing + Math.PI / 2), own.Stand.Y + 2.5 * Math.Sin(own.Facing + Math.PI / 2)) : _riderAt; }
@@ -45,7 +46,14 @@ public sealed partial class Host
             else if (_o.Rules && !_o.Acclaimed && Realm.Places.Where(Gathering).OrderBy(s => LedInSight(s) ? 0 : 1).FirstOrDefault() is { } asked) { who = Realm.Settle(NewcomersCoins); at = Clear(asked.TaxCalls[0].At); _log($"rule: {Realm.RuleOf(asked.Id)} {Realm.Souls[asked.Collector].Name} calls at {asked.TaxCalls.Count} doors: {string.Join(", ", asked.TaxCalls.GroupBy(c => c.Said).Select(g => $"{g.Key} {g.Count()}"))}"); }
             else if (_o.Kin && Realm.SettleAsChild() is { } born) { who = born; at = Clear(Realm.HomeOf(Realm.KinOf(born)!)); }
             else { who = Realm.Settle(_o.Kin ? 0 : NewcomersCoins); at = Arrival(); }
-            Realm.GrowUp(who); if (_o.Acclaimed) { Realm.Acclaim(who); foreach (var p in Realm.Souls) if (Realm.CanAskToFollow(who, p.Id) && _frames.Where(p.Id, _part, _now) is { Indoors: false } stands && !_now.Counters.Any(c => Map.Distance(c.At, stands.At) < 5)) { at = Clear(stands.At); break; } if (_o.Helps && Realm.LedBy(who) is { } led) at = led.AtChest; }
+            Realm.GrowUp(who); if (_o.Acclaimed)
+            {
+                // Guarded: newcomers are tried until one leads a place that can pay somebody who stands still by them.
+                Realm.Acclaim(who); bool Hires(Soul p) => Realm.GuardPay(who, p.Id) is { } wage && Realm.LedBy(who)!.Treasury >= wage * Realm.GuardDays && _frames.Where(p.Id, _part, _now) is { } near && _frames.Where(p.Id, 0.3, _now) is { } then && Map.Distance(near.At, then.At) < 0.3;
+                if (_o.Guarded) for (int i = 0; i < 40 && !Realm.Souls.Exists(Hires) && Realm.SettleAsChild() is { } next; i++) { who = next; Realm.GrowUp(who); Realm.Acclaim(who); }
+                foreach (var p in Realm.Souls) if ((_o.Guarded ? Hires(p) : Realm.CanAskToFollow(who, p.Id)) && _frames.Where(p.Id, _part, _now) is { } stands && (_o.Guarded || !stands.Indoors) && !_now.Counters.Any(c => Map.Distance(c.At, stands.At) < 5)) { at = _o.Guarded ? new(stands.At.X + 0.7, stands.At.Y) : Clear(stands.At); if (_o.Guarded) _log($"rule: {p.Name} could guard {Realm.LedBy(who)!.Name}"); break; }
+                if (_o.Helps && Realm.LedBy(who) is { } led) at = led.AtChest;
+            }
             if (_o.FreeBuilding && who.Has(Ware.Tool) == 0) { who.Take(Ware.Plank, 5); who.Take(Ware.Tool, 1); who.Take(Ware.Bread, 3); }       // enough for a chest on the floor they get for nothing
             // They wake where their body lies, which may not be where they lay down, and hear what befell it.
             if (who.LiesAt is { } lay) at = lay; woke = Realm.Wake(who); _abed.Remove(who);

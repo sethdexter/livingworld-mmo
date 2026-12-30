@@ -53,32 +53,32 @@ public sealed partial class Realm
 
     /// <summary>
     /// A place takes on a guard when what one more would save it is more than that one asks, and lets the last go when it no longer is.
+    /// Where whoever leads has said how many there shall be, it is that many while the chest can pay them.
     /// Where strangers are feared and nobody is paid to watch, the households keep the watch themselves by turns.
     /// </summary>
     void Guard(Settlement s)
     {
         s.Dread *= 0.996; s.Stolen *= 0.985; s.Keeps *= 0.99; var on = s.Families.SelectMany(i => Families[i].Members).Select(i => Souls[i]).Where(p => p.Calling == Job.Guard).ToList();
-        foreach (var p in on.ToList()) if (s.Treasury >= p.Pay) { s.Treasury -= p.Pay; Families[p.Family].Coins += p.Pay; Families[p.Family].Took += p.Pay; } else { Dismiss(p); on.Remove(p); }
+        foreach (var p in on.ToList()) if (s.Treasury >= p.Pay) { s.Treasury -= p.Pay; Families[p.Family].Coins += p.Pay; Families[p.Family].Took += p.Pay; } else { LetsGo(s, p); on.Remove(p); }
         if (Day % 7 != s.Id % 7) return;
         double holds = Folk(s), walled = Walled(s), now = Fears(s, holds, walled);
         // Half of what thieves take, one pair of eyes would stop, and the next pair half of what is left.
         double Saves(int n, double less) => less + s.Stolen * Math.Pow(0.5, n);
-        // Who could be taken from what they do: for pay not the old nor a farmer with the fields to see to, for a turn at the watch anybody able.
-        bool Spared(Soul p) => !(p.Played || p.Calling is Job.Guard or Job.Merchant || KeepsFor(p.Id)); bool Free(Soul p) => Spared(p) && !(p.Years(Day) > 45 || p.Calling == Job.Farmer && Season != 3);
-        if (on.Count > 0 && on.MaxBy(p => p.Pay) is { Pay: > 0 } dear && Saves(on.Count, Fears(s, holds - GuardStrength, walled) - now) < dear.Pay * 0.8) { Dismiss(dear); on.Remove(dear); }
+        int paid = on.Count(p => p.Pay > 0);
+        if (on.Count > 0 && on.MaxBy(p => p.Pay) is { Pay: > 0 } dear && (s.GuardsWanted >= 0 ? paid > s.GuardsWanted : Saves(on.Count, Fears(s, holds - GuardStrength, walled) - now) < dear.Pay * 0.8)) { LetsGo(s, dear); on.Remove(dear); }
         else
         {
             Soul? who = null; double least = double.MaxValue;
             foreach (var p in Able(s))
             {
-                if (!Free(p)) continue;
-                double ask = Asks(p) * (0.8 + s.Dread * p.Nature.Careful + 0.4 * (1 - p.Nature.Restless)); if (ask < least) { least = ask; who = p; }
+                if (!FreeToGuard(p)) continue;
+                double ask = GuardAsks(s, p); if (ask < least) { least = ask; who = p; }
             }
             double saves = Saves(on.Count + 1, now - Fears(s, holds + GuardStrength, walled));
-            if (who != null && saves > least)
+            if (who != null && (s.GuardsWanted >= 0 ? paid < s.GuardsWanted : saves > least))
             {
                 s.Wish = Math.Max(s.Wish, least * 10);
-                if (s.Treasury > least * 10) { s.Market.Hands[(int)who.Calling]--; who.Calling = who.Spare = Job.Guard; who.SinceDay = Day; who.Pay = (long)Math.Ceiling(least); if (on.Count == 0) Tell("guard", $"{who.Name} takes {s.Name}'s coin, {who.Pay} a day, and stands watch."); on.Add(who); }
+                if (s.Treasury > least * GuardDays) { TakesOn(s, who, least); on.Add(who); }
             }
         }
         // The watch by turns: whoever of the next household can best be spared stands it for four weeks, for no pay but what strangers
@@ -86,9 +86,9 @@ public sealed partial class Realm
         bool afraid = FearOfStrangers(s) > AsksPassesAbove;
         if (on.Find(p => p.Pay == 0) is { } turn && (!afraid || on.Count > 1 || Day - turn.SinceDay >= WatchTurn))
         {
-            s.WatchOf = afraid && on.Count == 1 ? turn.Family + 1 : 0; on.Remove(turn); Dismiss(turn); turn.Calling = turn.Before; turn.Before = Job.None;
+            s.WatchOf = afraid && on.Count == 1 ? turn.Family + 1 : 0; on.Remove(turn); LetsGo(s, turn); turn.Calling = turn.Before; turn.Before = Job.None;
         }
-        if (afraid && on.Count == 0 && Able(s).Where(Spared).OrderBy(p => p.Family + 1 == s.WatchOf).ThenBy(Asks).FirstOrDefault() is { } next)
+        if (afraid && on.Count == 0 && Able(s).Where(SparedToGuard).OrderBy(p => p.Family + 1 == s.WatchOf).ThenBy(Asks).FirstOrDefault() is { } next)
         {
             if (s.WatchOf == 0) Tell("watch", $"{s.Name} is afraid of strangers and pays nobody to watch, so its households keep the watch by turns. {next.Name} stands the first.");
             // The turn is stood beside their own trade, which goes on in the hours left: the fields of whoever watches are still sown and reaped.
@@ -97,7 +97,6 @@ public sealed partial class Realm
         // What the market pays towards all this is what all this needs, and no more.
         double needs = on.Sum(p => p.Pay) + s.Keeps + Math.Max(0, s.Wish + on.Sum(p => p.Pay) * 20 - s.Treasury) / 60;
         s.Dues += 0.25 * ((s.SaleTax >= 0 ? s.SaleTax : Math.Clamp(needs / Math.Max(1, s.Market.Turnover), 0, 0.25)) - s.Dues);
-        void Dismiss(Soul p) { if (p.Armed) { p.Armed = false; s.Racked++; } p.Calling = p.Spare = Job.None; p.ThinkDay = 0; p.Pay = 0; }
     }
 
     // ---- what a place does together ----
