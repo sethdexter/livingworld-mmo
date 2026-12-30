@@ -59,6 +59,14 @@ public sealed partial class Host
     }
 
     /// <summary>Whoever is away is taken to have found bed and board: nobody starves or freezes because they went to work.</summary>
+    /// <summary>What one pass of a player wears off the ground. A villager's walk wears ten times as much, but stands for many: about thirty passes over one spot make a path that nothing is sown on.</summary>
+    const float StepWears = 0.02f;
+    /// <summary>A player's own steps wear the ground as everybody's do. Whoever was put somewhere else did not walk there, and upstairs nobody treads grass.</summary>
+    void Treads(Guest g)
+    {
+        double far = g.Trod is { } from ? Map.Distance(from, g.At) : 99; if (far < Treading.Fine) return;
+        if (far < 12 && g.Up < 0.5) Realm.Tread.Walk(new() { g.Trod!.Value, g.At }, StepWears); g.Trod = g.At;
+    }
     void Leaves(Guest g) { lock (_gate) { Quits(g); _stopped.Remove(g.Who); g.Deals.Forsake(); g.Deals.Me.Lodges = true; g.At = Realm.LieDown(g.Deals.Me, g.At, g.Facing); Note(g); } }
     void Note(Guest g) => _known[g.Secret] = new(Realm.Settlers.ToList().IndexOf(g.Deals.Me), g.At.X, g.At.Y, Math.Max(0, g.Brawl.HeldUntil - _time), g.Brawl.Roped);
 
@@ -112,7 +120,7 @@ public sealed partial class Host
         try
         {
             if (fight) { Fights(_owed); _owed = 0; }
-            if (look) _seenAt = _time;
+            if (look) { _seenAt = _time; foreach (var g in _guests.Values) Treads(g); }
             if (_time >= _thingsAt + 1) { _thingsAt = _time; PulledApart(); LayOut(); Watches(); }
             if (_time >= _spokeAt + 4) { _spokeAt = _time; VillagersSpeak(); }
             foreach (var g in _guests.Values) { g.Deals.Bound = g.Brawl.Roped && g.Brawl.HeldUntil > _time && g.Brawl.DownAt < 0; g.Deals.At = g.At; g.Deals.Facing = g.Facing; g.Deals.Up = g.Up; g.Deals.Near = _guests.Values.Where(o => o != g && o.Deals.Me.RestsFrom <= 0 && (!o.Brawl.Rooted(_time) || o.Brawl.Roped && o.Brawl.DownAt < 0) && Map.Distance(o.At, g.At) < Realm.HandsReach).Select(o => (o.Id, o.Deals)).ToList(); g.Deals.Asleep = AsleepBy(g); g.Deals.Fallen = _guests.Values.Where(o => o != g && o.Brawl is { LaidBy: not null, DownAt: >= 0 } && Map.Distance(o.At, g.At) < Realm.HandsReach * 2).Select(o => (o.Deals.Me, o.At, Recently(o.Deals.Me, g.Deals.Me))).ToList(); }
