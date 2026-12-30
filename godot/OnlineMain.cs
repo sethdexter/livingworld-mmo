@@ -116,13 +116,13 @@ public partial class OnlineMain : Node3D
         if (Typing || Rooted) _runOn = false;
         var before = _me.Feet; var wish = Typing || Rooted && !Crawling ? Vector3.Zero : Wish(); bool run = !Typing && (Keys.Down(Keys.Run) || _runOn) || _blunders;
         if (_walkHeld) { if (!Input.IsMouseButtonPressed(MouseButton.Left) || _visit.Stands.Arm != Arm.None || Rooted || _building) _walkHeld = false; else if (Keys.Ground(_rig.Cam, GetViewport().GetMousePosition(), _me.Feet.Y) is { } on && on.DistanceTo(_me.Feet) is > 0.6f and < 400) _me.Sent = on; }
-        Busying(wish); Fighting((float)delta); _me.Swifter = _visit.Stands.Swifter; if (_visit.Stands.Along.Cart) run = false; if (_crouch || _sneak) { _me.Swifter = Math.Max(-0.9f, (1 + _me.Swifter) * (float)Protocol.SlyPace * 0.9f - 1); run = false; } if (Crawling) { _me.Swifter = -0.9f; run = false; } _me.Seat = _visit.Stands.Along.Riding ? Saddle : 0;
+        Busying(wish); Fighting((float)delta); _me.Swifter = _visit.Stands.Swifter; if (_visit.Stands.Along.Cart) run = false; if (_crouch || _sneak) { _me.Swifter = Math.Max(-0.9f, (1 + _me.Swifter) * (float)Protocol.SlyPace * 0.9f - 1); run = false; } if (Crawling) { _me.Swifter = -0.9f; run = false; } if (run && Spent()) run = false; _me.Seat = _visit.Stands.Along.Riding ? Saddle : 0;
         StandInTheWay(); Felling((float)delta, ref wish, ref run); Feeling((float)delta, ref wish, ref run); if (_visit.Gone == null) _me.Step((float)delta, wish, run, Springing ? null : Aim(), Springing);
         if (Protocol.Deep(_visit.Land, _frame, MyPoint) && !Protocol.Deep(_visit.Land, _frame, new Point(before.X, -before.Z))) { _me.GlobalPosition = before; _me.Goal = null; }
         if (_time >= _stoodAt + 1 / 15.0)
         {
             float went = _pace = new Vector2(_me.Feet.X - before.X, _me.Feet.Z - before.Z).Length() / Mathf.Max((float)delta, 0.001f); _stoodAt = _time;
-            _visit.Stand(MyPoint, _me.Feet.Y, _me.Facing, _me.Climbing ? Gait.Climb : _crouch ? _sneak ? Gait.Creep : Gait.Crouch : _sneak ? Gait.Sneak : went > (_me.Seat > 0 || _me.Carts ? 5.85f : (Player.WalkSpeed + Player.RunSpeed) / 2) ? Gait.Run : went > 0.5f ? Gait.Walk : Gait.Stand);
+            _visit.Stand(MyPoint, _me.Feet.Y, _me.Facing, _me.Climbing ? Gait.Climb : _crouch ? _sneak ? Gait.Creep : Gait.Crouch : _sneak ? Gait.Sneak : (_me.Seat > 0 || _me.Carts ? went > 5.85f : run && went > 0.5f) ? Gait.Run : went > 0.5f ? Gait.Walk : Gait.Stand);
         }
         if (_levelled != (_frame, _built.Raised)) { _levelled = (_frame, _built.Raised); Rise.Level(_houses.Grounds().Concat(_built.Grounds()), _frame.Crossings); } Rise.Look(_rig.Goal);
         Everybody((float)delta); _train = Follow(_train, (float)delta, _me.Feet, before, _poseAlong ?? _visit.Stands.Along, _me.Facing); PoseWagons((float)delta); LayOut();

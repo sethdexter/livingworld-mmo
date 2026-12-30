@@ -55,11 +55,11 @@ public sealed partial class Host
             }
             foreach (var (id, r) in b.Rivals)
             {
-                var (does, k) = r.Doing switch { AllyDoing.Swinging => (Does.Strike, r.Clock / Combat.Of(r.Arm).Seconds), AllyDoing.Reeling => (Does.Reel, r.Clock), AllyDoing.Resting => (Does.Stand, 0), _ => (Does.Run, 0) };
+                var (does, k) = r.Doing switch { AllyDoing.Swinging => (Does.Strike, r.Clock / Combat.Of(r.Arm).Seconds), AllyDoing.Reeling => (Does.Reel, r.Clock), AllyDoing.Resting => (Does.Stand, 0), _ => (r.Goes.Wind.Spent ? Does.Walk : Does.Run, 0) };
                 loose.Add(id); Put(id, Folk.With(r.Arm, SeedOf(id)), SeedOf(id), r.Goes.At, r.Goes.Facing, does, k, 1);
             }
             foreach (var (id, c) in b.Escort) { loose.Add(id); double since = _time - c.Swings; bool swings = since < 0.9; Put(id, Figure.Guard, SeedOf(id), c.At, c.Facing, swings ? Does.Strike : c.Asked || b.Stopped is { Blows: true } && _time > c.Swings + 2 ? Does.Walk : Does.Stand, swings ? since / 0.9 : 0, 1); }
-            foreach (var (id, c) in b.Chasers) { loose.Add(id); bool reels = _time < c.ReelsUntil; Put(id, Figure.Guard, SeedOf(id), c.At, c.Facing, reels ? Does.Reel : Does.Run, reels ? Combat.Winded - (c.ReelsUntil - _time) : 0, 1); }
+            foreach (var (id, c) in b.Chasers) { loose.Add(id); bool reels = _time < c.ReelsUntil; Put(id, Figure.Guard, SeedOf(id), c.At, c.Facing, reels ? Does.Reel : c.Wind.Spent ? Does.Walk : Does.Run, reels ? Combat.Winded - (c.ReelsUntil - _time) : 0, 1); }
         }
         for (int i = 0; i < _now.Count; i++)
         {
