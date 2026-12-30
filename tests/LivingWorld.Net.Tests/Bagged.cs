@@ -14,6 +14,15 @@ public class Bagged
         Bags.Lay(w => w == Ware.Pot ? 7 : 0, false, out over); Assert.Equal(1, over); Bags.Lay(w => w == Ware.Pot ? 7 : 0, true, out over); Assert.Equal(0, over);
     }
 
+    [Fact] public void ThingsStayWhereTheirOwnerPutsThemWhileAllGoesIn()
+    {
+        var has = new Dictionary<Ware, int> { [Ware.Bread] = 5, [Ware.Pot] = 2 }; int Has(Ware w) => has.GetValueOrDefault(w); var laid = Bags.Lay(Has, false, out _); var loaf = laid.First(p => p.What == Ware.Bread && p.Count == 1);
+        var to = loaf with { Bag = Bag.Satchel, X = 4, Y = 3 }; var all = Bags.Lay(Has, false, out int over, new[] { to }.Concat(laid.Where(p => p != loaf)).ToList()); Assert.Equal(0, over); Assert.Contains(to, all); Assert.Equal(5, all.Where(p => p.What == Ware.Bread).Sum(p => p.Count)); Assert.Equal(laid.Count, all.Count);
+        // What lay there makes way; and a wish that would leave something out is let go.
+        var pot = all.First(p => p.What == Ware.Pot); all = Bags.Lay(Has, false, out over, new[] { loaf with { Bag = pot.Bag, X = pot.X, Y = pot.Y } }.Concat(all.Where(p => p != to)).ToList()); Assert.Equal(0, over); Assert.Equal(2, all.Count(p => p.What == Ware.Pot));
+        has = new() { [Ware.Pot] = 5 }; Bags.Lay(Has, false, out int plain); Bags.Lay(Has, false, out over, new[] { new Packed(Bag.Satchel, 1, 1, 2, 2, Ware.Pot, 1) }); Assert.Equal(plain, over);
+    }
+
     [Fact] public void ABodyCarriesFortyKilosAndTwoWeaponsAndTheRestLiesAtTheirFeet()
     {
         using var host = new Host(new HostOptions { Port = 0, Years = 1, SecondsPerHour = 600, Opens = 12 }); using var a = new Visit("127.0.0.1", host.Port); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b };
@@ -35,5 +44,8 @@ public class Bagged
         a.Do("bag:cart:unhitch"); Assert.True(SharedLand.Until(host, both, () => a.Bag!.Cart == CartIs.Here && b.Things.Any(t => t.Own == Own.Cart && t.Logs > 0))); Assert.Equal(0, me.Has(Ware.Log)); Assert.Equal(12, host.Realm.CartOf(me)!.Has(Ware.Log)); Assert.True(me.Weight <= me.Limit);
         a.Do($"bag:unload:{(int)Ware.Log}:1"); a.Do($"bag:load:{(int)Ware.Bread}:3"); Assert.True(SharedLand.Until(host, both, () => a.Bag!.Has(Ware.Log) == 1 && a.Bag.OnCart[(int)Ware.Bread] == 3));
         a.Do("bag:cart:shafts"); Assert.True(SharedLand.Until(host, both, () => a.Bag!.Hauls && b.Things.All(t => t.Own != Own.Cart))); Assert.Equal((12, 3), (me.Has(Ware.Log), me.Has(Ware.Bread)));
+        // Along with them it keeps what was put on it, and can be loaded, unloaded and laid down from.
+        Assert.Equal(3, a.Bag!.OnCart[(int)Ware.Bread]); a.Do($"bag:unload:{(int)Ware.Bread}:2"); Assert.True(SharedLand.Until(host, both, () => a.Bag!.Has(Ware.Bread) == 2 && a.Bag.OnCart[(int)Ware.Bread] == 1)); a.Do($"bag:load:{(int)Ware.Bread}:1"); Assert.True(SharedLand.Until(host, both, () => a.Bag!.OnCart[(int)Ware.Bread] == 2));
+        a.Do($"bag:lay:{(int)Ware.Bread}:2:1"); Assert.True(SharedLand.Until(host, both, () => a.Bag!.OnCart[(int)Ware.Bread] == 0)); Assert.Equal(1, a.Bag!.Has(Ware.Bread)); Assert.Equal(1, me.Has(Ware.Bread));
     }
 }

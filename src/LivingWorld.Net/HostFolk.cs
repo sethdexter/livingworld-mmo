@@ -55,11 +55,11 @@ public sealed partial class Host
             }
             foreach (var (id, r) in b.Rivals)
             {
-                var (does, k) = r.Doing switch { AllyDoing.Swinging => (Does.Strike, r.Clock / Combat.Of(r.Arm).Seconds), AllyDoing.Reeling => (Does.Reel, r.Clock), AllyDoing.Resting => (Does.Stand, 0), _ => (Does.Run, 0) };
+                var (does, k) = r.Doing switch { AllyDoing.Swinging => (Does.Strike, r.Clock / Combat.Of(r.Arm).Seconds), AllyDoing.Reeling => (Does.Reel, r.Clock), AllyDoing.Resting => (Does.Stand, 0), _ => (r.Goes.Wind.Spent ? Does.Walk : Does.Run, 0) };
                 loose.Add(id); Put(id, Folk.With(r.Arm, SeedOf(id)), SeedOf(id), r.Goes.At, r.Goes.Facing, does, k, 1);
             }
             foreach (var (id, c) in b.Escort) { loose.Add(id); double since = _time - c.Swings; bool swings = since < 0.9; Put(id, Figure.Guard, SeedOf(id), c.At, c.Facing, swings ? Does.Strike : c.Asked || b.Stopped is { Blows: true } && _time > c.Swings + 2 ? Does.Walk : Does.Stand, swings ? since / 0.9 : 0, 1); }
-            foreach (var (id, c) in b.Chasers) { loose.Add(id); bool reels = _time < c.ReelsUntil; Put(id, Figure.Guard, SeedOf(id), c.At, c.Facing, reels ? Does.Reel : Does.Run, reels ? Combat.Winded - (c.ReelsUntil - _time) : 0, 1); }
+            foreach (var (id, c) in b.Chasers) { loose.Add(id); bool reels = _time < c.ReelsUntil; Put(id, Figure.Guard, SeedOf(id), c.At, c.Facing, reels ? Does.Reel : c.Wind.Spent ? Does.Walk : Does.Run, reels ? Combat.Winded - (c.ReelsUntil - _time) : 0, 1); }
         }
         for (int i = 0; i < _now.Count; i++)
         {
@@ -79,7 +79,7 @@ public sealed partial class Host
             else if (moving && w.RoundAt(_part) is { } round) does = round.Going switch { Going.Runs => Does.Run, Going.Creeps => Does.Creep, _ => Does.Walk };
             else if (moving) does = w.Look is not (Look.Troll or Look.TrollWarrior or Look.Carter) && (w.Fights || w.Speed / _o.SecondsPerHour > Hurries) ? Does.Run : Does.Walk;
             else does = w.Fights && _part >= w.Stop ? Does.Fray : w.WorksAt(_part) && Folk.WorkOf(figure, w.Job) is not Does.Stand and var work ? work : Folk.Of(w.PoseAt(_part));
-            Lay(w.Id, Seen(w.Id, figure, seed, at, facing, does, through, w.Size > 0 ? w.Size : 1, does is Does.Fall or Does.Sleep ? default : Slung.Of(figure, w.Job, seed, moving), w.Fights || does >= Does.Strike ? Hold.None : _gathers.Contains(w.Id) ? Hold.TaxBag : Rules(w.Id, does, Tools.For(w.Job, figure, does, seed, _now.Day, !moving && w.WorksAt(_part), true)),
+            Lay(w.Id, Seen(w.Id, figure, seed, at, facing, does, through, w.Size > 0 ? w.Size : 1, does is Does.Fall or Does.Sleep ? default : Slung.Of(figure, w.Job, seed, moving, w.WorksBefore && w.Path != null), w.Fights || does >= Does.Strike ? Hold.None : _gathers.Contains(w.Id) ? Hold.TaxBag : Rules(w.Id, does, Tools.For(w.Job, figure, does, seed, _now.Day, !moving && w.WorksAt(_part), true)),
                 !moving && does == Does.Talk && _gathers.Contains(w.Id) ? Realm.PaysInCoin(at) ? Palm.Coins : Palm.Goods : Palm.Nothing), at);
         }
         SeeWild(Put);
@@ -92,8 +92,8 @@ public sealed partial class Host
             var does = act != Does.Stand ? act : hands != Does.Stand ? hands : g.Deals.Doing != Busy.None ? Folk.At(g.Deals.Doing) : g.Gait switch { Gait.Walk => Does.Walk, Gait.Run => Does.Run, Gait.Climb => Does.Climb, Gait.Crouch or Gait.Creep => Does.Creep, Gait.Sneak => Does.Sneak, _ => Does.Stand };
             // Whoever passes for a guard is seen in a guard's mail, whatever is under it.
             // Whoever lies down to sleep is seen where they lie: on the bed, if it is one, and on the ground along their tent, head inside.
-            if (g.Deals.Doing == Busy.Lie && g.Deals.Me.LiesAt is { } lies) { bool canvas = g.Deals.Me.LiesInATent; Lay(g.Face, Glimpse.Of(worn, seed, lies, g.Up + (!canvas && Map.Distance(lies, g.At) > 0.05 ? BedHigh : 0), canvas ? g.Deals.Me.LiesFacing : g.Facing, Does.Sleep, 5, along, hooded: g.Deals.Me.Hooded, armour: g.Deals.Me.ArmourLeft > 0 ? (int)g.Deals.Me.Armour : 0, limbs: Lost.Bits(g.Deals.Me.LostLimbs)), lies); continue; }
-            Lay(g.Face, Glimpse.Of(worn, seed, g.At, g.Deals.Doing == Busy.Ride ? Dealings.BenchAt(g.At, 0, g.Deals.OnBench).Up : g.Up, g.Facing, does, through, along, hooded: g.Deals.Me.Hooded, armour: worn == Figure.Guard ? MailOf(worn) : g.Deals.Me.ArmourLeft > 0 ? (int)g.Deals.Me.Armour : 0, shows: g.Deals.Shows, limbs: Lost.Bits(g.Deals.Me.LostLimbs), limps: g.Deals.Me.Limps || Realm.WoundLeft(g.Deals.Me) > 0, lit: g.Deals.Me.TorchLit && HeldUp(does), slung: does == Does.Fall ? default : Slung.Of(g.Deals.Me.Bears, arm, g.Deals.Me.HasPack, g.Deals.Me.Weight, g.Deals.Me.OnFoot) with { Marks = MarksOn(g.Deals.Me) }, hold: does is Does.Fall or Does.Bound or Does.Stocks ? Hold.None : held), g.At);
+            if (g.Deals.Doing == Busy.Lie && g.Deals.Me.LiesAt is { } lies) { bool canvas = g.Deals.Me.LiesInATent; Lay(g.Face, Glimpse.Of(worn, seed, lies, g.Up + (!canvas && Map.Distance(lies, g.At) > 0.05 ? BedHigh : 0), g.Deals.Me.LiesFacing, Does.Sleep, 5, along, hooded: g.Deals.Me.Hooded, armour: g.Deals.Me.ArmourLeft > 0 ? (int)g.Deals.Me.Armour : 0, limbs: Lost.Bits(g.Deals.Me.LostLimbs)), lies); continue; }
+            Lay(g.Face, Glimpse.Of(worn, seed, g.At, g.Deals.Doing == Busy.Ride ? Dealings.BenchAt(g.At, 0, g.Deals.OnBench).Up : g.Up, g.Facing, does, through, along, hooded: g.Deals.Me.Hooded, armour: worn == Figure.Guard ? MailOf(worn) : g.Deals.Me.ArmourLeft > 0 ? (int)g.Deals.Me.Armour : 0, shows: g.Deals.Shows, limbs: Lost.Bits(g.Deals.Me.LostLimbs), limps: g.Deals.Me.Limps || Realm.WoundLeft(g.Deals.Me) > 0, lit: g.Deals.Me.TorchLit && HeldUp(does), slung: does == Does.Fall ? default : Slung.Of(g.Deals.Me.Bears, arm, g.Deals.Me.HasPack, g.Deals.Me.Weight, g.Deals.Me.OnFoot) with { Marks = MarksOn(g.Deals.Me), Load = Slung.Over(g.Deals.Me.Has, g.Deals.Me.Has(Stuff.Block), g.Deals.Me.Hitched || g.Deals.Me.HasHorse) }, hold: does is Does.Fall or Does.Bound or Does.Stocks ? Hold.None : held), g.At);
         }
         SeeAsleep((key, g, at) => Lay(key, g, at));
         void Put(long key, Figure figure, ushort seed, Point at, double facing, Does does, double through, double size) => Lay(key, Seen(key, figure, seed, at, facing, does, through, size), at);
