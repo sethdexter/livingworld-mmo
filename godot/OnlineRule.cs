@@ -52,11 +52,11 @@ public partial class OnlineMain
             }
             return;
         }
-        Seen? Leader() => _visit.About.Values.Where(q => q.Leads).Cast<Seen?>().FirstOrDefault();
-        if (await Till(() => Leader() != null, 20)) { await Go(Leader, 2.5f); await wait(1); Note($"the leader, {Leader()?.Does}"); await snap("0-who-leads"); _rig.Yaw += Mathf.Pi; await wait(1); await snap("0-who-leads-from-behind"); _rig.Yaw -= Mathf.Pi; } else Note("no leader in sight");
         Seen? Gatherer() => _visit.About.Values.Where(q => q.Shows is Palm.Coins or Palm.Goods && !q.Leads).Cast<Seen?>().FirstOrDefault();
         if (await Till(() => Gatherer() != null, 60)) { var g = Gatherer()!.Value.Id; await Go(() => _visit.About.TryGetValue(g, out var q) ? q : null, 3); for (int i = 0; i < 2; i++) { heard = ""; for (int k = 0; k < 120 && heard == ""; k++) { await Go(() => _visit.About.TryGetValue(g, out var q) ? q : null, 3.5f); await wait(0.5); } await wait(0.4); await snap($"{i + 1}-the-tax-is-asked-for"); await wait(3.2); Note($"at a door: {heard}"); await snap($"{i + 1}-what-they-answer"); } }
         else Note("nobody gathers here");
+        Seen? Leader() => _visit.About.Values.Where(q => q.Leads).Cast<Seen?>().FirstOrDefault();
+        if (await Till(() => Leader() != null, 20)) { await Go(Leader, 2.5f); await wait(1); Note($"the leader, {Leader()?.Does}"); await snap("3-who-leads"); _rig.Yaw += Mathf.Pi; await wait(1); await snap("3-who-leads-from-behind"); _rig.Yaw -= Mathf.Pi; } else Note("no leader in sight");
         await Go(() => Work(Realm.NoticeBoard), 1); await Till(() => _visit.Stands.Prompt.Contains("board"), 3); Note("by the board"); if (_visit.Stands.Prompt.Contains("board")) { _visit.Do("use"); await wait(1.5); await snap("4-the-board"); }
     }
 }
