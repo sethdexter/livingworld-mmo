@@ -105,7 +105,7 @@ public partial class OnlineDoor : CanvasLayer
     }
     /// <summary>The game was started plainly, as anybody starts it: then it goes straight into a shared land.</summary>
     public static bool Plain => OS.GetCmdlineUserArgs().Length == 0 || Fresh;
-    /// <summary>"Start a new land.cmd", and with "--years 100" "Start a land 100 years in.cmd": as a plain start, but into a land that has never been. Those that are kept stay as they are.</summary>
+    /// <summary>"Start a new land.cmd", and with "--years 40" "Start a land 40 years in.cmd": as a plain start, but into a land that has never been. Those that are kept stay as they are.</summary>
     static bool Fresh => OS.GetCmdlineUserArgs() is ["--new-land"] or ["--new-land", "--years", _];
 }
 
