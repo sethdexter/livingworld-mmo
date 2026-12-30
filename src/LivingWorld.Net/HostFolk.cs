@@ -59,7 +59,7 @@ public sealed partial class Host
                 var (does, k) = r.Doing switch { AllyDoing.Swinging => (Does.Strike, r.Clock / Combat.Of(r.Arm).Seconds), AllyDoing.Reeling => (Does.Reel, r.Clock), AllyDoing.Resting => (Does.Stand, 0), _ => (r.Goes.Wind.Spent ? Does.Walk : Does.Run, 0) };
                 loose.Add(id); Put(id, Folk.With(r.Arm, SeedOf(id)), SeedOf(id), r.Goes.At, r.Goes.Facing, does, k, 1);
             }
-            foreach (var (id, c) in b.Escort) { loose.Add(id); double since = _time - c.Swings; bool swings = since < 0.9; Put(id, Figure.Guard, SeedOf(id), c.At, c.Facing, swings ? Does.Strike : c.Asked || b.Stopped is { Blows: true } && _time > c.Swings + 2 ? Does.Walk : Does.Stand, swings ? since / 0.9 : 0, 1); }
+            foreach (var (id, c) in b.Escort) { loose.Add(id); double since = _time - c.Swings; bool swings = since < 0.9; Put(id, Hired(id), SeedOf(id), c.At, c.Facing, swings ? Does.Strike : c.Asked || b.Stopped is { Blows: true } && _time > c.Swings + 2 ? Does.Walk : Does.Stand, swings ? since / 0.9 : 0, 1); }
             foreach (var (id, c) in b.Chasers) { loose.Add(id); bool reels = _time < c.ReelsUntil; Put(id, Figure.Guard, SeedOf(id), c.At, c.Facing, reels ? Does.Reel : c.Wind.Spent ? Does.Walk : Does.Run, reels ? Combat.Winded - (c.ReelsUntil - _time) : 0, 1); }
         }
         // Whoever was paid to bring a load comes with it on the shoulder.
@@ -77,18 +77,22 @@ public sealed partial class Host
             if (!w.At(_part, out var at, out double facing, out bool moving))
             {
                 // Out of sight under a roof they are still somewhere, at whatever they are doing: told to whoever is near enough to look in.
-                if (w.Inside(_part, 1 / (1.3 * _o.SecondsPerHour), out var nook, out bool crossing)) { ushort who = SeedOf(w.Id); var worn = Folk.Of(w.Look, w.Job, who, false); Lay(w.Id, Glimpse.Of(worn, who, nook.At, nook.Up, nook.Facing, crossing ? Does.Walk : nook.Works ? Folk.WorkOf(worn, w.Job) : Folk.Of(nook.Pose), size: w.Size > 0 ? w.Size : 1, armour: MailOf(worn), slung: nook.Pose == Pose.Sleeps ? default : Slung.Of(worn, w.Job, who, false), hold: crossing || nook.Pose == Pose.Sleeps ? Hold.None : Tools.For(w.Job, worn, nook.Works ? Folk.WorkOf(worn, w.Job) : Folk.Of(nook.Pose), who, _now.Day, nook.Works, false)), nook.At, true); }
+                if (w.Inside(_part, 1 / (1.3 * _o.SecondsPerHour), out var nook, out bool crossing)) { bool cries = _stares.TryGetValue(w.Id, out var thief); if (cries) { nook = nook with { Facing = (float)Math.Atan2(thief.At.At.Y - nook.At.Y, thief.At.At.X - nook.At.X), Pose = Pose.Talks, Works = false }; crossing = false; } ushort who = SeedOf(w.Id); var worn = Folk.Of(w.Look, w.Job, who, false); Lay(w.Id, Glimpse.Of(worn, who, nook.At, nook.Up, nook.Facing, crossing ? Does.Walk : nook.Works ? Folk.WorkOf(worn, w.Job) : Folk.Of(nook.Pose), size: w.Size > 0 ? w.Size : 1, armour: MailOf(worn), slung: nook.Pose == Pose.Sleeps ? default : Slung.Of(worn, w.Job, who, false), hold: crossing || nook.Pose == Pose.Sleeps ? Hold.None : Tools.For(w.Job, worn, nook.Works ? Folk.WorkOf(worn, w.Job) : Folk.Of(nook.Pose), who, _now.Day, nook.Works, false)), nook.At, true); }
                 continue;
             }
-            if (!moving && _turned.TryGetValue(w.Id, out var look)) facing = Math.Atan2(look.Y - at.Y, look.X - at.X);
+            bool stares = !moving && _stares.ContainsKey(w.Id); if (!moving && _turned.TryGetValue(w.Id, out var look)) facing = Math.Atan2(look.Y - at.Y, look.X - at.X);
             ushort seed = SeedOf(w.Id);
             // Whoever rides in a wagon sits on its bench, behind the horse the driver is told with.
             if (w.Coach >= 2) { var (bench, high) = Dealings.BenchAt(at, facing, w.Coach - 2); var sitter = Folk.Of(w.Look, w.Job, seed, false); Lay(w.Id, Glimpse.Of(sitter, seed, bench, high, facing, Does.Seated, size: w.Size > 0 ? w.Size : 1, armour: MailOf(sitter)), bench); continue; }
-            var figure = w.Coach == 1 ? Figure.Coach : w.Look == Look.Carter && w.ByHorse ? Figure.HorseWagon : Folk.Of(w.Look, !moving && w.PoseAt(_part) is Pose.Bound or Pose.Stocks ? Job.None : w.Job, seed, w.Fights); double through = 0; Does does;
+            var figure = w.Coach == 1 ? Figure.Coach : w.Look == Look.Carter && w.ByHorse ? Figure.HorseWagon : Folk.Of(w.Look, !moving && w.PoseAt(_part) is Pose.Bound or Pose.Stocks ? Job.None : w.Job, seed, w.Fights || w.Look == Look.Commoner && Realm.OnHire(w.Id)); double through = 0; Does does;
             if (_part >= w.FallsAt) { does = Does.Fall; through = (_part - w.FallsAt) * _o.SecondsPerHour; }
             else if (moving && w.RoundAt(_part) is { } round) does = round.Going switch { Going.Runs => Does.Run, Going.Creeps => Does.Creep, _ => Does.Walk };
             else if (moving) does = w.Look is not (Look.Troll or Look.TrollWarrior or Look.Carter) && (w.Fights || w.Speed / _o.SecondsPerHour > Hurries) ? Does.Run : Does.Walk;
             else does = w.Fights && _part >= w.Stop ? Does.Fray : w.WorksAt(_part) && Folk.WorkOf(figure, w.Job) is not Does.Stand and var work ? work : Folk.Of(w.PoseAt(_part));
+            if (stares && does != Does.Fall) does = Does.Talk;      // they have dropped what they were at, and are calling out
+            // Whoever has the household's cart has it as a player has theirs, and nothing else in hand or on the shoulder. What a wagon on the road has aboard is told the same way.
+            if (w.HaulAt(_part) is { } haul && does is Does.Walk or Does.Run or Does.Stand) { Lay(w.Id, Seen(w.Id, figure, seed, at, facing, does, 0, w.Size > 0 ? w.Size : 1, along: new Along(0, haul.By == Team.Horse, false, true, haul.By == Team.Horse, haul.By == Team.Hand, Along.Heaped(haul.Kg))), at); continue; }
+            if (figure is Figure.Wagon or Figure.HorseWagon) { Lay(w.Id, Seen(w.Id, figure, seed, at, facing, does, through, 1, along: new Along(0, false, false, false, false, false, Along.Heaped(CargoOf(w.Id)))), at); continue; }
             // On a horse of their household's, as a player on theirs. Where they get down to eat or talk it stands by them.
             bool sits = w.Rides && (does is Does.Stand or Does.Walk or Does.Run or Does.Creep); var along = w.Rides && does < Does.Strike ? new Along(0, true, sits, false, false) : default;
             Lay(w.Id, Seen(w.Id, figure, seed, at, facing, does, through, w.Size > 0 ? w.Size : 1, does is Does.Fall or Does.Sleep ? default : Slung.Of(figure, w.Job, seed, moving && !w.Rides, w.WorksBefore && w.Path != null), w.Fights || does >= Does.Strike ? Hold.None : _gathers.Contains(w.Id) ? Hold.TaxBag : Rules(w.Id, does, Tools.For(w.Job, figure, does, seed, _now.Day, !moving && w.WorksAt(_part), true)),
@@ -118,7 +122,11 @@ public sealed partial class Host
     }
     /// <summary>Whoever robs has a cloth over their face where they lie in wait, but not by their own fire or on an errand in a village. Whoever is hired to guard has a band on the arm.</summary>
     Marks MarksOn(int id, Point at) { if (id >= Realm.Souls.Count) return Marks.None; var p = Realm.Souls[id]; var band = p.Clan < 0 && p.Jail < 0 ? Realm.GangOf(p) : null; return (band != null && band.Runner != id && _hoods.Contains(id) && Map.Distance(at, band.Camp) > 25 ? Marks.Cloth : 0) | (Realm.OnHire(id) ? Marks.Band : 0); }
+    /// <summary>Whoever is hired to guard a road or a cart stays in their own plain clothes, with a weapon in hand and the band on the arm: a village's uniform is for the village's guards.</summary>
+    Figure Hired(int id) => Folk.Of(Look.Commoner, Job.Warrior, SeedOf(id), true);
     Marks MarksOn(Settler s) => (s.Hooded && Realm.BandOf(s) != null ? Marks.Cloth : 0) | (Realm.Sworn(s) ? Marks.Band : 0);
+    /// <summary>What a trader on the road has aboard, in kilograms.</summary>
+    int CargoOf(int id) { if (Realm.Souls[id].Family is not (>= 0 and var f) || Realm.Families[f].Trip is not { } t) return 0; double kg = 0; for (int w = 0; w < t.Cargo.Length; w++) kg += t.Cargo[w] * Callings.Weighs[w]; return (int)kg; }
     static long WagonKey(Coach c) => -5_000_000_000_000_000L - c.Id;
     /// <summary>Metres a second above which somebody is running, as the game draws it.</summary>
     const double Hurries = 4.2;

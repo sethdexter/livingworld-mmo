@@ -18,7 +18,7 @@ public sealed partial class Host
     /// </summary>
     void Watches()
     {
-        var realm = _frames.Realm; _turned.Clear();
+        var realm = _frames.Realm; _turned.Clear(); foreach (var (id, s) in _stares.ToArray()) if (_time < s.Until) _turned[id] = s.At.At; else { _stares.Remove(id); if (s.Leaves && !Loose(id) && _frames.Where(id, _part, _now) is { } from) Flies(id, from.At); }
         foreach (var g in _guests.Values)
         {
             bool creeps = (g.Deals.Low || g.Deals.Stirs == Stir.Soft) && !g.Brawl.Rooted(_time); var wary = new HashSet<int>();

@@ -29,7 +29,19 @@ public partial class OnlineMain
             ulong till = Time.GetTicksMsec() + 20_000; while (_visit.Page == null && Time.GetTicksMsec() < till) await wait(0.1); await wait(2); await snap("stop-1"); _rig.Zoom(0.45f); for (int i = 0; i < 3; i++) { _rig.Yaw += 1.6f; await wait(0.6); await snap($"stop-near-{i}"); }
             _visit.Do("held.talk"); await wait(1.5); await snap("stop-2"); _visit.Do("arm"); await wait(0.3); _visit.Do("close"); await wait(24); await snap("stop-3"); for (int i = 0; i < 5; i++) { await wait(1.2); await snap($"stop-fight-{i}"); } await wait(6); await snap("stop-9"); return;
         }
-        if (what is "held" or "hanged" or "guard" or "camp") { await wait(2); await snap($"{what}-1"); _rig.Zoom(0.6f); for (int i = 2; i < 5; i++) { _rig.Yaw += 1.6f; await wait(1.5); await snap($"{what}-{i}"); } return; }
+        if (what == "thief")
+        {
+            _rig.Zoom(1.1f); await wait(1); await snap("thief-0"); _visit.Do("use"); Knob? take = null; ulong till = Time.GetTicksMsec() + 8000; while (take == null && Time.GetTicksMsec() < till) { await wait(0.1); if (_visit.Page?.Lines.SelectMany(l => l.Knobs).Where(k => k.Id.StartsWith("steal:")).ToArray() is { Length: > 0 } ks) take = ks[0]; }
+            GD.PrintErr($"thief: {take?.Id}"); if (take != null) _visit.Do(take.Value.Id); await wait(0.6); _visit.Do("close"); for (int i = 1; i < 9; i++) { await wait(0.5); await snap($"thief-{i}"); } return;
+        }
+        if (what == "cart")
+        {
+            // The nearest who has a cart with them, wherever they go; and then the carts that stand by the houses.
+            ulong by = Time.GetTicksMsec() + 60_000; while (!_folkSeen.Values.Any(b => b.Placed && b.Is.Along.Cart && b.Shown.DistanceTo(_me.Feet) < 25) && Time.GetTicksMsec() < by) await wait(0.2);
+            for (int i = 0; i < 6; i++) { var with = _folkSeen.Values.Where(b => b.Placed && b.Is.Along.Cart).OrderBy(b => b.Shown.DistanceTo(_me.Feet)).FirstOrDefault(); GD.PrintErr($"cart: {_folkSeen.Values.Count(b => b.Is.Along.Cart)} with one, {_visit.Things.Count(t => t.Own == Own.Cart)} stand; load {with?.Is.Along.Load}"); if (with != null) { _tour = with.Shown; if (i == 0) _rig.Zoom(0.6f); } _rig.Yaw += 0.9f; await wait(0.8); if (with != null) _tour = with.Shown; await wait(0.1); await snap($"cart-{i + 1}"); await wait(2); }
+            if (_visit.Things.Where(t => t.Own == Own.Cart).OrderBy(t => new Vector3(t.X, 0, -t.Y).DistanceTo(_me.Feet)).Cast<Thing?>().FirstOrDefault() is { } stood) { _tour = new Vector3(stood.X, 0, -stood.Y); await wait(1.5); await snap("cart-7"); } return;
+        }
+        if (what is "held" or "hanged" or "guard" or "camp" or "cart" or "cell") { await wait(2); await snap($"{what}-1"); _rig.Zoom(0.6f); for (int i = 2; i < 5; i++) { _rig.Yaw += 1.6f; await wait(1.5); await snap($"{what}-{i}"); } return; }
         if (what != "road") { await wait(2); await snap($"{what}-1"); await wait(6); await snap($"{what}-2"); return; }
         ulong end = Time.GetTicksMsec() + 60_000; int near() => _visit.About.Values.Count(s => Map.Distance(new(s.X, s.Y), MyPoint) < 9);
         while (near() < 3 && Time.GetTicksMsec() < end) await wait(0.1);

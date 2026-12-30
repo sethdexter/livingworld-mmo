@@ -147,7 +147,7 @@ public partial class Crowd : Node3D
     public const double PorterStride = 1.2; const double TrollStride = 1.7, WalkTurns = 2.2, RunTurns = 2.8;
 
     /// <summary>Someone drawn from outside the hour's frame: a troll that has left its ranks to go for the player, or one the player brought down.</summary>
-    public readonly record struct Extra(int Id, Look Look, Job Job, Vector3 At, float Facing, Clip Clip, float Phase, Clip Other = Clip.Idle, float OtherPhase = 0, float Mixed = 0, Arm? Arms = null, int Worn = -1, float Size = 1, bool Hooded = false, int Armour = 0, int Limbs = 0, bool Lit = false, Has[]? Has = null, bool Bare = false, int Bench = -1);       // Bench: the bench of a passenger wagon they ride on
+    public readonly record struct Extra(int Id, Look Look, Job Job, Vector3 At, float Facing, Clip Clip, float Phase, Clip Other = Clip.Idle, float OtherPhase = 0, float Mixed = 0, Arm? Arms = null, int Worn = -1, float Size = 1, bool Hooded = false, int Armour = 0, int Limbs = 0, bool Lit = false, Has[]? Has = null, bool Bare = false, int Bench = -1, int Load = 0);       // Bench: the bench of a passenger wagon they ride on
     /// <summary>What armour makes of the colours of the plain figures far off: quilted linen, grey rings, bright plates. Index 0 is nobody's.</summary>
     public static readonly Color[] Clad = { new(1, 1, 1), new(0.42f, 0.35f, 0.22f), new(0.2f, 0.22f, 0.25f), new(0.46f, 0.48f, 0.53f) };
     /// <summary>The number of a dress by its name, for <see cref="Extra.Worn"/>, and those of somebody's whole cart.</summary>
@@ -219,13 +219,14 @@ public partial class Crowd : Node3D
     // ---- bodies ----
 
     /// <summary>A covered wagon on the road: the ox or the horse where the wagon is said to be, the wagon behind it, and the carter on the bench.</summary>
-    void Haul(long id, bool horse, Vector3 at, float facing, float grow, float delta, bool benches = false, bool carter = true)
+    void Haul(long id, bool horse, Vector3 at, float facing, float grow, float delta, bool benches = false, bool carter = true, int load = 0)
     {
         if (!_hauled.TryGetValue(id, out var h)) { _hauled[id] = h = (new Hauled(), new Drawing()); h.Beast.Way.Set(at, facing, 0); } var wagon = Vehicle.Named(benches ? "coach_open" : "wagon"); if (benches) _benched.Add(id); var was = h.Beast.Way.At; bool leaps = was.DistanceTo(at) > 12;
         h.Beast.Way.Facing = leaps ? facing : Mathf.LerpAngle(h.Beast.Way.Facing, facing, 1 - Mathf.Exp(-7 * delta)); h.Beast.Way.At = at; facing = h.Beast.Way.Facing; float went = leaps ? 0 : (at - was).Dot(Trailing.Way(facing));
         h.Wagon.Seen = Engine.GetProcessFrames(); h.Wagon.Go(wagon, at, facing, wagon.Pull); var kind = horse ? _horses : _oxen; uint coat = Pal.Hash((uint)id);
         kind.Put(Stand(facing, grow), at, Colors.White * (0.82f + 0.18f * Pal.Unit(coat)), h.Beast.Step(delta, went, _beastMoves, horse ? 1.7f : 1.35f, true));
         h.Wagon.Draw(wagon, (mesh, xf) => _yard.Put(mesh, h.Wagon.OnGround * new Transform3D(xf.Basis.Scaled(Vector3.One * grow), at + (xf.Origin - at) * grow)));
+        if (load > 0) Train.Loaded(load, h.Wagon.Body, (mesh, xf) => _yard.Put(mesh, h.Wagon.OnGround * new Transform3D(xf.Basis.Scaled(Vector3.One * grow), at + (xf.Origin - at) * grow)));
         if (!carter) return;       // somebody who is seen for themselves has the reins
         var seat = h.Wagon.Body * (wagon.Driver - new Vector3(0, 0.45f, 0)); _carters.Put(Stand(h.Wagon.Facing, grow), at + (seat - at) * grow, TintOf(Dress.Merchant, coat, true), Moving(Clip.Drive, (float)((Time.GetTicksMsec() / 3000.0 + Pal.Unit(coat)) % 1)));
     }
@@ -514,7 +515,7 @@ public partial class Crowd : Node3D
         if (extras != null)
         {
             // The wagons first, so that whoever rides sits where theirs is drawn now and not where it was.
-            foreach (var x in extras) if (x.Worn >= Wagon) Haul(-1L - x.Id, x.Worn != Wagon, x.At, x.Facing, grow, dt, x.Worn == Coach, !x.Bare);
+            foreach (var x in extras) if (x.Worn >= Wagon) Haul(-1L - x.Id, x.Worn != Wagon, x.At, x.Facing, grow, dt, x.Worn == Coach, !x.Bare, x.Load);
             foreach (var one in extras)
             {
                 if (one.Worn >= Wagon) continue; var x = one.Bench >= 0 && BenchBy(one.At, one.Bench) is { } on ? one with { At = on.At - Vector3.Up * Rise.At(on.At), Facing = on.Facing } : one;

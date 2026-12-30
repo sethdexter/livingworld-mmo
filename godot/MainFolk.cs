@@ -217,10 +217,10 @@ public partial class RealmMain
         TaskKind.Bring => _self!.Has(t.Job.What) > 0, TaskKind.Tend => _self!.Has(Ware.Herb) > 0,
         TaskKind.Clear => _realm.Clans[t.Job.Target].Lurk == null, _ => true,
     };
-    static string Doing(RealmJob j) => j.Kind switch
+    string Doing(RealmJob j) => j.Kind switch
     {
         TaskKind.Bring => $"hand over the {Realm.Named(j.What)}", TaskKind.Build => "put in a day's building", TaskKind.Letter => "deliver the letter",
-        TaskKind.Tend => "tend the sick", _ => "say the road is clear",
+        TaskKind.Tend => "tend the sick", TaskKind.Field => _realm.FieldWork, TaskKind.Craft => $"work beside the {Callings.Of((Job)j.Target)!.Name}", _ => "say the road is clear",
     };
 
     void Use()

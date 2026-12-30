@@ -273,7 +273,7 @@ public class SharedDealings
         }
         Assert.True(wells > 0 && doors > 0 && others > 0 && open != null, $"{wells} wells, {doors} wanted behind a door, {others} by those without one. {string.Join("; ", why)}");
         // Agreed with them there, it is theirs to do, and the arrow turns to the work.
-        var (wants, job) = open!.Value; d.At = r.CalledAt(wants); t.Do(d, "close"); t.Do(d, "use"); t.Do(d, "jobs"); t.Do(d, $"seek:{wants.Id}"); t.Agree(d, job); Assert.Contains("yours", d.Word());
+        var (wants, job) = open!.Value; d.At = r.CalledAt(wants); Two.AtDoor(d, wants.Home!); t.Do(d, "close"); t.Do(d, "use"); t.Do(d, "jobs"); t.Do(d, $"seek:{wants.Id}"); t.Agree(d, job); Assert.Contains("yours", d.Word());
         var held = Assert.Single(r.Tasks, x => x.Who == d.Me && x.State == JobState.Open); Assert.Equal(wants.Id, held.Job.Client); Assert.NotEqual("", d.Stands().Way); Assert.DoesNotContain("door", d.Stands().Way);
     }
 

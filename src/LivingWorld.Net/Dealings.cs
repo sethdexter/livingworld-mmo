@@ -47,7 +47,7 @@ sealed partial class Dealings
     /// <summary>Whether something is within reach and before them. What is right at their feet needs no turning to.</summary>
     bool Faces(Point p, double reach = HandReach) => Host.Ahead(At, Facing, p, reach, Arc);
     /// <summary>Whether they are at the spot of a job: a doorstep, or a place where something is being built, which is larger.</summary>
-    bool AtJob(RealmJob j) => Map.Distance(j.At, At) < 1.5 || Faces(j.At, j.Kind is TaskKind.Letter or TaskKind.Tend || j.Kind != TaskKind.Clear && j.Target < 0 ? 3 : 7);
+    bool AtJob(RealmJob j) => j.Kind == TaskKind.Field ? _realm.OnTheirLand(j, At) : Map.Distance(j.At, At) < 1.5 || Faces(j.At, j.Kind is TaskKind.Letter or TaskKind.Tend || j.Kind != TaskKind.Clear && j.Target < 0 ? 3 : 7);
     /// <summary>Whether they stand at a house's step, turned to the house.</summary>
     bool AtDoor(House h) => Map.Distance(h.Pitch.Door, At) < DoorReach && Faces(h.Pitch.Middle, double.MaxValue);
     /// <summary>Whether water begins a few steps before them.</summary>
@@ -167,7 +167,7 @@ sealed partial class Dealings
     }
     IEnumerable<Undertaking> Mine() => _realm.Tasks.Where(t => t.Who == Me && t.State == JobState.Open);
     bool Ready(Undertaking t) => t.Job.Kind switch { TaskKind.Bring => Me.Has(t.Job.What) > 0, TaskKind.Tend => Me.Has(Ware.Herb) > 0, TaskKind.Clear => _realm.Clans[t.Job.Target].Lurk == null, _ => true };
-    static string What(RealmJob j) => j.Kind switch { TaskKind.Bring => $"hand over the {Realm.Named(j.What)}", TaskKind.Build => "put in a day's building", TaskKind.Letter => "deliver the letter", TaskKind.Tend => "tend the sick", _ => "say the road is clear" };
+    string What(RealmJob j) => j.Kind switch { TaskKind.Bring => $"hand over the {Realm.Named(j.What)}", TaskKind.Build => "put in a day's building", TaskKind.Letter => "deliver the letter", TaskKind.Tend => "tend the sick", TaskKind.Field => _realm.FieldWork, TaskKind.Craft => $"work beside the {Callings.Of((Job)j.Target)!.Name}", _ => "say the road is clear" };
     Booth? OwnStall() => _realm.PlaceAt(At) is { } s ? _realm.Booths.FirstOrDefault(b => b.Stands && b.Keeper == Me && b.Place == s.Id) : null;
     /// <summary>Whether they stand at the door of a household, where knocking brings somebody to it, or at the tent of one that has no door yet.</summary>
     bool ByADoor() => _realm.Houses.Exists(h => h is { Household: >= 0, Stage: House.Finished } && Map.Distance(h.Pitch.Door, At) < DoorReach + Slack) || TentBy(DoorReach + Slack) != null;
@@ -208,18 +208,18 @@ sealed partial class Dealings
 
     // ---- what takes a while ----
 
-    void Begin(Busy what, double now, double takes) { if (_busy != Busy.None) return; _page = ""; _busy = what; _busyUntil = now + takes; _busyAt = At; _word = what switch { Busy.Fish => "You wait over the water.", Busy.Hunt => "You go quietly, and look for tracks.", Busy.Gather => "You look through what grows here.", Busy.Split => "You split your logs into planks. Walk off to stop.", _ => "" }; }
+    void Begin(Busy what, double now, double takes) { if (_busy != Busy.None) return; _beside = null; _page = ""; _busy = what; _busyUntil = now + takes; _busyAt = At; _word = what switch { Busy.Fish => "You wait over the water.", Busy.Hunt => "You go quietly, and look for tracks.", Busy.Gather => "You look through what grows here.", Busy.Split => "You split your logs into planks. Walk off to stop.", _ => "" }; }
     public void Goes(double now)
     {
         _clock = now; if (now >= _drankAt + 1) { _drankAt = now; Drink(); March(); Alarmed(); Creeps(); }
         if (_day != Now.Day) { if (_day >= 0) Woken(); _day = Now.Day; }
         if (Me.CheeredOn != _cheered) { if (_cheered != int.MinValue && Me.CheeredOn == _realm.Day) { if (_busy == Busy.None) { _page = ""; Settles(ToRest(3, Rests.Seat) ?? new Perch(Rests.Bar, At, Up, (float)Facing), now); } _drinks = _busy == Busy.Sit; } _cheered = Me.CheeredOn; }
-        if (_busy != Busy.Sit) { _drinks = false; _perch = null; }
+        if (_busy != Busy.Sit) { _drinks = false; _perch = null; } if (_busy == Busy.None) _beside = null;
         // Asleep, the hours mend. Whoever was woken by somebody else is up already; a step away from where they lay gets them up too.
         if (_busy == Busy.Lie) { _realm.Resting(Me, HourOfTheLand); if (Me.RestsFrom <= 0) { _busy = Busy.None; return; } if (Map.Distance(At, _busyAt) > Strays) { GetUp(); return; } }
         if (_drives != null) DrivesOn(); if (_busy == Busy.Drive) return; if (_busy == Busy.Ride) { RidesOn(); return; }
         if (_busy == Busy.None) return; if (Map.Distance(At, _busyAt) > Strays) { _busy = Busy.None; return; } if (now < _busyUntil) return;
-        var what = _busy; _busy = Busy.None;
+        var what = _busy; _busy = Busy.None; if (_beside is { } job) { _beside = null; Work(job); if (job.State == JobState.Open && AtJob(job.Job) && Me.DayLeft(_realm.Day) >= Realm.ASpell - 0.01) AtTheirs(job, now, _word); return; }
         if (what == Busy.Raise) OnePiece(now); else if (what == Busy.Split) OnePlank(now);
         else if (what == Busy.Fell) return;       // they have stopped cutting
         else if (what is Busy.Till or Busy.Clear) OneSpell(now); else if (what == Busy.Mind) _word = _realm.Mind(Me, At).Say; else if (what == Busy.Craft) OneTurn(now);
@@ -626,9 +626,9 @@ sealed partial class Dealings
     /// <summary>What their hands are at over a bench, for all to see: the work of its trade, for a stroke at a time or for a whole spell.</summary>
     /// <summary>They sat down to their evening's cheer and sit over it still, mug in hand, for all to see.</summary>
     bool _drinks; int _cheered = int.MinValue;
-    public Does Handling => Perched && _perch!.Value.Kind == Rests.Bar ? Does.Talk : _busy == Busy.Sit && _drinks ? Does.Drink : Perched ? Does.Seated : _busy == Busy.Craft ? _realm.ShopAt(Me, At) is { } x ? Folk.AtBench(x.Job) : Does.Knead : _busy == Busy.None && Environment.TickCount64 < _handsUntil && Map.Distance(At, _handsAt) < 0.5 ? _hands : Does.Stand;
+    public Does Handling => Perched && _perch!.Value.Kind == Rests.Bar ? Does.Talk : _busy == Busy.Sit && _drinks ? Does.Drink : Perched ? Does.Seated : _busy == Busy.Craft ? AtTrade is not Job.None and var trade ? Folk.AtBench(trade) : Does.Knead : _busy == Busy.None && Environment.TickCount64 < _handsUntil && Map.Distance(At, _handsAt) < 0.5 ? _hands : Does.Stand;
     /// <summary>The tool or the mug in their hand, for all to see.</summary>
-    public LivingWorld.Net.Hold Holds(Arm arm, int seed) => Shows != Palm.Nothing ? LivingWorld.Net.Hold.None : Tools.For(_busy, _drinks ? Does.Drink : Handling, _realm.ShopAt(Me, At) is { } x ? x.Job : Job.None, arm, seed);
+    public LivingWorld.Net.Hold Holds(Arm arm, int seed) => Shows != Palm.Nothing ? LivingWorld.Net.Hold.None : Tools.For(_busy, _drinks ? Does.Drink : Handling, AtTrade, arm, seed);
     /// <summary>They stand over somebody with their weapon raised, for all to see, for so long.</summary>
     public void Stands(int ms) => Bend(Does.Chop, ms);
     void Bend(Does work, int ms = 1600) { _hands = work; _handsAt = At; _handsUntil = Environment.TickCount64 + ms; }
@@ -646,6 +646,10 @@ sealed partial class Dealings
         _word = $"You take {what}." + (s.Of == Me || s.Free ? "" : " " + _realm.Wronged(CrimeKind.Theft, Me, s.Of, At, value, Saw()).Say);
     }
 
+    /// <summary>The household's work they are at just now, a spell at a time, and seen at it as they would be at their own.</summary>
+    Undertaking? _beside;
+    Job AtTrade => _beside?.Job is { Kind: TaskKind.Craft } j ? (Job)j.Target : _realm.ShopAt(Me, At)?.Job ?? Job.None;
+    void AtTheirs(Undertaking job, double now, string word = "") { if (_busy != Busy.None) return; Begin(job.Job.Kind == TaskKind.Craft ? Busy.Craft : _realm.ToClear(At) ? Busy.Clear : Busy.Till, now, SpellSeconds); _beside = job; _word = word; }
     void Work(Undertaking job) { var step = _realm.Work(job, At); _word = step.Say; if (step.Moved) Rebuilt = true; }
     void Use(double now)
     {
@@ -668,7 +672,7 @@ sealed partial class Dealings
             case Hand.Lodge: Open("lodge"); break;
             case Hand.Ruin: Open("ruin"); break;
             case Hand.Bunk: Open("bunk"); break;
-            case Hand.Job: Work(job!); break;
+            case Hand.Job: if (job!.Job.Kind is TaskKind.Field or TaskKind.Craft && Me.DayLeft(_realm.Day) >= Realm.ASpell - 0.01) AtTheirs(job, now); else Work(job); break;
             case Hand.Person: Open("person:" + id); break;
             case Hand.Player: Open("hand:" + id); break;
             case Hand.Sleeper: Open("asleep:" + id); break;
