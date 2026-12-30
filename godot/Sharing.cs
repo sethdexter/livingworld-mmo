@@ -35,10 +35,10 @@ public static class Sharing
     /// <summary>When a kept land was last saved.</summary>
     public static DateTime Left(string file) => File.GetLastWriteTime(File.Exists(file) ? file : Keeping.Older(file));
     /// <summary>Opens a land that has never been: another island each time. Those that are kept stay as they are.</summary>
-    public static void StartNew(bool outside = false)
+    public static void StartNew(bool outside = false, int years = 16)
     {
         int seed; string file; do file = ProjectSettings.GlobalizePath($"user://shared/land-{seed = Random.Shared.Next(1, 100000)}.land"); while (File.Exists(file) || File.Exists(Keeping.Older(file)));
-        Start(file, outside, seed);
+        Start(file, outside, seed, years);
     }
 
     static string? _password;
@@ -53,11 +53,11 @@ public static class Sharing
 
     /// <param name="file">The land to open. A new one is grown if there is none there.</param>
     /// <param name="outside">Whether the router is to be asked to let friends in from the internet, for as long as the land is open.</param>
-    public static void Start(string file, bool outside = false, int seed = 1)
+    public static void Start(string file, bool outside = false, int seed = 1, int years = 16)
     {
         // One that was called off while it grew goes on to the end of that, and saves it. The next waits for it, and finds the land there.
         if (Runs && !_stop!.IsCancellationRequested) return; var before = _runs; var stop = _stop = new(); _open = false; _says = "";
-        var o = new HostOptions { Island = true, Years = 16, Wolves = true, Travel = true, Kin = true, DeathIsFinal = true, File = file, Seed = seed, Password = Password };
+        var o = new HostOptions { Island = true, Years = years, Wolves = true, Travel = true, Kin = true, DeathIsFinal = true, File = file, Seed = seed, Password = Password };
         _runs = Task.Run(() =>
         {
             try { before?.Wait(); } catch (AggregateException) { }       // said already

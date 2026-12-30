@@ -2,6 +2,10 @@
 
 Newest first. Every build sent to `game-build` adds its entry here. Times are UK.
 
+## Next build
+
+- "Start a land 100 years in.cmd" starts a new island that has already grown for 100 years. It takes about 50 minutes to grow, and the waiting page shows how far it has got.
+
 ## Version 67: 30 December 2026, 21:35
 Not yet tried on Windows.
 
