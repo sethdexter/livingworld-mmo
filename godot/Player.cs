@@ -9,7 +9,9 @@ namespace LivingWorld.View;
 /// </summary>
 public partial class Player : CharacterBody3D
 {
-    public const float WalkSpeed = 4.2f, RunSpeed = 7.5f;
+    public const float WalkSpeed = 1.9f, RunSpeed = 4.2f;
+    /// <summary>What the pace of a horse at a walk and at full tilt is reckoned from; a cart's is from the first.</summary>
+    const float RideWalk = 4.2f, RideRun = 7.5f;
     /// <summary>
     /// How high a step is climbed without help, how far below the feet a floor is still stood on, how wide the body
     /// is, and how high it reaches. The top is at the shoulders, not the crown of the head: the kit's stairs start
@@ -331,7 +333,7 @@ public partial class Player : CharacterBody3D
         _clock += delta;
         delta = Mathf.Min(delta, 0.25f);        // after a long hitch, walk on from here rather than leap
         run &= !Wounded && !Slow && !Carts;
-        float speed = (run ? RunSpeed : WalkSpeed) * (1 + Swifter);
+        float speed = (Seat > 0 || Carts ? run ? RideRun : RideWalk : run ? RunSpeed : WalkSpeed) * (1 + Swifter);
         if (Wounded) speed *= WoundedPace;
         if (Slow) speed = Mathf.Min(speed, GuardSpeed);
         var sent = wish.LengthSquared() > 0.001f ? null : Goal;

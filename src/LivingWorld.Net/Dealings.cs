@@ -221,11 +221,11 @@ sealed partial class Dealings
     void GetUp() { _word = _realm.Rise(Me, HourOfTheLand); _busy = Busy.None; }
     /// <summary>Somebody else wakes them: a hand at their purse, or a blow.</summary>
     public void Roused(string why) { if (_busy != Busy.Lie) return; GetUp(); _word = (why + " " + _word).Trim(); }
-    /// <summary>What the guide waits for of going unseen, noted when it really happens: gone low, and low at somebody's back who has not noticed.</summary>
+    /// <summary>What the guide waits for of going unseen, noted when it really happens: crouched, and quiet at somebody's back who has not noticed.</summary>
     void Creeps()
     {
-        if (Tread != Stir.Soft) return; _realm.Did(Me, "low"); if (Stirs == Stir.Loud) return;
-        for (int i = 0; i < Now.Count; i++) { ref readonly var w = ref Now.Walkers[i]; var p = _realm.Souls[w.Id]; if (p.Alive && p.Clan < 0 && p.Years(_realm.Day) >= 6 && w.At(Part, out var there, out _, out _) && Map.Distance(there, At) < 2.5 && !_frames.Notices(in w, Part, At, Now.Hour, Stirs, Me.TorchLit)) { _realm.Did(Me, "crept"); return; } }
+        if (Low) _realm.Did(Me, "low"); if (Stirs != Stir.Soft) return;
+        for (int i = 0; i < Now.Count; i++) { ref readonly var w = ref Now.Walkers[i]; var p = _realm.Souls[w.Id]; if (p.Alive && p.Clan < 0 && p.Years(_realm.Day) >= 6 && w.At(Part, out var there, out _, out _) && Map.Distance(there, At) < 2.5 && !_frames.Notices(in w, Part, At, Now.Hour, Stirs, Me.TorchLit, Low)) { _realm.Did(Me, "crept"); return; } }
     }
     double _clock, _drankAt = -9; Croft? _toLand;
     /// <summary>The household whose door they asked the way to. Less than nothing if none.</summary>
@@ -525,7 +525,7 @@ sealed partial class Dealings
             case "dressas": _word = _realm.Child(Me) ? "You are too young to pass for one." : _realm.DressAs(Me, (Job)N(1)).Say; break;
             case "coat": _word = _realm.ChangeClothes(Me).Say; break;
             case "rob": _word = _realm.Child(Me) ? "You are too young to threaten anybody." : InHand == Arm.None ? "You have nothing in hand to threaten them with." : Demand(N(1)); Open(""); break;
-            case "steal": { var deed = _frames.StealFrom(Me, N(1), 5, At, Part, Now, Watched.Count > 0 ? Stir.Loud : Stirs); if (deed is { Done: true, Seen: 0 }) _realm.Did(Me, "stole"); _word = Said(deed); break; }      // called out already: the place is roused
+            case "steal": { var deed = _frames.StealFrom(Me, N(1), 5, At, Part, Now, Watched.Count > 0 ? Stir.Loud : Stirs, Low); if (deed is { Done: true, Seen: 0 }) _realm.Did(Me, "stole"); _word = Said(deed); break; }      // called out already: the place is roused
             case "head": _heading = Mine().FirstOrDefault(t => "head:" + Name(t.Job) == what) ?? _heading; break;
             case "drop": if (Mine().FirstOrDefault(t => "drop:" + Name(t.Job) == what) is { } off) _realm.GiveUp(off); break;
             case "leavebed": _realm.LeaveBed(Me); _word = "You give up the bed."; break;
@@ -544,6 +544,8 @@ sealed partial class Dealings
     /// <summary>Those of the land who can see or hear what goes on where this player stands.</summary>
     /// <summary>How they are moving just now, which the host keeps up to date: it decides how far what they do is heard.</summary>
     public Stir Tread = Stir.Plain;
+    /// <summary>Whether they are crouched, which the host keeps up to date too: in the dark it decides how far off they are seen.</summary>
+    public bool Low;
     /// <summary>Whether they stand where the other cannot see them: outside what is in front of the other's face.</summary>
     bool Behind(Dealings them) { double turn = (Math.Atan2(At.Y - them.At.Y, At.X - them.At.X) - them.Facing) % (2 * Math.PI); if (turn > Math.PI) turn -= 2 * Math.PI; else if (turn < -Math.PI) turn += 2 * Math.PI; return Math.Abs(turn) > Justice.SightArc; }
     /// <summary>Another player they stand close behind, unseen by them, with nothing between; or the word why not.</summary>
@@ -585,7 +587,7 @@ sealed partial class Dealings
     public List<int> Saw(Stir? how = null)
     {
         var saw = new List<int>(); var tread = how ?? Stirs;
-        for (int i = 0; i < Now.Count; i++) { ref readonly var w = ref Now.Walkers[i]; var p = _realm.Souls[w.Id]; if (p.Alive && p.Clan < 0 && p.Years(_realm.Day) >= 6 && _frames.Notices(in w, Part, At, Now.Hour, Watched.Contains(w.Id) ? Stir.Loud : tread, Me.TorchLit)) saw.Add(w.Id); }
+        for (int i = 0; i < Now.Count; i++) { ref readonly var w = ref Now.Walkers[i]; var p = _realm.Souls[w.Id]; if (p.Alive && p.Clan < 0 && p.Years(_realm.Day) >= 6 && _frames.Notices(in w, Part, At, Now.Hour, Watched.Contains(w.Id) ? Stir.Loud : tread, Me.TorchLit, Low && !Watched.Contains(w.Id))) saw.Add(w.Id); }
         return saw;
     }
     /// <summary>Takes what lies here. If it is somebody else's and they did not bring it on themselves, that is theft, for whoever sees it.</summary>
