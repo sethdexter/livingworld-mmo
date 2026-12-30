@@ -425,7 +425,7 @@ public partial class RealmMain : Node3D
 public partial class Land : Node3D
 {
     const int FarSide = 2000, NearSide = 1024;
-    const float NearCell = 2, TreesWithin = 1500, TreesThick = 520;
+    const float NearCell = 2, TreesWithin = 1500, TreesThick = 520, WoodsClose = 115;
     LivingWorld.Sim.Land _map = null!;
     Kit _kit = null!;
     ShaderMaterial _ground = null!;
@@ -437,9 +437,10 @@ public partial class Land : Node3D
     (int X, int Y) _nearAt = (int.MinValue, 0);
     bool _nearStale, _treesStale = true;
     Vector3 _plantedAt = new(1e9f, 0, 0);
-    MultiMesh _oaks = null!, _pines = null!, _farOaks = null!, _farPines = null!;
+    /// <summary>The woods: every kind of tree near by, at a middling distance and far off.</summary>
+    MultiMesh[] _wood = Array.Empty<MultiMesh>(); static readonly string[] WoodNames = { "oak_1", "oak_2", "birch", "pine_1", "pine_2", "oak_mid", "birch_mid", "pine_mid", "oak_far", "pine_far" };
     float _plantedFrom = -1;
-    MeshInstance3D _fields = null!, _bridges = null!, _wall = null!, _camps = null!, _beds = null!;
+    MeshInstance3D _fields = null!, _bridges = null!, _wall = null!, _camps = null!, _hides = null!, _beds = null!;
     Bed[]? _bedsShown;
     MultiMesh[] _beasts = Array.Empty<MultiMesh>();
     static readonly string[] BeastNames = { "sheep", "cow", "goat", "pig", "ox", "horse" };
@@ -471,33 +472,14 @@ public partial class Land : Node3D
         AddChild(_hills = new MeshInstance3D { Mesh = Net(), MaterialOverride = _ground, ExtraCullMargin = 16000, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         Rise.Begin(map.Island ? map : null); if (map.Island) _ground.SetShaderParameter("lie", Rise.Lie()); Paint();
         _solid = new ShaderMaterial { Shader = GD.Load<Shader>("res://solid.gdshader") };
-        _solid.SetShaderParameter("rough", 0.9f); _wooden = (ShaderMaterial)_solid.Duplicate(); _wooden.SetShaderParameter("rises", 0f); _wooden.SetShaderParameter("shade", 0.8f);
+        _solid.SetShaderParameter("rough", 0.9f); _wooden = Woods.Paint(); _wooden.SetShaderParameter("shade", 0.8f);
 
-        var oak = new MeshBuilder();
-        oak.Lathe(Vector3.Zero, 5, Pal.Bark, (0.34f, 0), (0.22f, 3.2f), (0, 5.8f));
-        oak.Leaf = true;
-        oak.Lathe(new Vector3(0, 3.2f, 0), 5, Pal.Leaf, (0, 0), (3.0f, 1.3f), (2.7f, 3.4f), (0, 5.3f));
-        oak.Lathe(new Vector3(1.7f, 2.7f, 1.0f), 4, Pal.LeafDark, (0, 0), (2.0f, 1.0f), (1.7f, 2.2f), (0, 3.2f));
-        var pine = new MeshBuilder();
-        pine.Lathe(Vector3.Zero, 5, Pal.Bark, (0.24f, 0), (0.14f, 3.5f), (0, 8.5f));
-        pine.Leaf = true;
-        pine.Lathe(new Vector3(0, 2.0f, 0), 5, Pal.Pine, (2.4f, 0), (0.9f, 3.2f));
-        pine.Lathe(new Vector3(0, 4.4f, 0), 5, Pal.Pine.Mul(1.15f), (1.9f, 0), (0.6f, 3f));
-        pine.Lathe(new Vector3(0, 6.8f, 0), 5, Pal.Pine, (1.3f, 0), (0, 3.2f));
-        MultiMesh Wood(MeshBuilder b, bool shadows = true)
+        _wood = WoodNames.Select(name =>
         {
-            var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = b.Build() };
-            AddChild(new MultiMeshInstance3D { Multimesh = mm, MaterialOverride = _wooden, ExtraCullMargin = 4000, CastShadow = shadows ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off });
-            return mm;
-        }
-        _oaks = Wood(oak); _pines = Wood(pine);
-        // Far off, and for undergrowth, a tree is a few faces: a crown on a stub. There are tens of thousands of them.
-        var farOak = new MeshBuilder { Leaf = true };
-        farOak.Lathe(new Vector3(0, 1.6f, 0), 4, Pal.Leaf, (1.6f, 0), (3.1f, 2.4f), (0, 6.6f));
-        var farPine = new MeshBuilder { Leaf = true };
-        farPine.Lathe(new Vector3(0, 1.2f, 0), 4, Pal.Pine, (2.4f, 0), (0, 8.8f));
+            var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = Woods.Of(name) };
+            AddChild(new MultiMeshInstance3D { Multimesh = mm, MaterialOverride = _wooden, ExtraCullMargin = 4000, CastShadow = name.EndsWith("_far") ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On }); return mm;
+        }).ToArray();
         Undergrowth();
-        _farOaks = Wood(farOak, false); _farPines = Wood(farPine, false);
         AddChild(_fields = new MeshInstance3D { MaterialOverride = _furrows = (ShaderMaterial)_solid.Duplicate(), ExtraCullMargin = Rise.Most, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off }); 
         AddChild(_bridges = new MeshInstance3D { MaterialOverride = _solid, ExtraCullMargin = Rise.Most });
         AddChild(_beds = new MeshInstance3D { MaterialOverride = _solid, ExtraCullMargin = Rise.Most });
@@ -512,7 +494,7 @@ public partial class Land : Node3D
             AddChild(new MultiMeshInstance3D { Multimesh = _beasts[i], MaterialOverride = figure.Material, CustomAabb = everywhere });
             _beastMoves = figure.Moves;
         }
-        AddChild(_camps = new MeshInstance3D { MaterialOverride = _solid, ExtraCullMargin = Rise.Most }); Shade();
+        AddChild(_camps = new MeshInstance3D { MaterialOverride = _solid, ExtraCullMargin = Rise.Most }); AddChild(_hides = new MeshInstance3D { MaterialOverride = _solid, ExtraCullMargin = Rise.Most }); Shade();
     }
 
     public string Dbg() => $"{_camps.Mesh?.GetAabb()} wall {_wall.Mesh?.GetAabb()} huts {(_campsShown.Length > 0 ? _campsShown[0].Huts.Length : -1)} centre {(_campsShown.Length > 0 ? _campsShown[0].Centre : default)} bridges {_bridges.Mesh?.GetAabb()} vis {_camps.IsVisibleInTree()}";
@@ -540,7 +522,7 @@ public partial class Land : Node3D
     /// <summary>Whether the beasts feel a storm coming: they leave off grazing, crowd together and lie down.</summary>
     public bool Huddles; bool _huddled;
     /// <summary>How the ground looks in this weather: wet, white with frost, or burnt by a dry summer, each from 0 to 1.</summary>
-    public void Weathered(float wet, float frost, float drought) { var on = new Vector3(wet, frost, drought); _ground.SetShaderParameter("sky_on", on); Treads.Paint.SetShaderParameter("wet", wet); _furrows.SetShaderParameter("sky_on", on); _wooden.SetShaderParameter("sky_on", on); }
+    public void Weathered(float wet, float frost, float drought) { var on = new Vector3(wet, frost, drought); _ground.SetShaderParameter("sky_on", on); Treads.Paint.SetShaderParameter("wet", wet); _furrows.SetShaderParameter("sky_on", on); _wooden.SetShaderParameter("sky_on", on); foreach (var look in _growthLooks) look.SetShaderParameter("sky_on", on); }
     void Paint()
     {
         int side = LivingWorld.Sim.Land.Side;
@@ -633,15 +615,22 @@ public partial class Land : Node3D
     }
 
     /// <summary>Where whoever is on foot stands, so that no trunk hides them. Null while nobody is.</summary>
-    public void Sees(Vector3? feet, float dist = 20) => _wooden.SetShaderParameter("sight", feet is { } f ? new Vector4(f.X, f.Y + 1.1f + Rise.At(f), f.Z, Mathf.Clamp(dist * 0.2f, 3.4f, 9f)) : default);
+    public void Sees(Vector3? feet, float dist = 20)
+    {
+        _wooden.SetShaderParameter("sight", feet is { } f ? new Vector4(f.X, f.Y + 1.1f + Rise.At(f), f.Z, Mathf.Clamp(dist * 0.2f, 3.4f, 9f)) : default);
+        // Nobody in a troll's hut is hidden from whoever is near enough to be told of them.
+        _hides.Visible = feet is not { } at || !Array.Exists(_campsShown, c => !c.Folk && Array.Exists(c.Huts, h => new Vector2((float)h.At.X - at.X, (float)-h.At.Y - at.Z).Length() < LivingWorld.Net.Protocol.SeesIndoors + 5));
+    }
     /// <summary>Call every frame with where the camera looks and from how far.</summary>
     Vector4 _clearing;
+    /// <summary>For the pictures only: the season shown, whatever the day is.</summary>
+    public int? Shown;
     public void Look(Vector3 goal, float dist, int season, bool afoot = false)
     {
                 // Crowns keep their leaves on foot: only the round of sight between the camera and the walker is opened in them (see Sees).
-        var clearing = new Vector4(0, 0, 0, 0);
+        season = Shown ?? season; var clearing = new Vector4(0, 0, 0, 0);
         if (clearing != _clearing) { _clearing = clearing; _solid.SetShaderParameter("clearing", clearing); _wooden.SetShaderParameter("clearing", clearing); }
-        _ground.SetShaderParameter("season", (float)season);
+        _ground.SetShaderParameter("season", (float)season); _wooden.SetShaderParameter("season", (float)season); foreach (var look in _growthLooks) look.SetShaderParameter("season", (float)season);
         // The fine picture of worn ground follows the camera, a tile at a time.
         const float Tile = 128, Corner = LivingWorld.Sim.Land.Corner;
         int tiles = NearSide / 64, tx = Mathf.FloorToInt((goal.X - Corner) / Tile) - tiles / 2, ty = Mathf.FloorToInt((-goal.Z - Corner) / Tile) - tiles / 2;
@@ -679,7 +668,7 @@ public partial class Land : Node3D
         int side = LivingWorld.Sim.Land.Side, cell = LivingWorld.Sim.Land.Cell;
         float corner = LivingWorld.Sim.Land.Corner;
         int cx = (int)((goal.X - corner) / cell), cy = (int)((-goal.Z - corner) / cell), reach = (int)(within / cell);
-        var oaks = new List<float>(); var pines = new List<float>(); var farOaks = new List<float>(); var farPines = new List<float>();
+        var stand = _wood.Select(_ => new List<float>()).ToArray();
         for (int y = Math.Max(0, cy - reach); y <= Math.Min(side - 1, cy + reach); y++)
             for (int x = Math.Max(0, cx - reach); x <= Math.Min(side - 1, cx + reach); x++)
             {
@@ -688,7 +677,7 @@ public partial class Land : Node3D
                 uint h = Mix(x, y);
                 // Close by, a wood is as thick as it stands: a closed roof of crowns. Further off fewer, larger trees keep the same roof.
                 int away = (x - cx) * (x - cx) + (y - cy) * (y - cy);
-                bool thick = away < (TreesThick / cell) * (TreesThick / cell), near = away < (whole / cell) * (whole / cell);
+                bool thick = away < (TreesThick / cell) * (TreesThick / cell), near = away < (whole / cell) * (whole / cell), close = away <= (WoodsClose / cell) * (WoodsClose / cell);
                 float stands = Mathf.Sqrt(wood / 255f);
                 int count = thick ? 9 + (int)(stands * 14) : 4 + (int)(stands * 5);
                 float larger = thick ? 1 : 1.6f;
@@ -696,7 +685,7 @@ public partial class Land : Node3D
                 {
                     var (px, py, size, turn, pine, small) = OneTree(x, y, c, k, thick, larger, ref h);
                     if (_felled.Contains((c, k)) || thick && Rise.Taken(px, -py) || _map.Island && Rise.Steepness(px, -py) > 0.8f) continue;
-                    var into = near && !small ? pine ? pines : oaks : pine ? farPines : farOaks;
+                    var into = stand[Woods.Which(pine, turn, close && !small ? 0 : near ? 1 : 2)];
                     float cs = Mathf.Cos(turn) * size, sn = Mathf.Sin(turn) * size;
                     into.AddRange(new[] { cs, 0, sn, px, 0, size, 0, Rise.At(px, -py), -sn, 0, cs, -py });
                 }
@@ -707,7 +696,7 @@ public partial class Land : Node3D
             if (items.Count > 0) mm.Buffer = items.ToArray();
         }
         Scatter(goal);
-        Fill(_oaks, oaks); Fill(_pines, pines); Fill(_farOaks, farOaks); Fill(_farPines, farPines);
+        for (int i = 0; i < stand.Length; i++) Fill(_wood[i], stand[i]);
     }
 
     /// <summary>Draws the fields again when somebody has worked on them within the hour.</summary>
@@ -1079,18 +1068,24 @@ public partial class Land : Node3D
         if (!ReferenceEquals(_frame.Camps, _campsShown))
         {
             _campsShown = _frame.Camps;
-            var b = new MeshBuilder();
+            var b = new MeshBuilder(); var over = new MeshBuilder();
             var hide = new Color(0.27f, 0.21f, 0.15f);
             foreach (var camp in _campsShown)
             {
                 for (int k = 0; k < camp.Huts.Length && !camp.Folk; k++)
                 {
-                    uint h = Mix(camp.Id * 53 + k, 11);
-                    float wide = 3.2f + 1.4f * Pal.Unit(h), high = 4.2f + 1.6f * Pal.Unit(h >> 8);
-                    b.Xf = new Transform3D(new Basis(Vector3.Up, (float)camp.Huts[k].Facing + Pal.Unit(h >> 4)), Main.V(camp.Huts[k].At, 0));
-                    b.Lathe(Vector3.Zero, 6, hide.Mul(0.8f + 0.4f * Pal.Unit(h >> 12)), (wide, 0), (wide * 0.8f, high * 0.45f), (0.5f, high));
-                    for (int pole = 0; pole < 3; pole++)
-                        b.Box(new Vector3(Mathf.Cos(pole * 2.1f) * 0.3f, high + 0.5f, Mathf.Sin(pole * 2.1f) * 0.3f), new Vector3(0.14f, 1.6f, 0.14f), Pal.Bark);
+                    // Hides on poles round two thirds of a ring, open towards the fire. What covers the top is a shape of its own, taken off for whoever is near (see Sees).
+                    uint h = Mix(camp.Id * 53 + k, 11); const int Sides = 9; const float Wide = 3.9f, Wall = 2.3f; float high = 4.8f + 1.2f * Pal.Unit(h >> 8), top = 0.45f; var skin = hide.Mul(0.8f + 0.4f * Pal.Unit(h >> 12));
+                    b.Xf = over.Xf = new Transform3D(new Basis(Vector3.Up, (float)camp.Huts[k].Facing), Main.V(camp.Huts[k].At, 0));
+                    static Vector3 On(int s, float r, float y) { float a = Mathf.Tau * (s + 0.5f) / Sides; return new(r * Mathf.Cos(a), y, r * Mathf.Sin(a)); }
+                    for (int s = 0; s < Sides; s++)
+                    {
+                        var from = On(s, Wide, 0); var to = On(s, top, high + 0.5f); var side = On(s, 1, 0).Normalized().Cross(Vector3.Up) * 0.08f;
+                        b.Quad(from - side, from + side, to + side, to - side, Pal.Bark); b.Quad(from * 0.97f - Vector3.Up * 0.05f, from * 1.03f, to + On(s, 0.1f, 0), to - On(s, 0.1f, 0), Pal.Bark);
+                        if (s == Sides - 1) continue;       // the way in
+                        b.Quad(On(s, Wide, 0), On(s + 1, Wide, 0), On(s + 1, Wide * 0.8f, Wall), On(s, Wide * 0.8f, Wall), skin);
+                        over.Quad(On(s, Wide * 0.8f, Wall), On(s + 1, Wide * 0.8f, Wall), On(s + 1, top, high), On(s, top, high), skin.Mul(0.93f));
+                    }
                 }
                 // The fire they sit round, in the middle of the camp.
                 b.Xf = new Transform3D(Basis.Identity, Main.V(camp.Centre, 0));
@@ -1098,6 +1093,7 @@ public partial class Land : Node3D
                 b.Lathe(new Vector3(0, 0.3f, 0), 5, new Color(0.95f, 0.42f, 0.1f), (0.8f, 0), (0, 1.3f));
             }
             _camps.Mesh = _campsShown.Length > 0 ? b.Build() : null;
+            _hides.Mesh = over.Triangles > 0 ? over.Build() : null;
         }
         LifeProps(Size);
     }

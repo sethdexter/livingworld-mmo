@@ -54,8 +54,8 @@ public partial class Land
         if (!_felled.Add((tree.Cell, tree.K))) return; _treesStale = true;
         var away = tree.At - from; away.Y = 0; if (away.LengthSquared() < 0.01f) away = Vector3.Right; away = away.Normalized();
         // A copy of the wood's own look, because the crown of a tree that falls is seen, however near the walker stands.
-        var look = (ShaderMaterial)_solid.Duplicate(); var pivot = new Node3D { Position = tree.At + new Vector3(0, 0.35f, 0) }; AddChild(pivot);
-        pivot.AddChild(new MeshInstance3D { Mesh = (tree.Pine ? _pines : _oaks).Mesh, MaterialOverride = look, Transform = new Transform3D(new Basis(Vector3.Up, tree.Turn).Scaled(Vector3.One * tree.Size), Vector3.Zero) });
+        var look = (ShaderMaterial)_wooden.Duplicate(); look.SetShaderParameter("sight", Vector4.Zero); look.SetShaderParameter("wind", 0f); var pivot = new Node3D { Position = Rise.Up(tree.At) + new Vector3(0, 0.35f, 0) }; AddChild(pivot);
+        pivot.AddChild(new MeshInstance3D { Mesh = _wood[Woods.Which(tree.Pine, tree.Turn, 0)].Mesh, MaterialOverride = look, Transform = new Transform3D(new Basis(Vector3.Up, tree.Turn).Scaled(Vector3.One * tree.Size), Vector3.Zero) });
         _falling.Add((tree, pivot, look, Vector3.Up.Cross(away), 0, false));
         if (_stump == null) { var b = new MeshBuilder(); b.Lathe(Vector3.Zero, 7, Pal.Bark, (0.4f, 0), (0.31f, 0.36f)); b.Lathe(new Vector3(0, 0.36f, 0), 7, new Color(0.62f, 0.47f, 0.29f), (0.31f, 0), (0, 0.03f)); _stump = b.Build(); }
         var stump = new MeshInstance3D { Mesh = _stump, MaterialOverride = _solid, Position = tree.At, Scale = Vector3.One * tree.Size }; AddChild(stump); _stumps.Enqueue(stump); if (_stumps.Count > 80) _stumps.Dequeue().QueueFree();
