@@ -56,7 +56,7 @@ public sealed partial class Realm
     void RuleDay(Settlement s)
     {
         if (s.Leader >= 0 && !CanLead(s, Souls[s.Leader])) { s.Follows.Clear(); Leads(s); }
-        if ((Day + s.Id) % 10 == 3) { Follow(s); Leads(s); LeavesOverTax(s); }
+        if ((Day + s.Id) % 10 == 3) { Follow(s); Leads(s); LeavesOverTax(s); Leads(s); }
         if (s.Leader >= 0 && (Day + s.Id) % 30 == 13 && !IsPlayed(s.Leader)) SetsTax(s);
         if (Day % 7 == (MarketDay(s.Market) + 3) % 7) CollectsTax(s);
     }
@@ -64,19 +64,19 @@ public sealed partial class Realm
     /// <summary>Each household thinks again whom it goes along with. A few of them settle on somebody they like or think well of, and the more do the readier the rest are.</summary>
     void Follow(Settlement s)
     {
-        foreach (int gone in s.Follows.Where(x => !s.Families.Contains(x.Key) || !CanLead(s, Souls[x.Value])).Select(x => x.Key).ToList()) s.Follows.Remove(gone);
         // A played person is followed only by those they have asked: nobody is made a leader who did not mean to be.
         var heads = s.Families.Select(i => Head(Families[i])).OfType<Soul>().Where(p => CanLead(s, p) && !IsPlayed(p.Id)).ToList();
         foreach (int i in s.Families)
         {
             var f = Families[i]; if (f.Gone) continue; int now = s.Follows.GetValueOrDefault(i, -1); int whom = -1; double most = 0;
-            foreach (var p in now >= 0 && !heads.Exists(h => h.Id == now) ? heads.Append(Souls[now]) : heads) { double would = WouldFollow(s, f, p); if (would <= 0) continue; if (p.Id == now) would += 0.1; if (would > most) { most = would; whom = p.Id; } }
+            foreach (var p in now >= 0 && CanLead(s, Souls[now]) && !heads.Exists(h => h.Id == now) ? heads.Append(Souls[now]) : heads) { double would = WouldFollow(s, f, p); if (would <= 0) continue; if (p.Id == now) would += 0.1; if (would > most) { most = would; whom = p.Id; } }
             if (whom < 0) s.Follows.Remove(i); else s.Follows[i] = whom;
         }
     }
     /// <summary>Who leads follows from whom the households follow: more than half of them to begin with, and no less than two in five to go on. One or two houses alone need no leader.</summary>
     void Leads(Settlement s)
     {
+        foreach (int gone in s.Follows.Where(x => !s.Families.Contains(x.Key) || !CanLead(s, Souls[x.Value])).Select(x => x.Key).ToList()) s.Follows.Remove(gone);
         int homes = s.Families.Count; var (who, with) = s.Follows.GroupBy(x => x.Value).Select(g => (g.Key, g.Count())).OrderByDescending(x => x.Item2).ThenBy(x => x.Key).FirstOrDefault((-1, 0));
         int leads = homes < 3 ? -1 : with * 2 > homes ? who : s.Leader >= 0 && CanLead(s, Souls[s.Leader]) && s.Follows.Count(x => x.Value == s.Leader) * 5 >= homes * 2 ? s.Leader : -1; if (leads == s.Leader) return;
         if (s.Leader >= 0) { s.LedLast = s.Leader; s.LedUntil = Day; }
@@ -132,7 +132,7 @@ public sealed partial class Realm
         if (s.HouseTax <= 0.15) return;
         foreach (int i in s.Families.ToList())
         {
-            var f = Families[i]; if (f.Gone || s.Follows.GetValueOrDefault(i, -1) == s.Leader || f.Trip != null || Harnessed(f) || Day - f.MovedDay < 150 || Head(f) is not { } head || Own(i, Day, 402) > 0.5 * head.Nature.Restless * s.HouseTax) continue;
+            var f = Families[i]; if (f.Gone || i == Souls[s.Leader].Family || s.Follows.GetValueOrDefault(i, -1) == s.Leader || f.Trip != null || Harnessed(f) || Day - f.MovedDay < 150 || Head(f) is not { } head || Own(i, Day, 402) > 0.5 * head.Nature.Restless * s.HouseTax) continue;
             if (Places.Where(o => o.Living && o != s && o.HouseTax < s.HouseTax && Map.Distance(o.Centre, s.Centre) < 9000).OrderByDescending(Draw).FirstOrDefault() is not { } to) return;
             Tell("leaving", $"The {NameOf(f)} family leave {s.Name} for {to.Name} rather than pay what {Souls[s.Leader].Name} asks."); s.Follows.Remove(i); Move(f, s, to);
         }
