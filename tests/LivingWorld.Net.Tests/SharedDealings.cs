@@ -4,6 +4,15 @@ using LivingWorld.Sim;
 
 public class SharedDealings
 {
+    // Put the worker on duty in the frame the server is showing.
+    internal static void SpeakAtPost(Dealings d, Soul p)
+    {
+        int i = Array.FindIndex(d.Now.Walkers, 0, d.Now.Count, w => w.Id == p.Id);
+        Assert.True(i >= 0);
+        d.Now.Walkers[i] = new Walker { Id = p.Id, Job = p.Calling, From = d.At, To = d.At, WorksBefore = true, Works = true };
+        typeof(Dealings).GetMethod("Open", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(d, new object[] { $"person:{p.Id}" });
+    }
+
     sealed class Two
     {
         public readonly RealmFrames Frames; public Realm Realm => Frames.Realm; public readonly Dealings A, B; double _now;
@@ -108,9 +117,10 @@ public class SharedDealings
         for (int hour = 0; hour < 24 && (keepers == 0 || others == 0); hour++, t.Turn())
             foreach (var w in t.A.Now.Walkers.Take(t.A.Now.Count).ToList())
             {
-                if (!w.At(0.5, out var there, out _, out _)) continue; t.A.At = new(there.X - 1, there.Y); t.A.Facing = 0; if (r.CheerAt(t.A.Me, t.A.At) is not { Bar: null } inn) continue;
+                if (!w.At(0.5, out var there, out _, out _)) { if (!w.Inside(0.5, 0, out var nook, out _)) continue; there = nook.At; t.A.Up = nook.Up; } else t.A.Up = 0;
+                t.A.At = new(there.X - 1, there.Y); t.A.Facing = 0; if (r.CheerAt(t.A.Me, t.A.At) is not { Bar: null } inn) continue;
                 t.Do(t.A, "close"); if (Find(t.Do(t.A, "use"), k => k.Id.StartsWith("rob:")) is not { } who) continue; var p = r.Souls[int.Parse(who.Id.Split(':')[1])]; var page = t.A.Write();
-                if (p.Calling != Job.Innkeeper || p.Family != inn.Family) { Assert.False(Hear(page)); Assert.True(Find(page, k => k.Id == "beds") == null || p.Calling == Job.Innkeeper || r.Beds(t.A.Me, r.Families[p.Family].Place).Any(b => b.Family == p.Family)); others++; continue; }
+                if (p.Calling != Job.Innkeeper || p.Family != inn.Family || !t.A.Now.Walkers.Take(t.A.Now.Count).Any(x => x.Id == p.Id && x.WorksAt(t.A.Part))) { Assert.False(Hear(page)); Assert.True(Find(page, k => k.Id == "beds") == null || p.Calling == Job.Innkeeper || r.Beds(t.A.Me, r.Families[p.Family].Place).Any(b => b.Family == p.Family)); others++; continue; }
                 Assert.True(Hear(page)); keepers++; Assert.False(Hear(t.Do(t.A, "mine"))); t.Do(t.A, "close"); t.Do(t.A, "use"); long had = t.A.Me.Coins; Assert.Equal("What the keeper tells", t.Do(t.A, "hear")?.Title); Assert.True(t.A.Me.Coins < had);
             }
         Assert.True(keepers > 0 && others > 0, $"{keepers} innkeepers and {others} others");
@@ -169,11 +179,17 @@ public class SharedDealings
         var t = new Two(6); long all = t.Coins; var done = new HashSet<string>(); var me = t.A.Me;
         foreach (var f in t.Housed.ToList())
         {
-            if (t.Call(t.A, f)?.Box is not { } box) continue;
+            if (t.Call(t.A, f)?.Box is not { } door) continue;
+            Assert.DoesNotContain(door.Pledges, x => x.Id == "evening" || x.Id.StartsWith("arm.") || x.Id.StartsWith("bed.") || x.Id.StartsWith("bench."));
+            foreach (var worker in f.Members.Select(i => t.Realm.Souls[i]).Where(p => !p.Sick && p.Grown(t.Realm.Day) && !p.Played))
+            {
+            SpeakAtPost(t.A, worker);
+            if (t.A.Write()?.Box is not { } box) continue;
             foreach (var p in box.Pledges)
             {
                 string kind = p.Id.Split('.')[0]; if (kind == "evening") { me.GetType().GetProperty("CheeredOn")!.SetValue(me, -1); } if (done.Contains(kind)) continue; var now = t.Do(t.A, $"want:{p.Id}")!.Box!; Assert.True(now.Pledges.First(q => q.Id == p.Id).Put); long purse = me.Coins; if (now.Yours.All(g => g.Put == 0) && kind is "arm" or "evening" or "horse" or "bench") { Assert.False(now.Can); now = t.Do(t.A, "even")!.Box!; } if (!now.Can) { t.Do(t.A, "clear"); continue; }
                 t.Shake(t.A); done.Add(kind); Assert.Equal(all, t.Coins); if (kind == "job") { Assert.Single(t.Realm.Tasks, x => x.Who == me && x.State == JobState.Open); Assert.NotEqual("", t.A.Stands().Way); } else if (kind == "bed") Assert.Equal(f.Id, me.Bed); else if (kind == "horse") Assert.True(me.HasHorse); else if (kind == "bench") Assert.Contains(t.Realm.Benches, x => x.Keeper == me && x.Lent == f.Id); else if (kind == "evening") Assert.Equal(t.Realm.Day, me.CheeredOn); else if (kind == "arm") { Assert.True(me.Owns((Arm)int.Parse(p.Id.Split('.')[1]))); Assert.True(me.Coins < purse); }
+            }
             }
         }
         foreach (string kind in new[] { "job", "bed", "arm", "bench", "evening" }) Assert.True(done.Contains(kind), $"{kind} not among {string.Join(", ", done)}");
@@ -452,7 +468,7 @@ public class SharedDealings
                     if (p.What.StartsWith("Take a stall")) { t.Do(d, "close"); t.Do(d, "mine"); Assert.Contains("open", d.Write()!.Lines.SelectMany(l => l.Knobs).Where(k => k.Can).Select(k => k.Id)); t.Do(d, "open"); stall = r.Booths.Last(b => b.Keeper == me); }
                     else if (p.What.StartsWith("Find somebody"))
                     {
-                        Seen(); t.Do(d, "till:100"); var box = t.Do(d, "hands")!.Box!; t.Do(d, $"want:{box.Pledges.First(x => x.Id.StartsWith($"clerk.{stall.Id}.")).Id}"); t.Shake(d); Assert.True(stall.Clerk >= 0);
+                        Seen(); t.Do(d, "till:100"); var hire = r.Said(me, stall.Place, Talk.Hands, d.At).First(x => x.Id.StartsWith($"clerk.{stall.Id}.")); SpeakAtPost(d, r.Souls[hire.Worker]); t.Do(d, $"want:{hire.Id}"); t.Shake(d); Assert.True(stall.Clerk >= 0);
                     }
                     else if (p.What.StartsWith("Put your"))
                     {
@@ -491,7 +507,7 @@ public class SharedDealings
                 {
                     var all = d.Aims().Here; var p = all.FirstOrDefault(p => p.Id == "tool") ?? all.FirstOrDefault(p => p.Id == "craft.day.best") ?? (spells > 0 ? all.FirstOrDefault(p => p.Id == "sell.here.best") : null); if (p == null) break; said.Add($"{seed}.{day}: {p.What}"); d.At = p.At; string was = State(); t.Do(d, "close");
                     int family = r.Families.Where(f => !f.Gone).OrderBy(f => Map.Distance(Realm.Roofed(f) ? f.Home!.Pitch.Door : r.HomeOf(f), p.At)).First().Id;
-                    if (p.What.StartsWith("Work as") && p.What.EndsWith("for a day")) { Knocks(family); if (r.Terms(me, family, d.At).FirstOrDefault(x => x.Id.StartsWith("bench.")) is not { } term) { said.Add("no bench at that door"); break; } t.Do(d, $"want:{term.Id}"); Even(); if (State() != was) hired++; }
+                    if (p.What.StartsWith("Work as") && p.What.EndsWith("for a day")) { Knocks(family); if (r.Terms(me, family, d.At).FirstOrDefault(x => x.Id.StartsWith("bench.")) is not { } term) { said.Add("no bench at that door"); break; } var maker = r.Families[family].Members.Select(i => r.Souls[i]).FirstOrDefault(x => !x.Sick && term.Id.EndsWith($".{(int)x.Calling}")); if (maker == null) break; SpeakAtPost(d, maker); t.Do(d, $"want:{term.Id}"); Even(); if (State() != was) hired++; }
                     else if (p.What.StartsWith("Work as") || p.What.StartsWith("Put ")) { t.Do(d, "use"); Assert.Equal(Busy.Craft, d.Stands().Doing); double left = me.DayLeft(r.Day); int n = 0; while (d.Stands().Doing == Busy.Craft && n++ < 40) t.Wait(d, 10); spells += n; if (left > 0.5 && p.What.StartsWith("Work as") && me.DayLeft(r.Day) < 0.01) Assert.True(n > 1, "one press goes on until the day is done"); }
                     else if (p.What.StartsWith("Buy"))
                     {

@@ -24,14 +24,14 @@ sealed partial class Dealings
         else if (here != null)
         {
             var offer = _realm.DoorLockOffer(Me, At); string says = "Your door. It keeps out the weather and the neighbours as a wall does, but anybody else may lift the latch.";
-            if (Me.Has(Ware.Lock) > 0) rows.Add(new(says + News(here), new Knob("ownlock:1", "Put your lock on it", true))); else rows.Add(offer is { } o ? new($"{says} {_realm.Souls[o.Who].Name} the smith would put a lock on it for {Coin(o.Price)}, out of their own iron.{News(here)}", new Knob("crafts", "Speak to them", true)) : new($"{says} {Faint("No smith near here has the iron to spare for a lock.")}{News(here)}"));
+            if (Me.Has(Ware.Lock) > 0) rows.Add(new(says + News(here), new Knob("ownlock:1", "Put your lock on it", true))); else rows.Add(offer is { } o ? new($"{says} {_realm.Souls[o.Who].Name} the smith would put a lock on it for {Coin(o.Price)}, out of their own iron.{News(here)}", new Knob($"order:{o.Who}", "Find the smith", true)) : new($"{says} {Faint("No smith near here has the iron to spare for a lock.")}{News(here)}"));
         }
         else if (_realm.DoorAt(At) is { } x)
         {
             bool tool = Me.HasTool(Ware.Crowbar), day = Me.DayLeft(_realm.Day) >= Realm.LockTakes - 0.01;
             rows.Add(x.Door.Broken ? new("Somebody's door, broken in. The doorway stands open.") : new($"Somebody's door. {(x.Door.Locked ? !_realm.OpensTo(x.Door, Me) ? "It is locked." : _realm.OpenHouse(x.Door) ? "It has a lock, but the house is open, and somebody lets you in." : "It is locked, and opens to you: you have a bed here tonight." : "It is on the latch, and opens to anybody.")} To break it in takes a quarter of the day, and the edge off a crowbar.{(!tool ? "\n" + Faint("You have no crowbar.") : !day ? "\n" + Faint("You are too exhausted.") : "")}", new Knob("doorbreak", "Break it in", tool && day)));
         }
-        if (here is { Locked: true, Key: > 0 } && Me.HasKey(here.Key) && _realm.KeyOffer(Me, At) is { } second) rows.Add(new($"{_realm.Souls[second.Who].Name} the smith would cut a second key to this door from yours for {Coin(second.Price)}.", new Knob("keycut", "Have one cut", Me.Coins >= second.Price)));
+        if (here is { Locked: true, Key: > 0 } && Me.HasKey(here.Key) && _realm.KeyOffer(Me, At) is { } second) rows.Add(new($"{_realm.Souls[second.Who].Name} the smith would cut a second key to this door from yours for {Coin(second.Price)}.", new Knob($"order:{second.Who}", "Find the smith", true)));
         if (_realm.DoorOf(Me, At) == null && _realm.DoorAt(At) is { Door.Broken: false }) rows.Add(new(Faint("Breaking it in is a crime, if anybody sees it.")));
         if (all) foreach (var d in _realm.SteadOf(Me)?.Doors.Where(d => d != here && (d.Broken || News(d) != "")) ?? Array.Empty<Door>())
             rows.Add(new($"A door of yours {Map.Distance(d.Middle, At):N0} m from here{(_realm.PlaceAt(d.Middle, 400) is { } s ? $", at {s.Name}," : "")} {(d.Broken ? "has been broken in, and stands open until you mend it." : "has had something happen to it.")}{News(d)}"));

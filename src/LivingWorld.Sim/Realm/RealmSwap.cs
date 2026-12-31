@@ -62,10 +62,10 @@ public sealed partial class Realm
     }
 
     /// <summary>Makes a swap with a household, if it is fair to them. Returns why not, or null once it is done.</summary>
-    public string? Trade(Settler who, int family, Swap swap, Point? at = null)
+    public string? Trade(Settler who, int family, Swap swap, Point? at = null, Point? site = null)
     {
         if (!_settlers.Contains(who) || family < 0 || family >= Families.Count || Families[family] is not { Gone: false } f || Shuns(f, who)) return "They want nothing to do with you.";
-        if (swap.Empty) return "Nothing has been put down."; var terms = swap.Terms.Count == 0 ? new() : Terms(who, family, at); var made = Weigh(who, family, swap, terms); if (!made.Fair) return made.No ?? "They would be the loser by it.";
+        if (swap.Empty) return "Nothing has been put down."; var terms = swap.Terms.Count == 0 ? new() : Terms(who, family, at, site); var made = Weigh(who, family, swap, terms); if (!made.Fair) return made.No ?? "They would be the loser by it.";
         if (swap.Coins > 0 && Bites(who, f, swap.Coins) is { } bad) return bad;
         var prices = Trading(who, family); if (!Fits(who, swap)) return "You cannot carry all that."; string? not = null; long short_ = 0;
         // Each of these is paid for by its own rule, dues and all, with coins that are lent for it. What was agreed for the whole is settled after.

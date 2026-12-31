@@ -21,7 +21,7 @@ public partial class OnlineMain
         {
             if ((_visit.Aims.Here.FirstOrDefault(p => p.Id == "tool") ?? _visit.Aims.Here.FirstOrDefault(p => p.Id == "craft.day.best")) is not { } p || p.What == last) { await wait(3); if (step > 6) break; continue; } last = p.What; _aim = p.Id; await Till(() => Map.Distance(MyPoint, p.At) < 4, 8); await wait(1); var words = p.What.Split(' ');
             if (p.What.StartsWith("Buy")) { await Use(); var w = Enum.GetValues<Ware>().FirstOrDefault(w => p.Id == "tool" ? Callings.Tool(w) && p.What.Contains(w.ToString(), StringComparison.OrdinalIgnoreCase) : p.What.Contains($" {Realm.Counted(int.TryParse(words[1], out int m) ? m : 1, w)[(words[1].Length + 1)..]} from"), Ware.Hammer); _visit.Do($"lift:{(int)w}:{(int.TryParse(words[1], out int n) ? n : 1)}"); await wait(0.6); await Agrees($"3-buying-{step}"); }
-            else if (p.What.EndsWith("for a day")) { await Use(); await wait(0.5); if (_visit.Page?.Box?.Pledges.Select(x => x.Id).FirstOrDefault(i => i.StartsWith("bench.")) is { } id) { _visit.Do($"want:{id}"); await wait(0.6); await Agrees($"3-a-bench-{step}"); } }
+            else if (p.What.EndsWith("for a day")) { await Use(); await wait(0.5); await FindWorker(wait, "Find the craft worker"); if (_visit.Page?.Box?.Pledges.Select(x => x.Id).FirstOrDefault(i => i.StartsWith("bench.")) is { } id) { _visit.Do($"want:{id}"); await wait(0.6); await Agrees($"3-a-bench-{step}"); } }
             else if (p.What.StartsWith("Work as") || p.What.StartsWith("Put ")) { await Use(); await wait(3); await snap($"4-at-work-{step}"); await Till(() => _visit.Stands.Doing == Busy.None, 60); await wait(1); await snap($"5-done-{step}"); }
             await wait(4);
         }
@@ -49,7 +49,7 @@ public partial class OnlineMain
             else
             {
                 await Press(k => k.Id == "stall");
-                if (p.What.StartsWith("Find")) { await Press(k => k.Id == "till:100"); await Press(k => k.Id == "hands"); if (_visit.Page?.Box?.Pledges.Select(x => x.Id).FirstOrDefault(i => i.StartsWith("clerk.")) is { } id) { _visit.Do($"want:{id}"); await wait(0.8); await snap("4-a-helper"); if (_visit.Page?.Box is { } box) _visit.Do($"shake:{box.Stamp}"); await wait(0.8); } }
+                if (p.What.StartsWith("Find")) { await Press(k => k.Id == "till:100"); await Press(k => k.Id == "hands"); await FindWorker(wait, "Find them at work"); if (_visit.Page?.Box?.Pledges.Select(x => x.Id).FirstOrDefault(i => i.StartsWith("clerk.")) is { } id) { _visit.Do($"want:{id}"); await wait(0.8); await snap("4-a-helper"); if (_visit.Page?.Box is { } box) _visit.Do($"shake:{box.Stamp}"); await wait(0.8); } }
                 else if (p.What.StartsWith("Put your")) { foreach (var w in Enum.GetValues<Ware>().Where(w => p.What.Contains(Realm.Named(w)))) await Press(k => k.Id.StartsWith($"shelve:{(int)w}:")); await snap("5-goods-on-the-stall"); _visit.Do("close"); await wait(1.5); await snap("6-the-stall"); if (stocked == 0) stocked = Time.GetTicksMsec(); }
                 else if (p.What.StartsWith("Fetch")) { await snap("7-what-it-took"); await Press(k => k.Label.Contains("leaving three days")); await wait(0.5); await snap("8-fetched"); break; }
             }

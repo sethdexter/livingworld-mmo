@@ -422,10 +422,30 @@ public partial class OnlineMain : Node3D
     }
 
     /// <summary>Picks the first thing of a kind in the box that is open and agrees to it. Gives what it was.</summary>
+    async Task<bool> FindWorker(Func<double, Task> wait, string label)
+    {
+        if (_visit.Page?.Lines.SelectMany(l => l.Knobs).FirstOrDefault(k => k.Can && k.Label == label).Id is not { } find) return false;
+        _visit.Do(find); await wait(0.6);
+        var to = _visit.Stands.To;
+        foreach (var p in Round(MyPoint, to).Append(to))
+        {
+            _me.Goal = Main.V(p);
+            for (int i = 0; i < 30 && Map.Distance(p, MyPoint) > 0.6 && !SomebodyToAsk; i++) await wait(0.1);
+        }
+        _me.Goal = null; _visit.Do("use"); await wait(0.6);
+        return _visit.Page?.Box != null;
+    }
+
     async Task<string?> Agree(Func<double, Task> wait, string kind)
     {
+        if (kind is "guestbed." or "cheer.")
+        {
+            string page = kind == "guestbed." ? "lodge:" : "evening:";
+            if (_visit.Page?.Lines.SelectMany(l => l.Knobs).FirstOrDefault(k => k.Id.StartsWith(page)).Id is not { } speak) return null;
+            _visit.Do(speak); await wait(0.7);
+        }
         if (_visit.Page?.Box?.Pledges.Where(p => p.Id.StartsWith(kind)).Select(p => p.Id).FirstOrDefault() is not { } id) return null;
-        _visit.Do($"want:{id}"); await wait(0.7); if (_visit.Page?.Box is { Can: true } box) _visit.Do($"shake:{box.Stamp}"); await wait(0.7); return id;
+        _visit.Do($"want:{id}"); await wait(0.7); if (kind == "dress.") { _visit.Do("even"); await wait(0.5); } if (_visit.Page?.Box is { Can: true } box) _visit.Do($"shake:{box.Stamp}"); await wait(0.7); return id;
     }
 
     /// <summary>For trying it without hands: walks up to whoever is nearest, whoever they are, and trades with them.</summary>
@@ -491,7 +511,10 @@ var to = _visit.About.Values.Where(q => q.Does is not (Does.Walk or Does.Run) &&
             _visit.Do(page); await wait(0.8); if (_visit.Page?.Box?.Pledges.FirstOrDefault(p => p.Id.StartsWith(kind)).Id is { } id) _visit.Do("want:" + id); await wait(0.8); await snap(name);
             if (_visit.Page?.Box is { Can: true } box) _visit.Do($"shake:{box.Stamp}"); await wait(1); GD.PrintErr($"hired: {name}, told '{_told.LastOrDefault()}', {_visit.Stands.Purse}");
         }
-        await Speaks("use", "debts", "fine.", "1-fine"); await Speaks("mine", "crafts", "dress.", "2-stone"); await Speaks("land", "hands", "fieldhand.", "3-hands");
+        await Speaks("use", "debts", "fine.", "1-fine");
+        _visit.Do("close"); _visit.Do("mine"); await wait(0.8);
+        if (await FindWorker(wait, "Find the mason")) { await snap("2-stone"); await Agree(wait, "dress."); }
+        await Speaks("land", "hands", "fieldhand.", "3-hands");
     }
 
     /// <summary>

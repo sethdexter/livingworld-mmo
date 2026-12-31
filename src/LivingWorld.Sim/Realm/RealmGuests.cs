@@ -48,6 +48,11 @@ public sealed partial class Realm
     /// <summary>The letting their bed here belongs to, if they have let any in that village.</summary>
     public Hostel? HostelAt(Settler who, Point at) => (BedOf(who, at)?.At ?? BarOf(who, at)?.At) is { } p && PlaceAt(p) is { } s ? _hostels.Find(h => h.Keeper == who && h.Place == s.Id) : null;
     IEnumerable<Berth> BedsOf(Hostel h) => _berths.Where(b => b.Keeper == h.Keeper && b.Let && PlaceAt(b.At)?.Id == h.Place);
+    public Point? HostPost(int id)
+    {
+        if (_hostels.Find(h => h.Host == id) is not { } h) return null;
+        return BarsOf(h).FirstOrDefault(b => b.Serves)?.At ?? BedsOf(h).FirstOrDefault()?.At;
+    }
     public int BedsLet(Hostel h) => BedsOf(h).Count();
     /// <summary>True if that person keeps somebody's stall or house for pay.</summary>
     bool KeepsFor(int soul) => _booths.Exists(b => b.Clerk == soul) || _hostels.Exists(h => h.Host == soul);

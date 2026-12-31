@@ -68,7 +68,7 @@ sealed partial class Dealings
         if (c.Kind > Vessel.Cart) rows.Add(Wears(c, "Put it on"));
         if (!mine) return;
         if (c.Shared || Yards.Find(Who)?.Helpers.Count > 0) rows.Add(new(c.Shared ? "Those you let build with you use this chest as their own. If it is locked, each needs a key to it. You hear what they take." : "You could share this chest with those you let build with you. They could take anything in it.", new Knob($"chestshare:{(c.Shared ? 0 : 1)}", c.Shared ? "Share it no more" : "Share it", true)));
-        if (!c.Locked && c.Shuts && Me.Has(Ware.Lock) > 0) rows.Add(new("You carry a lock.", new Knob("ownlock:0", "Put it on", true))); else if (!c.Locked && c.Shuts) rows.Add(_realm.LockOffer(Me, At) is { } o ? new($"{_realm.Souls[o.Who].Name} the smith would put a lock on it for {Coin(o.Price)}, out of their own iron. Without a crowbar nobody gets through a lock.", new Knob("crafts", "Speak to them", true)) : new(Faint("No smith near here has the iron to spare for a lock.")));
+        if (!c.Locked && c.Shuts && Me.Has(Ware.Lock) > 0) rows.Add(new("You carry a lock.", new Knob("ownlock:0", "Put it on", true))); else if (!c.Locked && c.Shuts) rows.Add(_realm.LockOffer(Me, At) is { } o ? new($"{_realm.Souls[o.Who].Name} the smith would put a lock on it for {Coin(o.Price)}, out of their own iron. Without a crowbar nobody gets through a lock.", new Knob($"order:{o.Who}", "Find the smith", true)) : new(Faint("No smith near here has the iron to spare for a lock.")));
         KeyRows(rows, c, mine);
         if (c.Coins == 0 && inside.Count == 0 && stowed.Count == 0 && !c.Armours.Any() && c.Keys.Count == 0 && c.Papers.Count == 0 && c.Kind < Vessel.Pouch) rows.Add(new("It is empty.", new Knob("chestbreak", "Take it apart", true)));
     }
@@ -89,7 +89,7 @@ sealed partial class Dealings
     {
         if (c.Locked && c.Key > 0)
         {
-            if (Me.HasKey(c.Key)) rows.Add(_realm.KeyOffer(Me, At) is { } o ? new($"The lock opens to its key, which you carry, and to nobody without one. {_realm.Souls[o.Who].Name} the smith would cut a second from yours for {Coin(o.Price)}.", new Knob("keycut", "Have one cut", Me.Coins >= o.Price)) : new("The lock opens to its key, which you carry, and to nobody without one."));
+            if (Me.HasKey(c.Key)) rows.Add(_realm.KeyOffer(Me, At) is { } o ? new($"The lock opens to its key, which you carry, and to nobody without one. {_realm.Souls[o.Who].Name} the smith would cut a second from yours for {Coin(o.Price)}.", new Knob($"order:{o.Who}", "Find the smith", true)) : new("The lock opens to its key, which you carry, and to nobody without one."));
             else if (mine) { string? why = _realm.WhyNotBreakLock(Me, At); rows.Add(new($"[color=#d08770]It is locked, and you do not carry its key.[/color] Nothing goes in or out until you have the key again, or break the lock: a quarter of the day, and the edge off a crowbar.{(why != null ? "\n" + Faint(why) : "")}", new Knob("lockbreak", "Break the lock", why == null))); }
         }
         bool holds = c.Shuts || c.Kind == Vessel.Basket;
@@ -103,7 +103,6 @@ sealed partial class Dealings
     {
         switch (what)
         {
-            case "keycut": return _realm.CutKey(Me, at) ? "The smith cuts a second key from yours. You carry both." : "Nobody will cut it now.";
             case "lockbreak": return _realm.BreakLock(Me, at) ? "The lock gives. There is no lock on it any more." : _realm.WhyNotBreakLock(Me, at) ?? "You are too weak for it.";
             case "paperput": return _realm.LayPaper(InUse(at) ?? _realm.ChestOf(Me, at), Me, N(1)) ? "You lay the paper in." : "It cannot go in there.";
             case "papertake": return _realm.LiftPaper(InUse(at) ?? _realm.ChestOf(Me, at), Me, N(1)) ? "You take the paper." : "It is not there any more.";
