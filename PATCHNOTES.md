@@ -2,6 +2,9 @@
 
 Newest first. Every build sent to `game-build` adds its entry here. Times are UK.
 
+## Version 84: 31 December 2026, 23:43
+- Fixed: grocer shelves, barrels, and wares on market stalls floated in the sky (terrain height was added twice).
+
 ## Version 83: 31 December 2026, 23:12
 - **Shop status**: Any bench you build can be used by yourself for crafting. To hire workers or run it as a business, open it as a shop from its page (or bind it to a market stall you own). Closing the shop or the stall refunds the wage till.
 
