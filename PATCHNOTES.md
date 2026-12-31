@@ -10,6 +10,9 @@ Newest first. Every build sent to `game-build` adds its entry here. Times are UK
 **Winter**
 - In a hard winter, about one in three, the rivers freeze and can be walked on, by you and by villagers, until spring. Nobody is left in the water at the thaw: you are set on the nearest bank. The sea never freezes.
 
+**Roads**
+- Inns now go up out on the long roads between villages, kept by households who move out there to run them. They appear over the first few years of a land.
+
 **Villages**
 - Villagers walk to each other's doors for what they settle there: hiring, healers and scribes, corn on trust, courting, weddings, quarrels and guild meetings.
 - Villagers look round the market stalls by day, most of them around midday.
