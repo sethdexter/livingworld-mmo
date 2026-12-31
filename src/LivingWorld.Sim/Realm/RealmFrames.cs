@@ -33,7 +33,7 @@ public readonly record struct OpenField(int Id, int Place, Point At, double Faci
 public readonly record struct Strip(int Family, float From, float To, byte State);
 /// <summary>A stall somebody has set up today, and what most of it is. Family is below 0 for a player's: -1 less the number of the <see cref="Booth"/>.</summary>
 /// <param name="On">What lies on it for sale, four wares at most, sixteen bits each: the ware, and above it how many (to 255).</param>
-public readonly record struct Counter(Point At, double Facing, Ware Sells, int Family, long On = 0);
+public readonly record struct Counter(Point At, double Facing, Ware Sells, int Family, long On = 0, bool Grocer = false);
 
 /// <summary>A troll camp: its middle, how many live there, and the huts they have put up.</summary>
 public readonly record struct Camp(int Id, string Name, Point Centre, int Trolls, Plot[] Huts, bool Folk = false, byte Loot = 0);
@@ -229,7 +229,7 @@ public sealed partial class RealmFrames
         int best = 0;
         for (int w = 1; w < Callings.Wares; w++)
             if (b.Books.Stock[w] * b.Books.Ask[w] > b.Books.Stock[best] * b.Books.Ask[best]) best = w;
-        return new Counter(b.Plot!.Value, b.Facing, (Ware)best, -1 - b.Id);
+        return new Counter(b.Plot!.Value, b.Facing, (Ware)best, -1 - b.Id, Grocer: b.Grocer);
     }
 
     void Dawn()
@@ -459,7 +459,7 @@ public sealed partial class RealmFrames
         bool joined = usual && (apart || stand.Count == 0 || stand.Exists(o => Map.Distance(o.At, had.At) is var d && (d < 2 * StallApart + 0.6 || d < StallAcross + 0.8 && Math.Cos(o.Facing - had.Facing) < -0.7)));
         var spot = joined ? (had.At, had.Facing) : (apart ? Corner(s, family, stand, 1.5 * StallAcross, 40) : null) ?? Beside(s, family, stand) ?? (usual ? (had.At, had.Facing) : Corner(s, family, stand, StallApart - 0.15));
         if (spot is not { } found) return null;
-        _pitches[key] = (found.At, found.Facing, day); return new Counter(found.At, found.Facing, sells, family);
+        _pitches[key] = (found.At, found.Facing, day); return new Counter(found.At, found.Facing, sells, family, Grocer: Realm.Families[family].Members.Exists(i => Realm.Souls[i].Calling == Job.Grocer));
     }
 
     /// <summary>True if a stall could stand here facing so: on open ground, clear of the well, of houses and of the other stalls, with room in front for buyers and behind for whoever minds it.</summary>

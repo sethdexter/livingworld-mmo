@@ -82,6 +82,7 @@ sealed partial class Dealings
         rows.Add(new($"Healer: an herb rack takes {Stuffs(Realm.BenchOf(Job.Healer).Kit)}.", ($"beginshop:{(int)Job.Healer}", "Begin here", true)));
         rows.Add(new($"Priest: a candle table takes {Stuffs(Realm.BenchOf(Job.Priest).Kit)}.", ($"beginshop:{(int)Job.Priest}", "Begin here", true)));
         rows.Add(new($"Scribe: a writing desk takes {Stuffs(Realm.BenchOf(Job.Scribe).Kit)}.", ($"beginshop:{(int)Job.Scribe}", "Begin here", true)));
+        rows.Add(new($"Grocer: take a stall in a market, then fit it out from its own page with {Realm.ShopPlanks} planks."));
         // What pays best here comes first, by what the households would give for it today.
         foreach (var c in Realm.OwnCrafts.OrderByDescending(Pays)) rows.Add(new($"{Large(c.Name)}: {c.KitName} takes {Stuffs(c.Kit)} and about {Realm.ADays(c.KitDays / 0.7)}. {(Pays(c) > 0 ? $"A day at it would leave you about [color=#e3a857]{Pays(c):N0}[/color] here." : Pays(c) > -1e5 ? "[color=#998c75]It would cost you more than it brought today.[/color]" : "[color=#998c75]The stuff for it is not to be had here, or not for your coins.[/color]")}", ($"beginshop:{(int)c.Job}", "Begin here", true)));
     }

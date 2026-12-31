@@ -52,6 +52,8 @@ public sealed partial class Booth
     public double Facing { get; internal set; }
     public bool Reserved { get; internal set; }
     public bool AtCounter { get; set; }
+    /// <summary>Fitted out as a grocer's shop: shelves and barrels behind the counter.</summary>
+    public bool Grocer { get; internal set; }
     public bool Manned => Stands && (AtCounter || Clerk >= 0);
 }
 
@@ -329,6 +331,12 @@ public sealed partial class Realm
     {
         if (b.Keeper != who || !b.Reserved || b.Plot is not { } plot || Map.Distance(at, plot) > 2.8 || !Places[b.Place].Living || !who.Spend(Ware.Plank, StallPlanks)) return false;
         b.Reserved = false; b.Stands = true; who.Touch(); return true;
+    }
+    public const int ShopPlanks = 6;
+    public bool FitGrocer(Booth b)
+    {
+        if (!b.Stands || b.Grocer || !b.Keeper.Spend(Ware.Plank, ShopPlanks)) return false;
+        b.Grocer = true; b.Keeper.Touch(); return true;
     }
     /// <summary>Ground by the square costs a thirtieth part of what a stall there takes.</summary>
     public static int RentAt(Settlement s) => 1 + (int)(s.Market.Turnover / Math.Max(3, s.Market.Stalls.Count) / 30);

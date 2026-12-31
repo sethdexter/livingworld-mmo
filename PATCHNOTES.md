@@ -3,6 +3,9 @@
 Newest first. Every build sent to `game-build` adds its entry here. Times are UK.
 
 ## Next build
+**Grocers**
+- Fit out your market stall as a grocer's shop (stall page, 6 planks): shelves and barrels stand behind it, and you serve with a scoop while you mind it.
+- A grocer household's stall shows the same shelves and barrels.
 **In person**
 - Weapons, armour and other goods a household makes to order are had only by speaking to the maker while they are at work.
 - A bed at an inn and an evening there are had of the innkeeper, at their work.
