@@ -2,7 +2,8 @@
 
 Newest first. Every build sent to `game-build` adds its entry here. Times are UK.
 
-## Next build
+## Version 72: 31 December 2026, 02:26
+Not yet tried on Windows.
 
 - Fixed: nothing was drawn when a land opened in version 71 (you stood alone on dark water).
 
