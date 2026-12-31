@@ -173,7 +173,7 @@ public sealed partial class Realm
     {
         if (family < 0 || family >= Families.Count || Families[family] is not { Gone: false } f || Shuns(f, who)) yield break;
         var m = Places[f.Place].Market;
-        Soul? Maker(Job job) => f.Members.Select(i => Souls[i]).FirstOrDefault(p => p.Calling == job && !p.Sick);
+        Soul? Maker(Job job) => f.Members.Select(i => Souls[i]).FirstOrDefault(p => p.Calling == job && !p.Sick && who.Serving(p.Id));
         if (Maker(Job.Smith) is { } smith)
             foreach (var (arm, iron, wood, days) in Forged) if (!who.Owns(arm) && f.Stock[(int)Ware.Iron] >= iron && f.Stock[(int)Ware.Log] >= wood)
                 yield return (arm, null, smith, (int)Math.Ceiling(iron * Math.Max(f.Ask[(int)Ware.Iron], m.Price[(int)Ware.Iron]) + wood * m.Price[(int)Ware.Log] + days * Asks(smith)));
@@ -219,7 +219,7 @@ public sealed partial class Realm
     {
         if (family < 0 || family >= Families.Count || Families[family] is not { Gone: false } f || Shuns(f, who)) yield break;
         var m = Places[f.Place].Market;
-        Soul? Maker(params Job[] jobs) => f.Members.Select(i => Souls[i]).FirstOrDefault(p => jobs.Contains(p.Calling) && !p.Sick);
+        Soul? Maker(params Job[] jobs) => f.Members.Select(i => Souls[i]).FirstOrDefault(p => jobs.Contains(p.Calling) && !p.Sick && who.Serving(p.Id));
         int Price(Ware w, int n, Soul maker) => (int)Math.Ceiling(n * Math.Max(f.Ask[(int)w], m.Price[(int)w]) + 0.25 * Asks(maker));
         bool Buys(Ware w, int n, int price)
         {

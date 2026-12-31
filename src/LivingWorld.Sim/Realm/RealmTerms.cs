@@ -25,6 +25,8 @@ public sealed partial class Realm
     public List<Term> Terms(Settler who, int family, Point? at = null)
         => family < 0 || family >= Families.Count || Families[family] is not { Gone: false } f || Shuns(f, who) ? new() : Terms(who, f.Place, Talk.All, at ?? who.Stood ?? Places[f.Place].Centre, family);
 
+    /// <summary>Whether that household's innkeeper is the one who would serve them now.</summary>
+    bool InnkeeperServes(Settler who, int family) => Families[family].Members.Any(m => Souls[m].Calling == Job.Innkeeper && who.Serving(m));
     /// <summary>How many jobs are spoken of at once, the best paid first.</summary>
     const int Jobs = 20;
     Term JobTerm(Settler who, RealmJob j) => new($"job.{(int)j.Kind}.{j.Client}.{(int)j.What}.{j.Target}.{j.Count}.{j.Pay}", Talk.Work, j.Text, $"{Wage(j)} when it is done, within {j.Days} days", true, 0, "The work is yours. The arrow shows the way.", 0, WhyNot(who, j, listed: true), j) { Do = () => TakeJob(who, j) != null };
@@ -60,7 +62,7 @@ public sealed partial class Realm
             foreach (var j in Board(place).Where(j => family < 0 || j.Client == family).OrderByDescending(j => j.Pay).Take(Jobs)) all.Add(JobTerm(who, j));
         }
         if (On(Talk.Beds))
-            foreach (var b in Beds(who, place).Where(b => Theirs(b.Family) && who.Bed != b.Family).Take(12)) all.Add(new($"bed.{b.Family}", Talk.Beds, family >= 0 ? "A bed from tonight" : b.Inn ? $"A bed at the inn of the {NameOf(Families[b.Family])} family" : $"A corner with the {NameOf(Families[b.Family])} family", $"{b.Price:N0} a night, until you leave it", false, 0, "The bed is yours from tonight. Go to their door of an evening to sleep till morning.", 0, who.Coins < b.Price ? "You could not pay for one night." : null) { Do = () => TakeBed(who, b.Family) });
+            foreach (var b in Beds(who, place).Where(b => Theirs(b.Family) && who.Bed != b.Family && (!b.Inn || InnkeeperServes(who, b.Family))).Take(12)) all.Add(new($"bed.{b.Family}", Talk.Beds, family >= 0 ? "A bed from tonight" : b.Inn ? $"A bed at the inn of the {NameOf(Families[b.Family])} family" : $"A corner with the {NameOf(Families[b.Family])} family", $"{b.Price:N0} a night, until you leave it", false, 0, "The bed is yours from tonight. Go to their door of an evening to sleep till morning.", 0, who.Coins < b.Price ? "You could not pay for one night." : null) { Do = () => TakeBed(who, b.Family) });
         if (family >= 0)
         {
             foreach (var x in Commissions(who, family))
@@ -73,7 +75,7 @@ public sealed partial class Realm
             }
             foreach (var x in Outfitting(who, family))
                 all.Add(new(x.Id, Talk.All, x.Name, $"made by them for {x.Price:N0}", false, x.Price, $"{x.Name}: it is yours.", Dues(x.Price)) { Do = x.Do });
-            if (CheerAt(who, at) is { Bar: null } inn && inn.Family == family) all.Add(new("evening", Talk.All, "An evening among people", $"{inn.Price:N0} coins", false, inn.Price, "You sit down among people for the evening. It does you good.", Dues(inn.Price), inn.Price > who.Coins ? null : inn.Why) { Do = () => TakeCheer(who, at, inn.Price) });
+            if (CheerAt(who, at) is { Bar: null } inn && inn.Family == family && InnkeeperServes(who, family)) all.Add(new("evening", Talk.All, "An evening among people", $"{inn.Price:N0} coins", false, inn.Price, "You sit down among people for the evening. It does you good.", Dues(inn.Price), inn.Price > who.Coins ? null : inn.Why) { Do = () => TakeCheer(who, at, inn.Price) });
         }
         if (On(Talk.Horses))
         {

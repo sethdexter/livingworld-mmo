@@ -2,6 +2,11 @@
 
 Newest first. Every build sent to `game-build` adds its entry here. Times are UK.
 
+## Next build
+**In person**
+- Weapons, armour and other goods a household makes to order are had only by speaking to the maker while they are at work.
+- A bed at an inn and an evening there are had of the innkeeper, at their work.
+
 ## Version 77: 31 December 2026, 14:55
 Not yet tried on Windows, and the new things below have not been looked over in a running game.
 
