@@ -584,6 +584,12 @@ public sealed partial class RealmFrames
                     at = Math.Max(at + 0.5, 11.6);
                 }
             }
+            void Called(bool night)
+            {
+                int n = 0; foreach (var c in r.Calls) if (c.Who == id && c.Hour >= Realm.ByNight == night && n++ < 3) { var from = n == 1 ? home : b.At; Go(Math.Max(at, c.Hour), Map.About(c.At, 1.5, p.Seed + day + n), false, c.Says, false, c.At, Pose.Talks); at += 0.6 + 1.3 * Map.Distance(from, c.At) / b.Pace; }
+                if (n > 0 && night) Home("");
+            }
+            if (!watch && age >= 14) Called(false);
             // Whoever goes round for the tax calls at every door in turn, and brings what they were given to whoever leads the place.
             if (s.TaxedOn == day && (s.Collector == id || s.Escort == id) && s.TaxCalls.Count > 0)
             {
@@ -656,6 +662,7 @@ public sealed partial class RealmFrames
             }
             // Supper, and then the evening is their own.
             Evening(f, p, b, h, s, id, age, day, feast, winter, ref at);
+            if (!watch && age >= 14) Called(true);
         }
         // Whoever the day found out of doors with nothing to do goes home, and is not left standing where yesterday ended.
         foreach (int id in f.Members)

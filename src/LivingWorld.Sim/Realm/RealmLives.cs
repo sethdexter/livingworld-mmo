@@ -128,7 +128,8 @@ public sealed partial class Realm
             if (p.Mother >= 0 && (p.Mother == q.Mother || p.Mother == q.Id) || q.Mother == p.Id) continue;
             double likes = Likes(q); if (likes > best) { best = likes; match = q; }
         }
-        if (match == null || !_rng.Chance(Math.Min(1, best))) return;
+        if (match == null) return; CallsOn(p, Families[match.Family], $"Goes courting {match.Name}", 17);
+        if (!_rng.Chance(Math.Min(1, best))) return;
         Wed(p, match);
     }
     /// <summary>Whether these two could marry at all: both free, of age, near enough in years, and no near kin.</summary>
@@ -155,6 +156,8 @@ public sealed partial class Realm
     {
         var f = Families[p.Family]; var s = Places[f.Place];
         var g = Families[match.Family]; p.Spouse = match.Id; match.Spouse = p.Id;
+        // Both households come to the door for it, before anybody moves.
+        var host = Roofed(f) || !Roofed(g) ? f : g; var door = host.Home?.Pitch.Door ?? host.Tent.At; foreach (int i in f.Members.Concat(g.Members)) if (Souls[i].Grown(Day)) _calls.Add(new(i, door, $"Goes to the wedding of {p.Name} and {match.Name}", 12));
         bool pHeads = Adults(f) == 1, qHeads = Adults(g) == 1;
         if (pHeads || qHeads)
         {
