@@ -16,7 +16,11 @@ public class Intruder
     [Fact]
     public void WhoeverWasAskedInAlarmsNobody() => StepsIn(true);
 
-    void StepsIn(bool asked)
+    /// <summary>Somebody on a home's ground but outside its walls is not in the house.</summary>
+    [Fact]
+    public void StandingOutsideTheWallAlarmsNobody() => StepsIn(false, outside: true);
+
+    void StepsIn(bool asked, bool outside = false)
     {
         using var host = new Host(new HostOptions { Port = 0, Years = 3, SecondsPerHour = 600, Kin = true }); using var a = new Visit("127.0.0.1", host.Port); var one = new[] { a }; Assert.True(Until(host, one, () => a.Now != null && a.Stands.Purse != "", 60), a.Gone);
         var r = host.Realm; var me = r.Settlers[^1]; var pace = Of<HostOptions>(host, "_o"); (House Home, Point At, int Soul) found = default;
@@ -37,6 +41,14 @@ public class Intruder
             int asks = r.Families[found.Home.Household].Members.First(m => r.Souls[m].Grown(r.Day));
             lock (Of<object>(host, "_gate")) deals.GetType().GetMethod("AskIn", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(deals, new object[] { asks });
             Assert.True((bool)deals.GetType().GetMethod("LetIn")!.Invoke(deals, new object[] { found.Home.Household })!, $"hour {Of<Frame>(host, "_now").Hour}"); Place(host, a, found.At); Until(host, one, () => false, 8); Assert.Equal(before, Regard()); return;
+        }
+        if (outside)
+        {
+            var walls = Of<object>(host, "_houses"); var inside = walls.GetType().GetMethod("Inside")!; int i = r.Houses.IndexOf(found.Home);
+            bool In(Point p) => (bool)inside.Invoke(walls, new object[] { i, p, Of<Frame>(host, "_now") })!;
+            Assert.True(In(found.At));
+            var yard = (from x in Enumerable.Range(-20, 41) from z in Enumerable.Range(-20, 41) let p = found.Home.Pitch.On(x * 0.5, z * 0.5) where found.Home.Pitch.Covers(p, -0.3) && !In(p) orderby Map.Distance(p, found.At) select p).First();
+            Place(host, a, yard); Until(host, one, () => false, 8); Assert.False(In(a.At)); Assert.Empty(heard); Assert.Equal(before, Regard()); return;
         }
         Place(host, a, found.At);
         Assert.True(Until(host, one, () => heard.Count > 0 && Regard() < before, 8), $"{string.Join(" / ", heard)} {before} {Regard()} {r.Souls[found.Soul].Years(r.Day)}");
