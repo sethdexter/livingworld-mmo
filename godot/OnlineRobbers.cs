@@ -17,7 +17,7 @@ public partial class OnlineMain
         foreach (var n in _outlaws) n.QueueFree(); _outlaws.Clear();
         void Put(string thing, Point at, double facing) { var n = Item(thing, Rise.Up(Main.V(at)), (float)facing + Mathf.Pi / 2); AddChild(n); _outlaws.Add(n); }
         foreach (var c in _frame.Camps) if (c is { Folk: true, Loot: > 0 }) { double way = c.Id * 2.4 + 3.6; Put(c.Loot switch { 1 => "loot_small", 2 => "loot_heap", _ => "loot_large" }, new(c.Centre.X + 3.9 * Math.Cos(way), c.Centre.Y + 3.9 * Math.Sin(way)), way + Math.PI); }
-        foreach (var g in _frame.Gallows) Put("gallows", g.At, g.Facing); foreach (var t in _frame.TaxChests) Put("tax_chest", t.At, t.Facing);
+        foreach (var g in _frame.Gallows) Put("gallows", g.At, g.Facing); foreach (var t in _frame.TaxChests) { Put("tax_chest", t.At, t.Facing); if (Array.Exists(_frame.Works, w => Rooms.OfPlan(w.Plan)?.Covers(w.Place, t.At) == true)) _outlaws[^1].Position += new Vector3(0, Houses.Footing, 0); }      // on the floor of the town hall
     }
 
     async Task Robbing(Func<double, Task> wait, Func<string, Task> snap)

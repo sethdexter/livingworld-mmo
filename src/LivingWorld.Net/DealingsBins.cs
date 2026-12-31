@@ -9,7 +9,7 @@ sealed partial class Dealings
     Spill? LooseSpill() => _page == "spill" ? _realm.SpillAt(At, SpillReach) : null;
     Booth? LooseStall() => _page == "wares" ? OwnStall() : null;
     LivingWorld.Sim.Holding? Heap() => _page == "heap" && _realm.AtHolding(Me, At) ? _realm.HoldingOf(Me) : null;
-    Settlement? TaxOpen() => _page.StartsWith("taxchest:") && _realm.ChestBy(At) is { } s && _page == "taxchest:" + s.Id && _realm.LedBy(Me) == s && s.Market.InCoin ? s : null;
+    Settlement? TaxOpen() => _page.StartsWith("taxchest:") && TaxChestHere() is { } s && _page == "taxchest:" + s.Id && _realm.LedBy(Me) == s && s.Market.InCoin ? s : null;
 
     Holding? Bin()
     {
