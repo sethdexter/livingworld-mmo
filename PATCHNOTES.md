@@ -4,6 +4,7 @@ Newest first. Every build sent to `game-build` adds its entry here. Times are UK
 
 ## Next build
 
+- Makers take orders: bows and arrows from joiners, armour from tailors and smiths, bags from tanners and shoemakers, carts from joiners.
 - Iron, pots and tools now wear out and break. Potters need clay (from the new clay diggers) and logs. Only the founding families start with free tools.
 
 - For testing: `Start a rich test land.cmd` opens a brand new land where your new character has 100,000 to spend. Where a village has no coin yet, the purse reads it as worth of goods.

@@ -30,11 +30,11 @@ public sealed partial class Realm
     // shortcut: two things of one kind in one chest can swap histories, since they are matched by kind; give each a number when chests hold many.
     internal static Mark? Pull(List<Mark> marks, Arm arm) { int i = marks.FindIndex(m => m.Arm == arm); if (i < 0) return null; var m = marks[i]; marks.RemoveAt(i); return m; }
 
-    /// <summary>The mark a smith leaves: the surer the hand, the less can be wrong with it. No two days' work is quite alike.</summary>
-    Mark Made(Soul smith, Family f, Arm arm, Settler whom) => new()
+    /// <summary>The mark a maker leaves: the surer the hand, the less can be wrong with it. No two days' work is quite alike.</summary>
+    Mark Made(Soul maker, Family f, Arm arm, Settler whom) => new()
     {
-        Arm = arm, Maker = smith.Name, Place = f.Place, Day = Day, Owner = whom,
-        Flaw = (float)Math.Clamp((1.15 - smith.SkillAt(Job.Smith)) * new Rng((ulong)(uint)(smith.Seed * 31 + Day * 7 + (int)arm)).Unit(), 0, 1),
+        Arm = arm, Maker = maker.Name, Place = f.Place, Day = Day, Owner = whom,
+        Flaw = (float)Math.Clamp((1.15 - maker.SkillAt(maker.Calling)) * new Rng((ulong)(uint)(maker.Seed * 31 + Day * 7 + (int)arm)).Unit(), 0, 1),
     };
 
     /// <summary>What somebody makes of a thing of theirs, turning it over: how worn, whose work, whose by right, and as much of what is inside it as they have the eye for.</summary>

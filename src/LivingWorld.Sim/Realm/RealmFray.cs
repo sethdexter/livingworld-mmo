@@ -11,7 +11,7 @@ public sealed partial class Settler
     internal void Gain(Arm arm) { _arms.Add(arm); Version++; }
 }
 
-/// <summary>What a smith would make to fight with, and for how much.</summary>
+/// <summary>What a household would make to fight with, and for how much.</summary>
 public readonly record struct Forging(Arm Arm, int Price);
 
 /// <summary>
@@ -169,18 +169,75 @@ public sealed partial class Realm
 
     /// <summary>What goes into each: bars of iron, logs, and the smith's time in days.</summary>
     static readonly (Arm Arm, int Iron, int Wood, double Days)[] Forged = { (Arm.Axe, 1, 1, 0.15), (Arm.Spear, 1, 1, 0.25), (Arm.Hammer, 1, 0, 0.15), (Arm.Pick, 1, 1, 0.15), (Arm.Maul, 2, 1, 0.3), (Arm.SwordAndShield, 3, 2, 1), (Arm.Dagger, 1, 0, 0.15) };
-    /// <summary>What a family with a smith in it could make for a settler out of what they have: the stuff at their own price, and a smith's time.</summary>
-    public List<Forging> Forges(Settler who, int family)
+    IEnumerable<(Arm Arm, Handwork? Recipe, Soul Maker, int Price)> Commissions(Settler who, int family)
     {
-        var all = new List<Forging>(); if (family < 0 || family >= Families.Count || Families[family] is not { Gone: false } f || Shuns(f, who) || f.Members.Select(i => Souls[i]).FirstOrDefault(p => p.Calling == Job.Smith && !p.Sick) is not { } smith) return all; var m = Places[f.Place].Market;
-        foreach (var (arm, iron, wood, days) in Forged) if (!who.Owns(arm) && f.Stock[(int)Ware.Iron] >= iron && f.Stock[(int)Ware.Log] >= wood)
-            all.Add(new(arm, (int)Math.Ceiling(iron * Math.Max(f.Ask[(int)Ware.Iron], m.Price[(int)Ware.Iron]) + wood * m.Price[(int)Ware.Log] + days * Asks(smith))));
-        return all;
+        if (family < 0 || family >= Families.Count || Families[family] is not { Gone: false } f || Shuns(f, who)) yield break;
+        var m = Places[f.Place].Market;
+        Soul? Maker(Job job) => f.Members.Select(i => Souls[i]).FirstOrDefault(p => p.Calling == job && !p.Sick);
+        if (Maker(Job.Smith) is { } smith)
+            foreach (var (arm, iron, wood, days) in Forged) if (!who.Owns(arm) && f.Stock[(int)Ware.Iron] >= iron && f.Stock[(int)Ware.Log] >= wood)
+                yield return (arm, null, smith, (int)Math.Ceiling(iron * Math.Max(f.Ask[(int)Ware.Iron], m.Price[(int)Ware.Iron]) + wood * m.Price[(int)Ware.Log] + days * Asks(smith)));
+
+        foreach (var h in Handworks)
+        {
+            if (h.Makes is not (Arm.Bow or Arm.Longbow) && h.Arrows == 0 && h.Wears == Armour.None) continue;
+            if (h.Makes != Arm.None && who.Owns(h.Makes)) continue;
+            if (h.Wears != Armour.None && (who.Armour != Armour.None || who.Packed.Suits.Any(a => a.Armour == h.Wears))) continue;
+            if (Maker(h.Craft) is not { } maker || h.Takes.Any(t => f.Stock[(int)t.W] < t.N)) continue;
+            double materials = h.Takes.Sum(t => t.N * Math.Max(f.Ask[(int)t.W], m.Price[(int)t.W]));
+            // Scale labour from the spear's ten strokes for a quarter day.
+            yield return (h.Makes, h, maker, (int)Math.Ceiling(materials + h.Parts.Sum(p => p.Needs) / 40.0 * Asks(maker)));
+        }
     }
-    public bool Forge(Settler who, int family, Arm arm)
+
+    public List<Forging> Forges(Settler who, int family) => Commissions(who, family).Where(x => x.Arm != Arm.None).Select(x => new Forging(x.Arm, x.Price)).ToList();
+    public bool Forge(Settler who, int family, Arm arm) => arm != Arm.None && Commission(who, family, arm, null);
+
+    bool Commission(Settler who, int family, Arm arm, Handwork? recipe)
     {
-        if (!_settlers.Contains(who) || Forges(who, family).FirstOrDefault(x => x.Arm == arm) is not { Price: > 0 } x || who.Coins < x.Price) return false;
-        var f = Families[family]; var (_, iron, wood, _) = Forged.First(q => q.Arm == arm); f.Stock[(int)Ware.Iron] -= iron; f.Stock[(int)Ware.Log] -= wood;
-        who.Pay(-x.Price); long got = Levy(Places[Places[f.Place].Market.Seat], x.Price); f.Coins += got; f.Took += got; GiveArm(who, who.Stood ?? Places[f.Place].Centre, arm, Made(f.Members.Select(i => Souls[i]).First(p => p.Calling == Job.Smith && !p.Sick), f, arm, who)); Know(who, family); return true;
+        if (!_settlers.Contains(who)) return false;
+        var x = Commissions(who, family).FirstOrDefault(o => o.Arm == arm && (arm != Arm.None || o.Recipe == recipe));
+        if (x.Price <= 0 || who.Coins < x.Price) return false;
+        var f = Families[family];
+        if (x.Recipe is { } h)
+        {
+            foreach (var (w, n) in h.Takes) f.Stock[(int)w] -= n;
+            if (h.Wears != Armour.None) PutOn(who, h.Wears, 0);
+            if (h.Arrows > 0) { who.Arrows += h.Arrows; who.Touch(); }
+        }
+        else
+        {
+            var (_, iron, wood, _) = Forged.First(q => q.Arm == arm); f.Stock[(int)Ware.Iron] -= iron; f.Stock[(int)Ware.Log] -= wood;
+        }
+        who.Pay(-x.Price); long got = Levy(Places[Places[f.Place].Market.Seat], x.Price); f.Coins += got; f.Took += got;
+        if (arm != Arm.None) GiveArm(who, who.Stood ?? Places[f.Place].Centre, arm, Made(x.Maker, f, arm, who));
+        Know(who, family); return true;
+    }
+
+    /// <summary>Bags from a tanner or shoemaker and a cart from a joiner, out of the household's own leather and planks.</summary>
+    IEnumerable<(string Id, string Name, int Price, Func<bool> Do)> Outfitting(Settler who, int family)
+    {
+        if (family < 0 || family >= Families.Count || Families[family] is not { Gone: false } f || Shuns(f, who)) yield break;
+        var m = Places[f.Place].Market;
+        Soul? Maker(params Job[] jobs) => f.Members.Select(i => Souls[i]).FirstOrDefault(p => jobs.Contains(p.Calling) && !p.Sick);
+        int Price(Ware w, int n, Soul maker) => (int)Math.Ceiling(n * Math.Max(f.Ask[(int)w], m.Price[(int)w]) + 0.25 * Asks(maker));
+        bool Buys(Ware w, int n, int price)
+        {
+            if (!_settlers.Contains(who) || who.Coins < price || f.Stock[(int)w] < n) return false;
+            f.Stock[(int)w] -= n; who.Pay(-price); long got = Levy(Places[Places[f.Place].Market.Seat], price); f.Coins += got; f.Took += got; Know(who, family); return true;
+        }
+        if (Maker(Job.Tanner, Job.Shoemaker) is { } leather)
+            foreach (var one in Bags.Each)
+            {
+                int n = Bags.Leather(one);
+                if (who.On.HasFlag(one) || one == Slings.Saddlebags && !who.HasHorse || f.Stock[(int)Ware.Leather] < n) continue;
+                int price = Price(Ware.Leather, n, leather);
+                yield return ($"bag.{(int)one}", one.ToString(), price, () => { if (who.On.HasFlag(one) || !Buys(Ware.Leather, n, price)) return false; who.Wear(one, true); who.Touch(); return true; });
+            }
+        if (Maker(Job.Joiner) is { } joiner && !who.HasCart && f.Stock[(int)Ware.Plank] >= PlanksForACart)
+        {
+            int price = Price(Ware.Plank, PlanksForACart, joiner);
+            yield return ("cart", "Cart", price, () => { if (who.HasCart || !Buys(Ware.Plank, PlanksForACart, price)) return false; who.HasCart = true; StandCart(who, who.Stood ?? Places[f.Place].Centre, 0); who.Touch(); return true; });
+        }
     }
 }

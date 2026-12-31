@@ -63,7 +63,16 @@ public sealed partial class Realm
             foreach (var b in Beds(who, place).Where(b => Theirs(b.Family) && who.Bed != b.Family).Take(12)) all.Add(new($"bed.{b.Family}", Talk.Beds, family >= 0 ? "A bed from tonight" : b.Inn ? $"A bed at the inn of the {NameOf(Families[b.Family])} family" : $"A corner with the {NameOf(Families[b.Family])} family", $"{b.Price:N0} a night, until you leave it", false, 0, "The bed is yours from tonight. Go to their door of an evening to sleep till morning.", 0, who.Coins < b.Price ? "You could not pay for one night." : null) { Do = () => TakeBed(who, b.Family) });
         if (family >= 0)
         {
-            foreach (var x in Forges(who, family)) all.Add(new($"arm.{(int)x.Arm}", Talk.All, Large(Combat.Of(x.Arm).Name), $"made by their smith for {x.Price:N0}. It brings {Combat.Of(x.Arm).Brings}", false, x.Price, $"{Large(Combat.Of(x.Arm).Name)} is yours. G takes it in hand.", Dues(x.Price), null, null, x.Arm) { Do = () => Forge(who, family, x.Arm) });
+            foreach (var x in Commissions(who, family))
+            {
+                string maker = x.Recipe?.Craft.ToString().ToLowerInvariant() ?? "smith";
+                if (x.Arm != Arm.None)
+                    all.Add(new($"arm.{(int)x.Arm}", Talk.All, Large(x.Recipe?.Name ?? Combat.Of(x.Arm).Name), $"made by their {maker} for {x.Price:N0}. It brings {Combat.Of(x.Arm).Brings}", false, x.Price, $"{Large(x.Recipe?.Name ?? Combat.Of(x.Arm).Name)} is yours. G takes it in hand.", Dues(x.Price), null, null, x.Arm) { Do = () => Forge(who, family, x.Arm) });
+                else if (x.Recipe is { } made)
+                    all.Add(new(made.Arrows > 0 ? "arrows" : $"armour.{(int)made.Wears}", Talk.All, Large(made.Name), $"made by their {maker} for {x.Price:N0}", false, x.Price, made.Arrows > 0 ? $"You have {made.Arrows} more arrows." : $"You put on the {made.Name}.", Dues(x.Price)) { Do = () => Commission(who, family, Arm.None, made) });
+            }
+            foreach (var x in Outfitting(who, family))
+                all.Add(new(x.Id, Talk.All, x.Name, $"made by them for {x.Price:N0}", false, x.Price, $"{x.Name}: it is yours.", Dues(x.Price)) { Do = x.Do });
             if (CheerAt(who, at) is { Bar: null } inn && inn.Family == family) all.Add(new("evening", Talk.All, "An evening among people", $"{inn.Price:N0} coins", false, inn.Price, "You sit down among people for the evening. It does you good.", Dues(inn.Price), inn.Price > who.Coins ? null : inn.Why) { Do = () => TakeCheer(who, at, inn.Price) });
         }
         if (On(Talk.Horses))
