@@ -11,14 +11,14 @@ public partial class Land
     /// <summary>How far off a stake is still drawn whole, and the length of a stretch that is drawn or left out together.</summary>
     const float StakesWhole = 130, Stretch = 60;
 
-    /// <summary>Stone walls, their towers and keeps, block by block: each course is laid before the next is begun.</summary>
+    /// <summary>Stone walls, their towers and keeps, block by block: each course is laid before the next is begun. Built on flat ground: the shader lifts it.</summary>
     void Masonry(MeshBuilder b)
     {
         const float Course = 0.45f;
         Color Shade(int n) => Pal.Stone.Mul(0.82f + 0.36f * Pal.Unit(Mix(n, 3)));
         void Tower(Vector3 foot, float high, int n)
         {
-            b.Xf = new Transform3D(Basis.Identity, Rise.Up(foot));
+            b.Xf = new Transform3D(Basis.Identity, foot);
             for (int c = 0; c * Course < high; c++) b.Lathe(new Vector3(0, c * Course, 0), 8, Shade(n + c), (1.5f, 0), (1.5f, Course));
             b.Lathe(new Vector3(0, high, 0), 8, Pal.Slate, (1.8f, 0), (0, 2.2f));
         }
@@ -30,11 +30,11 @@ public partial class Land
             for (int k = 0; k < laid; k++)
             {
                 int c = k / blocks, i = k % blocks;
-                b.Xf = new Transform3D(turn, Rise.Up(from + along * ((i + 0.5f) / blocks)));
+                b.Xf = new Transform3D(turn, from + along * ((i + 0.5f) / blocks));
                 b.Box(new Vector3(0, c * Course, 0), new Vector3(length / blocks * 0.97f, Course * 0.95f, 0.9f), Shade(r * 997 + k));
             }
             if (run.Raised < 1) continue;
-            for (int i = 0; i < blocks; i += 2) { b.Xf = new Transform3D(turn, Rise.Up(from + along * ((i + 0.5f) / blocks))); b.Box(new Vector3(0, courses * Course, 0), new Vector3(length / blocks, 0.6f, 0.9f), Shade(r + i)); }
+            for (int i = 0; i < blocks; i += 2) { b.Xf = new Transform3D(turn, from + along * ((i + 0.5f) / blocks)); b.Box(new Vector3(0, courses * Course, 0), new Vector3(length / blocks, 0.6f, 0.9f), Shade(r + i)); }
             if (run.Kind == 2 || r % 4 == 0) Tower(from, courses * Course + 1.6f, r * 31);
         }
         // A tower each side of a stone gate, once its wall is begun.

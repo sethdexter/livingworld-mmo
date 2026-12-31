@@ -3,6 +3,7 @@
 Newest first. Every build sent to `game-build` adds its entry here. Times are UK.
 
 ## Version 82: 31 December 2026, 16:57
+- Fixed: stone walls and towers floated above the ground, seeming to cross houses.
 Not yet tried on Windows, and the new things below have not been looked over in a running game.
 
 **Gathering**
