@@ -398,7 +398,7 @@ public sealed partial class Realm
     /// <summary>The household that set its mind on a house elsewhere goes, if a house still stands empty there when the day is over.</summary>
     void GoForAHouse(Family f)
     {
-        var to = Places[f.GoesTo]; f.GoesTo = -1; var s = Places[f.Place]; if (Roofed(f) || f.Trip != null || to == s || !to.Living || !to.Vacant.Exists(h => h.Complete)) return;
+        var to = Places[f.GoesTo]; f.GoesTo = -1; var s = Places[f.Place]; if (Roofed(f) || KeepsAnInn(f) || f.Trip != null || to == s || !to.Living || !to.Vacant.Exists(h => h.Complete)) return;
         Tell("moving", $"The {NameOf(f)} family leave {s.Name} for a house that stands empty at {to.Name}.");
         Move(f, s, to); f.HouseThink = 0; if (BeginHome(f, to)) MovedForAHouse++;
     }

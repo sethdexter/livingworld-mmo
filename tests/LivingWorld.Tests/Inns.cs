@@ -36,8 +36,8 @@ public class Inns
     [Fact]
     public void InnsGoUpOutOnTheRoads()
     {
-        var r = new Realm(new RealmOptions { Seed = 3 }); r.RunDays(5 * World.DaysPerYear);
-        // Out on the road: a place of a household or two that is nothing but its inn.
+        var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(5 * World.DaysPerYear);
+        // Without trolls, who drive lonely households in to the villages. Out on the road: a place of a household or two that is nothing but its inn.
         var out_ = r.Works.Where(w => w.Plan == "waystation" && w.Done && w.Owner >= 0 && r.Places[w.Settlement] is { Living: true } s && s.Families.Count <= 2).ToList();
         Assert.True(out_.Count >= 2, $"{out_.Count} inns out on the roads");
     }

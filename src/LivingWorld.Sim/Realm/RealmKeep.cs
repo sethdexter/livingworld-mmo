@@ -100,7 +100,7 @@ public sealed partial class Realm
         var all = new List<Lodging>(); if (place < 0 || place >= Places.Count || Places[place] is not { Living: true } s) return all; var m = s.Market;
         foreach (int i in s.Families)
         {
-            var f = Families[i]; if (f.Gone || !Roofed(f) || Shuns(f, who)) continue; double usual = Math.Max(m.Price[(int)Ware.Lodging], Trouble * m.DaysPay);
+            var f = Families[i]; if (f.Gone || Shuns(f, who) || !Roofed(f) && !(InnOf(f) != null && f.Members.Exists(k => Souls[k].Calling == Job.Innkeeper))) continue; double usual = Math.Max(m.Price[(int)Ware.Lodging], Trouble * m.DaysPay);
             if (f.Members.Exists(k => Souls[k].Calling == Job.Innkeeper)) { if (Taken(i) < BedsToLet(f)) all.Add(new(i, true, Math.Max(1, (int)Math.Max(f.Ask[(int)Ware.Lodging], usual)))); continue; }
             int asks = SpareBed(f, m, Taken(i) + OffTheRoad(i), who.DealingsWith(i)); if (asks > 0) all.Add(new(i, false, asks));
         }
