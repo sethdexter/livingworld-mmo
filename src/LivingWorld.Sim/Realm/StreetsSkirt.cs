@@ -37,6 +37,12 @@ public sealed partial class Streets
         for (int x = -4; x <= 4; x++) for (int y = -4; y <= 4; y++) if (_field.At(new(p.X + 2 * x, p.Y + 2 * y)) is >= 0 and var c && _field.Cost[c] > 0 && _field.Middle(c) is var m && Map.Distance(m, p) is var d && d < least && !OnPlot(m, within)) (best, least) = (m, d);
         return best;
     }
+    List<int>? Round(int from, int to)
+    {
+        if (_round.TryGetValue((from, to), out var cells)) return cells;
+        if (_round.Count > 6000) _round.Clear();
+        return _round[(from, to)] = _field.Way(from, to);
+    }
     /// <summary>
     /// The same way, but round every building it would have cut across, and through the middle of a gate. A step there is no such way for stays as it was, and then it is <paramref name="shut"/>:
     /// what it leads to is walled in on all sides, or lies within the walls of somebody's house.
@@ -49,7 +55,7 @@ public sealed partial class Streets
         {
             Point a = way[i - 1], b = way[i]; if (!Knows(a) || !Knows(b) || OnPlot(a) || !Blocked(a, b)) { round.Add(b); continue; }
             // Square by square, and then straight on past every turn that need not be made.
-            int from = _field.Near(a), to = _field.Near(b); if (from < 0 || to < 0 || OnPlot(b) || (from == to ? new List<int> { from } : _field.Way(from, to)) is not { } cells) { shut = true; Corners(a, b, round, 5); continue; }
+            int from = _field.Near(a), to = _field.Near(b); if (from < 0 || to < 0 || OnPlot(b) || (from == to ? new List<int> { from } : Round(from, to)) is not { } cells) { shut = true; Corners(a, b, round, 5); continue; }
             var turns = cells.Select(_field.Middle).ToList(); for (int k = 0; k < _wall.Count; k++) Gate(turns, _wall[k].B, _wall[(k + 1) % _wall.Count].A); turns.Add(b); var here = a;
             for (int k = 0; k < turns.Count;) { int far = -1; foreach (double berth in new[] { Berth, 0.2, 0.02 }) for (int j = Math.Min(turns.Count - 1, k + 20); far < 0 && j >= k; j--) if (!Blocked(here, turns[j], berth)) far = j; if (far < 0) Corners(here, turns[far = k], round, 2); else round.Add(turns[far]); here = turns[far]; k = far + 1; }
         }
