@@ -22,8 +22,8 @@ Owner's ask (31 Dec 2026): get woodcutting, stone gathering and ore gathering re
 Also: `Quarries` and `Mines` are in `Realm/RealmCoinage.cs`; seams are `Land.Seams` (`Realm/Land.cs`), drawn by `godot/LandRocks.cs`; tools per trade are `Callings.ToolsOf` (`Realm/Callings.cs`), tool effect and wear in `Realm/RealmTools.cs`, `Strength(who, part, tool)` in `Realm/RealmHolding.cs`; splitting logs is `Realm/RealmCleave.cs`.
 
 ## Tasks, in order
-**1. Tools.** Felling and splitting need an axe; stone and ore need a pick. Players without one are told so and nothing happens. Villagers without one gather nothing either (today `Tooled` only slows them). Check that households still get tools and wood, stone and ore do not stop for a village.
-Done when: no axe or pick means no logs, stone or ore for anyone, and using one wears it.
+**1. Tools help, never required** (owner, 31 Dec: "gathering tools only make it easier"). Anyone can fell, split, quarry and mine with bare hands, slowly; an axe (wood) or pick (stone, ore) makes it clearly faster, for players and villagers alike, and wears with use. Villagers already get this from `Tooled`; players do not get it for felling or stone and ore.
+Done when: with and without the tool both work, the tool is faster, and it wears.
 
 **2. Stone and ore like chopping.** F at a rock or ore seam starts a swing with the same timing bar, chips and sound as felling, pick in hand, seen by others (`Does.Mine`). Server checks reach, tool and pace, as `DealingsFell` does. Remove the `mineore` button from the purse page. Keep the poaching check (`Poached`).
 Done when: both can be gathered by walking up and pressing F, and another player sees the swing.
