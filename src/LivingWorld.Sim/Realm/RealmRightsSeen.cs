@@ -5,7 +5,7 @@ namespace LivingWorld.Sim;
 /// <summary>Somebody buys a right at the door of whoever sells it, or is stopped at work by somebody who saw that they have none.</summary>
 public sealed class RightCall
 {
-    public int Who, By = -1; public bool Caught; public string What = ""; public long Paid; public Point At, Faces;
+    public int Who, By = -1; public bool Caught, Pulls; public string What = ""; public long Paid; public Point At, Faces;
 }
 public sealed partial class Settlement
 {
@@ -22,7 +22,10 @@ public sealed partial class Realm
     /// <summary>Where one of the two stands for it, and the other. The buyer stands before the door and the seller in it; whoever is caught is where they work that day.</summary>
     public (Point At, Point Other) StandsFor(RightCall c, int id)
     {
-        Point one, two; if (c.Caught) { one = Souls[c.Who].At; two = new(one.X + 1.5, one.Y); }
+        Point one, two;
+        // Two who pull something down stand side by side before it.
+        if (c.Pulls) { double off = Math.Max(0.1, Map.Distance(c.At, c.Faces)); return id == c.Who ? (c.At, c.Faces) : (new(c.At.X - (c.Faces.Y - c.At.Y) / off * 1.4, c.At.Y + (c.Faces.X - c.At.X) / off * 1.4), c.Faces); }
+        if (c.Caught) { one = Souls[c.Who].At; two = new(one.X + 1.5, one.Y); }
         else { double far = Math.Max(0.1, Map.Distance(c.At, c.Faces)); two = c.At; one = new(two.X + 1.5 * (two.X - c.Faces.X) / far, two.Y + 1.5 * (two.Y - c.Faces.Y) / far); }
         return id == c.Who ? (one, two) : (two, one);
     }

@@ -346,7 +346,7 @@ public sealed partial class Realm
             Arrive(s, 25); Family f = Families[^1]; var road = RoadIn(s); f.CameBy = road; if (road != null) Tread.Walk(road, 0.12f);
         }
         if ((Day + s.Id) % 10 == 0) { Together(s); Alms(s); MarchOut(s); PutsUpABoard(s); }
-        Guard(s); RuleDay(s);
+        Guard(s); RuleDay(s); SeesSites(s);
         OwnMarket(s);
     }
 
@@ -364,7 +364,7 @@ public sealed partial class Realm
     bool Build(Settlement s, string plan, int owner, Func<Point, double>? cares)
     {
         var (wide, deep, _, _, _, _) = Structure.Plans[plan]; int d = Math.Max(2, deep);
-        if (s.Streets.Look(ref _rng, Nature.Middling, Array.Empty<Point>(), null, Math.Max(2, wide), d, owner < 0, cares) is not { } pitch) return false;
+        if (s.Streets.Look(ref _rng, Nature.Middling, Array.Empty<Point>(), null, Math.Max(2, wide), d, owner < 0, cares) is not { } pitch || owner >= 0 && !GetsLeave(Families[owner], s)) return false;
         TakeGround(pitch, s); Start(s, plan, owner, new Plot(pitch.Middle, pitch.Place.Facing, 0)); return true;
     }
     /// <summary>A palisade, begun with stakes and string. Everybody brings logs and lends a hand, and the chest pays for the rest.</summary>

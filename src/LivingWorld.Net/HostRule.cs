@@ -64,9 +64,10 @@ public sealed partial class Host
         foreach (var c in _rights.Values.Distinct())
         {
             bool There(int id) => !Loose(id) && _frames.Where(id, _part, _now) is { Indoors: false } w && Map.Distance(w.At, Realm.StandsFor(c, id).At) < 3; if (!There(c.Who)) continue; bool both = There(c.By); if (c.Caught && !both) continue;
+            if (c.Pulls) { if (_dealt.TryAdd(c, (_time, true))) Says(c.Who, Realm.StandsFor(c, c.Who).At, "Nobody gave leave for this. Down it comes.", 1); continue; }
             var (at, to) = Realm.StandsFor(c, c.Who); string sum = Realm.PaysInCoin(at) ? $"{c.Paid:N0}" : $"{c.Paid:N0} in goods";
-            if (!_dealt.TryGetValue(c, out var d)) { _dealt[c] = (_time, false); if (c.Caught) Says(c.By, to, $"You have no {c.What} right here. You know what it costs.", 1); else Says(c.Who, at, $"The {c.What} right for my household: {sum}.", 1); }
-            else if (!d.Answered && _time > d.Since + 4) { _dealt[c] = d with { Answered = true }; if (c.Caught) Says(c.Who, at, c.Paid > 0 ? $"Take {sum}, then. My house has to live." : "I have nothing to give you.", 1); else if (both) Says(c.By, to, $"Here is the paper. It is good for {Realm.RightDays} days.", 1); }
+            if (!_dealt.TryGetValue(c, out var d)) { _dealt[c] = (_time, false); if (c.Caught) Says(c.By, to, c.What == "building" ? "Nobody gave you leave to build here. You know what it costs." : $"You have no {c.What} right here. You know what it costs.", 1); else Says(c.Who, at, c.What == "building" ? $"Leave for my household to build here: {sum}." : $"The {c.What} right for my household: {sum}.", 1); }
+            else if (!d.Answered && _time > d.Since + 4) { _dealt[c] = d with { Answered = true }; if (c.Caught) Says(c.Who, at, c.Paid > 0 ? $"Take {sum}, then. My house has to live." : "I have nothing to give you.", 1); else if (both) Says(c.By, to, c.What == "building" ? "Here is the paper. That plot, and no other." : $"Here is the paper. It is good for {Realm.RightDays} days.", 1); }
         }
     }
 }

@@ -9,6 +9,7 @@ sealed partial class Dealings
         if (_realm.BoardBy(At) is not { } board || board.Id != id) return null;
         var place = _realm.Places[board.Settlement]; var rules = _realm.RulesPosted(place.Id); var rows = new List<Line>();
         rows.Add(new(_realm.RuleOf(place.Id) ?? $"Nobody leads {place.Name}. Its households see to things together."));
+        if (place is { Leader: >= 0, BuildAsk: > 0 }) rows.Add(new($"Nobody builds here without leave. {Realm.LeavePrice(place)}"));
         rows.Add(new(rules.Count == 0 ? Faint("Nothing is asked of strangers here just now.") : "What is asked of strangers here:"));
         foreach (var rule in rules) rows.Add(new(rule));
         rows.Add(new(Faint(board.Pinned.Count == 0 ? "Nobody has pinned anything up." : "Pinned up, for anybody to read or take down:")));

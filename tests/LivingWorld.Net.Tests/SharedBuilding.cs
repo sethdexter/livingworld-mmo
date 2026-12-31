@@ -11,6 +11,8 @@ public class SharedBuilding
     static (Host Host, Visit A, Visit B, Visit[] Both, Settler Ann, Settler Bob, int X, int Z) Site()
     {
         var (host, a, b, both, ann, bob) = Pair(); int x = 0, z = 0; var c = a.At;
+        // Leave to build has a test of its own: here no village asks for it.
+        foreach (var s in host.Realm.Places) typeof(Settlement).GetProperty("BuildAsk")!.SetValue(s, 0);
         for (int i = 0; ; i++) { x = (int)Math.Round((c.X + i % 40 * 6) / 2) * 2; z = (int)Math.Round((-c.Y + i / 40 * 6) / 2) * 2; bool free = true; for (int dx = -5; dx <= 5 && free; dx++) for (int dz = -5; dz <= 5 && free; dz++) free = host.Realm.WhyNotBuild(ann, new(x + dx, -(z + dz))) == null; if (free) break; Assert.True(i < 1600); }
         Place(host, a, new(x + 1, -(z + 5))); Place(host, b, new(x + 3, -(z + 5))); ann.Take(Stuff.Plank, 30); bob.Take(Stuff.Plank, 30); Assert.True(Until(host, both, () => a.Stands.Planks == ann.Has(Stuff.Plank) && b.Stands.Planks > 0)); return (host, a, b, both, ann, bob, x, z);
     }
@@ -391,6 +393,17 @@ public class SharedBuilding
 
     /// <summary>What shuts a household in they pull down the same day. It comes off for whoever sees it, and lies there for the builder to pick up.</summary>
     [Fact]
+    public void AVillageThatAsksForItIsBuiltInWithLeaveAndASignSaysSo()
+    {
+        using var host = new Host(new HostOptions { Port = 0, Seed = 3, Years = 2, SecondsPerHour = 600, Kin = true }); using var a = new Visit("127.0.0.1", host.Port); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b }; Assert.True(Until(host, both, () => a.Now != null && b.Now != null && host.Realm.Settlers.Count == 2, 60));
+        var r = host.Realm; var ann = r.Settlers[a.Me - 1]; var bob = r.Settlers[b.Me - 1]; r.Acclaim(bob); var s = r.LedBy(bob)!; r.OrderLeave(bob, r.Souls.First(p => r.CanOrder(bob, p.Id)).Id, 50); r.Bring(ann, 500); ann.Take(Stuff.Plank, 8); var told = new List<string>(); a.Told += told.Add;
+        var spot = Enumerable.Range(0, 4000).Select(i => new Point(Math.Floor((s.Centre.X + (8 + i * 0.03) * Math.Cos(i * 2.4)) / 2) * 2 + 1, Math.Floor((s.Centre.Y + (8 + i * 0.03) * Math.Sin(i * 2.4)) / 2) * 2 + 1)).First(c => r.LacksLeave(ann, c) == s && r.WhyNotBuild(ann, c) == null);
+        Place(host, a, new(spot.X + 2.4, spot.Y)); a.PutUp(a.Who, "floor_plank", (float)spot.X, (float)-spot.Y, 0, 0); Assert.True(Until(host, both, () => told.Any(t => t.Contains("no leave to build")), 5), string.Join(" / ", told)); Assert.True(Pieces(a, 0));
+        Assert.True(r.BuyLeave(ann, bob.Soul).Done); Until(host, both, () => false, 0.2); a.PutUp(a.Who, "floor_plank", (float)spot.X, (float)-spot.Y, 0, 0); Assert.True(Until(host, both, () => Pieces(a, 1), 5), string.Join(" / ", told)); Assert.DoesNotContain(ann.Papers, p => p.BuildsIn > 0);
+        Assert.True(Until(host, both, () => a.Things.Any(t => t.Own == Own.Sign) , 5));
+    }
+
+    [Fact]
     public void WhatPeoplePullDownComesOffForEverybodyAndLiesThere()
     {
         for (int seed = 1; seed <= 16; seed++)
@@ -400,12 +413,14 @@ public class SharedBuilding
             // A wall along the outside of each of those squares, where one can stand.
             (Point A, Point B)[] Round(Point home, int far) { double cx = Math.Floor(home.X / 2) * 2 + 1, cy = Math.Floor(home.Y / 2) * 2 + 1; return Ring(home, far).SelectMany(q => new[] { (2, 0), (-2, 0), (0, 2), (0, -2) }.Select(d => (A: q, B: new Point(q.X + d.Item1, q.Y + d.Item2)))).Where(e => Math.Max(Math.Abs(e.B.X - cx), Math.Abs(e.B.Y - cy)) > 2 * far + 1 && r.WhyNotBuild(ann, Mid(e)) == null).ToArray(); }
             static Point Mid((Point A, Point B) e) => new((e.A.X + e.B.X) / 2, (e.A.Y + e.B.Y) / 2);
+            foreach (var s in r.Places) typeof(Settlement).GetProperty("BuildAsk")!.SetValue(s, 0); // leave to build has a test of its own
             var found = r.Places.Where(p => p.Living).SelectMany(p => p.Families).Select(i => r.Families[i]).Where(f => !f.Gone && f.Members.Count > 0 && r.Works.Any(w => w.Plan == "well" && Map.Distance(w.Place.At, r.HomeOf(f)) < 400)).SelectMany(f => new[] { 3, 4, 5, 6, 7, 8 }.Select(far => (F: f, Ring: Round(r.HomeOf(f), far)))).FirstOrDefault(x => x.Ring.Length >= 4 && r.WouldBeInTheWay(ann, x.Ring.SelectMany(e => new[] { e.A, e.B }).Distinct().ToArray(), x.Ring) is { } said && said.Contains("shut") && said.Contains(r.NameOf(x.F))); if (found.F == null) continue;
             var (home, ring) = (r.HomeOf(found.F), found.Ring); Place(host, b, home); var told = new List<string>(); a.Told += told.Add; int up = 0;
             foreach (var q in ring.Select(Mid)) { Place(host, a, new(q.X + 1.2, q.Y + 1.2)); while (ann.Has(Stuff.Plank) < 8 && ann.Take(Stuff.Plank, 1) > 0) { } a.PutUp(a.Who, "wall_timber", (float)q.X, (float)-q.Y, 0, 0); up++; Assert.True(Until(host, both, () => Pieces(a, up) && Pieces(b, up), 5), $"{up} of {ring.Length}: {string.Join(" / ", told)}"); Until(host, both, () => false, 0.12); }       // no faster than a hand may ask
-            Assert.Contains(told, t => t.Contains("shut") || t.Contains("further")); int had = ann.Has(Stuff.Plank); long coins = ann.Coins;
+            Assert.True(Until(host, both, () => told.Any(t => t.Contains("shut") || t.Contains("further")), 5)); int had = ann.Has(Stuff.Plank); long coins = ann.Coins;
             // The rest of the day goes by, at half a second an hour.
-            var pace = (HostOptions)typeof(Host).GetField("_o", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!; pace.SecondsPerHour = 0.5; Assert.True(Until(host, both, () => r.Spills.Count > 0, 40), "nobody pulled anything down"); pace.SecondsPerHour = 600; int fell = r.Spills.Sum(s => s.Has(Ware.Plank)) / Lots.PartOf("wall_timber")!.Planks; Assert.InRange(fell, 1, up - 1); Assert.True(Until(host, both, () => Pieces(a, up - fell) && Pieces(b, up - fell), 5)); Assert.Empty(r.PulledDown(ann)); Assert.True(Until(host, both, () => told.Any(t => t.Contains("pulled down")), 3));
+            var pace = (HostOptions)typeof(Host).GetField("_o", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!; pace.SecondsPerHour = 0.5; bool came = Until(host, both, () => r.Spills.Count > 0, 40); if (!came && r.HomeOf(found.F) != home) continue;       // they moved house before they got to it
+            Assert.True(came, "nobody pulled anything down"); pace.SecondsPerHour = 600; int fell = r.Spills.Sum(s => s.Has(Ware.Plank)) / Lots.PartOf("wall_timber")!.Planks; Assert.InRange(fell, 1, up - 1); Assert.True(Until(host, both, () => Pieces(a, up - fell) && Pieces(b, up - fell), 5)); Assert.Empty(r.PulledDown(ann)); Assert.True(Until(host, both, () => told.Any(t => t.Contains("pulled down")), 3));
             Assert.All(r.Spills, s => Assert.Equal(ann, s.Of)); a.Do("mine"); Assert.True(Until(host, both, () => a.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id == "debts")) == true, 5)); a.Do("close"); Place(host, a, DoorIn(r, found.F.Place)); a.Do("mine"); Assert.True(Until(host, both, () => a.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id == "debts" && k.Can)) == true, 5)); a.Do("debts"); Assert.True(Until(host, both, () => Offers(a, $"good.{found.F.Id}."), 5)); Agree(host, both, a, $"good.{found.F.Id}."); Assert.True(Until(host, both, () => ann.Coins < coins, 3));
             // Its place can be built on again when the way is free, and the planks taken up.
             Place(host, a, r.Spills[0].At); Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("take up what is yours here"), 3)); a.Do("close"); a.Do("use"); Assert.True(Until(host, both, () => ann.Has(Stuff.Plank) > had, 3)); return;

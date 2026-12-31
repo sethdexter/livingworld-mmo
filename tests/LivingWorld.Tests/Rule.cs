@@ -15,18 +15,48 @@ public class Rule
         int other = r.Souls.First(p => r.CanOrder(me, p.Id)).Id;
         var rights = Enum.GetValues<Right>().Where(x => Realm.HasGround(s, x)).ToArray();
         foreach (var x in rights) r.OrderRight(me, other, x, 10);
-        long chest = s.Treasury; bool bought = false;
+        bool bought = false;
         for (int d = 0; d < 10 && !bought; d++)
         {
             r.RunDays(1); Assert.Equal(r.CoinsBrought, r.CountCoins());
             bought = s.Families.Any(i => rights.Any(x => r.Families[i].HoldsRight(x, r.Day)));
         }
-        Assert.True(bought); Assert.True(s.Treasury >= chest + 10);
+        Assert.True(bought); // the chest also pays out in those days; the sale into it is checked exactly below
         var visitor = r.Settle(500); var right = rights[0]; Assert.Equal(right, r.NeedsRight(visitor, s.Centre, right));
         r.Poached(visitor, s.Centre, right, new() { other }); r.Poached(visitor, s.Centre, right, new() { other });
         Assert.Equal(CrimeKind.Rule, Assert.Single(r.Wrongs, w => w.By == visitor).Kind);
-        chest = s.Treasury; Assert.True(r.BuyRight(visitor, me.Soul, right).Done); Assert.Equal(chest + 10, s.Treasury);
+        long chest = s.Treasury; Assert.True(r.BuyRight(visitor, me.Soul, right).Done); Assert.Equal(chest + 10, s.Treasury);
         Assert.Null(r.NeedsRight(visitor, s.Centre, right)); Assert.Equal(r.CoinsBrought, r.CountCoins());
+    }
+
+    [Fact]
+    public void WhoBuildsInAVillageAsksItsLeaderPlotByPlotOrOwesForItByMorning()
+    {
+        var r = Grown(); var me = r.SettleAsChild()!; r.Acclaim(me); var s = r.LedBy(me)!; int other = r.Souls.First(p => r.CanOrder(me, p.Id)).Id;
+        var who = r.Settle(5_000); who.Take(Ware.Bread, 30);
+        Point Free(Point? clear = null) { for (int i = 0; i < 4000; i++) { var c = new Point(Math.Floor((s.Centre.X + (8 + i * 0.03) * Math.Cos(i * 2.4)) / 2) * 2 + 1, Math.Floor((s.Centre.Y + (8 + i * 0.03) * Math.Sin(i * 2.4)) / 2) * 2 + 1); if (r.GroundRent(c) > 0 && r.WhyNotBuild(who, c) == null && (clear is not { } o || Map.Distance(o, c) > Realm.PlotReach + 2)) return c; } throw new Exception("no room"); }
+        // Nothing is asked until the leader asks it, and never of the leader.
+        var one = Free(); Assert.Null(r.LacksLeave(who, one)); r.OrderLeave(me, other, 50); Assert.Same(s, r.LacksLeave(who, one)); Assert.Null(r.LacksLeave(me, one));
+        // Leave is good for one plot, and its price goes to the chest.
+        long chest = s.Treasury; Assert.True(r.BuyLeave(who, me.Soul).Done); Assert.Equal(chest + 50, s.Treasury); Assert.Null(r.BeginsPlot(who, one)); Assert.Null(r.LacksLeave(who, one)); Assert.DoesNotContain(who.Papers, p => p.BuildsIn > 0);
+        r.SetBuilt(who, new[] { one }); var two = Free(one); Assert.Same(s, r.LacksLeave(who, two));
+        // Without it they are told once and may go on, and owe twice the price by morning, once.
+        Assert.Contains("no leave", r.BeginsPlot(who, two)); Assert.Null(r.BeginsPlot(who, two)); r.SetBuilt(who, new[] { one, two });
+        long had = who.Coins; r.StepDay(); Assert.InRange(had - who.Coins, 100, 110); Assert.Contains("without leave", r.SteadOf(who)!.Word); had = who.Coins; r.StepDay(); Assert.InRange(had - who.Coins, 0, 10); Assert.Equal(r.CoinsBrought, r.CountCoins());
+        // Unpaid, it is pulled down after so many days, by two who are seen at it the day before. What was there with leave stays.
+        var poor = r.Settle(0); poor.Take(Ware.Bread, 60); who = poor; var three = Free(two); r.BeginsPlot(poor, three); r.SetBuilt(poor, new[] { three }); bool seen = false;
+        for (int d = 0; d <= Realm.LeaveWaits; d++) { Assert.Empty(r.PulledDown(poor)); r.StepDay(); seen |= s.RightCalls(r.Day - 1).Any(c => c.Pulls); } r.StepDay();
+        Assert.True(seen); Assert.Single(r.PulledDown(poor)); Assert.True(r.SteadOf(poor)!.Owes < 50); Assert.Empty(r.PulledDown(r.Settlers.First(x => x.Coins > 1000)));
+        // A household the leader will have no more of is given none.
+        Assert.False(r.RefusedBy(me, other)); r.Refuses(me, other); Assert.True(r.RefusedBy(me, other));
+    }
+
+    [Fact]
+    public void HouseholdsPayForLeaveToBuildAndVillagesStillGrow()
+    {
+        var r = Grown(1); bool led = false, bought = false; int people = r.Places.Sum(p => p.People);
+        for (int d = 0; d < 3 * World.DaysPerYear; d++) { r.RunDays(1); led |= r.Places.Any(s => s.Leader >= 0 && s.BuildAsk > 0); bought |= r.Places.Any(s => s.RightCalls(r.Day - 1).Any(c => c is { Caught: false, What: "building" })); }
+        Assert.True(led); Assert.True(bought); Assert.True(r.Places.Sum(p => p.People) > people); Assert.Equal(r.CoinsBrought, r.CountCoins());
     }
 
     [Fact]

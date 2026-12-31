@@ -98,7 +98,7 @@ public sealed partial class Realm
     bool Shelter(Family f, Settlement s, string plan, Point home)
     {
         var (wide, deep, _, _, _, _) = Structure.Plans[plan]; var known = f.Home is { } h ? new[] { h.Pitch.Place.At } : Array.Empty<Point>();
-        if (s.Streets.Look(ref _rng, Nature.Middling, known, null, wide, deep, false, p => 2.5 * Map.Distance(p, home)) is not { } pitch || Map.Distance(pitch.Middle, home) > ShedWithin) return false;
+        if (s.Streets.Look(ref _rng, Nature.Middling, known, null, wide, deep, false, p => 2.5 * Map.Distance(p, home)) is not { } pitch || Map.Distance(pitch.Middle, home) > ShedWithin || !GetsLeave(f, s)) return false;
         TakeGround(pitch, s); f.Shed = Start(s, plan, f.Id, new Plot(pitch.Middle, pitch.Place.Facing, 0)); return true;
     }
 
