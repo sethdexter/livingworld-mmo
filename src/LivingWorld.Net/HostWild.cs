@@ -7,7 +7,7 @@ namespace LivingWorld.Net;
 public sealed partial class Host
 {
     /// <summary>One of them near a player: where it stands just now, and where it has a mind to be.</summary>
-    sealed class Roamer { public int Id, Pack; public Point At, Home; public double Facing, Drawn, Pace, Bolts, Size; public bool Gone; public bool Wolf => Realm.IsWolf(Id); }
+    sealed class Roamer { public int Id, Pack; public Point At, Home; public double Facing, Drawn, Pace, Bolts, Size; public double Until; public bool Gone; public bool Wolf => Realm.IsWolf(Id); }
     readonly Dictionary<int, Roamer> _roam = new();
     /// <summary>Which player a pack has made up its mind to come for, and until when one that has not will not think of it again.</summary>
     readonly Dictionary<int, Guest> _hunts = new(); readonly Dictionary<int, double> _shy = new();
@@ -16,7 +16,7 @@ public sealed partial class Host
     /// <summary>As when playing alone: how far off they are kept up with, how near a pack takes notice of somebody, how near they let anybody come whom they do not want, and how far their howling carries.</summary>
     const double KeepsUp = 420, Scents = 75, Shies = 24, Carries = 2200;
 
-    static bool IsBeast(int id) => Realm.IsWolf(id) || Realm.IsBoar(id);
+    static bool IsBeast(int id) => Realm.IsWolf(id) || Realm.IsBoar(id) || Realm.IsDark(id);
     /// <summary>What those in a fight amount to, in trolls, for whoever is thinking of joining it.</summary>
     static int Weigh(Fray fray) => (int)Math.Ceiling(fray.Foes.Where(f => f.Doing != FoeDoing.Leaving).Sum(f => f.Breed == Breed.Wolf ? 0.35 : f.Breed == Breed.Boar ? 0.5 : 1));
     /// <summary>Whether a beast could go for them at all.</summary>
@@ -25,16 +25,28 @@ public sealed partial class Host
     /// <summary>Carries them on. The gate is held, and the fights come after.</summary>
     void Wilds(double delta)
     {
-        if (!Realm.Wolves || _guests.Count == 0) return; int hour = _now.Day * 24 + _now.Hour;
+        if (!Realm.Wolves && !Realm.DarkThings || _guests.Count == 0) return; int hour = _now.Day * 24 + _now.Hour;
         if (hour != _roamHour || _guests.Values.Any(g => Map.Distance(g.At, g.WildAt) > 80)) LookForWild(hour);
+        if (Realm.DarkThings) Encounters(delta);
         if (_time >= _mindAt) { _mindAt = _time + 0.7; Minds(); }
         foreach (var r in _roam.Values.ToArray())
         {
             if (_guests.Values.FirstOrDefault(g => g.Brawl.Fray.Find(r.Id) != null)?.Brawl.Fray.Find(r.Id) is { } foe) { r.At = foe.At; r.Facing = foe.Facing; r.Pace = delta > 0 ? r.Pace * 0.7 + 0.3 * Math.Max(0, foe.Walked - r.Drawn) / delta : 0; r.Drawn = foe.Walked; if (!r.Wolf) r.Home = foe.At; continue; }
             r.Drawn = 0; var near = _guests.Values.MinBy(g => Map.Distance(g.At, r.At))!; double far = Map.Distance(r.At, near.At); if (r.Gone && far > 130) { _roam.Remove(r.Id); continue; }
             // With nobody to see it, it is simply where it means to be.
-            if (far > Protocol.SeesPeople + 40 && !_hunts.ContainsKey(r.Pack)) { r.At = r.Home; r.Pace = 0; r.Bolts = 0; continue; }
+            if (!Realm.IsDark(r.Id) && far > Protocol.SeesPeople + 40 && !_hunts.ContainsKey(r.Pack)) { r.At = r.Home; r.Pace = 0; r.Bolts = 0; continue; }
             double away = Math.Atan2(r.At.Y - near.At.Y, r.At.X - near.At.X), pace = 1.6; var to = r.Home;
+            if (Realm.IsDark(r.Id))
+            {
+                if (_time > r.Until || far > KeepsUp) { _roam.Remove(r.Id); continue; }
+                var breed = Breed.Of(Realm.KindOf(r.Id)); var target = _guests.Values.Where(g => g.DangerAt <= _time && AtLarge(g)).MinBy(g => Map.Distance(r.At, g.At));
+                if (target != null && Map.Distance(target.At, r.At) < Scents)
+                {
+                    to = target.At; pace = 6.5;
+                    if (Map.Distance(to, r.At) < breed.Notice && Open(r.At, to) && target.Brawl.Fray.Join(r.Id, r.At, r.Facing, breed)) { target.Deals.Do("close", _time); continue; }
+                }
+                Goes(r, to, pace * delta, delta); continue;
+            }
             if (r.Wolf && _hunts.TryGetValue(r.Pack, out var prey))
             {
                 // They come on together and spread out, and those there is no room for go round and wait.
@@ -49,6 +61,56 @@ public sealed partial class Host
         }
         _carcasses.RemoveAll(c => c.Until <= hour);
     }
+    static Figure WildFigure(int id) => Realm.IsDark(id) ? (Figure)((int)Figure.Goblin + (int)Realm.KindOf(id)) : Realm.IsWolf(id) ? Figure.Wolf : Figure.Boar;
+
+    void Encounters(double delta)
+    {
+        bool night = _now.Hour is < Realm.DawnAt or >= Realm.NightFrom;
+        foreach (var g in _guests.Values)
+        {
+            if (g.DangerAt == 0) g.DangerAt = _time + Realm.Grace;
+            if (g.DangerAt > _time || !AtLarge(g)) continue;
+            foreach (var raid in Realm.Incursions)
+            {
+                if (_now.Hour < raid.Hour || _now.Hour >= raid.Hour + 2 || raid.Count == 0) continue;
+                var place = Realm.Places[raid.Place]; double reach = place.Streets.Reach + 25;
+                if (Map.Distance(g.At, place.Centre) > reach + 60 || _roam.Values.Any(r => r.Pack == raid.First)) continue;
+                Arrive(place.Centre, reach, raid.First, raid.Count, raid);
+            }
+            if (_dice.NextDouble() >= delta / (night ? Realm.NightSeconds : Realm.DaySeconds) || Realm.PlaceAt(g.At) != null || _roam.Values.Any(r => Realm.IsDark(r.Id) && Map.Distance(r.At, g.At) < Scents)) continue;
+            if (!Land.Round(g.At, 35).Any(k => Realm.Tread.Broad(k) > 0)) continue;
+            var kind = Realm.ThreatAt(night, _dice.Next(6));
+            if (kind == Threat.Bear && !Land.Round(g.At, 60).Any(k => Realm.Land.Trees[k] >= 60) && _dice.Next(5) != 0) kind = Threat.Goblin;
+            Arrive(g.At, 34, Realm.NewBand(kind), Realm.Band(kind, _dice.Next(4)), null);
+        }
+    }
+    void Arrive(Point to, double radius, int first, int count, Realm.Incursion? raid)
+    {
+        var kind = Realm.KindOf(first); var spots = new List<Point>();
+        for (int attempt = 0; attempt < 20; attempt++)
+        {
+            spots.Clear(); double a = _dice.NextDouble() * 2 * Math.PI;
+            for (int i = 0; i < count; i++)
+            {
+                double way = a + i * 2.2 / radius; var p = new Point(to.X + radius * Math.Cos(way), to.Y + radius * Math.Sin(way));
+                if (Land.At(p) < 0 || Realm.Land.Wet(p) || Solid(p) || _houses.Near(p) || Realm.BuiltBy(p) != null || _guests.Values.Any(g => Map.Distance(g.At, p) < 18)) break;
+                spots.Add(p);
+            }
+            if (spots.Count == count) break;
+        }
+        if (spots.Count != count) return;
+        for (int i = 0; i < count; i++)
+        {
+            int id = first + i * 4; if (raid != null && !raid.Standing(id)) continue;
+            _roam[id] = new Roamer { Id = id, Pack = first, At = spots[i], Home = to, Size = 1, Until = _time + (raid == null ? 110 : 2 * _o.SecondsPerHour) };
+        }
+        string who = kind == Threat.Goblin ? "Goblins" : $"A {Breed.Of(kind).Name}";
+        foreach (var g in _guests.Values) if (Map.Distance(g.At, to) <= radius + 60)
+        {
+            Tell(g, Blow.Hunted); g.Deals.Say($"{who}. {(raid == null ? "On the road ahead!" : $"At {Realm.Places[raid.Place].Name}!")}");
+        }
+    }
+
     void LookForWild(int hour)
     {
         bool turned = hour != _roamHour; _roamHour = hour; var here = new HashSet<int>();
@@ -64,7 +126,7 @@ public sealed partial class Host
         }
         _roamed = true;
         // One that the land now has elsewhere walks off, and is let go once it is out of sight.
-        foreach (var r in _roam.Values) if (!here.Contains(r.Id) && !r.Gone) { r.Gone = true; var near = _guests.Values.MinBy(g => Map.Distance(g.At, r.At))!; double a = Math.Atan2(r.At.Y - near.At.Y, r.At.X - near.At.X); r.Home = new Point(r.At.X + 200 * Math.Cos(a), r.At.Y + 200 * Math.Sin(a)); }
+        foreach (var r in _roam.Values) if (!Realm.IsDark(r.Id) && !here.Contains(r.Id) && !r.Gone) { r.Gone = true; var near = _guests.Values.MinBy(g => Map.Distance(g.At, r.At))!; double a = Math.Atan2(r.At.Y - near.At.Y, r.At.X - near.At.X); r.Home = new Point(r.At.X + 200 * Math.Cos(a), r.At.Y + 200 * Math.Sin(a)); }
     }
     void Goes(Roamer r, Point to, double step, double delta)
     {
@@ -116,6 +178,7 @@ public sealed partial class Host
     void Killed(Guest g, int id, Point at, double facing, int by)
     {
         bool wolf = Realm.IsWolf(id); double size = _roam.Remove(id, out var r) ? r.Size : 1; _carcasses.Add((id, at, facing, size, _time, _now.Day * 24 + _now.Hour + 10));
+        if (Realm.IsDark(id)) { Realm.FellDark(id); g.Deals.Say($"The {Breed.Of(Realm.KindOf(id)).Name} is dead."); return; }
         if (by >= 0) { Realm.KilledBy(by, id); g.Deals.Say($"{Realm.Souls[by].Name} kills the {(wolf ? "wolf" : "boar")}."); return; }
         if (Realm.Kill(g.Deals.Me, id) is not { } got) return; string level = ""; if (got.Level > 0) { level = $" You are getting better at hunting (level {got.Level})."; Tell(g, Blow.Better); }
         g.Deals.Say(wolf ? $"The wolf is dead.{(got.Hide > 0 ? " You take its skin." : "")}{(got.Place >= 0 ? $" {Realm.Places[got.Place].Name} would pay for that: ask anybody there." : "")}{level}" : $"The boar is dead. {(got.Meat + got.Hide > 0 ? $"You take {got.Meat} meat and {got.Hide} hide." : "You cannot carry any of it.")}{level}");
@@ -130,8 +193,8 @@ public sealed partial class Host
         {
             Foe? foe = null; foreach (var g in _guests.Values) if ((foe = g.Brawl.Fray.Find(r.Id)) != null) break;
             var (does, k) = foe?.Doing switch { FoeDoing.Swinging => (Does.Strike, foe.Clock / foe.Breed.Swing), FoeDoing.Reeling => (Does.Reel, foe.Clock), FoeDoing.Down => (Does.Down, foe.Clock / foe.Breed.Down), _ => (r.Pace > 2.8 ? Does.Run : r.Pace > 0.3 ? Does.Walk : Does.Stand, 0) };
-            put(r.Id, r.Wolf ? Figure.Wolf : Figure.Boar, SeedOf(r.Id), r.At, r.Facing, does, k, r.Size);
+            put(r.Id, WildFigure(r.Id), SeedOf(r.Id), r.At, r.Facing, does, k, r.Size);
         }
-        foreach (var c in _carcasses) put(c.Id, Realm.IsWolf(c.Id) ? Figure.Wolf : Figure.Boar, SeedOf(c.Id), c.At, c.Facing, Does.Fall, _time - c.Since, c.Size);
+        foreach (var c in _carcasses) put(c.Id, WildFigure(c.Id), SeedOf(c.Id), c.At, c.Facing, Does.Fall, _time - c.Since, c.Size);
     }
 }

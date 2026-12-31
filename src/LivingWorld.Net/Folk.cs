@@ -5,7 +5,7 @@ namespace LivingWorld.Net;
 /// <summary>What somebody looks like: their clothes and the tool in their hand, or the cart they drive. The names are those the game draws by.</summary>
 public enum Figure : byte
 {
-    Townsman, Townswoman, Boy, Girl, Militia, MilitiaSword, MilitiaMaul, Guard, Builder, Smith, Baker, Innkeeper, Healer, Merchant, Farmer, Farmwife, Woodcutter, Miner, Troll, TrollWarrior, Wagon, HorseWagon, Wolf, Boar, Archer, Longbowman, Coach,
+    Townsman, Townswoman, Boy, Girl, Militia, MilitiaSword, MilitiaMaul, Guard, Builder, Smith, Baker, Innkeeper, Healer, Merchant, Farmer, Farmwife, Woodcutter, Miner, Troll, TrollWarrior, Wagon, HorseWagon, Wolf, Boar, Archer, Longbowman, Coach, Goblin, Bear, Werewolf, Vampire,
 }
 /// <summary>
 /// What somebody is seen to do. From Strike on it is told how far they are through it. Cook to Drink are what people are at where they stay
@@ -33,7 +33,7 @@ public readonly record struct Seen(int Id, Figure Figure, int Seed, float X, flo
     /// <summary>What they would strike with.</summary>
     public Arm Arm => Hold == Hold.Dagger ? Arm.Dagger : Folk.Holds(Figure);
     public bool Troll => Figure is Figure.Troll or Figure.TrollWarrior;
-    public bool Beast => Figure is Figure.Wolf or Figure.Boar;
+    public bool Beast => Figure is Figure.Wolf or Figure.Boar or >= Figure.Goblin;
 }
 
 /// <summary>What goes over the line of one body at one moment, in whole numbers, so that it is easy to tell whether anything has changed.</summary>
@@ -48,7 +48,7 @@ readonly record struct Glimpse(Figure Figure, ushort Seed, int X, int Y, short U
         new(figure, seed, Whole(at.X), Whole(at.Y), Math.Abs(up) < 0.05 ? (short)0 : (short)Math.Clamp(up * 100, -30_000, 30_000), (byte)(int)Math.Round(facing / (2 * Math.PI) * 256), does, does < Does.Strike ? (ushort)0 : (ushort)Math.Clamp(through * 1000, 0, 5000), along.Led, along.Flags, (byte)Math.Clamp(Math.Round(size * 100), 10, 100), hooded && does != Does.Fall, (byte)(armour & 3), shows, (byte)(limbs & 3), limps, lit, slung.Bits, hold, lit && lantern);     // it slips back when they fall
 
     /// <summary>Those of whom it is told how large they are.</summary>
-    static bool Sized(Figure f) => f is Figure.Troll or Figure.Wolf or Figure.Boar;
+    static bool Sized(Figure f) => f is Figure.Troll or Figure.Wolf or Figure.Boar or >= Figure.Goblin;
     public const int Most = 21;
     public void Write(NetDataWriter to, int id, int x, int y)
     {

@@ -1,0 +1,25 @@
+using System.Reflection;
+using LivingWorld.Net;
+using LivingWorld.Sim;
+namespace LivingWorld.Net.Tests;
+
+public class Dark
+{
+    [Fact]
+    public void GoblinsComeForAPlayerAndCanBeKilled()
+    {
+        using var host = new Host(new HostOptions { Port = 0, Years = 1, Dark = true, SecondsPerHour = 600, Opens = 12 }); using var a = new Visit("127.0.0.1", host.Port); var one = new[] { a };
+        Assert.True(SharedLand.Until(host, one, () => a.Now != null, 40)); var field = SharedFights.Field(host); SharedFights.Place(host, a, field);
+        int first = host.Realm.NewBand(Threat.Goblin);
+        lock (typeof(Host).GetField("_gate", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!) typeof(Host).GetMethod("Arrive", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(host, new object?[] { field, 24.0, first, 3, null });
+        IEnumerable<Seen> Goblins() => a.About.Values.Where(s => s.Figure == Figure.Goblin);
+        Assert.True(SharedLand.Until(host, one, () => Goblins().Count() == 3, 10), "no goblins in sight");
+        a.Do("arm"); double struck = 0;
+        Assert.True(SharedLand.Until(host, one, () =>
+        {
+            struck += 0.005; var near = Goblins().Where(s => s.Does != Does.Fall).OrderBy(s => Map.Distance(new(s.X, s.Y), field)).FirstOrDefault();
+            if (struck > 0.4 && near.Figure == Figure.Goblin && Map.Distance(new(near.X, near.Y), field) < 2.5) { struck = 0; a.Strike((float)Math.Atan2(near.Y - field.Y, near.X - field.X)); }
+            return Goblins().Any(s => s.Does == Does.Fall);
+        }, 60), $"none fell, health {a.Body.Health}");
+    }
+}

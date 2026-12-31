@@ -27,18 +27,20 @@ public partial class OnlineMain
     /// <summary>One of them, where and as it is just now.</summary>
     void ShowBeast(Body b, float went, double since)
     {
-        if (_beasts == null) return; bool wolf = b.Is.Figure == Looks.Wolf; var breed = wolf ? Breed.Wolf : Breed.Boar; Clip clip; float phase; double done = b.Is.Through + since / (b.Is.Does == Does.Down ? breed.Down : breed.Swing); int id = b.Is.Seed;
+        if (_beasts == null) return; bool wolf = b.Is.Figure == Looks.Wolf; var breed = b.Is.Figure >= Looks.Goblin ? Breed.Of((Threat)(b.Is.Figure - Looks.Goblin)) : wolf ? Breed.Wolf : Breed.Boar; Clip clip; float phase; double done = b.Is.Through + since / (b.Is.Does == Does.Down ? breed.Down : breed.Swing); int id = b.Is.Seed;
+        int model = b.Is.Figure switch { Looks.Wolf => 0, Looks.Boar => 1, Looks.Goblin => 2 + id % 3, Looks.Bear => 5, Looks.Werewolf => 6, _ => 7 + id % 2 }; var moves = _beasts.MovesOf(model);
         switch (b.Is.Does)
         {
             case Does.Strike: double at = done * breed.Swing; (clip, phase) = at < breed.Gathers ? (Clip.Idle, 0.3f) : (Clip.Attack, (float)Math.Min(0.999, (at - breed.Gathers) / (breed.Swing - breed.Gathers))); break;
             case Does.Reel: (clip, phase) = (Clip.Attack, (float)(0.9 - 0.9 * Math.Min(1, (b.Is.Through + since) / Combat.Winded))); break;
-            case Does.Down: (clip, phase) = (Clip.Fall, (float)Math.Min(0.999, done * breed.Down / _wild.Length(Clip.Fall))); break;
-            case Does.Fall: (clip, phase) = (Clip.Fall, (float)Math.Min(0.999, (b.Is.Through + since) / _wild.Length(Clip.Fall))); break;
+            case Does.Down: (clip, phase) = (Clip.Fall, (float)Math.Min(0.999, done * breed.Down / moves.Length(Clip.Fall))); break;
+            case Does.Fall: (clip, phase) = (Clip.Fall, (float)Math.Min(0.999, (b.Is.Through + since) / moves.Length(Clip.Fall))); break;
             case Does.Run: (clip, phase) = (Clip.Run, b.Phase = (b.Phase + went / 1.9f) % 1); break;
             case Does.Walk: (clip, phase) = (Clip.Walk, b.Phase = (b.Phase + went / 0.95f) % 1); break;
-            default: clip = wolf && _frame!.Hour is >= 9 and < 16 ? Figures.Rest : !wolf && id % 3 != 0 ? Figures.Graze : Clip.Idle; phase = (float)((_time / _wild.Length(clip) + id * 0.618) % 1); break;
+            default: clip = wolf && _frame!.Hour is >= 9 and < 16 ? Figures.Rest : b.Is.Figure == Looks.Boar && id % 3 != 0 ? Figures.Graze : Clip.Idle; phase = (float)((_time / moves.Length(clip) + id * 0.618) % 1); break;
         }
-        _beasts.Put(wolf, b.Shown + new Vector3(0, 0.02f, 0), b.Facing, b.Is.Size, clip, phase, b.Is.Does == Does.Fall ? 0.8f : 0.84f + 0.16f * Pal.Unit(Pal.Hash((uint)id)));
+        float shade = b.Is.Does == Does.Fall ? 0.8f : 0.84f + 0.16f * Pal.Unit(Pal.Hash((uint)id));
+        _beasts.Put(model, b.Shown + new Vector3(0, 0.02f, 0), b.Facing, b.Is.Size, clip, phase, model < 2 ? new Color(shade, shade, shade) : new Color(0.45f, 0.34f, 0.25f));
     }
 
     /// <summary>For trying it without hands: whatever beast is near is fought as somebody does who watches it, aside as it comes and a blow when it has just missed.</summary>

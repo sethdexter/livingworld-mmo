@@ -104,6 +104,11 @@ public sealed record Breed(string Name, int Health, int Harm, double Reach, doub
     public static readonly Breed Wolf = new("wolf", 40, 10, 1.8, 3.4, 0.75, 0.62, 2.1, 8, 0.95, 1.4, 1.2, 16, 45, 140, 0.22, 8.5, 4.2);
     /// <summary>Paws the ground, puts its head down and comes straight. Whoever steps aside has its flank.</summary>
     public static readonly Breed Boar = new("boar", 80, 27, 1.8, 6.5, 1.35, 0.8, 2.2, 4.4, 0.8, 1.8, 1.4, 7, 30, 60, 0.45, 9.5, 6);
+    public static readonly Breed Goblin = Wolf with { Name = "goblin", Health = 32, Harm = 8 };
+    public static readonly Breed Bear = Boar with { Name = "bear", Health = 110, Notice = 18, Leash = 55 };
+    public static readonly Breed Werewolf = Wolf with { Name = "werewolf", Health = 90, Harm = 20 };
+    public static readonly Breed Vampire = Wolf with { Name = "vampire", Health = 75, Harm = 18 };
+    public static Breed Of(Threat kind) => kind switch { Threat.Goblin => Goblin, Threat.Bear => Bear, Threat.Werewolf => Werewolf, _ => Vampire };
 }
 
 /// <summary>A troll that has left its band's ranks to go for someone.</summary>

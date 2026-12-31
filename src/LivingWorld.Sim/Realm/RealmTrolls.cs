@@ -200,6 +200,7 @@ public sealed partial class Realm
     /// <summary>What a trader meets on a stretch of road, if trolls are waiting on it: they pay, or are made to.</summary>
     void Waylaid(Family f, Journey t)
     {
+        if (DarkThings && DarkRoad(f, t)) return;
         foreach (var clan in Clans)
         {
             if (clan.Lurk is not { } lair || lair.Members.Count == 0) continue;
@@ -262,7 +263,7 @@ public sealed partial class Realm
     /// <summary>Settles what today's raids have come to by the start of an hour.</summary>
     public void StrikesBy(int hour)
     {
-        MarchesBy(hour);
+        MarchesBy(hour); FinishDark(hour);
         foreach (var x in _strikes)
         {
             if (!x.Met && x.Fight.Hour <= hour) Close(x);
