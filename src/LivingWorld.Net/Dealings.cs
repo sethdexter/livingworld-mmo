@@ -21,6 +21,8 @@ public enum Own : byte { None, Chest, Bed, Hearth, Bar, Door, Fire, Ashes, Barre
 /// <summary>Something of a player's that stands on the ground: the gear of a workshop as far as it is built, or, with no craft, a heap of grain and logs, or something of their home.</summary>
 public readonly record struct Thing(Job Craft, float X, float Y, float Built, int Grain, int Logs, Own Own = Own.None)
 {
+    /// <summary>A commercial bench carries its shop flag in Logs, which is otherwise unused for benches.</summary>
+    public bool IsShop => Craft != Job.None && Own == LivingWorld.Net.Own.None && Logs != 0;
     /// <summary>What lies half made on a workshop's bench goes in the place of the grain: which of <see cref="Realm.Handworks"/>, how much is done, whether it is in the fire, and in sixteen steps how hot or brown it is.</summary>
     public static int Lay((int Which, double Done, bool InFire, double Heat)? piece) => piece is not { Which: >= 0 } p ? 0 : p.Which + 1 | (int)(p.Done * 100) << 8 | (p.InFire ? 1 << 15 : 0) | (int)(p.Heat * 15) << 16;
     /// <summary>The same, read again. Null where no piece lies.</summary>

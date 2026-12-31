@@ -16,7 +16,7 @@ public sealed partial class Bench
     public Garden? Plot { get; internal set; }
     /// <summary>The family whose bench it is, if it is only hired, and the day it was last paid for.</summary>
     public int Lent = -1, PaidOn = -1; [PerWare] internal readonly float[] Stock = new float[Callings.Wares];
-    /// <summary>Whether this bench has shop status (enables hiring and orders), and the booth id if bound to a stall.</summary>
+    /// <summary>Whether this bench has shop status (enables hiring), and the booth id if bound to a stall.</summary>
     public bool Shop { get; internal set; }
     public int ShopBooth { get; internal set; } = -1;
     public int Has(Ware w) => (int)(Stock[(int)w] + 1e-3f);
@@ -33,7 +33,7 @@ public sealed partial class Realm
     /// <summary>How near somebody has to stand to work at it.</summary>
     public const double AtTheBench = 2.6;
     public Bench? ShopAt(Settler who, Point at) => _benches.Where(x => x.Keeper == who && Map.Distance(x.At, at) <= Math.Max(AtTheBench, Math.Sqrt(x.Plot?.Size ?? 0) / 2)).OrderBy(x => Map.Distance(x.At, at)).FirstOrDefault();
-    /// <summary>Assigns or revokes shop status on an owned bench, unlocking hiring and orders.</summary>
+    /// <summary>Assigns or revokes shop status on an owned bench, unlocking hiring.</summary>
     public bool SetShop(Settler who, Point at, bool on, int booth = -1)
     {
         if (ShopAt(who, at) is not { Lent: < 0 } x) return false;

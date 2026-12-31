@@ -598,10 +598,27 @@ public class SharedDealings
     {
         var t = new Two(); var r = t.Realm; var c = r.Places.OrderByDescending(p => p.People).First().Centre; Point? spot = null; for (int i = 0; i < 600 && spot == null; i++) { var p = new Point(c.X + (9 + i * 0.25) * Math.Cos(i * 2.4), c.Y + (9 + i * 0.25) * Math.Sin(i * 2.4)); if (r.NoShop(t.A.Me, p) == null) spot = p; } t.A.At = spot!.Value;
         t.A.Me.Take(Ware.Plank, 10); t.A.Me.Take(Ware.Iron, 1); t.A.Me.Take(Ware.Hammer, 1); t.Do(t.A, "shop"); t.Do(t.A, $"beginshop:{(int)Job.Weaver}"); var x = r.ShopAt(t.A.Me, t.A.At)!; for (int d = 0; d < 20 && !x.Gear.Ready; d++) { while (r.WorkShop(t.A.Me, t.A.At).Done && !x.Gear.Ready) { } for (int h = 0; h < 24; h++) t.Turn(); } Assert.True(x.Gear.Ready);
+        t.Do(t.A, "close"); t.Do(t.A, "shop"); Assert.False(x.Shop); Assert.DoesNotContain(r.Terms(t.A.Me, x.Place, Talk.Hands, x.At), term => term.Id.StartsWith("benchhand."));
+        Assert.NotNull(Find(t.A.Write(), k => k.Id == "shopstatus:1" && k.Can)); t.Do(t.A, "shopstatus:1"); Assert.True(x.Shop);
+        Assert.Contains(r.Terms(t.A.Me, x.Place, Talk.Hands, x.At), term => term.Id.StartsWith("benchhand."));
         t.A.Me.Take(Ware.Wool, 12); long all = r.CountCoins() - r.CoinsBrought; if (Find(t.A.Write(), _ => true) == null) t.Do(t.A, "shop"); t.A.Write(); t.Do(t.A, "layby"); t.Do(t.A, "benchtill:1000"); Assert.Equal(1000, x.Till); Assert.True(x.Has(Ware.Wool) >= 12);
         for (int i = 0; i < 6; i++) if (Find(t.A.Write(), k => (k.Id == "hands" || k.Id.StartsWith("seekhand:")) && !k.Id.EndsWith(":0") && k.Label != "Offer less") is { } more) { t.Do(t.A, more.Id); if (more.Id != "hands") continue; long till = x.Till; t.Agree(t.A, t.A.Write()!.Box!.Pledges.First(p => p.Id.StartsWith("benchhand.")).Id); Assert.True(x.Most > 0 && x.Till == till + x.Most); t.Do(t.A, "shop"); t.Do(t.A, "benchtillout"); t.Do(t.A, "benchtill:1000"); } Assert.True(x.Most > 0);
         t.Do(t.A, "benchtill:-500"); Assert.Equal(1000, x.Till);       // not a button of the page
         int cloth = x.Has(Ware.Cloth); for (int h = 0; h < 72 && x.HandOn < 0; h++) t.Turn(); Assert.True(x.HandOn >= 0, x.Word); Assert.True(x.Has(Ware.Cloth) > cloth && x.Till < 1000); Assert.Equal(all, r.CountCoins() - r.CoinsBrought);       // a family new to the land may come in meanwhile, with money of its own
+        t.Do(t.A, "close"); t.Do(t.A, "shop"); Assert.NotNull(Find(t.A.Write(), k => k.Id == "shopstatus:0" && k.Can)); t.Do(t.A, "shopstatus:0"); Assert.False(x.Shop); Assert.Equal(0, x.Most); Assert.Equal(0, x.Till);
+    }
+
+    [Fact]
+    public void ShopStatusIsSeenByBothPlayers()
+    {
+        var (host, a, b, both, ann, bob) = SharedFights.Pair(); using var h = host; using var v = a; using var w = b;
+        var r = host.Realm; r.OutfitBenches(ann); var bench = r.Benches.First(x => x.Keeper == ann && x.Gear.Ready);
+        SharedFights.Place(host, a, bench.At); SharedFights.Place(host, b, new(bench.At.X + 2, bench.At.Y));
+        bool Sees(Visit who, bool shop) => who.Things.Any(t => t.Craft == bench.Job && Map.Distance(new(t.X, t.Y), bench.At) < 0.1 && t.IsShop == shop);
+        Assert.True(SharedLand.Until(host, both, () => Sees(a, false) && Sees(b, false)));
+        a.Do("shop"); Assert.True(SharedLand.Until(host, both, () => Find(a.Page, k => k.Id == "shopstatus:1" && k.Can) != null));
+        a.Do("shopstatus:1"); Assert.True(SharedLand.Until(host, both, () => bench.Shop && Sees(a, true) && Sees(b, true)));
+        Assert.True(SharedLand.Until(host, both, () => Find(a.Page, k => k.Id == "shopstatus:0" && k.Can) != null)); a.Do("shopstatus:0"); Assert.True(SharedLand.Until(host, both, () => !bench.Shop && Sees(a, false) && Sees(b, false)));
     }
 
     /// <summary>Whoever is wanted by name pays for it of their own accord to whoever they ask in the village, once, with their face bare; those they harmed have their loss back.</summary>

@@ -16,7 +16,7 @@ public class Help
         Assert.NotNull(x); Fill(who, Ware.Plank, 10); Fill(who, Ware.Iron, 1); Fill(who, Ware.Hammer, 1); for (int d = 0; d < 20 && !x!.Gear.Ready; d++) { while (r.WorkShop(who, at).Done) { } Fill(who, Ware.Bread, 2); r.StepDay(); }
         Assert.True(x!.Gear.Ready); void Morning() { Fill(who, Ware.Bread, 2); r.StepDay(); }
         // Nothing asked, nobody comes. Asked from somewhere else, nothing happens.
-        Morning(); Assert.Equal(-1, x.Hand); long asks = r.HandAsks(x); Assert.True(asks > 0); Assert.False(r.SeekHand(who, new(at.X + 30, at.Y), asks)); Assert.True(r.SeekHand(who, at, asks * 2));
+        Morning(); Assert.Equal(-1, x.Hand); long asks = r.HandAsks(x); Assert.True(asks > 0); Assert.False(r.SeekHand(who, new(at.X + 30, at.Y), asks)); Assert.True(r.SetShop(who, at, true)); Assert.True(r.SeekHand(who, at, asks * 2));
         // Nothing to work with.
         Morning(); Assert.Equal(-1, x.Hand); Assert.Contains("wool", x.Word);
         Fill(who, Ware.Wool, 12); Assert.Equal(12, r.LayBy(who, at, Ware.Wool, 12)); Assert.Equal(0, who.Has(Ware.Wool)); Assert.True(r.WorkLaidBy(x) > 1);
