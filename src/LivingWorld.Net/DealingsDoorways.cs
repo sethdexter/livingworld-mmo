@@ -31,7 +31,7 @@ sealed partial class Dealings
     }
     bool InsideOf(int key) => key >= 0 && _realm.Houses[key].Pitch.Covers(At);
     /// <summary>Whether a home is barred against them: by night, with somebody in, to all but their own kin and whoever has a bed there. From within it opens to anybody.</summary>
-    bool Barred(int key, int household) => household >= 0 && Houses?.Open.Contains(key) == false && BarredHours(Now.Hour) && !InsideOf(key) && _realm.KinOf(Me)?.Id != household && Me.Bed != household && _frames.AtHome(_realm.Families[household], Part, Now) >= 0;
+    bool Barred(int key, int household) => household >= 0 && Houses?.Open.Contains(key) == false && BarredHours(Now.Hour) && !InsideOf(key) && _realm.KinOf(Me)?.Id != household && Me.Bed != household && !LetIn(household) && _frames.AtHome(_realm.Families[household], Part, Now) >= 0;
     string DoorwayPrompt((int Key, Point At, int Household) d) => (Houses!.Open.Contains(d.Key) ? "F  shut the door" : Barred(d.Key, d.Household) ? "F  try the door, which is barred for the night" : "F  open the door") + (d.Household >= 0 && !InsideOf(d.Key) ? $"  ·  N  knock at the {_realm.NameOf(_realm.Families[d.Household])} family's door" : "");
     void SwingDoorway(int key)
     {

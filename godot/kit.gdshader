@@ -77,6 +77,11 @@ void vertex() {
 	vec3 across = cross(n, along);
 	vec3 bent = wonk(p, seed, half_x, roof_y);
 	NORMAL = normalize(cross(wonk(p + along * 0.06, seed, half_x, roof_y) - bent, wonk(p + across * 0.06, seed, half_x, roof_y) - bent));
+	if (CUSTOM0.w > 1.5) {        // signs, posts and notice boards stand true: the lean only moves the point they hang or stand by
+		vec3 by = vec3(CUSTOM0.x * c + CUSTOM0.z * s, CUSTOM0.y, -CUSTOM0.x * s + CUSTOM0.z * c) + place.xyz;
+		bent = wonk(by, seed, half_x, roof_y) + (p - by);
+		NORMAL = n;
+	}
 	if (spins) {        // a wheel keeps its shape as it turns, and goes where the building's lean takes its hub
 		bent = wonk(place.xyz, seed, half_x, roof_y) + (p - place.xyz);
 		NORMAL = n;
