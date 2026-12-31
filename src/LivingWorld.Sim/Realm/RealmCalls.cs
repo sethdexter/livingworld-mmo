@@ -6,7 +6,7 @@ public readonly record struct Call(int Who, Point At, string Says, double Hour);
 /// <summary>What is settled by the day between two households is also walked: whoever asked, bought or came courting is seen at the other's door.</summary>
 public sealed partial class Realm
 {
-    List<Call> _calls = new();
+    readonly List<Call> _calls = new();
     /// <summary>The calls that came of the day last worked out.</summary>
     public IReadOnlyList<Call> Calls => _calls;
     /// <summary>Hours from here on are by night.</summary>
