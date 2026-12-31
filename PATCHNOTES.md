@@ -2,7 +2,8 @@
 
 Newest first. Every build sent to `game-build` adds its entry here. Times are UK.
 
-## Next build
+## Version 71: 31 December 2026, 02:06
+The last big pre-alpha build. Not yet tried on Windows, and most of it has not been seen on screen.
 
 **New dangers**
 - Goblins and bears now waylay travellers, and after dark werewolves and vampires too. Raiding bands fall on villages; kill one and the rest are driven off.
