@@ -2,6 +2,26 @@
 
 Newest first. Every build sent to `game-build` adds its entry here. Times are UK.
 
+## Next build
+
+**Villages**
+- Building on a village's ground needs its leader's leave where the leader asks a price. Without it you are warned once, then fined, and what you built can be pulled down.
+- Villagers steal from houses, stalls and purses. You can see it happen, and see them chased, caught and walked to jail.
+- Ask a household to come in. A yes lasts the day.
+- Standing on a house's plot, but outside its walls, no longer counts as being inside.
+- Doors work on houses that are being built or mended.
+
+**Things and screens**
+- Lanterns: chandlers make them, and a candle burns for four hours. T lights yours before a torch, and rain does not put it out.
+- Your stall, spilled things, the heap on your land and a leader's tax chest open on the bag screen. F on spilled things opens them, and F again takes everything.
+- The You page keeps what is about you. Clothes, keys and papers open from the bag page; doors, fires, beds and chests from the building panel.
+
+**Smaller things**
+- Boar tracks no longer take the arrow away from your job.
+- A sick person is tended once, not over and over.
+- The camera behind the shoulder is a little narrower.
+- Props, buildings and signs remodelled, and signs hang straight on leaning houses.
+
 ## Version 68: 30 December 2026, 23:40
 Not yet tried on Windows, and none of it has been seen on screen.
 

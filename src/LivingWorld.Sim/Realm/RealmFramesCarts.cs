@@ -29,15 +29,21 @@ public sealed partial class RealmFrames
         }
     }
 
-    /// <summary>Open ground for a cart near the door, off the doorstep and clear of what stands there. Null where houses crowd so close that there is none.</summary>
+    /// <summary>
+    /// Open ground for an idle cart: round the back of the house, out of the lane, and only if there is no room there, to the side or the front.
+    /// Never on the doorstep, and clear of what stands there. Null where houses crowd so close that there is none.
+    /// </summary>
     (Point At, double Facing)? ByTheHouse(Family f, Point home)
     {
-        var s = Realm.Places[f.Place]; var (door, turn) = Realm.Roofed(f) ? (f.Home!.Pitch.Door, f.Home.Pitch.Place.Facing) : (home, (double)f.Tent.Facing);
-        for (double far = 3.5; far <= 14; far += 1.5) for (int k = 0; k < 14; k++)
-        {
-            double a = turn + 2 * Math.PI * (k + World.Own(f.Id, 3, 77)) / 14; var q = Ahead(door, a, far); if (Map.Distance(q, home) > 15) continue;
-            for (int side = 0; side < 2; side++) if (Fits(s, f.Id, q, turn + side * Math.PI / 2)) return (q, turn + side * Math.PI / 2);
-        }
+        var s = Realm.Places[f.Place]; bool house = Realm.Roofed(f); var (door, turn) = house ? (f.Home!.Pitch.Door, f.Home.Pitch.Place.Facing) : (home, (double)f.Tent.Facing);
+        var middle = house ? f.Home!.Pitch.Place.At : home; double back = Map.Distance(door, middle) > 0.5 ? Math.Atan2(middle.Y - door.Y, middle.X - door.X) : turn + Math.PI;
+        // The angles from straight behind, out to either side in turn: the first pass keeps to the back half.
+        foreach (var (first, last) in new[] { (0, 7), (7, 14) })
+            for (double far = 3.5; far <= 14; far += 1.5) for (int k = first; k < last; k++)
+            {
+                double a = back + (k + 1) / 2 * (k % 2 == 0 ? -1 : 1) * 2 * Math.PI / 14; var q = Ahead(middle, a, far); if (Map.Distance(q, home) > 15 || Map.Distance(q, door) < 3.5) continue;
+                for (int side = 0; side < 2; side++) if (Fits(s, f.Id, q, turn + side * Math.PI / 2)) return (q, turn + side * Math.PI / 2);
+            }
         return null;
     }
     bool Fits(Settlement s, int family, Point at, double facing)

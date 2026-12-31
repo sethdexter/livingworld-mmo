@@ -183,7 +183,7 @@ public class SharedFights
         Assert.Equal(all, host.Realm.CountCoins()); Assert.Contains(host.Realm.Wrongs, w => w.Kind == CrimeKind.Killing && w.By == ann && w.Harmed == bob);
         Assert.True(Until(host, both, () => put != null, 8)); Assert.Equal(Combat.WakesWith, bob.Health); Assert.True(Map.Distance(put!.Value, spot) > 20);
         if (falls == Falls.Nothing) return;
-        Place(host, a, spot); Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("not yours") && a.Things.Length > 0)); a.Do("use"); Assert.True(Until(host, both, () => ann.Coins == hers + his)); Assert.Equal(7, ann.Has(Ware.Bread)); Assert.Contains(host.Realm.Wrongs, w => w.Kind == CrimeKind.Theft && w.Harmed == bob);
+        Place(host, a, spot); Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("not yours") && a.Things.Length > 0)); a.Do("use"); a.Do("use"); Assert.True(Until(host, both, () => ann.Coins == hers + his)); Assert.Equal(7, ann.Has(Ware.Bread)); Assert.Contains(host.Realm.Wrongs, w => w.Kind == CrimeKind.Theft && w.Harmed == bob);
         a.Do("use"); Until(host, both, () => false, 0.6); Assert.Equal(hers + his, ann.Coins); Assert.Equal(all, host.Realm.CountCoins());
         // Whoever is taken for it pays it back to the one it was taken from.
         var guard = host.Realm.Wrongs[0].Place; foreach (var w in host.Realm.Wrongs) w.Named.Add(guard); host.Realm.Arrest(ann, guard); Assert.Equal(all, host.Realm.CountCoins()); Assert.True(bob.Coins > 0);
