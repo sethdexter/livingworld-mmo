@@ -23,6 +23,7 @@ public sealed class Spill
     /// <summary>The same for what is not a ware: a bit for each arm, then keys, arrows and a pack, in two bits which armour, and in twice five bits which of the wares from the lantern on: a third of those is told of as a bundle.</summary>
     public int Things { get { int all = (Keys.Count > 0 ? 1 << 16 : 0) | (Arrows > 0 ? 1 << 17 : 0) | (Pack ? 1 << 18 : 0) | ((int)Armour & 3) << 19; foreach (var a in Arms) all |= 1 << (int)a.Arm; int at = 21; for (int w = (int)Ware.Lantern; w < Goods.Length; w++) if (Goods[w] > 0) { if (at > 26) { all |= 1 << 18; break; } all |= w - 31 << at; at += 5; } return all; } }
     public bool Empty => !Pack && Armour == Armour.None && Arrows == 0 && Coins == 0 && Blocks == 0 && Clothes <= 0 && Arms.Count == 0 && Keys.Count == 0 && Papers is not { Count: > 0 } && Goods.All(n => n == 0);
+    public (Arm, int)[] Weapons => Arms.Select(a => (a.Arm, (int)a.Condition)).ToArray();
     public int Has(Ware w) => Goods[(int)w]; public double Weight { get { double sum = Blocks * Labour.Weight[(int)Stuff.Block]; for (int w = 0; w < Goods.Length; w++) sum += Goods[w] * Callings.Weighs[w]; return sum; } }
 }
 
@@ -88,6 +89,17 @@ public sealed partial class Realm
         for (int w = 0; w < Callings.Wares; w++) if (s.Goods[w] > 0 && who.Take((Ware)w, s.Goods[w]) is > 0 and var n) { s.Goods[w] -= n; got.Add($"{n} {Named((Ware)w)}"); value += (long)(n * price[w]); }
         if (s.Blocks > 0 && who.Take(Stuff.Block, s.Blocks) is > 0 and var b) { s.Blocks -= b; got.Add(Labour.Count(Stuff.Block, b)); value += (long)(b * price[(int)Ware.Stone]); }
         if (s.Empty) _spills.Remove(s); return (string.Join(", ", got), value);
+    }
+
+    /// <summary>Takes one thing from what lies there: some of a ware, a weapon, a suit of armour, or with none of those some of the coins.</summary>
+    public (string What, long Value) PickOne(Settler who, Spill s, Ware? w, Arm arm, Armour suit, long count)
+    {
+        if (!_settlers.Contains(who) || !_spills.Contains(s)) return ("", 0); string got = ""; long value = 0; var price = Nearest(s.At).Market.Price;
+        if (w is { } ware) { if (s.Has(ware) > 0 && count > 0 && who.Take(ware, (int)Math.Min(count, s.Has(ware))) is > 0 and var n) { s.Goods[(int)ware] -= n; got = $"{n} {Named(ware)}"; value = (long)(n * price[(int)ware]); } }
+        else if (arm != Arm.None) { int i = s.Arms.FindIndex(a => a.Arm == arm); if (i >= 0 && Gets(who, s.Arms[i], s.Marks)) { s.Arms.RemoveAt(i); got = Combat.Of(arm).Name; value = (long)price[(int)Ware.Iron]; } }
+        else if (suit != Armour.None) { if (s.Armour == suit && Gets(who, (s.Armour, s.ArmourLeft))) { s.Armour = Armour.None; got = Named(suit); value = (long)(3 * price[(int)Ware.Iron]); } }
+        else if (Math.Min(count, s.Coins) is > 0 and var coins) { who.Pocket(Draw(s.Lots, coins)); s.Coins -= coins; got = $"{coins:N0} coins"; value = coins; }
+        if (s.Empty) _spills.Remove(s); return (got, value);
     }
 
     /// <summary>What has lain about for days is found by whoever near by is worst off, and it is theirs. Call it when the day turns.</summary>

@@ -47,9 +47,18 @@ public sealed partial class Host
         // Where they had one marked out and nothing brought for it yet, this takes its place.
         foreach (var p in g.Deals.Marked.Pieces) if (_yards.Find(g.Deals.Marked.Yard) is { } old && MarkAt(old, Aimed(old, p)) is { } was && !old.Brought.ContainsKey((was.Lot.X, was.Lot.Z, was.Piece))) RubOut(g, old, was.Lot, was.Piece);
         foreach (var p in chalk.Pieces) { var aim = Aimed(yard, p); if ((yard.Lots.Refusal(aim) ?? Realm.InTheWay(aim) ?? Realm.WhyNotBuild(keeper, new(aim.X, -aim.Z))) is { } no) return no; }
+        if (LeaveFor(g, yard, new(x, -z)) is { } unasked) return unasked;
         // Every piece of it is marked out for all to see, and anybody may bring to it.
         if (!_o.FreeBuilding && yard.Marks.Count + chalk.Pieces.Count() <= MostMarks) foreach (var p in chalk.Pieces) { var aim = Aimed(yard, p); if (yard.Planned.Refusal(aim) == null) Mark(g, yard, aim); }
         g.Deals.Marked = chalk; return Realm.WouldBeInTheWay(keeper, chalk.Pieces.Where(p => p.Floor == 0 && p.Piece.StartsWith("floor")).Select(p => new Point(p.X, -p.Z)).ToArray());
+    }
+
+    /// <summary>What a village has to say to whoever builds on its ground without leave: told once, and then said aloud by somebody who sees it.</summary>
+    string? LeaveFor(Guest g, Yard yard, Point at)
+    {
+        if (_o.FreeBuilding) return null; var keeper = Realm.Settlers[yard.Keeper]; if (Realm.BeginsPlot(keeper, at) is { } told) return told;
+        foreach (int i in g.Deals.Saw()) if (Realm.Souls[i] is { Family: >= 0 } p && Realm.Families[p.Family].Place is var home && Realm.PlaceAt(at, 40)?.Id == home && _frames.Where(i, _part, _now) is { } by && Realm.BuildsWithout(keeper, at) is { Leader: >= 0 } s) { Says(i, by.At, $"Nobody gave you leave to build here. {Realm.Souls[s.Leader].Name} will hear of it.", 1); break; }
+        return null;
     }
 
     string? PutUp(Guest g, Yard yard, Wish w)
@@ -72,7 +81,7 @@ public sealed partial class Host
         }
         if ((plan.Refusal(aim) ?? Realm.InTheWay(aim)) is { } refusal) return refusal;
         if (Realm.WhyNotBuild(Realm.Settlers[yard.Keeper], at) is { } why) return why;
-        if (yard.Lots.Count >= Yards.MostPieces) return "You have as much standing as one person can keep up.";
+        if (yard.Lots.Count >= Yards.MostPieces) return "You have as much standing as one person can keep up."; if (LeaveFor(g, yard, at) is { } unasked) return unasked;
         if (!_o.FreeBuilding && !me.CanPutUp(part))
         {
             if (yard.Marks.Count >= MostMarks) return "You have as much marked out as one person can keep in mind."; var (on, mark) = Mark(g, yard, aim); return Bring(g, yard, on, mark) ?? $"Marked out. {Still(yard, on, mark)} Anybody may bring some.";

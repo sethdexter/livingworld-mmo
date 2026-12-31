@@ -91,6 +91,12 @@ public partial class OnlineMain
         if (_hud.WhereInBag("cloth", true) is { } quick) { Button(quick, true, ctrl: true); await wait(0.05); Button(quick, false); await wait(0.8); Tell("ctrl and click takes it off"); } await snap("4-after"); OpenBag(false);
     }
 
+    /// <summary>What lies spilled, opened and taken from. HOST="--outfit".</summary>
+    async System.Threading.Tasks.Task Spilled(Func<double, System.Threading.Tasks.Task> wait, Func<string, System.Threading.Tasks.Task> snap)
+    {
+        await wait(2); _visit.Do($"bag:lay:{(int)Ware.Bread}:5"); _visit.Do($"bag:layarm:{(int)Arm.Axe}"); await wait(1); _visit.Do("use"); await wait(2); await snap("1-spilled"); GD.PrintErr($"bins: open {_visit.Bag?.Open != null}, page '{_visit.Page?.Title}', told '{string.Join(" / ", _told)}'");
+    }
+
     /// <summary>A cart by the shafts, set down, loaded, looked at from a little way off, and taken along again. HOST="--outfit --free-building yes".</summary>
     async System.Threading.Tasks.Task Carting(Func<double, System.Threading.Tasks.Task> wait, Func<string, System.Threading.Tasks.Task> snap)
     {

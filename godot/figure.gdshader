@@ -16,6 +16,8 @@ uniform vec3 pivot[10];             // where the body, head, arms, legs, forearm
 uniform vec3 hood_at;               // the middle of the hood, and how far from it the head may reach while it is up; nothing for whoever has none
 uniform vec3 hood_wide = vec3(0.0);
 uniform float cloth_gain = 1.0;
+uniform float frost = 0.0;          // how far freezing has got with them: rime on whatever faces the sky, and a shiver
+varying float rimed;
 uniform float dye_all = 0.0;        // 1 for a body that takes its colour all over, as a troll's hide does
 uniform vec3 livery : source_color = vec3(0.52, 0.17, 0.15);       // the town's colour, worn by its guards
 
@@ -127,6 +129,8 @@ void vertex() {
 	// Whatever is not in hand just now shrinks to nothing.
 	bool own = carried > 12.5 && !hood && !brand;      // the tool a trade was modelled with, put away while there is something else in hand
 	if (hood ? !hooded : brand ? !lit || lost > 1.5 : own ? abs(held - 13.0) < 0.5 : carried > 0.5 && abs(carried - held) > 0.5) p = shift;
+	rimed = clamp(n.y * 0.9 + 0.35, 0.0, 1.0);
+	if (frost > 0.0 && p.y > 0.15) p.xz += vec2(sin(TIME * 41.0 + float(INSTANCE_ID)), sin(TIME * 33.0 + float(INSTANCE_ID) * 2.0)) * 0.006 * frost;
 	VERTEX = p + rise_in(MODEL_MATRIX, rise_at(MODEL_MATRIX[3].xz));
 	NORMAL = n;
 
@@ -148,6 +152,11 @@ void fragment() {
 	SPECULAR = 0.0;       // no shine: everything is painted, metal too
 	// A darker line where a shape turns away, as the painter would draw round it.
 	ALBEDO *= 1.0 - 0.55 * smoothstep(0.62, 0.92, 1.0 - abs(dot(normalize(NORMAL), VIEW)));
+	if (frost > 0.0) {
+		float speck = 0.5 + 0.25 * (sin(UV.x * 1700.0 + 3.0 * sin(UV.y * 610.0)) + sin(UV.y * 1900.0 + 3.0 * sin(UV.x * 530.0)));
+		ALBEDO = mix(ALBEDO, ALBEDO * vec3(0.8, 0.9, 1.15), frost * 0.8);      // the blood gone out of them
+		ALBEDO = mix(ALBEDO, vec3(0.62, 0.70, 0.80), frost * 0.75 * smoothstep(0.3, 1.15, rimed + (speck - 0.5) * 0.18));
+	}
 	if (glows > 0.5) EMISSION = vec3(1.0, 0.58, 0.2) * 1.5 * smoothstep(0.06, 0.24, c.r - c.b);      // the panes are the only yellow on it
 	if (torch > 2.5) {
 		ALBEDO = torch < 3.5 ? vec3(0.23, 0.15, 0.09) : torch < 4.5 ? vec3(0.06, 0.045, 0.035) : torch < 5.5 ? vec3(0.14, 0.14, 0.15) : vec3(0.0);

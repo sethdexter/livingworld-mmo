@@ -12,6 +12,8 @@ public partial class BuildPanel : PanelContainer
     public event Action<string>? Chosen, Planned;
     /// <summary>Pressed to take in hand the piece somebody wants of whoever builds here today.</summary>
     public event Action? Made;
+    /// <summary>Pressed for what else can be made, lit, mended or locked where the builder stands.</summary>
+    public event Action? Here;
     readonly Button _wanted = new() { Visible = false, FocusMode = FocusModeEnum.None, AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(420, 0) };
     /// <summary>What is wanted here today, as the button that takes one in hand, or nothing.</summary>
     public void Wanted(string? what) { _wanted.Visible = what != null; if (what != null && _wanted.Text != what) _wanted.Text = what; }
@@ -36,6 +38,7 @@ public partial class BuildPanel : PanelContainer
         box.AddChild(_groups);
         box.AddChild(_pieces);
         box.AddChild(_says);
+        var here = new Button { Text = "Doors, fire, bed and chests here", FocusMode = FocusModeEnum.None }; here.Pressed += () => Here?.Invoke(); box.AddChild(here);
         AddChild(box);
     }
 

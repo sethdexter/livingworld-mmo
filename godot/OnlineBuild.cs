@@ -23,7 +23,7 @@ public partial class OnlineMain
         {
             var cell = ((int)Math.Floor(at.X), (int)Math.Floor(-at.Y)); if (_sites.TryGetValue(cell, out var known) && _time < known.At + 5) return known.Why; _toAsk = cell; return known.Why;
         };
-        _hud.AddChild(_buildPanel = new BuildPanel { Theme = _hud.Look, Visible = false }); _buildPanel.Made += TakeMarked; _buildPanel.Chosen += piece => { _built.Part = _built.Parts.Find(p => p.Piece == piece) ?? _built.Part; _built.Turns = 0; }; _buildPanel.Fill(_built.Parts); BeginRaise();
+        _hud.AddChild(_buildPanel = new BuildPanel { Theme = _hud.Look, Visible = false }); _buildPanel.Made += TakeMarked; _buildPanel.Here += () => { SetBuilding(false); _visit.Do("here"); }; _buildPanel.Chosen += piece => { _built.Part = _built.Parts.Find(p => p.Piece == piece) ?? _built.Part; _built.Turns = 0; }; _buildPanel.Fill(_built.Parts); BeginRaise();
     }
     void Answered(float x, float z, string why, float rent) { _sites[((int)Math.Floor(x), (int)Math.Floor(z))] = (why == "" ? null : why, _time, rent); _built?.AskAgain(); }
 
@@ -209,7 +209,7 @@ public partial class OnlineMain
             { float top = 0; foreach (var goal in way) { _me.Goal = at + goal; if (name == "ladder" && goal == way[2]) { var (x, z) = (at.X + 2, at.Z + 2); _me.Goal = _me.Ladders!.All.OrderBy(l => new Vector2(l.Foot.X - x, l.Foot.Z - z).Length()).Select(l => (Vector3?)l.Foot).FirstOrDefault(); } for (int i = 0; i < 30; i++) { await wait(0.1); top = Mathf.Max(top, _me.Feet.Y); } if (_me.Feet.Y > 2) await snap("3-" + name.Replace(' ', '-')); } GD.Print($"chest: {name}, highest {top:0.0}, now {_me.Feet.Y:0.0}, put back {backs}"); }
             _me.Goal = null; return;
         }
-        await Till(() => Stands() >= 15, 8); _visit.Do("mine"); await Till(() => Offered("chestmake") != null, 5); await snap("1-you"); _visit.Do("chestmake"); await Till(() => _visit.Things.Any(t => t.Own == Own.Chest), 5); _visit.Do("close"); await wait(0.5);
+        await Till(() => Stands() >= 15, 8); _visit.Do("here"); await Till(() => Offered("chestmake") != null, 5); await snap("1-you"); _visit.Do("chestmake"); await Till(() => _visit.Things.Any(t => t.Own == Own.Chest), 5); _visit.Do("close"); await wait(0.5);
         _me.Goal = at + new Vector3(2.1f, 0, -0.6f); await Till(() => _me.Feet.DistanceTo(at) > 2, 4); _me.Goal = null; await wait(0.5); await snap("2-it-stands");
         _visit.PutUp(_visit.Who, "bed", at.X - 2, at.Z - 2, 0, 0); await wait(0.2); _visit.PutUp(_visit.Who, "fireplace_stone", at.X, at.Z - 2, 0, 0); await Till(() => _visit.Things.Any(t => t.Own == Own.Bed) && _visit.Things.Any(t => t.Own == Own.Hearth), 5); await wait(0.5); await snap("2b-a-home");
         if (OS.GetCmdlineUserArgs().Contains("--bar"))

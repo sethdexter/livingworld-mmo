@@ -29,7 +29,7 @@ public class Bagged
         Assert.True(SharedLand.Until(host, both, () => a.Bag != null && b.Bag != null, 40), a.Gone); var me = host.Realm.Settlers[a.Me - 1]; foreach (var w in Enum.GetValues<Ware>()) me.Spend(w, me.Has(w)); me.Measured = true; host.Realm.Bury(me, a.At, me.Coins);
         Assert.Equal(4, me.Take(Ware.Log, 9)); Assert.Equal(40, me.Weight); Assert.Equal(0, me.RoomFor(Ware.Bread)); Assert.True(me.Spend(Ware.Log, 4)); Assert.Equal(6, me.Take(Ware.Pot, 9)); Assert.True(me.Spend(Ware.Pot, 6));     // six pots fill the squares, not the back
         me.Take(Ware.Log, 3); a.Do($"bag:lay:{(int)Ware.Log}:2"); a.Do($"bag:layarm:{(int)Arm.Axe}"); Assert.True(SharedLand.Until(host, both, () => a.Bag!.Has(Ware.Log) == 1 && a.Bag.Arms.Length == 0)); Assert.False(me.Owns(Arm.Axe));
-        a.Do("use"); a.Do("use"); Assert.True(SharedLand.Until(host, both, () => a.Bag!.Has(Ware.Log) == 3 && a.Bag.Arms.Length == 1)); Assert.Empty(host.Realm.Spills);
+        a.Do("use"); a.Do("use"); a.Do("use"); a.Do("use"); Assert.True(SharedLand.Until(host, both, () => a.Bag!.Has(Ware.Log) == 3 && a.Bag.Arms.Length == 1)); Assert.Empty(host.Realm.Spills);
         // Others see what is on the back, and that the bag is full.
         a.Do($"bag:hold:{(int)Arm.None}"); Assert.True(SharedLand.Until(host, both, () => b.About.Values.Any(s => s.Slung is { Back: Arm.Axe, Bag: 2 } && Map.Distance(new Point(s.X, s.Y), a.At) < 1)));
         me.Spend(Ware.Log, 3); me.Take(Ware.Leather, 2); a.Do($"bag:sew:{(int)Slings.Pack}"); Assert.True(SharedLand.Until(host, both, () => a.Bag!.On.HasFlag(Slings.Pack) && b.About.Values.Any(s => s.Slung.Bag == 3))); Assert.Equal(0, me.Has(Ware.Leather));

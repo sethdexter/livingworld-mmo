@@ -142,7 +142,7 @@ public partial class Houses : Node3D
             int shown = home.Standing.Length - home.StillToGoUp(_hour);
             if (!_rising.TryGetValue(i, out var rising) || rising.Version != home.Version || rising.Shown != shown) _rising[i] = rising = (home.Version, shown, _kit.Lay(home.Standing, 0, shown));
             BeingBuilt++;
-            if (rising.Up.Length > 0) Add(home.Place, plan, hash, rising.Up, false, home.Version, lightsAt);
+            if (rising.Up.Length > 0) Add(home.Place, plan, hash, rising.Up, false, home.Version, lightsAt, i);
             var marked = _kit.Lay(home.Standing, shown); if (home.Wanted != null) marked = marked.Concat(_kit.Lay(home.Wanted)).ToArray();
             if (marked.Length > 0) _pale.Add((Stand(home.Place, plan), hash % Wonk.Seeds, plan.Size, marked, home.Place.At, home.Wanted != null ? home.Standing.Length - shown : -1));
         }

@@ -196,6 +196,8 @@ public sealed partial class Settlement
     internal int Racked; internal readonly double[] Rack = new double[2];
     /// <summary>What thieves have been taking, by the day, in coin; what the place would like to have in its chest; and the part of every sale that goes there.</summary>
     internal double Stolen, Wish; public double Dues;
+    /// <summary>The part of it their own neighbours took, which nobody lays at a stranger's door.</summary>
+    internal double AmongOwn;
     /// <summary>The household that last kept the watch for nothing, by its number and one more; 0 while no watch is kept by turns.</summary>
     internal int WatchOf;
     public Rampart? Wall;

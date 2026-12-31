@@ -77,7 +77,7 @@ public sealed partial class RealmFrames
     void HeldDay(Soul p, int day)
     {
         var r = Realm; var s = r.Places[p.Jail]; var jail = r.JailOf(s); int n = r.HeldNow.TakeWhile(id => id != p.Id).Count(id => r.Souls[id].Jail == p.Jail);
-        if (p.JailedOn == day && LedIn(p, s, n, day)) return;
+        if (p.JailedOn == day && (_thievings.Exists(x => x.What.Thief == p.Id) || LedIn(p, s, n, day))) return;
         if (jail == null) { var post = r.Near(s.Centre, 5, 77 + s.Id + n * 13); var b = BeingOf(p.Id, post); b.Hidden = false; b.Day.Enqueue(new Errand { Leaves = 0, To = post, Faces = s.Centre, Pose = Pose.Bound, Says = $"Is held bound on the square of {s.Name}" }); return; }
         var (stocks, _, out_) = CellFor(s, n, false)!.Value; double c = Math.Cos(out_), z = Math.Sin(out_); var cell = CellFor(s, n, true)!.Value.At; var in_ = BeingOf(p.Id, cell);
         in_.Day.Enqueue(new Errand { Leaves = 0, To = cell, Inside = true, Pose = Pose.Sits, Says = $"Is held in the jail of {s.Name}" }); if (n == day % Math.Max(1, r.HeldNow.Count(id => r.Souls[id].Jail == p.Jail)) && !r.Pours(stocks, day, 12)) { in_.Day.Enqueue(new Errand { Leaves = 9.5, To = stocks, Faces = new(stocks.X + c, stocks.Y + z), Pose = Pose.Stocks, Says = "Stands in the stocks before the jail" }); in_.Day.Enqueue(new Errand { Leaves = 17, To = cell, Inside = true, Pose = Pose.Sits, Says = "Is put back in the jail for the night" }); }
@@ -108,26 +108,27 @@ public sealed partial class RealmFrames
     /// through the lanes, in at the door of the jail and into the cell, or to the square where there is no jail. False if there is nobody to do it.
     /// </summary>
     /// <param name="now">From what hour, for somebody taken while the day goes on; otherwise in the morning.</param>
-    bool LedIn(Soul p, Settlement s, int n, int day, double? now = null)
+    bool LedIn(Soul p, Settlement s, int n, int day, double? now = null, Point? caught = null)
     {
         var r = Realm; if (_takesInOn != day) { _takesInOn = day; _takesIn.Clear(); }
-        int by = s.Families.SelectMany(i => r.Families[i].Members).Where(i => r.Souls[i] is { Alive: true, Played: false, Sick: false } o && o.Grown(day) && !r.Away(o) && !r.OnHire(i) && r.TrodToday(i) == null && o.Doing != Doing.Travel && !_takesIn.Contains(i) && _beings.ContainsKey(i))
+        int by = s.Families.SelectMany(i => r.Families[i].Members).Where(i => r.Souls[i] is { Alive: true, Played: false, Sick: false } o && o.Grown(day) && !r.Away(o) && !r.OnHire(i) && r.TrodToday(i) == null && o.Doing != Doing.Travel && !_takesIn.Contains(i) && _beings.TryGetValue(i, out var own_) && !own_.Day.Any(e => e.Fixed && e.Leaves >= (caught != null ? now : 0)))
             .OrderBy(i => r.Souls[i].Calling == Job.Guard ? 0 : 1).ThenBy(i => r.NightWatch(r.Souls[i], day)).ThenByDescending(i => r.Souls[i].Nature.Restless).FirstOrDefault(-1); if (by < 0) return false; _takesIn.Add(by);
         var jail = r.JailOf(s); var end = jail != null ? CellFor(s, n, true)!.Value.At : r.Near(s.Centre, 5, 77 + s.Id + n * 13);
         // From where they are, if that is not too far for a morning. Those who were brought from farther off come in by the way into the place.
-        var from = _beings.TryGetValue(p.Id, out var was) && (now != null || Map.Distance(was.At, end) is > 25 and < 2500 && !Realm.Land.Wet(was.At)) ? was.At : r.Near(s.Centre, 90, p.Seed + day); var way = r.Skirt(WayIn(from, s, n) ?? r.Way(from, end)); double all = TownPlan.Length(way); if (way.Count < 2 || all < 5) return false;
+        var from = caught ?? (_beings.TryGetValue(p.Id, out var was) && (now != null || Map.Distance(was.At, end) is > 25 and < 2500 && !Realm.Land.Wet(was.At)) ? was.At : r.Near(s.Centre, 90, p.Seed + day)); var way = r.Skirt(WayIn(from, s, n) ?? r.Way(from, end)); double all = TownPlan.Length(way); if (way.Count < 2 || all < 5) return false;
         double pace = Math.Min(DayPace, Map.WalkMetresPerHour), at = now ?? 8.5 + 0.7 * (n % 6); string whose = r.Souls[by].Name;
-        // Not before the guard can be there: they come at a brisk walk, and by the lanes it may be farther than it looks.
-        double reach = TownPlan.Length(r.Way(_beings[by].At, from)) / pace; at = Math.Max(at, (now != null ? _hour : 0) + 0.25 + reach); var b = BeingOf(p.Id, from); b.At = from; b.Hidden = false; b.Going = null; b.Pose = Pose.Bound; b.Works = false; b.Pace = pace;
+        // Not before the guard can be there: they come at a brisk walk, and by the lanes it may be farther than it looks. A thief taken on the spot has theirs beside them.
+        double reach = TownPlan.Length(r.Way(_beings[by].At, from)) / pace; if (caught == null) at = Math.Max(at, (now != null ? _hour : 0) + 0.25 + reach);
+        var b = caught != null ? _beings[p.Id] : BeingOf(p.Id, from); if (caught == null) { b.At = from; b.Hidden = false; b.Going = null; b.Pose = Pose.Bound; b.Works = false; b.Pace = pace; }
         b.Day.Enqueue(new Errand { Leaves = now ?? 0, To = from, Pose = Pose.Bound, Says = "Has been taken, and stands bound" });
         b.Day.Enqueue(new Errand { Leaves = at, File = true, Path = new(way), From = Math.Min(Rope, all / 2), Until = all, To = end, Pose = Pose.Bound, Pace = pace, Says = $"Is walked to {(jail != null ? "the jail" : "the square")} of {s.Name} by {whose}, their hands tied" });
         b.Day.Enqueue(jail != null ? new Errand { Leaves = at, To = end, Inside = true, Pose = Pose.Sits, Says = $"Is held in the jail of {s.Name}" } : new Errand { Leaves = at, To = end, Faces = s.Centre, Pose = Pose.Bound, Says = $"Is held bound on the square of {s.Name}" });
         // The guard's own day goes on when it is done.
-        var g = _beings[by]; double over = at + all / pace + 0.2; var day_ = g.Day.ToArray(); g.Day.Clear(); foreach (var e in day_) if (e.Leaves < at - 1) g.Day.Enqueue(e); double own = g.Pace;
-        g.Day.Enqueue(new Errand { Leaves = Math.Max(0.5, at - 0.2 - reach), To = from, Faces = TownPlan.Along(way, 3), Pace = pace, Says = $"Goes to fetch {p.Name}, who has been taken" });
+        var g = _beings[by]; double over = at + all / pace + 0.2; double own = caught != null ? Math.Max(500, g.Pace) : g.Pace, fetch = caught != null ? at - 0.04 : Math.Max(0.5, at - 0.2 - reach), keep = caught != null ? fetch : at - 1; var day_ = g.Day.ToArray(); g.Day.Clear(); foreach (var e in day_) if (e.Leaves < keep) g.Day.Enqueue(e);
+        g.Day.Enqueue(new Errand { Leaves = fetch, To = from, Faces = TownPlan.Along(way, 3), Pace = caught != null ? 0 : pace, Says = $"Goes to fetch {p.Name}, who has been taken" });
         g.Day.Enqueue(new Errand { Leaves = at, File = true, Path = new(way), From = 0, Until = Math.Max(0.1, all - Rope), To = TownPlan.Along(way, Math.Max(0, all - Rope)), Pace = pace, Says = $"Walks {p.Name} to {(jail != null ? "the jail" : "the square")}" });
         if (jail != null) g.Day.Enqueue(new Errand { Leaves = at, To = way[^3], Inside = true, Says = $"Locks {p.Name} in" });
-        bool resumed = false; Errand? late = null; foreach (var e in day_) { if (e.Leaves < at - 1) continue; if (e.Leaves < over) { late = e; continue; } if (!resumed) { resumed = true; if (late != null) { late.Leaves = over; late.Pace = own; g.Day.Enqueue(late); } else e.Pace = e.Pace > 0 ? e.Pace : own; } g.Day.Enqueue(e); }
+        bool resumed = false; Errand? late = null; foreach (var e in day_) { if (e.Leaves < keep) continue; if (e.Leaves < over) { late = e; continue; } if (!resumed) { resumed = true; if (late != null) { late.Leaves = over; late.Pace = own; g.Day.Enqueue(late); } else e.Pace = e.Pace > 0 ? e.Pace : own; } g.Day.Enqueue(e); }
         if (!resumed) { var home = late ?? new Errand { To = r.HomeOf(r.Families[r.Souls[by].Family]), Inside = true, Says = "Comes home" }; home.Leaves = over; home.Pace = own; g.Day.Enqueue(home); }
         return true;
     }

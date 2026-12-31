@@ -170,9 +170,9 @@ public sealed partial class Realm
             }));
             all.Add(new("tent", "A tent of your own", "Canvas over your head wherever you stop: better sleep than the bare ground, and yours to take down and carry on.", new Rung[]
             {
-                new("A tent pitched", $"J, then pitch a tent: it takes {ClothForATent} lengths of cloth or {ClothForATent} hides, and {PolesForATent} logs for its poles, and goes up two steps in front of you on free ground. Everybody sees it stand there.", who.Done.Contains("tent")),
+                new("A tent pitched", $"B, then Tent under Street: it takes {ClothForATent} lengths of cloth or {ClothForATent} hides, and {PolesForATent} logs for its poles, and goes up two steps in front of you on free ground. Everybody sees it stand there.", who.Done.Contains("tent")),
                 new("A quarter of an hour asleep in it", $"Stand by your tent and press Z. A tent mends {TentMendsAnHour:0} an hour, {TentMendsADay} a day at most, and never past {RestedWithoutABed * 100:0} of 100.", who.Done.Contains("tented")),
-                new("Struck, and carried on", "J by your tent, then strike it: the cloth and the poles are in your pack again.", who.Done.Contains("struck")),
+                new("Struck, and carried on", "B by your tent, then Doors, fire, bed and chests here, and strike it: the cloth and the poles are in your pack again.", who.Done.Contains("struck")),
             }));
         }
         void Unseen()
@@ -181,7 +181,7 @@ public sealed partial class Realm
             {
                 new("Gone low", "C crouches, and C again stands up: in the dark you are seen from less far. R sneaks, crouched or standing: you are heard from less far. Mail and plate are heard whatever you do.", who.Done.Contains("low")),
                 new("At somebody's back, unnoticed", "Sneak with R, and come within two steps of somebody from behind.", who.Done.Contains("crept")),
-                new("A hood up", "J, then make a hood of a length of cloth and put it up: from afar nobody knows your face.", Once("hood", who.Hooded)),
+                new("A hood up", "I, then Hood, clothes, keys and papers: cut a hood of a length of cloth and put it up: from afar nobody knows your face.", Once("hood", who.Hooded)),
                 new("Something taken from a household, unseen", "It is theft, and whoever sees or hears it will say so. Their chest is under their roof: crouch and sneak, at an hour when they sleep or are out, F at it.", who.Done.Contains("stole")),
             }));
         }

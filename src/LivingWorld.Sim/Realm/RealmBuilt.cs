@@ -99,6 +99,7 @@ public sealed partial class Realm
             if (PlaceAt(at, 40) is { } told && stead.ToldIn.Contains(told.Id) && stead.Ways.Find(h => h.Place == told.Id && h.Told) is { } h) return $"{Household(Families[h.Family], true)} have told {told.Name} that what you built is in their way. Nobody there will see you build more until that is put right.";
         }
         if (SteadOf(who) is { } mine && Crowds(at) is { } owed && Late(mine, owed, RentWaits)) return Late(mine, owed, RentHolds) ? $"{owed.Name} holds what you built here against the {mine.OwesTo(owed.Id):N0} you owe for the ground." : $"You owe {owed.Name} {mine.OwesTo(owed.Id):N0} for the ground you have built on. Pay that first.";
+        if (Crowds(at) is { } here && who.Leaves.Find(l => l.Fine > 0 && l.Place == here.Id) is { } fined) return $"You owe {here.Name} {fined.Fine:N0} for building without leave. Pay that first.";
         if (StripAt(at) is { Free: false } strip) return strip.Holder?.Keeper == who ? "That is your own ploughland. Give the strip up first." : strip.Family >= 0 ? $"The {NameOf(Families[strip.Family])} family ploughs that strip." : "Somebody ploughs that strip.";
         if (OnField(at, 1)) return "That lies in a field the village ploughs together.";
         foreach (var g in _gardens) if (Map.Distance(g.At, at) < Math.Max(4, Math.Sqrt(g.Size) * 0.75)) return Families.Find(f => f.Garden == g) is { } f ? $"That is the {NameOf(f)} family's garden." : "That is somebody's garden.";
