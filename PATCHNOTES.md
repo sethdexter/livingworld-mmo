@@ -4,6 +4,9 @@ Newest first. Every build sent to `game-build` adds its entry here. Times are UK
 
 ## Next build
 
+**Winter**
+- In a hard winter, about one in three, the rivers freeze and can be walked on, by you and by villagers, until spring. Nobody is left in the water at the thaw: you are set on the nearest bank. The sea never freezes.
+
 **Villages**
 - Building on a village's ground needs its leader's leave where the leader asks a price. Without it you are warned once, then fined, and what you built can be pulled down.
 - Villagers steal from houses, stalls and purses. You can see it happen, and see them chased, caught and walked to jail.

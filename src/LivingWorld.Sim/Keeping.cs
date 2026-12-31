@@ -44,7 +44,7 @@ public static class Keeping
 
     /// <summary>Everything about a land and the hour it is in, as bytes. Nobody may be working the land out meanwhile. The rest can be done while it goes on.</summary>
     public static byte[] Write(Kept land) { byte[] all = Array.Empty<byte>(); Deep(() => all = new Writer().Whole(land)); return all; }
-    public static Kept Read(byte[] all) { object? got = null; Deep(() => got = new Reader(all).Whole()); var kept = got as Kept ?? throw new KeepingException("There is no land in it."); kept.Land.Realm.Widen(); kept.Land.Realm.Land.Whole(); if (kept.Land.Realm.HalveStrips()) kept.Land.LayAfresh(kept.Shown, kept.Ahead); return kept; }
+    public static Kept Read(byte[] all) { object? got = null; Deep(() => got = new Reader(all).Whole()); var kept = got as Kept ?? throw new KeepingException("There is no land in it."); kept.Land.Realm.Widen(); kept.Land.Realm.Land.Whole(); kept.Land.Realm.Land.Seed = kept.Land.Realm.Options.Seed; if (kept.Land.Realm.HalveStrips()) kept.Land.LayAfresh(kept.Shown, kept.Ahead); return kept; }
 
     /// <summary>Writes it to a file in one go. What the file held before is kept beside it as the older save.</summary>
     public static void Save(byte[] all, string file)

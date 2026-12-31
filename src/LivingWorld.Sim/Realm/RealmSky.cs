@@ -46,6 +46,9 @@ public static class Sky
     /// <summary>Whether what falls just now falls as snow.</summary>
     public static bool Snows(double hour) => (int)Math.Floor(hour / 24) % World.DaysPerYear >= 90;
 
+    /// <summary>Whether the rivers are frozen hard enough to walk on: only in a hard winter, about one in three, from a few days into it until spring. The sea never is.</summary>
+    public static bool Iced(int seed, int day) => day % World.DaysPerYear >= 95 && World.Own(seed, day / World.DaysPerYear, 308) < 0.35;
+
     /// <summary>In how many hours the next storm breaks here, or -1 if none does within so many.</summary>
     public static double StormIn(int seed, Point p, double hour, double within = 8) { for (double h = 0; h <= within; h += 0.5) if (At(seed, p, hour + h).Storm > 0.5) return h; return -1; }
 
@@ -76,6 +79,11 @@ public sealed partial class Realm
 
     void SkyDay()
     {
+        if (Sky.Iced(Options.Seed, Day) != this.Over.Iced)
+        {
+            this.Over.Iced = !this.Over.Iced; this.Over.Weigh();       // ways over the ice, or round by the bridges again
+            Tell("frost", this.Over.Iced ? "It is bitter cold. The rivers have frozen hard enough to walk on." : "The ice on the rivers has broken up.", 7);
+        }
         var seen = new Dictionary<(int, int), (double Frost, bool Storm)>();
         (double Frost, bool Storm) Over(Point p)
         {

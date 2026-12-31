@@ -17,6 +17,7 @@ public partial class OnlineMain
         int seed = _visit.Seed; var here = _poseAt ?? MyPoint; double now = _poseSky ?? _frame!.Day * 24.0 + hour; var s = Sky.At(seed, here, now); float rain = (float)s.Rain, storm = (float)s.Storm;
         // Snow is reckoned again every hour, or when the player has gone far.
         if (Math.Abs(now - _snowedAt) >= 1 || Map.Distance(here, _snowedOn) > 300) { _snowedAt = now; _snowedOn = here; _snow = (float)Sky.Snow(seed, here, now); RenderingServer.GlobalShaderParameterSet("snow_lies", _snow); }
+        bool iced = Sky.Iced(seed, (int)(now / 24)); if (iced != Rise.Iced) { Rise.Iced = iced; RenderingServer.GlobalShaderParameterSet("ice_bears", iced ? 1f : 0f); }
         bool snows = Sky.Snows(now); float wets = snows ? 0 : rain;
         // The ground takes a while to get wet and longer to dry.
         _wet = Mathf.MoveToward(_wet, wets, delta * (wets > _wet ? 0.05f : 0.01f));

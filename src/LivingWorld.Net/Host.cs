@@ -184,7 +184,7 @@ public sealed partial class Host : IDisposable
             else _part = 1;
         }
         foreach (var g in _guests.Values) if (!g.Brawl.Fray.Swinging) g.Leave = Math.Min(g.Leave + delta * (g.Stood?.Along is { } with && (with.Riding || with.Cart || g.Deals.Doing == Busy.Drive) ? Protocol.RidesBy : Protocol.Fastest) * (1 + (g.Stood?.Swifter ?? 0)) * Treading.Quickens(1.0) * 1.1 * (g.Gait >= Gait.Crouch ? Protocol.SlyPace : g.Stood?.Along.Cart == true || g.Brawl.Fray.Wind.Spent && g.Stood?.Along.Riding != true && g.Deals.Doing != Busy.Drive ? Protocol.WalksOfARun : 1), g.Gait >= Gait.Crouch ? 2 : 12);
-        ComeAndGo(); See(delta); Torches(delta); TellOfFolk(); ShowBuilt();
+        Thawed(); ComeAndGo(); See(delta); Torches(delta); TellOfFolk(); ShowBuilt();
         if (_o.File != null && _time >= _savedAt + _o.SaveEvery && _next == null && _saving is not { IsCompleted: false }) { _savedAt = _time; Save(false); }
     }
 
@@ -295,7 +295,21 @@ public sealed partial class Host : IDisposable
         if (g.Deals.Doing == Busy.Ride) return true;       // the server has them where the bench is (HostFolk); their own screen follows as it can
         double far = Map.Distance(at, g.At); g.Leave -= far; _houses.Take(_now.Homes); up = Bears(g, at, up); double feet = Math.Min(up, g.Up);
         if (g.Leave >= 0 && !(Protocol.Deep(Realm.Land, _now, at) && !Protocol.Deep(Realm.Land, _now, g.At)) && !_yards.Between(g.At, at, feet, false, g.Who) && !_houses.Between(g.At, at, feet)) { g.At = at; g.Up = Math.Clamp(up, 0, 40); return true; }
-        g.Leave = Math.Max(g.Leave + far, 0); g.Puts++; g.Stepped = 0; PutBack++; var w = new NetDataWriter(); w.Put((byte)Tells.Put); w.Put(g.Puts); w.Put((float)g.At.X); w.Put((float)g.At.Y); Send(g, w); return false;
+        g.Leave = Math.Max(g.Leave + far, 0); PutBack++; Put(g); return false;
+    }
+    void Put(Guest g) { g.Puts++; g.Stepped = 0; var w = new NetDataWriter(); w.Put((byte)Tells.Put); w.Put(g.Puts); w.Put((float)g.At.X); w.Put((float)g.At.Y); Send(g, w); }
+    /// <summary>Whoever is in a river's deep water, as when the ice goes from under them or they come back after the thaw, is set on the nearest bank.</summary>
+    void Thawed()
+    {
+        foreach (var g in _guests.Values)
+        {
+            if (g.Deals.Doing == Busy.Ride || Realm.Land.KindAt(g.At) != Terrain.River || !Protocol.Deep(Realm.Land, _now, g.At)) continue;
+            for (int i = 0; i < 16 * 200; i++)
+            {
+                double r = 2 + i / 16 * 2, a = i % 16 * Math.PI / 8; var p = new Point(g.At.X + r * Math.Cos(a), g.At.Y + r * Math.Sin(a));
+                if (Realm.Land.Wet(p) || Solid(p)) continue; g.At = p; g.Up = 0; Put(g); break;
+            }
+        }
     }
     readonly HouseWalls _houses = new(); readonly Queue<Settler> _riders = new(); Point _riderAt;       // the picture run's riders, until they come
     /// <summary>As high as anybody gets in the open, on a step or a stone; how far from the middle of a building of the land's it may still bear them; and how far from a piece somebody built.</summary>
