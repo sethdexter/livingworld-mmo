@@ -11,7 +11,18 @@ Newest first. Every build sent to `game-build` adds its entry here. Times are UK
 - In a hard winter, about one in three, the rivers freeze and can be walked on, by you and by villagers, until spring. Nobody is left in the water at the thaw: you are set on the nearest bank. The sea never freezes.
 
 **Roads**
+- Worn roads are quicker to travel than grass, up to 15%, for you, villagers and wagons.
 - Inns now go up out on the long roads between villages, kept by households who move out there to run them. They appear over the first few years of a land.
+
+**Work and trades**
+- The one plain "tool" is now 30 real ones: axe, pick, saw, hammer, awl, pan, spade and more. Craftsmen make them, they wear out, and working without the right one brings in less. You can make each at a bench. In a land kept from before, everyone finds their trade's tools in the chest.
+- Houses take iron fittings and a lock. A crowbar forces a door.
+- Villagers low on firewood walk to the woods, chop, and carry it home on their shoulder.
+- Households pay for jobs in goods they have plenty of, and in coins when they have none to spare.
+- Ask for something yourself on "What is wanted", and lay down what you give for it. Another player or a household brings it.
+- A household sells nothing it is short of. Only its head, or the one married to them, sells all it can spare.
+- You can do twice the work in a day, and sleep gives your strength for work back ten times as fast.
+- Stalls lay out what they really have to sell, up to four wares.
 
 **Villages**
 - Villagers walk to each other's doors for what they settle there: hiring, healers and scribes, corn on trust, courting, weddings, quarrels and guild meetings.
@@ -27,6 +38,8 @@ Newest first. Every build sent to `game-build` adds its entry here. Times are UK
 - Farm animals, wolves and boar walk about instead of standing on one spot.
 
 **Things and screens**
+- Trading with a household no longer breaks when it owns a lantern.
+- Your door's lock and repairs open at your own door with N, and your tent's page at the tent with F.
 - Lanterns: chandlers make them, and a candle burns for four hours. T lights yours before a torch, and rain does not put it out.
 - Your stall, spilled things, the heap on your land and a leader's tax chest open on the bag screen. F on spilled things opens them, and F again takes everything.
 - The You page keeps what is about you. Clothes, keys and papers open from the bag page; doors, fires, beds and chests from the building panel.
