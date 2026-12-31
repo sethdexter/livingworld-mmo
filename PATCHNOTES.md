@@ -2,6 +2,9 @@
 
 Newest first. Every build sent to `game-build` adds its entry here. Times are UK.
 
+## Next build
+- Fixed: grocers' barrels and shelves floated in the air above their stalls.
+
 ## Version 82, third build: 31 December 2026, 17:44
 - Stone walls, towers and gatehouses have new castle models. A wall still going up rises out of the ground.
 - Lower graphics card use: the game is capped at 60 frames a second, edge smoothing and shadows are a step lighter.
