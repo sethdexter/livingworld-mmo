@@ -44,7 +44,7 @@ public partial class OnlineMain
     void Felling(float delta, ref Vector3 wish, ref bool run)
     {
         _land.Fall(delta); Cutters();
-        if (_tree == null && _visit.Stands.Doing == Busy.Mine && _visit.Land.Seams.MinBy(s => Map.Distance(s.At, MyPoint)) is { } seam)
+        if (_tree == null && _visit.Stands.Doing == Busy.Mine && _visit.Land.Seams.Where(s => s.Left > 0).MinBy(s => Map.Distance(s.At, MyPoint)) is { } seam)
         {
             _mining = _atTree = true;
             _asked = -_time;
@@ -87,7 +87,7 @@ public partial class OnlineMain
         if (miner)
         {
             if (b.Target is { } rock && at.DistanceTo(rock.At) > 14) b.Target = null;
-            if (b.Target == null && _visit.Land.Seams.MinBy(s => Main.V(s.At).DistanceSquaredTo(at)) is { } seam
+            if (b.Target == null && _visit.Land.Seams.Where(s => s.Left > 0).MinBy(s => Main.V(s.At).DistanceSquaredTo(at)) is { } seam
                 && Main.V(seam.At).DistanceTo(at) <= 10)
             {
                 var face = new StandingTree(-1, 0, Main.V(seam.At), 1, 0, false);

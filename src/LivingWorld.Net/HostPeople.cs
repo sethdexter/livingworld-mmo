@@ -155,6 +155,17 @@ public sealed partial class Host
                 if (d.Mounts is { } box) { d.Mounts = null; g.Facing = (float)d.MountsFacing; Move(g, box); }
                 bool rides = d.Doing is Busy.Ride or Busy.Drive; if (g.Rode && !rides) Move(g, Map.Distance(g.At, d.Off) > 4 || Protocol.Deep(Realm.Land, _now, d.Off) || _yards.Between(g.At, d.Off, 0, false, g.Who) || _houses.Between(g.At, d.Off, 0) ? g.At : d.Off); g.Rode = rides;
                 if (did || d.Stale || d.Reading && _time >= g.PagedAt + 1 || !d.Reading && g.Shown != null) { d.Stale = false; ShowPage(g); }
+                var seams = Realm.Land.Seams;
+                NetDataWriter? changes = null;
+                for (int i = 0; i < seams.Count; i++)
+                {
+                    float left = (float)seams[i].Left;
+                    if (g.SeamLeft != null && g.SeamLeft[i] == left) continue;
+                    if (changes == null) { changes = new NetDataWriter(); changes.Put((byte)Tells.Seams); }
+                    changes.Put(checked((ushort)i)); changes.Put(left);
+                    (g.SeamLeft ??= new float[seams.Count])[i] = left;
+                }
+                if (changes != null) Send(g, changes);
                 if (d.Downed) { d.Downed = false; Tell(g, Blow.TreeDown);
                     // Everybody near sees that same tree fall, whoever felled it.
                     foreach (var o in _guests.Values) if (o != g && Map.Distance(o.At, d.CutAt) < 150) { var w = new NetDataWriter(); w.Put((byte)Tells.Tree); w.Put((float)d.CutAt.X); w.Put((float)d.CutAt.Y); w.Put((float)g.At.X); w.Put((float)g.At.Y); Send(o, w); }

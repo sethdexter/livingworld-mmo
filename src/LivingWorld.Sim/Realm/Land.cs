@@ -27,7 +27,7 @@ public sealed partial class Land
     public int Seed { get; internal set; }
 
     /// <summary>A place where something is dug, and how much of it is left.</summary>
-    public sealed class Seam { public Point At; public bool Ore; public double Left; }
+    public sealed class Seam { public Point At; public bool Ore; public double Left; public double Initial { get; set; } }
     public readonly List<Seam> Seams = new();
     public bool Rich;
     public readonly List<Point> Pits = new();
@@ -134,6 +134,7 @@ public sealed partial class Land
             var at = Middle(c); foreach (var s in Seams) if (s.Ore == ore && Map.Distance(s.At, at) < apart || Map.Distance(s.At, at) < 120) return;
             if (lowland) lowlandOre++; else if (ore) uplandOre++;
             Seams.Add(new Seam { At = at, Ore = ore, Left = ore ? 6000 + 60_000 * Math.Pow(rng.Unit(), 2) : 8000 + 120_000 * Math.Pow(rng.Unit(), 2) });
+            Seams[^1].Initial = Seams[^1].Left;
         }
     }
 
