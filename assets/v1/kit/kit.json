@@ -1834,6 +1834,41 @@
    "file": "prop_ore_boulder.gltf",
    "description": "Small ore rock to mine, about 1.6 m",
    "triangles": 1520
+  },
+  "castle_wall": {
+   "file": "prop_castle_wall.gltf",
+   "description": "2 m castle wall, walk at 3.6 m, merlons to 4.2 m",
+   "triangles": 868
+  },
+  "castle_wall_high": {
+   "file": "prop_castle_wall_high.gltf",
+   "description": "2 m wall with plinth and arrow slit, walk at 9 m",
+   "triangles": 1932
+  },
+  "castle_tower": {
+   "file": "prop_castle_tower.gltf",
+   "description": "Round 3 m tower, parapet at 5.2 m, slate roof",
+   "triangles": 3552
+  },
+  "castle_keep_tower": {
+   "file": "prop_castle_keep_tower.gltf",
+   "description": "Round 4 m keep tower, parapet at 11 m, slate roof",
+   "triangles": 5712
+  },
+  "castle_gate": {
+   "file": "prop_castle_gate.gltf",
+   "description": "5 m gatehouse, 3 m clear arch, no doors",
+   "triangles": 2576
+  },
+  "castle_stair": {
+   "file": "prop_castle_stair.gltf",
+   "description": "1.2 m wide stair rising 3.6 m along +X over 5.4 m",
+   "triangles": 2212
+  },
+  "castle_ruin": {
+   "file": "prop_castle_ruin.gltf",
+   "description": "Broken 2 m castle wall with fallen stones",
+   "triangles": 504
   }
  },
  "plans": {
