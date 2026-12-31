@@ -4,6 +4,7 @@ Newest first. Every build sent to `game-build` adds its entry here. Times are UK
 
 ## Next build
 
+**New dangers**
 - Goblins and bears now waylay travellers, and after dark werewolves and vampires too. Raiding bands fall on villages; kill one and the rest are driven off.
 
 **Farms**
