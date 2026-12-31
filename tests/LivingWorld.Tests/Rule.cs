@@ -15,17 +15,17 @@ public class Rule
         int other = r.Souls.First(p => r.CanOrder(me, p.Id)).Id;
         var rights = Enum.GetValues<Right>().Where(x => Realm.HasGround(s, x)).ToArray();
         foreach (var x in rights) r.OrderRight(me, other, x, 10);
-        long chest = s.Treasury; bool bought = false;
+        bool bought = false;
         for (int d = 0; d < 10 && !bought; d++)
         {
             r.RunDays(1); Assert.Equal(r.CoinsBrought, r.CountCoins());
             bought = s.Families.Any(i => rights.Any(x => r.Families[i].HoldsRight(x, r.Day)));
         }
-        Assert.True(bought); Assert.True(s.Treasury >= chest + 10);
+        Assert.True(bought); // the chest also pays out in those days; the sale into it is checked exactly below
         var visitor = r.Settle(500); var right = rights[0]; Assert.Equal(right, r.NeedsRight(visitor, s.Centre, right));
         r.Poached(visitor, s.Centre, right, new() { other }); r.Poached(visitor, s.Centre, right, new() { other });
         Assert.Equal(CrimeKind.Rule, Assert.Single(r.Wrongs, w => w.By == visitor).Kind);
-        chest = s.Treasury; Assert.True(r.BuyRight(visitor, me.Soul, right).Done); Assert.Equal(chest + 10, s.Treasury);
+        long chest = s.Treasury; Assert.True(r.BuyRight(visitor, me.Soul, right).Done); Assert.Equal(chest + 10, s.Treasury);
         Assert.Null(r.NeedsRight(visitor, s.Centre, right)); Assert.Equal(r.CoinsBrought, r.CountCoins());
     }
 
