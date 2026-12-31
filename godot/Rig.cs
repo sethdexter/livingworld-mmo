@@ -35,7 +35,7 @@ public partial class Rig : Node3D
     {
         Cam = new Camera3D { Fov = 28 };
         AddChild(Cam);
-        _sun = new DirectionalLight3D { ShadowEnabled = true, DirectionalShadowMode = DirectionalLight3D.ShadowMode.Parallel4Splits, ShadowOpacity = 0.8f, ShadowBlur = 1.5f };
+        _sun = new DirectionalLight3D { ShadowEnabled = true, DirectionalShadowMode = DirectionalLight3D.ShadowMode.Parallel2Splits, ShadowOpacity = 0.8f, ShadowBlur = 1.5f };
         AddChild(_sun);
         _env = new Godot.Environment
         {
@@ -151,7 +151,7 @@ public partial class Rig : Node3D
         Cam.Near = Mathf.Lerp(Mathf.Max(0.5f, Dist * 0.08f), 0.1f, _near);
         Cam.Far = Dist * 7 + 4000;
         _env.FogDensity = 0.08f / Mathf.Max(Dist, 40 * _near) * Mathf.Lerp(0.3f, 1, Mathf.Clamp((pitch - 0.2f) / 0.35f, 0, 1));
-        _sun.DirectionalShadowMaxDistance = Mathf.Clamp(Dist * 2.6f, 120, 6000);
+        _sun.DirectionalShadowMaxDistance = Mathf.Clamp(Dist * 1.8f, 80, 4000);
         _sun.ShadowEnabled = Dist < 3200;
         float box = Mathf.Clamp(Dist / 110f, 0.3f, 6);
         bool falls = Dist < 700 && _raining > 0.02f; _rain.Visible = falls && !_snows; _flakes.Visible = falls && _snows; _flakes.Position = over + new Vector3(0, 20 * box, 0); _flakes.Scale = Vector3.One * box; _flake.Size = Vector2.One * Mathf.Lerp(0.09f, 0.28f, Mathf.Clamp(Dist / 150f, 0, 1)); _flakes.AmountRatio = Mathf.Clamp(_raining, 0.15f, 1);
