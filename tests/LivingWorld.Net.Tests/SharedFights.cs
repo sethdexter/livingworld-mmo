@@ -369,7 +369,7 @@ public class SharedFights
         // The other walks off, and the page with them.
         Place(host, b, new(b.At.X + 30, b.At.Y)); Assert.True(Until(host, both, () => a.Page == null)); a.Do("coins:100"); a.Do("shake:0"); Until(host, both, () => false, 0.6); Assert.Equal(hers - 100, ann.Coins);
         // A stall of the first one's, with somebody to mind it.
-        var realm = host.Realm; var town = realm.Places.First(p => p.Living && p.Market.Seat == p.Id && p.Families.Count > 3 && realm.WhyNoStall(ann, p.Id) == null); ann.Take(Ware.Plank, Realm.StallPlanks); var stall = realm.OpenBooth(ann, town.Id); Assert.NotNull(stall); Assert.True(realm.HireClerk(stall!)); realm.Shelve(stall!, Ware.Bread, 4); realm.SetAsk(stall!, Ware.Bread, 7);
+        var realm = host.Realm; var town = realm.Places.First(p => p.Living && p.Market.Seat == p.Id && p.Families.Count > 3); town.Dread = 0; ann.Take(Ware.Plank, Realm.StallPlanks); var stall = realm.OpenBooth(ann, town.Id); Assert.NotNull(stall); Assert.True(realm.HireClerk(stall!)); realm.Shelve(stall!, Ware.Bread, 4); realm.SetAsk(stall!, Ware.Bread, 7);
         var now = Of<Frame>(host, "_now"); now.Counters = now.Counters.Append(new Counter(town.Centre, 0, Ware.Bread, -1 - stall!.Id)).ToArray(); Place(host, b, new(town.Centre.X + 1, town.Centre.Y)); long his = bob.Coins; all = realm.CountCoins();
         // Whatever else is nearer by the well, the stall's own page is what is wanted here.
         Until(host, both, () => false, 0.4); var deals = Guest(host, b).GetType().GetField("Deals")!.GetValue(Guest(host, b))!; deals.GetType().GetField("_page", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(deals, $"booth:{stall.Id}");
