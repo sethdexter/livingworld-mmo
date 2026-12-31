@@ -39,9 +39,9 @@ public sealed partial class Streets
     }
     List<int>? Round(int from, int to)
     {
-        if (_round.TryGetValue((from, to), out var cells)) return cells;
-        if (_round.Count > 6000) _round.Clear();
-        return _round[(from, to)] = _field.Way(from, to);
+        var known = Rounds.GetOrCreateValue(this); if (known.TryGetValue((from, to), out var cells)) return cells;
+        if (known.Count > 6000) known.Clear();
+        return known[(from, to)] = _field.Way(from, to);
     }
     /// <summary>
     /// The same way, but round every building it would have cut across, and through the middle of a gate. A step there is no such way for stays as it was, and then it is <paramref name="shut"/>:

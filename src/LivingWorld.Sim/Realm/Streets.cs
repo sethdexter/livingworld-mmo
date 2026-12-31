@@ -18,7 +18,8 @@ public sealed partial class Streets
     readonly Dictionary<(int, int), List<Pitch>> _pinned = new();
     readonly Dictionary<(int, int), List<Point>?> _known = new();
     /// <summary>The squares a way round went by, kept as long as <see cref="_known"/> is: most are asked for over and over.</summary>
-    readonly Dictionary<(int, int), List<int>?> _round = new();
+    // Beside the streets and not in them, so that a kept land is saved as before.
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Streets, Dictionary<(int, int), List<int>?>> Rounds = new();
 
     /// <summary>How far from the well the furthest building stands.</summary>
     public double Reach { get; private set; } = 20;
@@ -176,7 +177,7 @@ public sealed partial class Streets
         here.Add(pitch);
         double far = Map.Distance(pitch.Middle, Centre) + pitch.Reach; Reach = Math.Max(Reach, far);
         foreach (int c in CellsOf(pitch)) { _solid[c] = true; _field.Cost[c] = 0; _tread.Clear(_field.Middle(c)); }
-        _known.Clear(); _round.Clear();
+        _known.Clear(); Rounds.Remove(this);
         if (far > _half - 70) Spread(_half + 80);
     }
 
@@ -188,7 +189,7 @@ public sealed partial class Streets
         foreach (int c in CellsOf(pitch)) _solid[c] = _land.KindAt(_field.Middle(c)) is Terrain.Sea or Terrain.River;
         foreach (var other in _all) if (Map.Distance(other.Middle, pitch.Middle) < other.Reach + pitch.Reach + 4) foreach (int c in CellsOf(other)) _solid[c] = true;
         foreach (var p in _hand) if (_field.At(p) is >= 0 and var c) _solid[c] = true;
-        _known.Clear(); _round.Clear();
+        _known.Clear(); Rounds.Remove(this);
     }
 
     /// <summary>Works out afresh what each cell costs to cross and how far everything is from the well.</summary>
@@ -205,7 +206,7 @@ public sealed partial class Streets
                 double rough = 0.8 + 0.4 * World.Own(x / 9, y / 9, _seed);
                 cost[c] = (ushort)((_land.Kind[land] == Terrain.Brook ? 230 : 100 * rough * (1 - 0.45 * _tread.At(p))) + (beside ? 18 : 0));
             }
-        _toWell = _field.Flow(_field.Near(Centre)); _known.Clear(); _round.Clear(); Changed = false;
+        _toWell = _field.Flow(_field.Near(Centre)); _known.Clear(); Rounds.Remove(this); Changed = false;
     }
 
     /// <summary>How far a spot is from the well on foot, in metres felt, or a great way if it is cut off or out of town.</summary>

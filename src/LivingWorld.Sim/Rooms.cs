@@ -80,9 +80,10 @@ public sealed class Rooms
     {
         int a = Nearest(from.X, from.Z), b = Nearest(to.X, to.Z); if (a < 0 || b < 0) return _bare?.Across(from, to);
         // The way hangs only on the two squares it goes between, and nothing that asks for it changes it.
-        return _ways.GetOrAdd((a, b), k => Find(k.Item1, k.Item2)) ?? _bare?.Across(from, to);
+        return Found.GetOrCreateValue(this).GetOrAdd((a, b), k => Find(k.Item1, k.Item2)) ?? _bare?.Across(from, to);
     }
-    readonly ConcurrentDictionary<(int, int), List<(float X, float Z)>?> _ways = new();
+    // Beside the rooms and not in them: what is in them is saved with the land.
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Rooms, ConcurrentDictionary<(int, int), List<(float X, float Z)>?>> Found = new();
     List<(float X, float Z)>? Find(int a, int b)
     {
         var next = _next ??= Enumerable.Range(0, _walk.Length).Select(i => Enumerable.Range(0, _walk.Length).Where(k => k != i && Math.Abs(_walk[k].X - _walk[i].X) < 0.6f && Math.Abs(_walk[k].Z - _walk[i].Z) < 0.6f && Passes(_walk[i].X, _walk[i].Z, _walk[k].X, _walk[k].Z)).ToArray()).ToArray();
