@@ -17,7 +17,7 @@ public enum Palm : byte { Nothing, Paper, Coins, Vial, Goods }
 /// <summary>What shows of limbs lost for good: 1 a leg, on a wooden peg, 2 an arm, 3 both. The first lost is the leg.</summary>
 public static class Lost { public static int Bits(int limbs) => limbs <= 0 ? 0 : limbs == 1 ? 1 : 3; }
 
-public enum Does : byte { Stand, Walk, Run, Climb, Chop, Mine, Hammer, Fork, Knead, Serve, Saw, Cook, Eat, Talk, Warm, Play, Seated, Dine, Chat, Drink, Stab, Fray, Guard, Strike, Reel, Fall, Down, Sleep, Sit, Creep, Bound, Stocks, Sneak }      // the first 32 go in five bits; from Sneak on a sixth goes in the byte that follows (Glimpse.More)
+public enum Does : byte { Stand, Walk, Run, Climb, Chop, Mine, Hammer, Fork, Knead, Serve, Saw, Cook, Eat, Talk, Warm, Play, Seated, Dine, Chat, Drink, Stab, Fray, Guard, Strike, Reel, Fall, Down, Sleep, Sit, Creep, Bound, Stocks, Sneak, Stagger }      // the first 32 go in five bits; from Sneak on a sixth goes in the byte that follows (Glimpse.More)
 
 /// <summary>
 /// Somebody in sight. Players, the land's own people and trolls all come like this and nothing in it says which they are.

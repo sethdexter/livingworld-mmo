@@ -222,6 +222,7 @@ public sealed partial class Realm
         if (DayOfYear == 90) foreach (var f in Families) if (!f.Gone) LookBack(f);
         Thieves();
         foreach (var f in Families) if (!f.Gone) { Pilfer(f); Evening(f); }
+        Drinking();
         foreach (var s in Places) if (s.Living) Affairs(s);
         Lives();
         Weathers(); SkyDay();

@@ -34,6 +34,8 @@ public sealed partial class Settler
     public double CheerDue { get; internal set; }
     /// <summary>The day they last sat down to an evening's cheer.</summary>
     public int CheeredOn { get; internal set; } = -1;
+    /// <summary>Their <see cref="Soul.Habit"/>, as it stood this morning: what it takes off their work.</summary>
+    internal double Sodden;
 }
 
 /// <summary>An evening's cheer to be had where somebody stands: at a bar somebody keeps, or at a village innkeeper's (then <see cref="Family"/> says whose). Why not, if not.</summary>
@@ -124,9 +126,9 @@ public sealed partial class Realm
     /// <summary>How much of their work is lost to a heavy heart at the most, when they have gone without for as long as it can be felt.</summary>
     const double Heavy = 0.1;
     /// <summary>What part of their strength they put into work: all of it until they feel the want of company, less as it grows.</summary>
-    public static double Heart(Settler who) => 1 - Heavy * Math.Clamp((who.CheerDue - 1) / (CheerDueAtMost - 1), 0, 1);
+    public static double Heart(Settler who) => (1 - Heavy * Math.Clamp((who.CheerDue - 1) / (CheerDueAtMost - 1), 0, 1)) * (1 - 0.3 * who.Sodden);
     /// <summary>A day without: the want grows. Whoever nobody plays, or whose whereabouts nobody has told, looks after themselves.</summary>
-    void Longs(Settler who) { if (who.Lodges || who.Stood == null) { who.CheerDue = 0; return; } who.CheerDue = Math.Min(CheerDueAtMost, who.CheerDue + CheerWantedADay); }
+    void Longs(Settler who) { who.Sodden = PersonOf(who)?.Habit ?? 0; if (who.Lodges || who.Stood == null) { who.CheerDue = 0; return; } who.CheerDue = Math.Min(CheerDueAtMost, who.CheerDue + CheerWantedADay); }
 
     /// <summary>Ale by their serving bars that is not spoken for by what was served today.</summary>
     double AleLeft(Hostel h) { double ale = 0; foreach (var b in BarsOf(h)) if (b is { Ready: true, Serves: true }) ale += AleBy(b); return ale - h.AleOwed - (ServedToday(h) + h.CheerWalked) * AleInCheer; }
@@ -160,7 +162,7 @@ public sealed partial class Realm
         if (CheerAt(guest, at) is not { Why: null } o || o.Price != price || guest.Coins < price) return false;
         if (o.Hostel is { } h) { var s = Places[Places[h.Place].Market.Seat]; guest.Pay(-price); long got = Levy(s, price); h.Books.Coins += got; h.Books.Took += got; s.Market.SoldToday[(int)Ware.Cheer]++; s.Market.PaidToday[(int)Ware.Cheer] += price; h.CheerWalked += 1; h.Keeper.Touch(); }
         else { var f = Families[o.Family]; var s = Places[Places[f.Place].Market.Seat]; guest.Pay(-price); long got = Levy(s, price); f.Coins += got; f.Took += got; Serve(f, Ware.Cheer, 1); s.Market.SoldToday[(int)Ware.Cheer]++; s.Market.PaidToday[(int)Ware.Cheer] += price; Know(guest, f.Id); }
-        /* the first mug of the day is the evening out; more do not mend the heart further */ if (guest.CheeredOn != Day) guest.CheerDue = Math.Max(0, guest.CheerDue - 1); guest.CheeredOn = Day; guest.Touch(); return true;
+        /* the first mug of the day is the evening out; more do not mend the heart further */ if (guest.CheeredOn != Day) guest.CheerDue = Math.Max(0, guest.CheerDue - 1); guest.CheeredOn = Day; if (PersonOf(guest) is { } drinker) Swallows(drinker, 1); guest.Touch(); return true;
     }
 
     /// <summary>The evenings of cheer their bars there could serve today: what one person serves in a day, as far as the ale laid by goes.</summary>

@@ -997,6 +997,7 @@ public sealed partial class RealmFrames
         if (f.Trip is { Stays: >= 0, Homeward: false } far && far.Who == id) facts.Add(far.BedDay < day - 1 ? "Sleeps under the cart: no bed to be had for what they can give" : far.Host >= 0 && r.Head(r.Families[far.Host]) is { } host ? $"Has a bed for the night with {host.Name}'s household, for {far.BedCost} {(far.BedCost == 1 ? "coin" : "coins")}" : "Has a bed at the inn");
         else if (f.Trip is { } onTheWay && onTheWay.Who == id && (onTheWay.Homeward || onTheWay.Gone > 0)) facts.Add(onTheWay.BedDay >= day - 1 ? "Has a bed at an inn on the road" : "Sleeps rough beside the road: no inn where the dark finds them");
         if (f.Animals.Count > 0) facts.Add($"Their household keeps {Realm.HerdInWords(f.Animals)}");
+        if (p.Rough) facts.Add("Sleeps rough: put out over their drinking"); if (p.Habit >= Realm.Drunkard) facts.Add("A drunkard"); else if (p.Habit >= Realm.Hooked) facts.Add("Fond of their ale, too fond");
         if (s.Leader == id) facts.Add($"Leads {s.Name}: most of its households do as they say"); if (r.StewardInWords(id) is { } keeps_) facts.Add(keeps_); if (p.Nature.InWords() is { Length: > 0 } like) facts.Add(like);
         if (r.TiesInWords(p) is { } ties) facts.Add(ties);
         if (r.NewsInWords(f) is { } news) facts.Add(news);

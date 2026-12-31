@@ -163,7 +163,7 @@ public sealed partial class Realm
         Wants(Ware.Pot, 0.008 + 0.003 * head, 1, !pressed); Wants(Ware.Candle, 0.12, 0.7, !pressed && rich > 0.4);
         if (!pressed && rich > 0.4) ALantern(f, m, rich);
         Wants(Ware.Furniture, 0.0016 * head, 0.6, rich > 1 && Roofed(f)); Wants(Ware.Ale, (0.12 + 0.35 * who.Sociable) * adults, 0.8, !pressed && rich > 0.3);
-        Wants(Ware.Cheer, CheerWanted(who.Sociable) * adults, 0.8, !pressed && rich > 0.4); Wants(Ware.Blessing, 0.04 * head, 1, !pressed); 
+        Wants(Ware.Cheer, CheerWanted(who.Sociable) * adults + 0.6 * f.Members.Sum(i => Souls[i].Rough ? 0 : Souls[i].Habit), 0.8, !pressed && rich > 0.4); Wants(Ware.Blessing, 0.04 * head, 1, !pressed); 
         // Whoever deals for a living has their books and bills written up, and everybody else a letter now and then.
         int books = f.Members.Count(i => Souls[i].Calling is Job.Merchant or Job.Grocer or Job.Innkeeper); Wants(Ware.Writing, 0.0025 * adults + 0.05 * books, 0.8, books > 0 ? !pressed : rich > 0.8);
         f.Wants += 0.02 * (lacks / asked - f.Wants);          // how much of all that a household needs they are doing without

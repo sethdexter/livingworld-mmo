@@ -30,7 +30,7 @@ public sealed partial class Realm
             // A night in a bed mends. Whoever has none is never quite rested: fed, they come to nine tenths of their strength and no further.
             // Whoever is away with the cart is rested by the bed they found that night, at the far market or at an inn on the way, and not by
             // the one at home. Where the dark found them on the road with no inn near they slept rough beside it, which rests like the floor.
-            bool bed = f.Trip is { } away && away.Who == id && (away.Stays >= 0 || away.Homeward || away.Gone > 0) ? away.BedDay == Day : Abroad(id) is { } far ? far.BedDay == Day : !floor.Contains(id);
+            bool bed = f.Trip is { } away && away.Who == id && (away.Stays >= 0 || away.Homeward || away.Gone > 0) ? away.BedDay == Day : Abroad(id) is { } far ? far.BedDay == Day : !floor.Contains(id) && !p.Rough;
             double mends = bed ? 0.02 : p.Health < RestedWithoutABed ? Math.Min(0.02, RestedWithoutABed - p.Health) : Math.Max(-0.01, RestedWithoutABed - p.Health);
             p.Health = Math.Clamp(p.Health + (went > 0.35 ? -0.035 * went : mends) - (p.Sick ? 0.03 : 0), 0, 1);
             if (p.Sick) { if (_rng.Chance(0.11)) p.Sick = false; else if (p.Health < 0.3 && _rng.Chance(0.05)) { Die(p, f.Hunger > 0.3 ? "of hunger" : "of a fever"); continue; } }
@@ -67,9 +67,10 @@ public sealed partial class Realm
                 var child = Born(p.Name.Split(' ')[^1], 0, f, _rng.Chance(0.5)); child.BornDay = Day; child.Mother = id; child.Father = p.Spouse;
                 child.Nature = Nature.Child(p.Nature, Souls[p.Spouse].Nature, child.Seed); Births++;
             }
+            DrinkTells(p, f, Places[f.Place]);
             if (p.Spouse < 0 && age is >= World.OfAge and < 50 && !_settlers.Exists(s => s.Soul == p.Id)) Court(p, f);      // nobody who is played is married off
         }
-        foreach (var f in Families) if (!f.Gone && (Day + f.Id * 7) % 60 == 0) Settle(f);
+        foreach (var f in Families) if (!f.Gone && (Day + f.Id * 7) % 60 == 0 && !f.Members.TrueForAll(i => Souls[i].Rough)) Settle(f);
         foreach (var f in Families) if (!f.Gone && f.GoesTo >= 0) GoForAHouse(f);
     }
 

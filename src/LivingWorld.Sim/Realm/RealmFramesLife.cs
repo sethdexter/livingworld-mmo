@@ -291,6 +291,15 @@ public sealed partial class RealmFrames
     void Evening(Family f, Soul p, Being b, Hearthside h, Settlement s, int id, int age, int day, bool feast, bool winter, ref double at)
     {
         var r = Realm; double R(int n) => World.Own(p.Seed, day, 80 + n); var who = p.Nature; var seat = Seat(h, id); bool cooks = id == h.Cook, cold = winter && !h.Wood, wet = r.Pours(s.Centre, day, Math.Max(at, h.Supper) + 0.7); double bed = BedOf(p, day, winter), pace = Math.Max(500, b.Pace);
+        // Put out of doors: to the inn while there is a coin's worth of company in it, and then down on the ground outside.
+        if (p.Rough)
+        {
+            var house = s.Works.FirstOrDefault(w => w.Plan is "inn" or "waystation" && w.Done);
+            if (house != null && at < bed - 0.5) { Company(AtInn + house.Id, p); Put(b, ref at, at + 0.1, house.Place.At, true, "Hangs about the inn", pose: p.DrankOn == day ? Pose.Drinks : Pose.Sits); at = Math.Max(at + 1, bed - 0.5); }
+            var lies = Map.About(house?.Place.At ?? s.Centre, 7, p.Seed);
+            Put(b, ref at, Math.Max(at, 14 + 3 * R(72)), lies, false, "Sits in the dirt with nowhere to go", faces: s.Centre, pose: Pose.Sits);
+            Put(b, ref at, Math.Max(at, bed), lies, false, "Sleeps rough, out of doors", pose: Pose.Sleeps); return;
+        }
         if (at < bed - 0.3)
         {
             if (cooks && h.Wood) Put(b, ref at, Math.Max(at, h.Supper - 0.7), CookAt(h), !h.Out, "Cooks supper", faces: h.Fire, pose: Pose.Cooks);
@@ -303,7 +312,7 @@ public sealed partial class RealmFrames
             var inn = age >= 16 ? s.Works.FirstOrDefault(w => w.Plan is "inn" or "waystation" && w.Done && w.Owner != f.Id) : null; bool kin = false; var host = age >= 14 ? Calls(f, p, s, out kin) : null; var hers = host != null ? Hearth(host, day) : null; var step = Doorstep(f, id);
             // Each pull is as strong as their nature and the evening make it, and they go one way or another as the mood takes them.
             double toGreen = green == null ? 0 : (0.15 + who.Sociable) * (winter ? 0.6 : 1) * (feast ? 1.3 : 1) + (cold ? 0.3 : 0);
-            double toInn = inn == null ? 0 : 1.4 * who.Sociable * (feast ? 1.3 : 1) + (cold ? 0.2 : 0);
+            double toInn = inn == null ? 0 : 1.4 * who.Sociable * (feast ? 1.3 : 1) + (cold ? 0.2 : 0) + (age >= World.OfAge ? 4 * p.Habit : 0);
             double toCall = hers == null || winter && !hers.Wood ? 0 : 0.5 * who.Sociable + (kin ? 0.25 : 0) + (cold && hers.Wood ? 0.5 : 0);
             double toDoor = wet || winter || h.Out || step == null ? 0 : 0.45 * (1 - who.Restless) + (age > 50 ? 0.3 : 0);
             double toWell = wet || winter || age < 14 ? 0 : 0.35 * who.Sociable;
@@ -321,9 +330,9 @@ public sealed partial class RealmFrames
             {
                 // An inn is for company: most sit over their ale, some fall to dice and talk, and now and then somebody stands up and tells a tale.
                 // A public house: anybody comes in. Only who has paid for it has a mug before them: the household bought its cheer today or yesterday.
-                bool paid = f.CheeredOn > 0 && f.CheeredOn >= day - 1; Company(AtInn + inn.Id, p); bool tells = age >= 20 && R(71) < 0.12 + 0.12 * who.Sociable, dice = !tells && R(72) < 0.3;
+                bool paid = f.CheeredOn > 0 && f.CheeredOn >= day - 1 || p.DrankOn >= day - 1; Company(AtInn + inn.Id, p); bool tells = age >= 20 && R(71) < 0.12 + 0.12 * who.Sociable, dice = !tells && R(72) < 0.3;
                 Put(b, ref at, at + 0.1, inn.Place.At, true,     // to the house itself: under its roof each is given a place at the bar, on a seat or in a group (Rooms.For)
-                     tells ? "Tells a tale in the inn" : dice ? "Plays at dice in the inn" : paid ? "Sits over ale in the inn" : "Sits in the inn for the company", pose: tells ? Pose.Talks : dice ? Pose.Chats : paid ? Pose.Drinks : Pose.Sits); at += 1 + 2.5 * R(37);
+                     tells ? "Tells a tale in the inn" : dice ? "Plays at dice in the inn" : paid ? "Sits over ale in the inn" : "Sits in the inn for the company", pose: tells ? Pose.Talks : dice ? Pose.Chats : paid ? Pose.Drinks : Pose.Sits); at += 1 + 2.5 * R(37) + 3 * p.Habit;      // a drunkard is the last to leave
             }
             else if ((x -= toCall) < 0 && host != null && hers != null) { CallsOn(host, p, cold && hers.Wood); Put(b, ref at, at + 0.1, Seat(hers, id), !hers.Out, cold && hers.Wood ? $"Goes to sit by the {r.NameOf(host)} family's fire" : $"Calls on the {r.NameOf(host)} family", faces: hers.Fire, pose: Pose.Talks); at += 0.8 + 1.6 * R(40); hers.Last = Math.Max(hers.Last, Math.Min(at, 23)); }
             else if ((x -= toDoor) < 0 && step is { } d) { Put(b, ref at, at + 0.1, d.At, false, "Sits by the door", faces: d.Faces, pose: Pose.Sits); at += 0.5 + 1.6 * R(68); }
