@@ -76,7 +76,7 @@ public sealed partial class Realm
                 if (from == null || !_rng.Chance((1 - seen) * best / (best + (coins > 0 ? m.Plain : m.DaysPay)))) continue;
                 var saw = here.Where(q => q != p && !Away(q)).OrderByDescending(q => q.Doing == Doing.Work && q.Acting == Job.Guard && NightWatch(q, Day) == night).ThenByDescending(q => q.Id == mark || q.Family == from.Id).FirstOrDefault();
                 int seer = saw != null && _rng.Chance(seen) ? saw.Id : -1; bool taken = seer >= 0 && _rng.Chance(0.5 + 0.35 * seen);
-                long price = coins + (long)Math.Ceiling(amount * m.Price[ware]); Thefts++; p.Lifted++; s.Stolen += 0.015 * price;
+                long price = coins + (long)Math.Ceiling(amount * m.Price[ware]); Thefts++; p.Lifted++; s.Stolen += 0.015 * price; s.AmongOwn += 0.015 * price;
                 if (seer >= 0) { p.Thief++; foreach (int id in from.Members) Moves(Souls[id], p.Id, -0.5); }
                 if (!taken) { from.Coins -= coins; f.Coins += coins; from.Stock[ware] -= amount; f.Stock[ware] += amount; }
                 else

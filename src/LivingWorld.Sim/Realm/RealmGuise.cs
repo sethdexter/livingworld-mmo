@@ -82,8 +82,8 @@ public sealed partial class Realm
         return minds > 0.62 || cold + minds > 0.8;
     }
 
-    /// <summary>How afraid of strangers a place is just now, from 0 to 1: by what has been stolen there lately and by what it fears from outside.</summary>
-    public double FearOfStrangers(Settlement s) => Math.Clamp(s.Dread + s.Stolen / Math.Max(1, 3 * s.Market.DaysPay), 0, 1);
+    /// <summary>How afraid of strangers a place is just now, from 0 to 1: by what has been stolen there lately, but not by its own people, and by what it fears from outside.</summary>
+    public double FearOfStrangers(Settlement s) => Math.Clamp(s.Dread + (s.Stolen - s.AmongOwn) / Math.Max(1, 3 * s.Market.DaysPay), 0, 1);
     /// <summary>
     /// Whether a family will not deal with them because they cannot see who it is. Those who know the face well see through a hood.
     /// The others weigh what they could lose to a stranger, each by how careful they are.
