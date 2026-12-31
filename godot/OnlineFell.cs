@@ -61,16 +61,29 @@ public partial class OnlineMain
     /// <summary>The server says that it is down.</summary>
     void TreeDown() { if (_tree is not { } tree) return; _land.Topple(tree, _me.Feet); _sounds.Play(Noise.Creak, 0.9f); LeaveTree(); }
 
+    /// <summary>The land sends a woodcutter to a spot in a wood, and about it every few seconds: only the view knows where the trunks are. So they are drawn walking up to the
+    /// nearest one and cutting at it till it is down, for as long as they are about that ground and not carrying anything off.</summary>
+    void AtTheTree(Body b, float delta)
+    {
+        var at = b.Shown; bool cutter = b.Is.Figure == LivingWorld.Net.Figure.Woodcutter && !b.Is.Along.Riding;
+        if (b.Tree is { } had && (!cutter || b.Is.Does is not (Does.Chop or Does.Walk or Does.Stand) || b.Is.Slung.Load != Shouldered.Nothing || at.DistanceTo(had.At) > 14 || _land.TreeNear(had.At, 0.1f) == null)) b.Tree = null;
+        if (b.Tree == null && cutter && b.Is.Does == Does.Chop && !_houses.Roofs(at) && _land.TreeNear(at, 10) is { } tree) (b.Tree, b.Stands) = (tree, SideOf(tree, at, _rig.Yaw));
+        var to = b.Tree == null ? Vector3.Zero : b.Stands - at; b.Off = b.Placed ? b.Off.MoveToward(to, delta * 2.5f) : to; b.Shown = at + b.Off;
+        if (b.Tree is not { } held) return; var way = (b.Off == to ? held.At : b.Stands) - b.Shown;
+        b.Facing = Mathf.Atan2(-way.Z, way.X); b.Is = b.Is with { Does = b.Off == to ? Does.Chop : Does.Walk };
+    }
+
     /// <summary>Those near by who cut at a tree, whoever they are.</summary>
     void Cutters()
     {
         foreach (var s in _visit.About.Values)
         {
-            var at = Main.V(new Point(s.X, s.Y)); float far = at.DistanceTo(_me.Feet); if (s.Does != Does.Chop || far > 90) { _cutters.Remove(s.Id); continue; }
+            // Where and how they are drawn, which for a woodcutter is at the trunk.
+            var body = _folkSeen.GetValueOrDefault(s.Id); var at = body?.Shown ?? Main.V(new Point(s.X, s.Y)); float facing = body?.Facing ?? s.Facing, far = at.DistanceTo(_me.Feet); if ((body?.Is.Does ?? s.Does) != Does.Chop || far > 90) { _cutters.Remove(s.Id); continue; }
             if (!_cutters.TryGetValue(s.Id, out var cuts))
             {
                 // The one they face, if there is one.
-                if (_land.TreeNear(at, 4) is not { } tree || (tree.At - at).Normalized().Dot(new Vector3(Mathf.Cos(s.Facing), 0, -Mathf.Sin(s.Facing))) < 0.5f) continue; _cutters[s.Id] = cuts = (tree, _time);
+                if (_land.TreeNear(at, 4) is not { } tree || (tree.At - at).Normalized().Dot(new Vector3(Mathf.Cos(facing), 0, -Mathf.Sin(facing))) < 0.5f) continue; _cutters[s.Id] = cuts = (tree, _time);
             }
             // As long as the slowest take: of a player's tree the server tells before that.
             if (_time < cuts.Since + 1 + Realm.StrokesFor(cuts.Tree.Size) * Labour.StrokeSeconds * Realm.FellingEase / Mastery.Fells(Mastery.Least)) continue; _cutters.Remove(s.Id); if (_tree?.At == cuts.Tree.At) continue; _land.Topple(cuts.Tree, at); _others++; _sounds.Play(Noise.Creak, 0.9f, far);
