@@ -881,7 +881,8 @@ public sealed partial class RealmFrames
         _still.Wall = _wall; _still.Gates = _gates;
         _still.Camps = r.Clans.Where(c => c.Living).Select(c => new Camp(c.Id, c.Name, c.Camp, c.Members.Count, c.Huts.ToArray(), c.Folk, Hoard(c))).ToArray(); _still.Gallows = r.Places.Where(s => s.Living && s.GallowsDay > 0).Select(s => new Plot(s.GallowsAt, s.GallowsFacing, 0)).ToArray(); _still.TaxChests = r.Places.Where(s => s.Living && s.ChestDay > 0).Select(s => new Plot(s.ChestAt, s.ChestFacing, 0)).ToArray();
         _still.Herds = Herds();
-        _still.Beds = r.Families.Where(f => !f.Gone && f.Garden is { Size: >= 4 }).Select(f => new Bed(f.Garden!.At, f.Garden.Facing, (float)f.Garden.Size, (byte)(f.Garden.Sown < f.Garden.Size * 0.3 ? 0 : r.Season == 3 ? 3 : f.Garden.Grown < 0.5 ? 1 : 2), f.Id)).ToArray();
+        _still.Beds = r.Families.Where(f => !f.Gone && f.Garden is { Size: >= 4 }).Select(f => new Bed(f.Garden!.At, f.Garden.Facing, (float)f.Garden.Size, (byte)(f.Garden.Sown < f.Garden.Size * 0.3 ? 0 : r.Season == 3 ? 3 : f.Garden.Grown < 0.5 ? 1 : 2), f.Id))
+            .Concat(r.Benches.Where(x => x.Plot is { Size: >= 4 }).Select((x, i) => new Bed(x.Plot!.At, x.Plot.Facing, (float)x.Plot.Size, (byte)(x.Plot.Sown < x.Plot.Size * 0.3 ? 0 : r.Season == 3 ? 3 : x.Plot.Grown < 0.5 ? 1 : 2), -1 - i))).ToArray();
         if (_bedsWere.AsSpan().SequenceEqual(_still.Beds)) _still.Beds = _bedsWere; else _bedsWere = _still.Beds;
         _still.Works = r.Works.Where(w => w.Plan != "wall").Select(w => new Work(w.Id, w.Place, w.Plan, w.Standing, w.Pieces, w.Version)).ToArray();
         _still.Crossings = r.Works.Where(w => w.Plan == "bridge" && w.Done).Select(Span).ToArray();

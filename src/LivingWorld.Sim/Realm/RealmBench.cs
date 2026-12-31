@@ -12,6 +12,8 @@ public sealed partial class Bench
 {
     public required Settler Keeper { get; set; } public required int Place { get; init; } public required Point At { get; init; } public required Job Job { get; init; }
     public Workshop Gear { get; internal set; } = null!;
+    /// <summary>A market gardener's ground.</summary>
+    public Garden? Plot { get; internal set; }
     /// <summary>The family whose bench it is, if it is only hired, and the day it was last paid for.</summary>
     public int Lent = -1, PaidOn = -1; [PerWare] internal readonly float[] Stock = new float[Callings.Wares];
     public int Has(Ware w) => (int)(Stock[(int)w] + 1e-3f);
@@ -27,7 +29,7 @@ public sealed partial class Realm
     public IReadOnlyList<Bench> Benches => _benches;
     /// <summary>How near somebody has to stand to work at it.</summary>
     public const double AtTheBench = 2.6;
-    public Bench? ShopAt(Settler who, Point at) => _benches.Where(x => x.Keeper == who && Map.Distance(x.At, at) <= AtTheBench).OrderBy(x => Map.Distance(x.At, at)).FirstOrDefault();
+    public Bench? ShopAt(Settler who, Point at) => _benches.Where(x => x.Keeper == who && Map.Distance(x.At, at) <= Math.Max(AtTheBench, Math.Sqrt(x.Plot?.Size ?? 0) / 2)).OrderBy(x => Map.Distance(x.At, at)).FirstOrDefault();
     /// <summary>The crafts somebody can follow by themselves: those that make a thing, with gear.</summary>
     public static readonly IReadOnlyList<Livelihood> OwnCrafts = Callings.All.Where(c => c.Kit.Length > 0 && c.Makes.Length > 0 && !Callings.Service(c.Makes[0].W)).ToArray();
 
@@ -44,8 +46,9 @@ public sealed partial class Realm
     /// <summary>Marks out a workshop where they stand. Nothing is there yet but what they bring to it.</summary>
     public Bench? BeginShop(Settler who, Point at, Job job)
     {
-        if (NoShop(who, at) != null || BenchOf(job) is not { } c || job is not (Job.Healer or Job.Priest or Job.Scribe) && !OwnCrafts.Contains(Callings.Of(job)!)) return null;
-        var gear = new Workshop { Job = job }; foreach (var _ in c.Kit) gear.In.Add(0); var shop = new Bench { Keeper = who, Place = PlaceAt(at)!.Id, At = at, Job = job, Gear = gear }; _benches.Add(shop); Bring(shop); who.Touch(); return shop;
+        if (NoShop(who, at) != null || BenchOf(job) is not { } c || job is not (Job.Healer or Job.Priest or Job.Scribe or Job.Gardener) && !OwnCrafts.Contains(Callings.Of(job)!)) return null;
+        if (job == Job.Gardener && (SoilAt(at) < 0.49 || _gardens.Any(g => Map.Distance(g.At, at) < Garden.Apart))) return null;
+        var gear = new Workshop { Job = job }; foreach (var _ in c.Kit) gear.In.Add(0); var shop = new Bench { Keeper = who, Place = PlaceAt(at)!.Id, At = at, Job = job, Gear = gear }; _benches.Add(shop); if (job == Job.Gardener) _gardens.Add(shop.Plot = new Garden { At = at, Worked = Day }); Bring(shop); who.Touch(); return shop;
     }
     /// <summary>Sets that stand idle in this village, whose they are, and what they want for one carried over.</summary>
     public IReadOnlyList<(int Family, Job Job, long Price)> GearHere(Settler who, Point at) => PlaceAt(at) is not { } s ? Array.Empty<(int, Job, long)>() : s.Market.GearForSale.Where(x => OwnCrafts.Any(c => c.Job == x.Job) && Families[x.Family] is { Gone: false } f && f.Place == s.Id && !Shuns(f, who) && f.GearFor(x.Job) != null).OrderBy(x => x.Price).ToList();
@@ -77,6 +80,7 @@ public sealed partial class Realm
         if (x.Job == Job.Healer) return new(false, "Your rack stands ready. See to the sick where they lie.");
         if (x.Job == Job.Priest) return new(false, "Your table stands ready. Go to the people.");
         if (x.Job == Job.Scribe) return new(false, "Your desk stands ready. Go to whoever wants something written.");
+        if (x.Job == Job.Gardener) return Gardens(who, x, left);
         // What goes in comes out of the pack, as far as a spell needs it.
         double hand = who.CraftSkill(x.Job) * (x.Gear.Worn < 1 ? 1 : WornOut) * (c.Job == Job.Miller ? 0.25 : 1), most = Math.Min(ASpell, left) * Able(who, Callings.ToolsOf(x.Job)[0]) * hand; Spot? ground = null;
         if (WildOf(c) is { } wild) { ground = GroundFor(s, wild, Day + _benches.IndexOf(x)); if (ground is not { } g) return new(false, "There is nothing to dig near here for it."); most *= WildStock.Finds(wild, g.Stretch) * Tired(g.Far, c.Loads); }
@@ -98,7 +102,7 @@ public sealed partial class Realm
     /// <summary>A family here that would take the gear off them, and what it would give. Null if nobody needs it.</summary>
     public (int Family, long Price)? GearFetches(Bench x)
     {
-        if (x.Lent >= 0 || !x.Gear.Ready || x.Gear.Worn >= 0.9) return null; var s = Places[x.Place]; var c = Callings.Of(x.Job)!; double worth = GearCosts(c, s.Market) * (1 - x.Gear.Worn) * 0.65; (int, long)? best = null;
+        if (x.Lent >= 0 || x.Plot != null || !x.Gear.Ready || x.Gear.Worn >= 0.9) return null; var s = Places[x.Place]; var c = Callings.Of(x.Job)!; double worth = GearCosts(c, s.Market) * (1 - x.Gear.Worn) * 0.65; (int, long)? best = null;
         foreach (int i in s.Families) if (Families[i] is { Gone: false } f && !Shuns(f, x.Keeper) && f.Members.Exists(k => Souls[k].Calling == x.Job) && f.GearFor(x.Job) is not { Worn: < 0.9 } && (long)Math.Min(worth, f.Coins * 0.8) is > 0 and var gives && gives > (best?.Item2 ?? 0)) best = (i, gives);
         return best;
     }
@@ -106,6 +110,6 @@ public sealed partial class Realm
     /// <summary>Walks away from it. Somebody in the village has the gear then.</summary>
     public void LeaveShop(Bench x)
     {
-        if (!_benches.Remove(x)) return; ClearBench(x); x.Keeper.Pay(x.Till); x.Till = 0; if (x.Lent < 0 && x.Gear.Ready && x.Job is not (Job.Healer or Job.Priest) && Places[x.Place].Families.Select(i => Families[i]).Where(f => !f.Gone && f.Members.Count > 0).OrderByDescending(f => Follows(f, x.Job)).FirstOrDefault() is { } to) to.Gear.Add(x.Gear); x.Keeper.Touch();
+        if (!_benches.Remove(x)) return; if (x.Plot != null) _gardens.Remove(x.Plot); ClearBench(x); x.Keeper.Pay(x.Till); x.Till = 0; if (x.Lent < 0 && x.Gear.Ready && x.Job is not (Job.Healer or Job.Priest or Job.Gardener) && Places[x.Place].Families.Select(i => Families[i]).Where(f => !f.Gone && f.Members.Count > 0).OrderByDescending(f => Follows(f, x.Job)).FirstOrDefault() is { } to) to.Gear.Add(x.Gear); x.Keeper.Touch();
     }
 }

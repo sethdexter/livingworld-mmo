@@ -17,6 +17,9 @@ Newest first. Every build sent to `game-build` adds its entry here. Times are UK
 **Guards**
 - Ask a village's leader or guard to stand guard (you need a weapon). You wear the arm band and are paid from the village chest each day you are about the place.
 - When goblins come near a village with a guard on watch, the bell rings and its guards come to whoever is fighting.
+**Market gardeners**
+- You can mark out a garden plot (K, "Market gardener", a spade) on good soil, and dig, plant, water, weed and pick it by hand. The plot shows on the ground.
+- Greens can be sold at your stall or to anybody.
 **Priests**
 - You can set up a candle table (K, "Priest", 3 planks) and work as a priest.
 - Every 7th day, hold a service at a chapel: the village walks there and leaves offerings.

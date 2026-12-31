@@ -4,7 +4,7 @@ namespace LivingWorld.Sim;
 public sealed partial class Realm
 {
     /// <summary>What a played person's bench at this trade is. A healer's is an herb rack, which villagers keep among their house things and need not build.</summary>
-    public static Livelihood BenchOf(Job job) => job == Job.Priest ? Callings.Of(job)! with { Kit = new[] { (Ware.Plank, 3.0) }, KitDays = 0.5, KitName = "a candle table" } : job == Job.Healer ? Callings.Of(job)! with { Kit = new[] { (Ware.Plank, 3.0) }, KitDays = 0.5, KitName = "an herb rack" } : Callings.Of(job)!;
+    public static Livelihood BenchOf(Job job) => job == Job.Gardener ? Callings.Of(job)! with { Kit = new[] { (Ware.Spade, 1.0) }, KitDays = 0.3, KitName = "a garden plot" } : job == Job.Priest ? Callings.Of(job)! with { Kit = new[] { (Ware.Plank, 3.0) }, KitDays = 0.5, KitName = "a candle table" } : job == Job.Healer ? Callings.Of(job)! with { Kit = new[] { (Ware.Plank, 3.0) }, KitDays = 0.5, KitName = "an herb rack" } : Callings.Of(job)!;
     public static readonly string[] Remedies = { "A cooling draught", "A warm poultice", "A bitter tea" };
     static readonly string[] Signs = { "burns to the touch and throws off the blanket", "shivers and cannot get warm", "holds their belly and will not eat" };
     readonly HashSet<(int Day, int Soul)> _physicked = new();
