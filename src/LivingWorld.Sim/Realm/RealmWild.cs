@@ -39,11 +39,21 @@ public sealed class WildStock
         for (int c = 0; c < _land.Kind.Length; c++)
         {
             int at = Of(c); var kind = _land.Kind[c];
-            if (kind <= Terrain.Brook) { _full[0][at] += kind == Terrain.Brook ? FishACell / 3 : FishACell; if (kind != Terrain.Sea) _full[4][at] += ClayACell; continue; }
+            if (kind <= Terrain.Brook) { _full[0][at] += kind == Terrain.Brook ? FishACell / 3 : FishACell; if (!_land.Rich && kind != Terrain.Sea) _full[4][at] += ClayACell; continue; }
             float woods = _land.Trees[c] / 255f, open = kind == Terrain.Rock ? 0.15f : kind == Terrain.Marsh ? 0.6f : 0.3f;
-            _full[1][at] += GameACell * Math.Min(1, open * 0.5f + woods); _full[2][at] += GreensACell * Math.Min(1, open + woods);
+            float game = GameACell * Math.Min(1, open * 0.5f + woods), greens = GreensACell * Math.Min(1, open + woods);
+            if (_land.Rich)
+                switch (_land.BiomeOf(c))
+                {
+                    case Biome.Greenwood or Biome.Pinewood: game *= 1.5f; break;
+                    case Biome.Fen: greens *= 1.5f; break;
+                    case Biome.Fells: game *= 0.5f; greens *= 0.5f; break;
+                }
+            _full[1][at] += game; _full[2][at] += greens;
             if (_land.Trees[c] <= 40 && _land.Soil[c] > 45 && kind is Terrain.Meadow or Terrain.Heath) _full[3][at] += GrassACell;
         }
+        if (_land.Rich && _land.Pits != null)
+            foreach (var pit in _land.Pits) _full[(int)Wild.Clay][Of(pit)] += ClayACell * 8;
         foreach (var x in fields) if (Of(x.At) is >= 0 and var at) _full[3][at] = (float)Math.Max(0, _full[3][at] - x.Size * Croft.Acre / (Land.Cell * Land.Cell) * GrassACell);
         for (int k = 0; k < Kinds; k++) for (int i = 0; i < Side * Side; i++) _left[k][i] = Math.Min(_left[k][i], _full[k][i]);
     }

@@ -45,7 +45,7 @@ public sealed partial class Realm
     public Realm(RealmOptions options)
     {
         Options = options; _rng = new Rng((ulong)(uint)options.Seed * 2654435761 + 11);
-        Land = new Land(options.Seed, options.Island); Over = new Overland(Land, Tread); WildStock = new WildStock(Land);
+        Land = new Land(options.Seed, options.Island, rich: options.Island); Over = new Overland(Land, Tread); WildStock = new WildStock(Land);
         foreach (var at in Beginnings())
         {
             var s = Found(at, null);
