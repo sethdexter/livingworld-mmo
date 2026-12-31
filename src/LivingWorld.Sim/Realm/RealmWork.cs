@@ -156,6 +156,9 @@ public sealed partial class Realm
         return got > 0.2;
     }
 
+    // Leave room for two batches of pots, including any made by hired hands.
+    static double KilnRoom(Family f, Livelihood c) => 2 - f.Stock[(int)Ware.Pot] / c.Makes[0].N;
+
     bool Toil(Soul p, Family f, Settlement s, Job job, double rest = 1)
     {
         if (job == Job.Guard)
@@ -189,6 +192,7 @@ public sealed partial class Realm
         if (job == Job.Sawyer && Works.Any(w => w.Owner == f.Id && w.Plan == "sawmill" && w.Done)) done *= 1.5;
         // What a day's brewing takes comes off the evenings served, not off the beds: the house is kept either way.
         double hand = done, brewed = job == Job.Innkeeper ? BrewsOwn(f, m, done) : 0; done = Math.Max(0, done - brewed / OwnBrewADay);
+        if (job == Job.Potter) done = Math.Min(done, KilnRoom(f, c));
         foreach (var (w, n) in takes) done = Math.Min(done, f.Stock[(int)w] / n);
         // A night's bed takes no ale. Whoever keeps an inn and has run dry still keeps the house, and lets what beds stand empty.
         bool lets = false; if (hand >= 0.1) foreach (var (w, n) in c.Makes) if (w == Ware.Lodging && BedsToLet(f) - f.Stock[(int)w] >= 1) lets = true;

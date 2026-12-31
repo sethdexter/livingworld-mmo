@@ -2,7 +2,7 @@ namespace LivingWorld.Sim;
 
 public sealed partial class Settler
 {
-    internal int WorkedOn = -1; internal double Worked, Blunt;
+    internal int WorkedOn = -1; internal double Worked;
     /// <summary>How much work a day holds for anybody, in the days' work that jobs and costs are reckoned in: the played have the strength for so much, and the land's own people get so much done.</summary>
     public const double ADay = 3;
     /// <summary>How many days' work they still have the strength for today.</summary>
@@ -154,12 +154,23 @@ public sealed partial class Realm
     double Strength(Settler who, double part = ASpell, Ware? tool = null)
     {
         if (who.WorkedOn != Day) { who.WorkedOn = Day; who.Worked = 0; }
-        part = Math.Min(part, Settler.ADay - who.Worked); if (part < 0.01) return 0; double hand = part * Able(who, tool); Tires(who, part); if (tool is { } with) Blunts(who, 0.011 * part, with); who.Touch(); return hand;
+        part = Math.Min(part, Settler.ADay - who.Worked); if (part < 0.01) return 0; double hand = part * Able(who, tool); Tires(who, part); if (tool is { } with) Blunts(who, WearsADay * part / Settler.ADay, with); who.Touch(); return hand;
     }
-    // shortcut: one measure of wear for all they use, so the last tool in the hand is the one that gives out; keep one for each if anybody minds.
     /// <summary>Work goes into their exhaustion, and bearing it is learnt by bearing it.</summary>
     static void Tires(Settler who, double part) { who.Worked += part; who.Endurance = Mastery.Better(who.Endurance, Mastery.PerFind * part); }
-    static void Blunts(Settler who, double by, Ware tool) { if (who.Has(tool) == 0) return; who.Blunt += by; if (who.Blunt < 1) return; who.Blunt -= 1; who.Spend(tool, 1); }
+    static void Blunts(Settler who, double by, Ware tool)
+    {
+        if (who.Has(tool) > 0)
+        {
+            ref float wear = ref who.Going[(int)tool]; wear += (float)by;
+            if (wear >= 1 && who.Spend(tool, 1)) wear -= 1;
+        }
+        else if (who.ToolArm(tool) is not Arm.None and var arm && Upkeep.Of(arm) is { } gear)
+        {
+            who.Wear(gear, (float)(100 * by));
+            if (who.Condition(gear) == 0) { who.Unmark(arm); who.Lose(arm); }
+        }
+    }
 
     /// <summary>
     /// The oxen those who share a field would lend for a day. Each reckons the wear of the beast and the ploughing of their own it holds up, against what the

@@ -2,10 +2,10 @@ namespace LivingWorld.Sim;
 
 public sealed partial class Settler
 {
-    readonly HashSet<Arm> _arms = new() { Arm.Axe };
+    readonly HashSet<Arm> _arms = new();
     /// <summary>How many of each clan's trolls they have brought down and not yet been paid for, by the clan's number.</summary>
     internal readonly Dictionary<int, int> Slain = new();
-    /// <summary>Whether they have a thing to fight with. Everybody has an axe for the wood; the rest a smith has to make.</summary>
+    /// <summary>Whether they have a thing to fight with.</summary>
     public bool Owns(Arm arm) => arm == Arm.None || _arms.Contains(arm);
     public int Trophies => Slain.Values.Sum();
     internal void Gain(Arm arm) { _arms.Add(arm); Version++; }

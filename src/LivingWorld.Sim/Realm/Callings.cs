@@ -6,7 +6,7 @@ public enum Ware
     Grain, Flour, Bread, Greens, Fish, Meat, Cheese, Ale, Log, Plank, Stone, Ore, Charcoal, Iron, Pot, Beast, Wool, Cloth, Clothes,
     Hide, Leather, Shoes, Tallow, Candle, Herb, Furniture, Building, Healing, Cheer, Lodging, Blessing, Writing,
     Lantern,
-    Axe, Pick, Crowbar, Hammer, Saw, Plane, Hoe, Scythe, Spade, Sickle, Shears, Knife, Cleaver, Awl, Tongs, Ladle, Censer, Rod, Crook, Shovel, Peel, Paddle, Shuttle, Pestle, Scoop, Quill, Ledger, Whip, Lock, Pan
+    Axe, Pick, Crowbar, Hammer, Saw, Plane, Hoe, Scythe, Spade, Sickle, Shears, Knife, Cleaver, Awl, Tongs, Ladle, Censer, Rod, Crook, Shovel, Peel, Paddle, Shuttle, Pestle, Scoop, Quill, Ledger, Whip, Lock, Pan, Clay
 }
 
 /// <summary>A thing made one at a time when somebody wants it: by which trade, out of what, and the share of a day it takes a skilled hand.</summary>
@@ -42,7 +42,7 @@ public sealed record Livelihood(Job Job, string Name, Haunt Site, double Loads, 
 public static class Callings
 {
     /// <summary>How many wares there are. Weapons in a bag are numbered from 128, so it goes no higher than that.</summary>
-    public const int Wares = 63;
+    public const int Wares = 64;
     /// <summary>The numbers of all that can be laid down and carried: every ware that is not a service.</summary>
     public static readonly int[] Goods = Enumerable.Range(0, Wares).Where(w => !Service((Ware)w)).ToArray();
     static (Ware, double)[] L(params (Ware, double)[] all) => all;
@@ -59,7 +59,8 @@ public static class Callings
         new(Job.CharcoalBurner, "charcoal burner", Haunt.Woods, 2, L((Ware.Charcoal, 9)), L((Ware.Log, 4))),
         new(Job.Sawyer, "sawyer", Haunt.Home, 0, L((Ware.Plank, 16)), L((Ware.Log, 8)), 0, "sawhorse") { Kit = L((Ware.Log, 3), (Ware.Iron, 2)), KitDays = 2, KitName = "a saw pit" },
         new(Job.Smith, "smith", Haunt.Home, 0, L((Ware.Iron, 4)), L((Ware.Ore, 6), (Ware.Charcoal, 4)), 0, "anvil") { Kit = L((Ware.Stone, 4), (Ware.Ore, 8), (Ware.Charcoal, 8)), KitDays = 4, KitName = "a hearth and an anvil" },
-        new(Job.Potter, "potter", Haunt.Clay, 1, L((Ware.Pot, 9)), L((Ware.Log, 1)), 0, "barrel") { Kit = L((Ware.Stone, 10), (Ware.Log, 2)), KitDays = 3, KitName = "a kiln" },
+        new(Job.ClayDigger, "clay digger", Haunt.Clay, 1, L((Ware.Clay, 18)), L()),
+        new(Job.Potter, "potter", Haunt.Home, 0, L((Ware.Pot, 9)), L((Ware.Clay, 9), (Ware.Log, 1)), 0, "barrel") { Kit = L((Ware.Stone, 10), (Ware.Log, 2)), KitDays = 3, KitName = "a kiln" },
         new(Job.Miller, "miller", Haunt.Home, 0, L((Ware.Flour, 60)), L((Ware.Grain, 60)), 0, "sack") { Kit = L((Ware.Stone, 12), (Ware.Plank, 10), (Ware.Iron, 1)), KitDays = 5, KitName = "a pair of millstones" },
         new(Job.Baker, "baker", Haunt.Home, 0, L((Ware.Bread, 45)), L((Ware.Flour, 36), (Ware.Log, 1)), 0, "table") { Kit = L((Ware.Stone, 14), (Ware.Log, 2)), KitDays = 4, KitName = "an oven" },
         new(Job.Butcher, "butcher", Haunt.Home, 0, L((Ware.Meat, 13), (Ware.Hide, 2.5), (Ware.Tallow, 6)), L((Ware.Beast, 2.5)), 0, "butcher_block") { Kit = L((Ware.Log, 2), (Ware.Iron, 2)), KitDays = 1, KitName = "a butcher's block and knives" },
@@ -98,7 +99,7 @@ public static class Callings
     {
         Job.Farmer => new[] { Ware.Hoe, Ware.Scythe }, Job.Gardener => new[] { Ware.Spade, Ware.Hoe }, Job.Herder => new[] { Ware.Crook, Ware.Shears }, Job.Fisher => new[] { Ware.Rod }, Job.Hunter => new[] { Ware.Knife }, Job.Forager => new[] { Ware.Sickle },
         Job.Woodcutter => new[] { Ware.Axe }, Job.CharcoalBurner => new[] { Ware.Spade, Ware.Axe }, Job.Quarryman => new[] { Ware.Pick, Ware.Crowbar }, Job.Miner => new[] { Ware.Pick }, Job.Sawyer => new[] { Ware.Saw }, Job.Joiner => new[] { Ware.Plane, Ware.Saw },
-        Job.Builder => new[] { Ware.Hammer, Ware.Saw }, Job.Smith => new[] { Ware.Hammer, Ware.Tongs }, Job.Potter => new[] { Ware.Spade }, Job.Miller => new[] { Ware.Shovel }, Job.Baker => new[] { Ware.Peel }, Job.Butcher => new[] { Ware.Cleaver, Ware.Knife },
+        Job.Builder => new[] { Ware.Hammer, Ware.Saw }, Job.Smith => new[] { Ware.Hammer, Ware.Tongs }, Job.Potter or Job.ClayDigger => new[] { Ware.Spade }, Job.Miller => new[] { Ware.Shovel }, Job.Baker => new[] { Ware.Peel }, Job.Butcher => new[] { Ware.Cleaver, Ware.Knife },
         Job.Brewer => new[] { Ware.Paddle }, Job.Innkeeper => new[] { Ware.Pan, Ware.Ladle }, Job.Weaver => new[] { Ware.Shuttle }, Job.Tailor => new[] { Ware.Shears }, Job.Tanner => new[] { Ware.Knife }, Job.Shoemaker => new[] { Ware.Awl, Ware.Hammer }, Job.Chandler => new[] { Ware.Ladle },
         Job.Healer => new[] { Ware.Pestle }, Job.Priest => new[] { Ware.Censer }, Job.Scribe => new[] { Ware.Quill }, Job.Grocer => new[] { Ware.Scoop }, Job.Merchant => new[] { Ware.Ledger }, Job.Coachman => new[] { Ware.Whip }, _ => Array.Empty<Ware>()
     }).ToArray();
@@ -119,7 +120,7 @@ public static class Callings
         62, 74, 78, 52, 62, 125, 80, 32, 95, 85, 70, 85, 105, 330, 65, 430, 65, 270, 610,
         95, 220, 400, 32, 50, 90, 1000, 550, 140, 55, 60, 45, 160,
         360,
-        360, 480, 430, 290, 480, 330, 330, 500, 360, 280, 330, 230, 300, 150, 360, 260, 340, 260, 140, 230, 200, 170, 150, 150, 110, 60, 330, 210, 430, 330
+        360, 480, 430, 290, 480, 330, 330, 500, 360, 280, 330, 230, 300, 150, 360, 260, 340, 260, 140, 230, 200, 170, 150, 150, 110, 60, 330, 210, 430, 330, 18
     };
     /// <summary>How many days one grown person lives on one of it.</summary>
     public static readonly double[] Feeds = Of32(new[] { 0.85, 0.9, 1, 0.75, 1, 1.4, 1.2 });
@@ -128,7 +129,7 @@ public static class Callings
     /// <summary>Kilograms, for whoever carries it.</summary>
     public static readonly double[] Weighs = Of32(new[] { 1.0, 1, 1, 1.5, 1, 1, 0.6, 1.5, 30, 12, 40, 15, 8, 3, 3, 120, 2, 3, 2, 6, 4, 1.5, 1, 0.3, 0.5, 40, 0, 0, 0, 0, 0, 0,
         1.5,
-        2, 3, 3, 1.5, 1.5, 1.5, 2, 3, 2.5, 1, 1, 0.3, 1, 0.2, 1.5, 0.7, 1, 1, 1.5, 2, 2, 1.5, 0.2, 0.6, 0.3, 0.05, 1, 0.5, 1, 2 });
+        2, 3, 3, 1.5, 1.5, 1.5, 2, 3, 2.5, 1, 1, 0.3, 1, 0.2, 1.5, 0.7, 1, 1, 1.5, 2, 2, 1.5, 0.2, 0.6, 0.3, 0.05, 1, 0.5, 1, 2, 3 });
     static double[] Of32(double[] some, double rest = 0) => Enumerable.Range(0, Wares).Select(i => i < some.Length ? some[i] : rest).ToArray();
     public static bool Service(Ware w) => w is >= Ware.Building and <= Ware.Writing;
     public static bool Food(Ware w) => w <= Ware.Cheese;

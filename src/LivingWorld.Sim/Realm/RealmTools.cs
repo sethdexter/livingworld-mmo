@@ -4,7 +4,8 @@ namespace LivingWorld.Sim;
 public sealed partial class Settler
 {
     /// <summary>Whether they have a tool with them. An axe, a pick or a hammer to fight with does for the work too.</summary>
-    public bool HasTool(Ware tool) => Has(tool) >= 1 || tool switch { Ware.Axe => Owns(Arm.Axe), Ware.Pick => Owns(Arm.Pick), Ware.Hammer => Owns(Arm.Hammer), _ => false };
+    public bool HasTool(Ware tool) => Has(tool) >= 1 || ToolArm(tool) != Arm.None;
+    internal Arm ToolArm(Ware tool) => tool switch { Ware.Axe when Owns(Arm.Axe) => Arm.Axe, Ware.Pick when Owns(Arm.Pick) => Arm.Pick, Ware.Hammer when Owns(Arm.Hammer) => Arm.Hammer, _ => Arm.None };
 }
 
 public sealed partial class House
@@ -21,8 +22,17 @@ public sealed partial class Realm
 {
     /// <summary>What a field is worked with at this time of the year.</summary>
     public Ware LandTool => ToolsToday(Job.Farmer)[0];
-    /// <summary>What work comes to by hand, for want of the tool. A tool in use every day lasts three months, and a pan the better part of a year.</summary>
-    const double BareHands = 0.7, RunsLow = 0.4, WearsADay = 0.006; const float PanWears = 0.003f;
+    /// <summary>What work comes to by hand, for want of the tool. Working tools also wear with use.</summary>
+    const double BareHands = 0.7, RunsLow = 0.4, WearsADay = 0.006;
+
+    static readonly Ware[] Breakables = Enum.GetValues<Ware>().Where(w => w is Ware.Iron or Ware.Pot or Ware.Lock or Ware.Lantern || Callings.Tool(w)).ToArray();
+    /// <summary>Count broken pieces, keeping the fraction until another breaks. Larger stocks lose more.</summary>
+    static int Broken(Ware w, float count, ref float wear)
+    {
+        if (count <= 0) { wear = 0; return 0; }
+        wear += count / (w == Ware.Pot ? 32 : 128);
+        int gone = (int)wear; wear -= gone; return gone;
+    }
 
     /// <summary>What a trade is worked with today: corn is hoed until it is ripe, and then mown.</summary>
     Ware[] ToolsToday(Job job) => job == Job.Farmer ? Season == 2 ? Scythes : Hoes : Callings.ToolsOf(job);
@@ -48,7 +58,6 @@ public sealed partial class Realm
     }
     void BuysTools(Family f, Market m, double rich, bool pressed)
     {
-        f.Stock[(int)Ware.Pan] = Math.Max(0, f.Stock[(int)Ware.Pan] - 3 * PanWears);
         for (var w = Ware.Axe; w <= Ware.Pan; w++)
         {
             if (w == Ware.Lock || f.Stock[(int)w] >= RunsLow || !NeedsTool(f, w)) continue;
@@ -57,7 +66,7 @@ public sealed partial class Realm
             double before = m.UnmetToday[(int)w]; Buy(f, null, m, w, 1, m.Worth[(int)w] * (1.5 + rich)); m.UnmetToday[(int)w] = Math.Min(m.UnmetToday[(int)w], before + 0.34);
         }
     }
-    /// <summary>What newcomers carry with them: a pan, an axe, a hammer and what the trades they know are worked with.</summary>
+    /// <summary>What the founding families carry with them: a pan, an axe, a hammer and what the trades they know are worked with.</summary>
     void StartingTools(Family f)
     {
         f.Stock[(int)Ware.Iron] = 1; f.Stock[(int)Ware.Pan] = 1; f.Stock[(int)Ware.Axe] = f.Stock[(int)Ware.Hammer] = 1;
