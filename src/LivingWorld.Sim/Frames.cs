@@ -42,6 +42,7 @@ public struct Walker
     public bool Fights, Works;
     public bool WorksBefore;                // at work where they stand until they set off this hour
     public bool Hooded;                     // their hood is up
+    public float LogsFrom, LogsTo;          // the part of the hour they carry firewood home
     public bool ByHorse;                    // a horse, and not an ox, before a carter's cart
     public bool Rides;                      // up on a horse of their household's, out at work or on the road
     public byte Coach;                      // 1 drives a passenger wagon, 2 and up rides in it on that seat; 0 for everybody else
@@ -173,6 +174,8 @@ public sealed class Frame
     /// <summary>How far each house has got with the stage it is on, from 0 to 255.</summary>
     public byte[] HouseWork = Array.Empty<byte>();
     public bool[] HouseLived = Array.Empty<bool>();
+    /// <summary>Whether a lock hangs on the door.</summary>
+    public bool[] HouseLocked = Array.Empty<bool>();
     public WorldEvent[] News = Array.Empty<WorldEvent>();
     /// <summary>The land's own carts, wherever one stands and nobody has it by the shafts.</summary>
     public CartStands[] Carts = Array.Empty<CartStands>();

@@ -20,7 +20,7 @@ public class SharedRuins
 
     /// <summary>One player takes old timber from a ruin, and pays for it. Everybody sees at once what came down, and goes on seeing it so when the hour turns.</summary>
     [Theory]
-    [InlineData(3)] [InlineData(6)]
+    [InlineData(3)] [InlineData(4)]
     public void TimberTakenFromARuinIsGoneForEverybodyAtOnce(int seed)
     {
         using var host = WithAnEmptyHouse(seed, 6); var r = host.Realm;
@@ -28,8 +28,8 @@ public class SharedRuins
         var ruin = FarOut(r); typeof(House).GetMethod("Unroof", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(ruin, null); ruin.FellOn = r.Day - Realm.RuinLeftAlone - 2; Assert.True(ruin.FellOn >= 0); int at = r.Houses.IndexOf(ruin);
         Of<RealmFrames>(host, "_frames").HomesNow(Of<Frame>(host, "_now"));
         using var a = new Visit("127.0.0.1", host.Port); Assert.True(Until(host, new[] { a }, () => a.Now != null, 40)); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b }; Assert.True(Until(host, both, () => b.Now != null && a.Stands.Purse != "", 40));
-        var ann = r.Settlers[a.Who]; ann.Take(Ware.Tool, 1); int stood = ruin.Standing().Count, turned = 0; Assert.Equal(stood, a.Now!.Homes[at].Standing!.Length); Assert.Equal(stood, b.Now!.Homes[at].Standing!.Length); long all = r.CountCoins();
-        SharedFights.Place(host, a, ruin.Pitch.On(0, Pitch.Front + 2), ruin.Pitch.Middle); Assert.True(Until(host, both, () => a.Stands.Prompt == "F  look over the ruin", 5), a.Stands.Prompt); a.Do("use"); Knob? Take() => a.Page?.Lines.SelectMany(l => l.Knobs).Where(k => k.Id.StartsWith("taketimber")).Cast<Knob?>().FirstOrDefault(); Assert.True(Until(host, both, () => Take() is { Can: true }, 5), a.Page?.Lines[0].Text);
+        var ann = r.Settlers[a.Who]; ann.Take(Ware.Crowbar, 1); int stood = ruin.Standing().Count, turned = 0; Assert.Equal(stood, a.Now!.Homes[at].Standing!.Length); Assert.Equal(stood, b.Now!.Homes[at].Standing!.Length); long all = r.CountCoins();
+        SharedFights.Place(host, a, ruin.Pitch.On(0, Pitch.Front + 2)); Assert.True(Until(host, both, () => a.Stands.Prompt == "F  look over the ruin", 5), a.Stands.Prompt); a.Do("use"); Knob? Take() => a.Page?.Lines.SelectMany(l => l.Knobs).Where(k => k.Id.StartsWith("taketimber")).Cast<Knob?>().FirstOrDefault(); Assert.True(Until(host, both, () => Take() is { Can: true }, 5), a.Page?.Lines[0].Text);
         // They cannot name their own price.
         a.Do("taketimber:0"); Until(host, both, () => false, 0.5); Assert.Equal(stood, ruin.Standing().Count);
         long coins = ann.Coins; long hour = host.Clock.Hour; b.Turned += f => { if (Protocol.HourOf(f) == hour) turned++; }; a.Do(Take()!.Value.Id); Assert.True(Until(host, both, () => ruin.Standing().Count < stood, 3)); int left = ruin.Standing().Count;

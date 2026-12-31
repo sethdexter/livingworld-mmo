@@ -74,7 +74,7 @@ public sealed partial class Realm
         {
             t.Homeward = true; t.Stays = -1; t.Gone = t.Before = 0; var back = Road(Places[t.To], Places[t.From]); if (back.Path == null) back = (Enumerable.Reverse(t.Path).ToList(), t.Metres); t.Path = back.Path!; t.Metres = back.Metres;
         }
-        double day = RoadDay(f) * (Season == 3 ? 0.75 : 1) * (0.85 + 0.3 * p.Nature.Brisk); t.Gone = Math.Min(t.Metres, t.Gone + day); f.Went = (t.Who, t.Path, t.Before, t.Gone); if (f.HasCart && f.Draws) { f.CartWorn += (t.Gone - t.Before) / CartLasts; f.CartUsed = Day; }
+        double day = RoadDay(f) * (Season == 3 ? 0.75 : 1) * (0.85 + 0.3 * p.Nature.Brisk) * Tread.Quickens(t.Path); t.Gone = Math.Min(t.Metres, t.Gone + day); f.Went = (t.Who, t.Path, t.Before, t.Gone); if (f.HasCart && f.Draws) { f.CartWorn += (t.Gone - t.Before) / CartLasts; f.CartUsed = Day; }
         Passed(t.From, t.To, 0.45 * WorthOf(t.Cargo, Places[t.To].Market) + 0.12 * Math.Max(0, f.Coins)); Waylaid(f, t); if (f.Trip == null) return;
         if (t.Gone >= t.Metres)
         {
@@ -186,6 +186,7 @@ public sealed partial class Realm
     /// <summary>Somebody wades a river, wet to the waist, and would give something for a bridge.</summary>
     void Wade(List<Point> path)
     {
+        if (Over.Iced) return;
         int last = -1;
         for (int i = 1; i < path.Count; i++)
         {

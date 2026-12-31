@@ -8,7 +8,7 @@ sealed partial class Dealings
 
     void ShopPage(List<Line> rows, out string title, out string note)
     {
-        var me = Me; var at = At; title = "Your workshop"; double left = me.DayLeft(_realm.Day);
+        var me = Me; var at = At; title = "Your workshop"; double left = me.DayLeft(_realm.Day) / Settler.ADay;
         note = left < 0.01 ? "You have done a day's work." : $"You could do {(left > 0.9 ? "a whole day's" : left > 0.6 ? "most of a day's" : left > 0.3 ? "half a day's" : "a little more")} work today.";
         if (_realm.ShopAt(me, at) is { } x)
         {
@@ -232,8 +232,8 @@ sealed partial class Dealings
     }
     void StoneRows(List<Line> rows)
     {
-        var me = Me; GroundRows(rows, me); WayRows(rows, me); int rough = me.Has(Stuff.Stone); if (rough < 1) return; bool tool = me.Has(Ware.Tool) > 0; double left = me.DayLeft(_realm.Day);
-        rows.Add(new($"You carry {rough} rough stone. Dressed into blocks it builds walls and chimneys. {(tool ? "A whole day dresses about ten." : "[color=#998c75]You need a tool for that.[/color]")}", ("dress", "Dress stone for a while", tool && left >= 0.01)));
+        var me = Me; GroundRows(rows, me); WayRows(rows, me); int rough = me.Has(Stuff.Stone); if (rough < 1) return; bool tool = me.HasTool(Ware.Hammer); double left = me.DayLeft(_realm.Day);
+        rows.Add(new($"You carry {rough} rough stone. Dressed into blocks it builds walls and chimneys. {(tool ? "A whole day dresses about ten." : "[color=#998c75]You need a hammer for that.[/color]")}", ("dress", "Dress stone for a while", tool && left >= 0.01)));
         if (_realm.DressingOffer(me, At) is { } o) { var p = _realm.Souls[o.Who]; rows.Add(new($"{p.Name} would leave other work today and dress {o.Blocks} of them for [color=#e3a857]{o.Price:N0}[/color].", ("crafts", "Speak to them", true))); }
     }
     /// <summary>What a button for that does. Null if it is none of these.</summary>

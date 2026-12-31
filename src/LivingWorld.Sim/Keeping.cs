@@ -44,7 +44,7 @@ public static class Keeping
 
     /// <summary>Everything about a land and the hour it is in, as bytes. Nobody may be working the land out meanwhile. The rest can be done while it goes on.</summary>
     public static byte[] Write(Kept land) { byte[] all = Array.Empty<byte>(); Deep(() => all = new Writer().Whole(land)); return all; }
-    public static Kept Read(byte[] all) { object? got = null; Deep(() => got = new Reader(all).Whole()); var kept = got as Kept ?? throw new KeepingException("There is no land in it."); kept.Land.Realm.Widen(); kept.Land.Realm.Land.Whole(); if (kept.Land.Realm.HalveStrips()) kept.Land.LayAfresh(kept.Shown, kept.Ahead); return kept; }
+    public static Kept Read(byte[] all) { object? got = null; Deep(() => got = new Reader(all).Whole()); var kept = got as Kept ?? throw new KeepingException("There is no land in it."); kept.Land.Realm.Widen(); kept.Land.Realm.Land.Whole(); kept.Land.Realm.Land.Seed = kept.Land.Realm.Options.Seed; if (kept.Land.Realm.HalveStrips()) kept.Land.LayAfresh(kept.Shown, kept.Ahead); return kept; }
 
     /// <summary>Writes it to a file in one go. What the file held before is kept beside it as the older save.</summary>
     public static void Save(byte[] all, string file)
@@ -141,10 +141,11 @@ public static class Keeping
     {
         static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, Handler> _all = new();
         public static Handler Of(Type t) => _all.GetOrAdd(t, static t => (Handler)Activator.CreateInstance(typeof(Handler<>).MakeGenericType(t))!);
-        public abstract byte[] Bytes(object array); public abstract object Array(byte[] from, int[] lengths, Type kind); public abstract object ToArray(object collection); public abstract void Fill(object collection, object array); public abstract void Straighten(object collection);
+        public abstract byte[] Bytes(object array); public abstract object Array(byte[] from, int[] lengths, Type kind); public abstract object ToArray(object collection); public abstract void Fill(object collection, object array); public abstract void Straighten(object collection); public abstract int Size { get; }
     }
     sealed class Handler<T> : Handler
     {
+        public override int Size => Unsafe.SizeOf<T>();
         static Span<byte> Raw(Array a) => a.Length == 0 ? default : MemoryMarshal.CreateSpan(ref MemoryMarshal.GetArrayDataReference(a), a.Length * Unsafe.SizeOf<T>());
         public override byte[] Bytes(object array) => Raw((Array)array).ToArray();
         public override object Array(byte[] from, int[] lengths, Type kind) { var a = System.Array.CreateInstance(typeof(T), lengths); if (from.Length != a.Length * Unsafe.SizeOf<T>()) throw new KeepingException("It was saved by another version of the game."); from.CopyTo(Raw(a)); return a; }
@@ -307,7 +308,14 @@ public static class Keeping
             var lengths = new int[rank]; long n = 1; for (int d = 0; d < rank; d++) { n *= lengths[d] = _r.Read7BitEncodedInt(); if (lengths[d] < 0 || n > _long) throw new KeepingException("The file is damaged."); }
             if (Bare(of))
             {
-                if (!of.IsPrimitive && !of.IsEnum && Kind() is { Same: false }) throw Strange($"another kind of {of.Name}"); int bytes = _r.Read7BitEncodedInt(); var raw = _r.ReadBytes(bytes); if (raw.Length != bytes) throw new KeepingException("The file is damaged.");
+                // A kind that has only gained fields at its end since: each one is as long as it was, and what is new in it is nothing.
+                var k = of.IsPrimitive || of.IsEnum ? null : Kind(); bool longer = k is { Same: false }; if (longer && !(k!.Fields.Length > 0 && FieldsOf(of).OrderBy(f => f.MetadataToken).Take(k.Fields.Length).ToHashSet().SetEquals(k.Fields!))) throw Strange($"another kind of {of.Name}");
+                int bytes = _r.Read7BitEncodedInt(); var raw = _r.ReadBytes(bytes); if (raw.Length != bytes) throw new KeepingException("The file is damaged.");
+                if (longer && n > 0)
+                {
+                    int was = (int)(bytes / n), now = Handler.Of(of).Size; if (bytes % n != 0 || was > now) throw Strange($"another kind of {of.Name}");
+                    var wide = new byte[n * now]; for (int i = 0; i < n; i++) Buffer.BlockCopy(raw, i * was, wide, i * now, was); raw = wide;
+                }
                 var a = (Array)Handler.Of(of).Array(raw, lengths, of); if (id >= 0) _seen[id] = a; return a;
             }
             var all = Array.CreateInstance(of, lengths); if (id >= 0) _seen[id] = all; var at = new int[rank];

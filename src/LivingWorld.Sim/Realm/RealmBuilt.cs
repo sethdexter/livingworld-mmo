@@ -127,9 +127,9 @@ public sealed partial class Realm
     public Spell DressStone(Settler who)
     {
         if (who.Has(Stuff.Stone) < 1) return new(false, "You have no rough stone. Quarrymen sell it.");
-        if (who.Has(Ware.Tool) < 1) return new(false, "You need a tool to dress stone.");
+        if (!who.HasTool(Ware.Hammer)) return new(false, "You need a hammer to dress stone.");
         if (who.DayLeft(Day) < 0.01) return new(false, "You have done a day's work. Your back will have no more of it until you have slept.");
-        who.Dressing += Strength(who) * DressedADay; int n = Math.Min((int)who.Dressing, who.Has(Stuff.Stone)); who.Dressing -= n; for (int i = 0; i < n; i++) who.Dress(); if (who.Has(Stuff.Stone) == 0) who.Dressing = 0;
+        who.Dressing += Strength(who, tool: Ware.Hammer) * DressedADay; int n = Math.Min((int)who.Dressing, who.Has(Stuff.Stone)); who.Dressing -= n; for (int i = 0; i < n; i++) who.Dress(); if (who.Has(Stuff.Stone) == 0) who.Dressing = 0;
         who.Touch(); return new(true, n > 0 ? $"You have dressed {n} {(n == 1 ? "block" : "blocks")}." : "The first block is taking shape.");
     }
     /// <summary>Somebody here who would dress the stone they carry today: who, how many blocks, and for what. Whoever is used to stone does more in the day.</summary>
@@ -139,7 +139,7 @@ public sealed partial class Realm
         foreach (var p in Able(s))
         {
             var f = Families[p.Family]; if (p.Taken == Day || p.Calling == Job.Guard || Shuns(f, who) || KeepsFor(p.Id) || Marches(p.Id)) continue;
-            double pace = DressedADay * Math.Max(p.SkillAt(Job.Builder), p.SkillAt(Job.Quarryman)) * (f.Stock[(int)Ware.Tool] >= 0.05 ? 1 : 0.6), each = Asks(p) / pace; if (each >= least) continue;
+            double pace = DressedADay * Math.Max(p.SkillAt(Job.Builder), p.SkillAt(Job.Quarryman)) * Tooled(f, Job.Builder), each = Asks(p) / pace; if (each >= least) continue;
             int n = Math.Min(who.Has(Stuff.Stone), (int)pace); if (n < 1) continue; least = each; best = (p.Id, n, Math.Max(1, (long)Math.Ceiling(each * n)));
         }
         return best;
@@ -148,7 +148,7 @@ public sealed partial class Realm
     public int HaveDressed(Settler who, Point at)
     {
         if (DressingOffer(who, at) is not { } o || who.Coins < o.Price) return 0; var p = Souls[o.Who]; var f = Families[p.Family];
-        who.Pay(-o.Price); f.Coins += o.Price; f.Took += o.Price; p.Hire += 0.02 * o.Price; p.Taken = Day; p.For = -1; p.Doing = Doing.Work; p.Acting = Job.Builder; p.At = at; p.AtHome = false; WearTool(f); Learn(p, Job.Builder); Know(who, f.Id);
+        who.Pay(-o.Price); f.Coins += o.Price; f.Took += o.Price; p.Hire += 0.02 * o.Price; p.Taken = Day; p.For = -1; p.Doing = Doing.Work; p.Acting = Job.Builder; p.At = at; p.AtHome = false; WearTool(f, Job.Builder); Learn(p, Job.Builder); Know(who, f.Id);
         for (int i = 0; i < o.Blocks; i++) who.Dress(); who.Touch(); return o.Blocks;
     }
 

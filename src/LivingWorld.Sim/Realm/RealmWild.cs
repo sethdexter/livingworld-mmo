@@ -128,10 +128,10 @@ public sealed partial class Realm
     bool Minding(Soul p, Family f, Settlement s)
     {
         if (s.Unminded < 1 || GroundFor(s, Wild.Grass, s.Id) is not { } g) return false;
-        var m = s.Market; double hand = Hand(p, f, Job.Herder, true) * Tired(g.Far, 1), can = Minds * hand * (f.Horses > 0 && f.Trip == null ? 1 + (FromTheSaddle - 1) * f.Fed : 1), minds = Math.Min(can, s.Unminded); s.Unminded -= minds;
+        var m = s.Market; double hand = Hand(p, f, Job.Herder) * Tired(g.Far, 1), can = Minds * hand * (f.Horses > 0 && f.Trip == null ? 1 + (FromTheSaddle - 1) * f.Fed : 1), minds = Math.Min(can, s.Unminded); s.Unminded -= minds;
         Gives(Ware.Wool, minds * Fleece(s) / Minds); Gives(Ware.Cheese, minds * Milk(s) / Minds * s.Fat * (Season == 3 ? 0.4 : 1.2));
         if (Season is 1 or 2) Mow(s, hand * (0.4 + 0.6 * (1 - minds / can)));
-        m.WorkedToday++; WearTool(f); Learn(p, Job.Herder); p.Doing = Doing.Work; p.Acting = Job.Herder; p.AtHome = false; p.At = Near(g.At, 120, p.Seed + Day / 3); s.Out.Add((p.Id, minds, p.At)); return true;
+        m.WorkedToday++; WearTool(f, Job.Herder); Learn(p, Job.Herder); p.Doing = Doing.Work; p.Acting = Job.Herder; p.AtHome = false; p.At = Near(g.At, 120, p.Seed + Day / 3); s.Out.Add((p.Id, minds, p.At)); return true;
         void Gives(Ware w, double n) { f.Stock[(int)w] += (float)n; m.MadeToday[(int)w] += n; }
     }
 

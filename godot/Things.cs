@@ -116,7 +116,7 @@ public static class Things
     /// <summary>The model of a tool: "FishSpear" is fish_spear.</summary>
     static readonly string[] Named = Array.ConvertAll(Enum.GetNames<Hold>(), n => { var s = new System.Text.StringBuilder(); foreach (char c in n) { if (char.IsUpper(c) && s.Length > 0) s.Append('_'); s.Append(char.ToLowerInvariant(c)); } return s.ToString(); });
     public static string NameOf(Arm arm) => arm switch { Arm.Spear => "spear", Arm.SwordAndShield => "sword", Arm.Maul => "maul", Arm.Axe => "axe", Arm.Pick => "pick", Arm.Hammer => "hammer", Arm.Bow => "bow", Arm.Longbow => "bow_long", _ => "dagger" };
-    public static string NameOf(Ware ware) => ware.ToString().ToLowerInvariant();
+    public static string NameOf(Ware ware) => ware switch { Ware.Iron => "bar_iron", Ware.Knife => "knife_skinning", Ware.Rod => "fishing_rod", Ware.Shovel => "grain_shovel", Ware.Paddle => "mash_paddle", _ => ware.ToString().ToLowerInvariant() };
     static readonly List<Has> _has = new();
     /// <summary>Everything that shows on somebody. <paramref name="drawn"/>: how far their bow is drawn, 0 to 1, or less than nought once the arrow has gone.</summary>
     public static Has[] Of(Hold hold, Arm inHand, Slung slung, Palm shows, Does does, float drawn = 0, bool lit = false, bool lantern = false)
@@ -129,7 +129,7 @@ public static class Things
         else if (hold is not (Hold.None or Hold.TaxBag) && !lies)
         {
             bool pole = hold is Hold.Hoe or Hold.Spade or Hold.Rake or Hold.Scythe or Hold.Crook or Hold.FishSpear or Hold.MashPaddle or Hold.GrainShovel or Hold.StaffLeader or Hold.Fork; bool works = does is Does.Fork or Does.Stab;
-            _has.Add(new(Named[(int)hold], hold == Hold.Ledger && !(lit && lantern) ? Where.Left : hold == Hold.Ledger ? Where.Right : hold >= Hold.Bread ? Where.Morsel : pole ? works && hold is Hold.Fork or Hold.FishSpear && works ? Where.PoleDown : Where.Pole : Where.Right));
+            _has.Add(new(Named[(int)hold], hold == Hold.Ledger && !(lit && lantern) ? Where.Left : hold == Hold.Ledger ? Where.Right : hold is >= Hold.Bread and < Hold.Pan ? Where.Morsel : pole ? works && hold is Hold.Fork or Hold.FishSpear && works ? Where.PoleDown : Where.Pole : Where.Right));
             string? other = lit ? null : hold switch { Hold.HammerSmith => "tongs", Hold.Mallet => "chisel", Hold.Quill => "ledger", Hold.KnifeTable => "bread", _ => null }; if (other is not (null or "bread")) _has.Add(new(other, Where.Left));
         }
         if (inHand is Arm.Bow or Arm.Longbow && !lies) { string bow = NameOf(inHand); _has.Add(new(bow, Where.Left)); _has.Add(new($"{bow}_string{(drawn > 0 ? Math.Clamp((int)(drawn * Pulls), 1, Pulls - 1) : 0)}", Where.Left)); _has.Add(new("quiver", Where.Quiver)); }

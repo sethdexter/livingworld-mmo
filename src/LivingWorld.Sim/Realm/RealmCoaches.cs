@@ -147,7 +147,7 @@ public sealed partial class Realm
     internal void Widen()
     {
         if (_waresKnown == 0) { _waresKnown = 32; foreach (var p in _settlers.SelectMany(s => s.Papers).Concat(_chests.SelectMany(c => c.Papers))) if (p.Releases == 32) p.Releases = CoinSlip; }       // a slip for coins went by the first number above the wares
-        for (int w = _waresKnown; w < Callings.Wares; w++) foreach (var m in Markets) m.Price[w] = m.Worth[w] = Callings.Remembered[w]; _waresKnown = Callings.Wares;
+        for (int w = _waresKnown; w < Callings.Wares; w++) foreach (var m in Markets) m.Price[w] = m.Worth[w] = Callings.Remembered[w]; if (_waresKnown <= (int)Ware.Axe) SortTools(); _waresKnown = Callings.Wares;
         int n = Enum.GetValues<Job>().Length; foreach (var m in Markets) if (m.Hands.Length < n) Array.Resize(ref m.Hands, n);
     }
     void Keepers()
@@ -304,7 +304,7 @@ public sealed partial class Realm
     /// <summary>A day on the road, until they are there or it is dark.</summary>
     void Rolls(Coach c, Family f)
     {
-        var driver = Souls[c.Driver]; c.Before = c.Gone; double pace = PaceOf(f), can = Math.Min(CoachDay, pace * (19 - (c.Left == Day ? c.Hour : 7))); c.Gone = Math.Min(c.Metres, c.Gone + can); double did = c.Gone - c.Before; c.Driven += did;
+        var driver = Souls[c.Driver]; c.Before = c.Gone; double road = Tread.Quickens(c.Path!), pace = PaceOf(f) * road, can = Math.Min(CoachDay * road, pace * (19 - (c.Left == Day ? c.Hour : 7))); c.Gone = Math.Min(c.Metres, c.Gone + can); double did = c.Gone - c.Before; c.Driven += did;
         if (c.Left != Day) foreach (var w in _wayfarers) if (w.Coach == c.Id) c.Aboard.Add(w.Who);
         var run = new Run(c, 0, c.Before, c.Gone, c.Left == Day ? c.Hour : 7, c.At, c.To, pace, Day); _rode[c.Driver] = run; for (int n = 0; n < c.Aboard.Count; n++) _rode[c.Aboard[n]] = run with { Seat = n + 1 };
         if (BodyOf(c) is { } body) { body.Worn += did / CoachLasts; body.UsedOn = Day; }
@@ -391,7 +391,7 @@ public sealed partial class Realm
             if (!company && Day - w.Since < Math.Round(3 * Math.Clamp(fears, 0, 1))) return;
         }
         if (w.Path == null) { var way = Road(a, b); if (way.Path == null) { Home_(w); return; } w.Path = way.Path; w.Metres = way.Metres; w.Gone = 0; }
-        w.Before = w.Gone; _trod[w.Who] = (w.Path, w.Before, Math.Min(w.Metres, w.Gone + Walk * 9 * (f.Horses > 0 && f.Trip == null ? 1.8 : 1)), w.Homeward ? f.Place : w.To); w.Gone = Math.Min(w.Metres, w.Gone + Walk * 9 * (f.Horses > 0 && f.Trip == null ? 1.8 : 1) * (p.Sick ? 0.5 : 1) * (Season == 3 ? 0.8 : 1)); Busy(p); p.At = TownPlan.Along(w.Path, w.Gone); OnFootRobbed(w, f);
+        w.Before = w.Gone; _trod[w.Who] = (w.Path, w.Before, Math.Min(w.Metres, w.Gone + Walk * 9 * Tread.Quickens(w.Path) * (f.Horses > 0 && f.Trip == null ? 1.8 : 1)), w.Homeward ? f.Place : w.To); w.Gone = Math.Min(w.Metres, w.Gone + Walk * 9 * Tread.Quickens(w.Path) * (f.Horses > 0 && f.Trip == null ? 1.8 : 1) * (p.Sick ? 0.5 : 1) * (Season == 3 ? 0.8 : 1)); Busy(p); p.At = TownPlan.Along(w.Path, w.Gone); OnFootRobbed(w, f);
         if (!p.Alive) return; if (w.Gone < w.Metres) { if (Benighted(f, p.At)) w.BedDay = Day; return; }
         Tread.Walk(w.Path, 0.03f); Wade(w.Path); Arrives(w);
     }
@@ -458,8 +458,8 @@ public sealed partial class Realm
         double heals = 0; if (p.Sick && m.OnSale[(int)Ware.Healing] < 0.5 && o.OnSale[(int)Ware.Healing] >= 1) heals = Math.Min(f.Coins * 0.4, 5 * m.DaysPay * (1.2 - p.Health));
         return heals >= Math.Max(kin, trade) ? (heals, Reason.Healer, o.Seat, -1) : kin >= trade ? (kin + 0.5 * trade, Reason.Kin, to, host) : (trade, Reason.Trade, o.Seat, -1);
     }
-    static readonly Ware[] Needful = { Ware.Clothes, Ware.Shoes, Ware.Pot, Ware.Tool, Ware.Candle, Ware.Furniture };
-    static double Lacks(Family f, Ware w) => w == Ware.Tool ? f.Stock[(int)w] < 0.2 ? 1 : 0 : Math.Max(0, Math.Floor(f.Due[(int)w]) - Math.Floor(f.Stock[(int)w]));
+    static readonly Ware[] Needful = { Ware.Clothes, Ware.Shoes, Ware.Pot, Ware.Axe, Ware.Pan, Ware.Candle, Ware.Furniture };
+    static double Lacks(Family f, Ware w) => w == Ware.Axe ? f.Stock[(int)w] < 0.2 ? 1 : 0 : Math.Max(0, Math.Floor(f.Due[(int)w]) - Math.Floor(f.Stock[(int)w]));
     /// <summary>What a bundle of their own making would fetch there beyond what it does here. With somewhere to put it, it is taken out of the house.</summary>
     double Bundles(Family f, Market m, Market o, float[]? into)
     {

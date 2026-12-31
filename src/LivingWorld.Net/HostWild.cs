@@ -47,6 +47,8 @@ public sealed partial class Host
                 }
                 Goes(r, to, pace * delta, delta); continue;
             }
+            // Left to itself it noses about its own ground, a new spot every twelve seconds; a wolf lies up through the day.
+            if (!(r.Wolf && _now.Hour is >= 9 and < 16)) { double spot = r.Id * 2.4 + (int)(_time / 12 + r.Id * 0.618) * 2.4; to = new Point(to.X + 4 * Math.Cos(spot), to.Y + 4 * Math.Sin(spot)); }
             if (r.Wolf && _hunts.TryGetValue(r.Pack, out var prey))
             {
                 // They come on together and spread out, and those there is no room for go round and wait.

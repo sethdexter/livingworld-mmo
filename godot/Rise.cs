@@ -19,7 +19,10 @@ public static class Rise
     public const float Most = 750;
     const int Coarse = 10, Side = LivingWorld.Sim.Land.Side * LivingWorld.Sim.Land.Cell / Coarse, Fine = 2, Near = 512;
     const int WaterSide = LivingWorld.Sim.Land.Side; const float Span = Side * Coarse, Blend = 12;
-    static float[] _land = Array.Empty<float>(); static float[] _level = Array.Empty<float>(); static readonly float[] _near = new float[Near * Near];
+    static float[] _land = Array.Empty<float>(); static float[] _level = Array.Empty<float>(); static bool[] _runs = Array.Empty<bool>();
+    /// <summary>The rivers are frozen: whatever crosses one is drawn on the top of the water, not on its bed.</summary>
+    public static bool Iced;
+    static readonly float[] _near = new float[Near * Near];
     static ImageTexture? _landTex, _nearTex, _waterTex; static Vector2 _box; static Pad[] _pads = Array.Empty<Pad>(); static bool _stale;
     /// <summary>Goes up whenever the ground is levelled afresh somewhere, so that whatever was set down by these heights is set down again.</summary>
     public static int Version { get; private set; }
@@ -76,6 +79,7 @@ public static class Rise
         });
         _land = cut;
         _level = level; Send(ref _waterTex, level, cells, "water_lies");
+        _runs = new bool[cells * cells]; for (int c = cells + 1; c < cells * cells - cells - 1; c++) if (Runs(c)) for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) _runs[c + dy * cells + dx] = true;
     }
     /// <summary>Breaks steep sides up into buttresses and ledges, which the map's own cells are too wide to hold.</summary>
     static void Crags()
@@ -140,6 +144,11 @@ public static class Rise
     {
         if (_land.Length == 0) return 0; float up = Wild(x, -z), qx = x - _box.X, qy = -z - _box.Y;
         if (qx > 2 && qy > 2 && qx < Near * Fine - 2 && qy < Near * Fine - 2) up += Mixed(_near, Near, qx / Fine - 0.5f, qy / Fine - 0.5f);
+        if (Iced && _runs.Length > 0)
+        {
+            float u = (x / Span + 0.5f) * WaterSide, v = (-z / Span + 0.5f) * WaterSide;
+            if (_runs[Math.Clamp((int)v, 0, WaterSide - 1) * WaterSide + Math.Clamp((int)u, 0, WaterSide - 1)]) up = Math.Max(up, Mixed(_level, WaterSide, u - 0.5f, v - 0.5f));
+        }
         return Math.Max(up, 0);
     }
     public static float At(Vector3 p) => At(p.X, p.Z);

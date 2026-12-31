@@ -118,7 +118,7 @@ public sealed partial class Realm
         if (!_settlers.Contains(who)) return ""; if (RuinBy(at) is not { } ruin) return "There is no ruin here.";
         var s = PlaceOf(ruin); if (s.Living && Shuns(s, who)) return $"{s.Name} wants nothing to do with you.";
         if (DaysUntilTimber(ruin) is > 0 and var days) return $"{s.Name} leaves a ruin standing a year for somebody to make a home of. {days} {(days == 1 ? "day" : "days")} more.";
-        if (who.Has(Ware.Tool) < 1) return "You need a tool to take it apart."; if (who.RoomFor(Ware.Plank) < 1) return "You cannot carry another plank.";
+        if (!who.HasTool(Ware.Crowbar)) return "You need a crowbar to take it apart."; if (who.RoomFor(Ware.Plank) < 1) return "You cannot carry another plank.";
         if (who.Coins < OldTimberAsks(ruin)) return $"{s.Name} asks {OldTimberAsks(ruin)} for a plank of it, and you have not got that.";
         if (who.DayLeft(Day) < 0.01) return "The day is done."; return null;
     }
@@ -130,7 +130,7 @@ public sealed partial class Realm
     public (int Planks, long Paid, int Down) TakeTimber(Settler who, Point at)
     {
         if (WhyNotTakeTimber(who, at) != null || RuinBy(at) is not { } ruin) return (0, 0, 0); var s = PlaceOf(ruin); int ask = OldTimberAsks(ruin);
-        int most = Math.Min(who.RoomFor(Ware.Plank), ask > 0 ? (int)(who.Coins / ask) : int.MaxValue); double hand = Strength(who); if (hand <= 0 || most < 1) return (0, 0, 0);
+        int most = Math.Min(who.RoomFor(Ware.Plank), ask > 0 ? (int)(who.Coins / ask) : int.MaxValue); double hand = Strength(who, tool: Ware.Crowbar); if (hand <= 0 || most < 1) return (0, 0, 0);
         int stood = ruin.Standing().Count, sound = Math.Min(most, (int)Math.Round(ruin.TakeDown(hand, (int)Math.Ceiling(most / (1 - FallsIn))) * (1 - FallsIn))), got = who.Take(Ware.Plank, sound); long price = (long)got * ask;
         who.Pay(-price); s.Treasury += price; TimberTaken += got; who.Touch(); int left = ruin.Standing().Count;
         if (left == 0) { Cleared(ruin, s); if (s.Living) Tell("building", $"The last of a ruin at {s.Name} has been carried off for its timber. The ground is anybody's again."); }
@@ -146,8 +146,8 @@ public sealed partial class Realm
         if (f.Home is not { Complete: true } h || f.Worn < 3 + 9 * (1 - Head(f)!.Nature.Careful)) return false;
         double most = Math.Min(f.Worn, Carpentry.PlanksPerDay * Math.Max(0.45, p.SkillAt(Job.Builder))), sawn = Math.Min(most, f.Stock[(int)Ware.Plank]), logs = Math.Min((most - sawn) / Labour.PlanksPerLog, Math.Max(0, f.Stock[(int)Ware.Log] - (Season == 3 ? 3 : 1)));
         double done = sawn + logs * Labour.PlanksPerLog;
-        if (done < 2) { int got = Salvage(p, f, Places[f.Place], Math.Max(0.45, p.SkillAt(Job.Builder)) * Math.Clamp(p.Health, 0.3, 1), (int)Math.Ceiling(f.Worn)); if (got <= 0) return false; f.Stock[(int)Ware.Plank] += got; WearTool(f); return true; }
-        f.Stock[(int)Ware.Plank] -= (float)sawn; f.Stock[(int)Ware.Log] -= (float)logs; f.Worn -= done; WearTool(f); Learn(p, Job.Builder);
+        if (done < 2) { int got = Salvage(p, f, Places[f.Place], Math.Max(0.45, p.SkillAt(Job.Builder)) * Math.Clamp(p.Health, 0.3, 1), (int)Math.Ceiling(f.Worn)); if (got <= 0) return false; f.Stock[(int)Ware.Plank] += got; WearTool(f, Job.Builder); return true; }
+        f.Stock[(int)Ware.Plank] -= (float)sawn; f.Stock[(int)Ware.Log] -= (float)logs; f.Worn -= done; h.Iron = Math.Max(0, h.Iron - done / House.PlanksABar * 0.5); WearTool(f, Job.Builder); Learn(p, Job.Builder);
         p.Doing = Doing.Build; p.Acting = Job.Builder; p.AtHome = false; p.At = h.Pitch.On(3 * (Own(p.Id, Day, 4) - 0.5), Pitch.Front + 1); return true;
     }
 
@@ -184,7 +184,7 @@ public sealed partial class Realm
             var p = Souls[k]; if (p.Calling != Job.Guard) continue;
             if (p.Armed) { if (_rng.Chance(1.0 / (3 * World.DaysPerYear))) p.Armed = false; continue; }
             if (s.Racked > 0) { s.Racked--; p.Armed = true; continue; }
-            if (s.Rack[0] < 2) { var got = new float[Callings.Wares]; Buy(null, s, m, Ware.Tool, 2 - s.Rack[0], m.Worth[(int)Ware.Tool] * 2, into: got); s.Rack[0] += got[(int)Ware.Tool]; }
+            if (s.Rack[0] < 2) { var got = new float[Callings.Wares]; Buy(null, s, m, Ware.Iron, 2 - s.Rack[0], m.Worth[(int)Ware.Iron] * 2, into: got); s.Rack[0] += got[(int)Ware.Iron]; }
             if (s.Rack[1] < 3) { var got = new float[Callings.Wares]; Buy(null, s, m, Ware.Plank, 3 - s.Rack[1], m.Worth[(int)Ware.Plank] * 2, into: got); s.Rack[1] += got[(int)Ware.Plank]; }
             if (s.Rack[0] >= 1.98 && s.Rack[1] >= 2.98) { s.Rack[0] = s.Rack[1] = 0; p.Armed = true; }
         }
@@ -193,8 +193,8 @@ public sealed partial class Realm
     /// <summary>A trader, or whoever would have used one lately, without a cart makes one as soon as there is the wood for it, and until then goes with a pack.</summary>
     static void Carts(Family f)
     {
-        if (f.HasCart || f.Stock[(int)Ware.Plank] < CartPlanks || f.Stock[(int)Ware.Tool] < 1) return;
-        f.Stock[(int)Ware.Plank] -= (float)CartPlanks; f.Stock[(int)Ware.Tool] -= 0.5f; f.HasCart = true; f.CartWorn = 0;
+        if (f.HasCart || f.Stock[(int)Ware.Plank] < CartPlanks || f.Stock[(int)Ware.Iron] < 1) return;
+        f.Stock[(int)Ware.Plank] -= (float)CartPlanks; f.Stock[(int)Ware.Iron] -= 0.5f; f.HasCart = true; f.CartWorn = 0;
     }
     static double Room(Family f) => f.HasCart && f.Draws ? CartLoad : PackLoad;
 

@@ -5,40 +5,42 @@ namespace LivingWorld.Net;
 public enum Hold : byte
 {
     None, Dagger, Hoe, Spade, Rake, Scythe, Flail, Sickle, Crook, FishingRod, FishSpear, KnifeSkinning, KnifeTable, Cleaver, TannerKnife, Peel, RollingPin, Ladle, MashPaddle, GrainShovel, Shears, Shuttle, Awl, HammerShoe,
-    DippingRod, Plane, Trowel, Pestle, Censer, Quill, Scoop, Mug, Ledger, BasketForage, HammerSmith, Mallet, Chisel, Crowbar, WedgeHammer, Tongs, Saw, Cudgel, Keys, StaffLeader, TaxBag, Whip, Reins, Strongbox, Fork, Bread, Greens, Fish, Meat, Cheese, Grain,
+    DippingRod, Plane, Trowel, Pestle, Censer, Quill, Scoop, Mug, Ledger, BasketForage, HammerSmith, Mallet, Chisel, Crowbar, WedgeHammer, Tongs, Saw, Cudgel, Keys, StaffLeader, TaxBag, Whip, Reins, Strongbox, Fork, Bread, Greens, Fish, Meat, Cheese, Grain, Pan,
 }
 
-/// <summary>Which tool goes with which work. The same for players and for the people of the land.</summary>
+/// <summary>Which tool goes with which work. The same for players and for the people of the land: nobody has a tool in hand that they do not own.</summary>
 public static class Tools
 {
-    /// <summary>The tools of each trade. Which of them somebody uses goes by who they are and changes from day to day.</summary>
-    public static Hold[] Of(Job job) => job switch
+    /// <summary>How a tool shows in the hand. A woodcutter's axe and a miner's pick come with their figures.</summary>
+    public static Hold In(Ware tool, Job job = Job.None) => tool switch
     {
-        Job.Farmer => new[] { Hold.Fork, Hold.Hoe, Hold.Rake, Hold.Scythe, Hold.Flail, Hold.Sickle, Hold.Spade }, Job.Gardener => new[] { Hold.Spade, Hold.Hoe, Hold.Rake }, Job.Herder => new[] { Hold.Crook }, Job.Forager => new[] { Hold.BasketForage },
-        Job.Fisher => new[] { Hold.FishingRod, Hold.FishSpear }, Job.Hunter => new[] { Hold.KnifeSkinning }, Job.Quarryman => new[] { Hold.WedgeHammer, Hold.Crowbar }, Job.CharcoalBurner => new[] { Hold.Rake, Hold.Spade }, Job.Sawyer => new[] { Hold.Saw },
-        Job.Miller => new[] { Hold.GrainShovel, Hold.Scoop }, Job.Baker => new[] { Hold.RollingPin, Hold.Peel }, Job.Butcher => new[] { Hold.Cleaver, Hold.KnifeSkinning }, Job.Grocer => new[] { Hold.Scoop }, Job.Brewer => new[] { Hold.MashPaddle, Hold.Ladle },
-        Job.Weaver => new[] { Hold.Shuttle }, Job.Tailor => new[] { Hold.Shears }, Job.Tanner => new[] { Hold.TannerKnife }, Job.Shoemaker => new[] { Hold.HammerShoe, Hold.Awl }, Job.Chandler => new[] { Hold.DippingRod, Hold.Ladle },
-        Job.Joiner => new[] { Hold.Mallet, Hold.Plane, Hold.Saw }, Job.Smith => new[] { Hold.HammerSmith }, Job.Builder => new[] { Hold.Trowel, Hold.Mallet, Hold.None }, Job.Healer => new[] { Hold.Pestle }, Job.Priest => new[] { Hold.Censer },
-        Job.Scribe => new[] { Hold.Quill }, Job.Merchant => new[] { Hold.Ledger }, Job.Innkeeper => new[] { Hold.Mug }, _ => Array.Empty<Hold>(),
+        Ware.Crowbar => Hold.Crowbar, Ware.Hammer => job == Job.Shoemaker ? Hold.HammerShoe : Hold.HammerSmith, Ware.Saw => Hold.Saw, Ware.Plane => Hold.Plane, Ware.Hoe => Hold.Hoe, Ware.Scythe => Hold.Scythe, Ware.Spade => Hold.Spade, Ware.Sickle => Hold.Sickle, Ware.Shears => Hold.Shears,
+        Ware.Knife => job == Job.Tanner ? Hold.TannerKnife : Hold.KnifeSkinning, Ware.Cleaver => Hold.Cleaver, Ware.Awl => Hold.Awl, Ware.Tongs => Hold.Tongs, Ware.Ladle => Hold.Ladle, Ware.Censer => Hold.Censer, Ware.Rod => Hold.FishingRod, Ware.Crook => Hold.Crook, Ware.Shovel => Hold.GrainShovel, Ware.Peel => Hold.Peel,
+        Ware.Paddle => Hold.MashPaddle, Ware.Shuttle => Hold.Shuttle, Ware.Pestle => Hold.Pestle, Ware.Scoop => Hold.Scoop, Ware.Quill => Hold.Quill, Ware.Ledger => Hold.Ledger, Ware.Whip => Hold.Whip, Ware.Pan => Hold.Pan, _ => Hold.None,
     };
+    /// <summary>Which of the tools they have somebody uses goes by who they are and changes from day to day. A smith works with the hammer.</summary>
+    static Hold One(Job job, IEnumerable<Ware> has, int turn) { var all = has.Where(w => w != Ware.Tongs).Select(w => In(w, job)).Where(h => h != Hold.None).ToArray(); return all.Length == 0 ? Hold.None : all[(int)((uint)turn % (uint)all.Length)]; }
     /// <summary>Tools with a handle too long to put away: they are in hand on the way there and back as well.</summary>
-    static bool Long(Hold what) => what is Hold.Fork or Hold.Hoe or Hold.Spade or Hold.Rake or Hold.Scythe or Hold.Flail or Hold.Crook or Hold.FishingRod or Hold.FishSpear or Hold.BasketForage;
-    /// <summary>What somebody of the land has in hand, by their trade and what they are at. <paramref name="works"/>: they are at their trade just now.</summary>
-    internal static Hold For(Job job, Figure figure, Does does, int seed, int day, bool works, bool outdoors)
+    static bool Long(Hold what) => what is Hold.Hoe or Hold.Spade or Hold.Scythe or Hold.Crook or Hold.FishingRod;
+    /// <summary>What somebody of the land has in hand, by their trade and what they are at. <paramref name="works"/>: they are at their trade just now. <paramref name="has"/>: the tools of it their household owns.</summary>
+    internal static Hold For(Job job, Figure figure, Does does, int seed, int day, bool works, bool outdoors, Ware[] has, bool pan)
     {
         if (figure is Figure.Boy or Figure.Girl or Figure.Guard or Figure.Militia or Figure.MilitiaSword or Figure.MilitiaMaul or >= Figure.Troll) return Hold.None;
-        if (does == Does.Dine) return Hold.KnifeTable; if (does == Does.Eat) return Hold.Bread; if (does == Does.Drink) return Hold.Mug; if (does == Does.Cook) return Hold.Ladle;
-        var all = Of(job); if (all.Length == 0) return Hold.None; var mine = all[(int)((uint)(seed / 7 + day / 3) % (uint)all.Length)];
-        // A saw is for sawing, and a plane for whoever does not swing: the movement of the trade goes with most of them, and where it does not the first tool is taken.
+        if (does == Does.Dine) return Hold.KnifeTable; if (does == Does.Eat) return Hold.Bread; if (does == Does.Drink) return Hold.Mug; if (does == Does.Cook) return pan ? Hold.Pan : Hold.None;
+        var mine = One(job, has, seed / 7 + day / 3);
         return works || outdoors && Long(mine) && does is Does.Walk or Does.Stand && outdoors ? mine : Hold.None;
     }
     /// <summary>What somebody who eats it has in hand.</summary>
     internal static Hold Food(Ware w) => w switch { Ware.Greens => Hold.Greens, Ware.Fish => Hold.Fish, Ware.Meat => Hold.Meat, Ware.Cheese => Hold.Cheese, Ware.Grain => Hold.Grain, _ => Hold.Bread };
-    /// <summary>What a player has in hand while they are busy so.</summary>
-    internal static Hold For(Busy busy, Does hands, Job bench, Arm arm, int seed) => busy switch
+    /// <summary>What a player has in hand while they are busy so: the tool for it, if they carry one.</summary>
+    internal static Hold For(Busy busy, Does hands, Job bench, Arm arm, int seed, Settler who, Ware land)
     {
-        Busy.Till => Hold.Hoe, Busy.Gather => Hold.Sickle, Busy.Fish => Hold.FishingRod, Busy.Mind => Hold.Crook, Busy.Split => Hold.WedgeHammer,
-        _ when hands == Does.Drink => Hold.Mug, _ when hands != Does.Stand => Of(bench) is { Length: > 0 } all ? all[(int)((uint)seed / 7 % (uint)all.Length)] : Hold.None,
-        Busy.None when arm == Arm.Dagger => Hold.Dagger, _ => Hold.None,
-    };
+        Hold Own(Ware tool) => who.HasTool(tool) ? In(tool) : Hold.None;
+        return busy switch
+        {
+            Busy.Till => Own(land), Busy.Gather => Own(Ware.Sickle), Busy.Fish => Own(Ware.Rod), Busy.Mind => Own(Ware.Crook), Busy.Split => Hold.WedgeHammer,
+            _ when hands == Does.Drink => Hold.Mug, _ when hands != Does.Stand => One(bench, Callings.ToolsOf(bench).Where(who.HasTool), seed / 7),
+            Busy.None when arm == Arm.Dagger => Hold.Dagger, _ => Hold.None,
+        };
+    }
 }

@@ -133,7 +133,14 @@ def stall(kind, seed):
         for i in range(NX): a, b = V(i, NZ), V(i + 1, NZ); h0, h1 = [.09 + .05 * math.sin(k * 2.3 + seed) for k in (i, i + 1)]; m.poly([a, b, (b[0], b[1] - h1, b[2] + .02), (a[0], a[1] - h0, a[2] + .02)], c, (0, a[1], 0), [(XS[i] / s, 0), (XS[i + 1] / s, 0), (XS[i + 1] / s, h1 / s), (XS[i] / s, h0 / s)])
         limb(m, [(-x * 1.33, fr(0, .95) - .02, .95), (-x * 1.16, 1.25, .66)], [.010, .010], 'thatch', 4)
     return m
-LIST = {**{f'market_stall_{k}': (stall(k, 31 + 7 * i), t) for i, (k, t) in enumerate((('red', 'Market stall, red striped awning; counter at 0.93 m, front faces +Z'), ('green', 'Market stall, green striped awning'), ('plain', 'Market stall under old sailcloth'), ('tarred', 'Market stall under a tarred sheet'), ('boards', 'Market stall with a roof of split boards')))},
+def stall_rack():
+    """A stepped rack for one ware, 1 m wide (the game squeezes it to the stretch it has), standing on the counter: a lipped tray and a shelf behind."""
+    m, r = Mesh(), R(31)
+    m.box((-.5, 0, .01), (.5, .028, .55), 'sacking'); board(m, r, (-.5, .045, .57), (.5, .045, .57), .06, .022, (0, 1, 0))
+    m.box((-.5, .142, -.29), (.5, .17, .01), 'sacking'); board(m, r, (-.5, .085, .005), (.5, .085, .005), .13, .022, (0, 1, 0))
+    for x in (-.49, .49): board(m, r, (x, .045, .03), (x, .045, .57), .07, .022, (0, 1, 0)); m.box((x - .012, 0, -.29), (x + .012, .17, .01), WOOD)
+    return m
+LIST = {'stall_rack': (stall_rack(), 'Stepped rack on a stall counter, one ware to a rack'), **{f'market_stall_{k}': (stall(k, 31 + 7 * i), t) for i, (k, t) in enumerate((('red', 'Market stall, red striped awning; counter at 0.93 m, front faces +Z'), ('green', 'Market stall, green striped awning'), ('plain', 'Market stall under old sailcloth'), ('tarred', 'Market stall under a tarred sheet'), ('boards', 'Market stall with a roof of split boards')))},
         'barrel': (cask(R(11)), 'Hooped barrel'), 'crate': (box_of_boards(R(12)), 'Boarded crate'), 'sack': (sack(R(13)), 'Sack tied at the neck'), 'pack_basket': (pack_basket(), None), 'chest_ironbound': (chest(), None), 'market_scales': (scales(), None), 'trough': (trough(), None), 'bucket_water': (bucket(), None)}
 kit = json.load(open(sys.argv[3])) if len(sys.argv) > 3 else None
 for n, (m, t) in LIST.items():

@@ -44,9 +44,9 @@ public sealed partial class Chest
 /// </summary>
 public sealed partial class Realm
 {
-    /// <summary>What a cart of one's own takes to make: planks, and half the life of a tool.</summary>
+    /// <summary>What a cart of one's own takes to make: planks, and half the life of a hammer.</summary>
     public const int PlanksForACart = (int)CartPlanks;
-    public bool MakeCart(Settler who) { if (who.HasCart || who.Has(Ware.Tool) < 1 || !who.Spend(Ware.Plank, PlanksForACart)) return false; Blunts(who, 0.5); who.HasCart = true; who.Touch(); return true; }
+    public bool MakeCart(Settler who) { if (who.HasCart || !who.HasTool(Ware.Hammer) || !who.Spend(Ware.Plank, PlanksForACart)) return false; Blunts(who, 0.5, Ware.Hammer); who.HasCart = true; who.Touch(); return true; }
     /// <summary>Their cart, if it stands somewhere. A cart from before carts stood anywhere, or one just made, stands nowhere until it is set down.</summary>
     public Chest? CartOf(Settler who) => _chests.Find(c => c.Kind == Vessel.Cart && c.Keeper == who);
 

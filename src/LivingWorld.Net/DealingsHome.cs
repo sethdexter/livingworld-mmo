@@ -46,8 +46,8 @@ sealed partial class Dealings
         var bar = _realm.BarOf(Me, At); if (bar != null) BarRows(rows, bar, bed != null);
         if (bed != null || hearth != null || bar != null || _realm.ChestOf(Me, At) != null) return;
         string? noBed = _realm.WhyNoBed(Me, At), noHearth = _realm.WhyNoHearth(Me, At); if (noBed != null && noBed.StartsWith("A bed wants") || noBed == "Something stands here already.") return;
-        rows.Add(new($"A bed on this floor: {Realm.PlanksForABed} planks, a length of cloth, a tool and a quarter of the day. A hearth: {Realm.BlocksForAHearth} dressed blocks and a plank.{(noBed != null ? "\n" + Faint(noBed) : "")}{(noHearth != null ? "\n" + Faint(noHearth) : "")}", new Knob("bedmake", "Make a bed", noBed == null), new Knob("hearthmake", "Lay a hearth", noHearth == null)));
-        string? noBar = _realm.WhyNoBar(Me, At); if (noBar == null || !noBar.StartsWith("People go")) rows.Add(new($"A bar on this floor, to serve cheer over out of your ale: {Realm.PlanksForABar} planks, {Realm.PotsForABar} pots, a tool and {Realm.BarDays:0} days of work.{(noBar != null ? "\n" + Faint(noBar) : "")}", new Knob("barmake", "Build a bar", noBar == null)));
+        rows.Add(new($"A bed on this floor: {Realm.PlanksForABed} planks, a length of cloth, a hammer and a quarter of the day. A hearth: {Realm.BlocksForAHearth} dressed blocks and a plank.{(noBed != null ? "\n" + Faint(noBed) : "")}{(noHearth != null ? "\n" + Faint(noHearth) : "")}", new Knob("bedmake", "Make a bed", noBed == null), new Knob("hearthmake", "Lay a hearth", noHearth == null)));
+        string? noBar = _realm.WhyNoBar(Me, At); if (noBar == null || !noBar.StartsWith("People go")) rows.Add(new($"A bar on this floor, to serve cheer over out of your ale: {Realm.PlanksForABar} planks, {Realm.PotsForABar} pots, a hammer and {Realm.BarDays:0} days of work.{(noBar != null ? "\n" + Faint(noBar) : "")}", new Knob("barmake", "Build a bar", noBar == null)));
     }
     /// <summary>Their tent: where it stands and striking it, or what one takes.</summary>
     void TentRows(List<Line> rows)

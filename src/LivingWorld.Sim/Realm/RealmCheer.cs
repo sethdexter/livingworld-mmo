@@ -34,6 +34,8 @@ public sealed partial class Settler
     public double CheerDue { get; internal set; }
     /// <summary>The day they last sat down to an evening's cheer.</summary>
     public int CheeredOn { get; internal set; } = -1;
+    /// <summary>Their <see cref="Soul.Habit"/>, as it stood this morning: what it takes off their work.</summary>
+    internal double Sodden;
 }
 
 /// <summary>An evening's cheer to be had where somebody stands: at a bar somebody keeps, or at a village innkeeper's (then <see cref="Family"/> says whose). Why not, if not.</summary>
@@ -84,7 +86,7 @@ public sealed partial class Realm
         if (InDoorway(who, turn == null ? on : at, "bar_counter", turn) is { } why) return why;
         if (turn == null && Furnished(on)) return "Something stands here already.";
         if (PlaceAt(on) is not { } s || s.Market.Seat != s.Id) return "People go for an evening's cheer where the market is held. Nobody would come out here for it.";
-        if (!brought && who.Has(Ware.Tool) < 1) return "You need a tool to build one.";
+        if (!brought && !who.HasTool(Ware.Hammer)) return "You need a hammer to build one.";
         if (!brought && (who.Has(Ware.Plank) < PlanksForABar || who.Has(Ware.Pot) < PotsForABar)) return $"A bar takes {PlanksForABar} planks, and {PotsForABar} pots to drink from.";
         if (who.DayLeft(Day) < 0.05) return "The day is done.";
         return null;
@@ -93,10 +95,10 @@ public sealed partial class Realm
     public Bar? MakeBar(Settler who, Point at, bool brought = false, int? turn = null)
     {
         if (WhyNoBar(who, at, brought, turn) != null || OwnSquare(who, at) is not { } on || !brought && !who.Spend(Ware.Plank, PlanksForABar)) return null; if (!brought) who.Spend(Ware.Pot, PotsForABar);
-        var b = new Bar { Id = _homeIds++, Keeper = who, At = turn == null ? on : at, Turn = turn ?? 0 }; _bars.Add(b); b.Done = Math.Min(BarDays, Strength(who, 1)); who.Touch(); return b;
+        var b = new Bar { Id = _homeIds++, Keeper = who, At = turn == null ? on : at, Turn = turn ?? 0 }; _bars.Add(b); b.Done = Math.Min(BarDays, Strength(who, Settler.ADay, Ware.Hammer)); who.Touch(); return b;
     }
     /// <summary>Puts what is left of their day into the bar they stand at. Returns the days of work it still wants.</summary>
-    public double WorkOnBar(Settler who, Point at) { if (BarOf(who, at) is not { } b) return 0; if (!b.Ready) b.Done = Math.Min(BarDays, b.Done + Strength(who, 1)); who.Touch(); return Math.Max(0, BarDays - b.Done); }
+    public double WorkOnBar(Settler who, Point at) { if (BarOf(who, at) is not { } b) return 0; if (!b.Ready) b.Done = Math.Min(BarDays, b.Done + Strength(who, Settler.ADay, Ware.Hammer)); who.Touch(); return Math.Max(0, BarDays - b.Done); }
     /// <summary>Takes their bar down. The pots come away whole; two planks are lost to the sawing.</summary>
     public bool BreakUpBar(Settler who, Point at) { if (BarOf(who, at) is not { } b) return false; _bars.Remove(b); b.Serves = false; Give(who, at, Ware.Plank, PlanksForABar - 2); Give(who, at, Ware.Pot, PotsForABar); who.Touch(); return true; }
 
@@ -124,9 +126,9 @@ public sealed partial class Realm
     /// <summary>How much of their work is lost to a heavy heart at the most, when they have gone without for as long as it can be felt.</summary>
     const double Heavy = 0.1;
     /// <summary>What part of their strength they put into work: all of it until they feel the want of company, less as it grows.</summary>
-    public static double Heart(Settler who) => 1 - Heavy * Math.Clamp((who.CheerDue - 1) / (CheerDueAtMost - 1), 0, 1);
+    public static double Heart(Settler who) => (1 - Heavy * Math.Clamp((who.CheerDue - 1) / (CheerDueAtMost - 1), 0, 1)) * (1 - 0.3 * who.Sodden);
     /// <summary>A day without: the want grows. Whoever nobody plays, or whose whereabouts nobody has told, looks after themselves.</summary>
-    void Longs(Settler who) { if (who.Lodges || who.Stood == null) { who.CheerDue = 0; return; } who.CheerDue = Math.Min(CheerDueAtMost, who.CheerDue + CheerWantedADay); }
+    void Longs(Settler who) { who.Sodden = PersonOf(who)?.Habit ?? 0; if (who.Lodges || who.Stood == null) { who.CheerDue = 0; return; } who.CheerDue = Math.Min(CheerDueAtMost, who.CheerDue + CheerWantedADay); }
 
     /// <summary>Ale by their serving bars that is not spoken for by what was served today.</summary>
     double AleLeft(Hostel h) { double ale = 0; foreach (var b in BarsOf(h)) if (b is { Ready: true, Serves: true }) ale += AleBy(b); return ale - h.AleOwed - (ServedToday(h) + h.CheerWalked) * AleInCheer; }
@@ -160,7 +162,7 @@ public sealed partial class Realm
         if (CheerAt(guest, at) is not { Why: null } o || o.Price != price || guest.Coins < price) return false;
         if (o.Hostel is { } h) { var s = Places[Places[h.Place].Market.Seat]; guest.Pay(-price); long got = Levy(s, price); h.Books.Coins += got; h.Books.Took += got; s.Market.SoldToday[(int)Ware.Cheer]++; s.Market.PaidToday[(int)Ware.Cheer] += price; h.CheerWalked += 1; h.Keeper.Touch(); }
         else { var f = Families[o.Family]; var s = Places[Places[f.Place].Market.Seat]; guest.Pay(-price); long got = Levy(s, price); f.Coins += got; f.Took += got; Serve(f, Ware.Cheer, 1); s.Market.SoldToday[(int)Ware.Cheer]++; s.Market.PaidToday[(int)Ware.Cheer] += price; Know(guest, f.Id); }
-        /* the first mug of the day is the evening out; more do not mend the heart further */ if (guest.CheeredOn != Day) guest.CheerDue = Math.Max(0, guest.CheerDue - 1); guest.CheeredOn = Day; guest.Touch(); return true;
+        /* the first mug of the day is the evening out; more do not mend the heart further */ if (guest.CheeredOn != Day) guest.CheerDue = Math.Max(0, guest.CheerDue - 1); guest.CheeredOn = Day; if (PersonOf(guest) is { } drinker) Swallows(drinker, 1); guest.Touch(); return true;
     }
 
     /// <summary>The evenings of cheer their bars there could serve today: what one person serves in a day, as far as the ale laid by goes.</summary>

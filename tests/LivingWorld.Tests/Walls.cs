@@ -86,7 +86,7 @@ public class Walls
     {
         var r = Grown(1, 2); var who = r.Settle(5000); var s = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); Point[]? nine = null;
         for (int i = 0; i < 900 && nine == null; i++) { var o = Mid(new Point(s.Centre.X + (10 + i * 0.2) * Math.Cos(i * 2.4), s.Centre.Y + (10 + i * 0.2) * Math.Sin(i * 2.4))); var all = Enumerable.Range(0, 9).Select(k => new Point(o.X + 2 * (k % 3), o.Y + 2 * (k / 3))).ToArray(); if (all.All(p => r.WhyNotBuild(who, p) == null) && r.WouldBeInTheWay(who, all) == null) nine = all; }
-        Assert.NotNull(nine); var mid = nine![4]; r.SetBuilt(who, nine); who.Take(Ware.Plank, Realm.PlanksForAChest); if (who.Has(Ware.Tool) < 1) who.Take(Ware.Tool, 1); var c = r.MakeChest(who, mid); Assert.NotNull(c);
+        Assert.NotNull(nine); var mid = nine![4]; r.SetBuilt(who, nine); who.Take(Ware.Plank, Realm.PlanksForAChest); if (who.Has(Ware.Hammer) < 1) who.Take(Ware.Hammer, 1); var c = r.MakeChest(who, mid); Assert.NotNull(c);
         // Nobody has said where the walls are: as before, by what stands round it. Floors only: in the open.
         Assert.Equal(1, r.Within(c!)); r.SetBuilt(who, nine, None); Assert.Equal(0, r.Within(c!)); Assert.Equal(0, r.Hard(c!));
         // Walls all round the nine squares, then with a doorway, then a closet round the chest itself, then the closet with one side open.
@@ -102,7 +102,7 @@ public class Walls
     {
         var frames = new RealmFrames(new Realm(new RealmOptions { Seed = 2 })); var r = frames.Realm; var you = r.Settle(4000); frames.Skip(24 * 200 + 9); var s = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); Point[]? nine = null;
         for (int i = 0; i < 900 && nine == null; i++) { var o = Mid(new Point(s.Centre.X + (10 + i * 0.2) * Math.Cos(i * 2.4), s.Centre.Y + (10 + i * 0.2) * Math.Sin(i * 2.4))); var all = Enumerable.Range(0, 9).Select(k => new Point(o.X + 2 * (k % 3), o.Y + 2 * (k / 3))).ToArray(); if (all.All(p => r.WhyNotBuild(you, p) == null) && r.WouldBeInTheWay(you, all) == null) nine = all; }
-        Assert.NotNull(nine); var walls = Outer(nine!, nine![4])[1..]; r.SetBuilt(you, nine, walls); you.Take(Ware.Plank, Realm.PlanksForAChest); if (you.Has(Ware.Tool) < 1) you.Take(Ware.Tool, 1); var c = r.MakeChest(you, nine[4]); Assert.NotNull(c);
+        Assert.NotNull(nine); var walls = Outer(nine!, nine![4])[1..]; r.SetBuilt(you, nine, walls); you.Take(Ware.Plank, Realm.PlanksForAChest); if (you.Has(Ware.Hammer) < 1) you.Take(Ware.Hammer, 1); var c = r.MakeChest(you, nine[4]); Assert.NotNull(c);
         var land = new Kept { Land = frames, Shown = frames.Next(), Seed = 2, You = you, At = nine[4], Afoot = true }; var again = Keeping.Read(Keeping.Write(land)).Land.Realm; var st = Assert.Single(again.Steads);
         Assert.True(st.Said); Assert.Equal(walls.Length, st.Shut.Count); Assert.Equal(r.SteadOf(you)!.Shut, st.Shut); Assert.Equal(r.Within(c!), again.Within(again.Chests[0]), 9);
         // And the land goes on the same from either.

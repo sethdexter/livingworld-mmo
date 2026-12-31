@@ -98,7 +98,7 @@ public class EmptyHouses
             while (fresh == null && land.Day < 24 * World.DaysPerYear) { land.StepDay(); if (land.HousesFallen == fallen) continue; fallen = land.HousesFallen; fresh = land.Places.Where(p => p.Living).SelectMany(p => p.Vacant).FirstOrDefault(h => h.FellOn == land.Day - 1); }
             if (fresh != null) { r = land; first = fresh; break; }
         }
-        Assert.True(first != null, "no house of a living village fell into ruin in four lands"); var who = r.Settle(5000); who.Lodges = true; if (who.Has(Ware.Tool) < 1) who.Take(Ware.Tool, 1);
+        Assert.True(first != null, "no house of a living village fell into ruin in four lands"); var who = r.Settle(5000); who.Lodges = true; if (who.Has(Ware.Crowbar) < 1) who.Take(Ware.Crowbar, 1);
         // Fresh fallen: its village leaves it a year for somebody to make a home of. Away from it there is nothing to take.
         Assert.Same(first, r.RuinBy(first.Pitch.Middle)); Assert.Null(r.RuinBy(new Point(first.Pitch.Middle.X + 60, first.Pitch.Middle.Y))); Assert.Contains("no ruin", r.WhyNotTakeTimber(who, new Point(first.Pitch.Middle.X + 60, first.Pitch.Middle.Y)));
         Assert.InRange(r.DaysUntilTimber(first), Realm.RuinLeftAlone - 1, Realm.RuinLeftAlone); Assert.Contains("a year", r.WhyNotTakeTimber(who, first.Pitch.Middle)); Assert.Equal((0, 0L, 0), r.TakeTimber(who, first.Pitch.Middle)); Assert.Equal(0, who.Has(Ware.Plank));
@@ -108,22 +108,21 @@ public class EmptyHouses
         {
             var land = seed == 0 ? r : new Realm(new RealmOptions { Seed = seed }); int until = seed == 0 ? r.Day + 8 * World.DaysPerYear : 24 * World.DaysPerYear;
             while (ruin == null && land.Day < until) { land.StepDay(); foreach (var p in land.Places.Where(p => p.Living)) if (p.Vacant.FirstOrDefault(h => h.FellOn >= 0 && land.DaysUntilTimber(h) == 0 && h.Standing().Count >= 12) is { } h) { ruin = h; place = p; } }
-            if (ruin == null) continue; if (land != r) { r = land; who = r.Settle(5000); if (who.Has(Ware.Tool) < 1) who.Take(Ware.Tool, 1); }
+            if (ruin == null) continue; if (land != r) { r = land; who = r.Settle(5000); if (who.Has(Ware.Crowbar) < 1) who.Take(Ware.Crowbar, 1); }
             break;
         }
         Assert.True(ruin != null, "no ruin of a living village stood its year in five lands"); var at = ruin!.Pitch.Middle; who.Lodges = false; int asks = r.OldTimberAsks(ruin); Assert.InRange(asks, 1, 100); Assert.True(place!.Living);
         // No tool, no coin: no timber.
-        who.Spend(Ware.Tool, who.Has(Ware.Tool)); Assert.Contains("tool", r.WhyNotTakeTimber(who, at)); Assert.Equal((0, 0L, 0), r.TakeTimber(who, at)); who.Take(Ware.Tool, 1);
-        var poor = r.Settle(0); poor.Take(Ware.Tool, 1); Assert.Contains("asks", r.WhyNotTakeTimber(poor, at)); Assert.Equal((0, 0L, 0), r.TakeTimber(poor, at));
+        who.Spend(Ware.Crowbar, who.Has(Ware.Crowbar)); Assert.Contains("crowbar", r.WhyNotTakeTimber(who, at)); Assert.Equal((0, 0L, 0), r.TakeTimber(who, at)); who.Take(Ware.Crowbar, 1);
+        var poor = r.Settle(0); poor.Take(Ware.Crowbar, 1); Assert.Contains("asks", r.WhyNotTakeTimber(poor, at)); Assert.Equal((0, 0L, 0), r.TakeTimber(poor, at));
         // A spell at it: pieces come down from the top (stone first, with no timber in it), sound planks go into the pack, the village is paid by the plank, and the spell is gone out of the day.
         Assert.Null(r.WhyNotTakeTimber(who, at)); int stood = ruin.Standing().Count, taken = r.TimberTaken; long coins = who.Coins, chest = place.Treasury; double day = who.DayLeft(r.Day);
         var got = r.TakeTimber(who, at); Assert.True(got.Down > 0); if (got.Planks == 0) { var more = r.TakeTimber(who, at); got = (more.Planks, more.Paid, got.Down + more.Down); } Assert.True(got.Planks > 0); Assert.Equal(stood - got.Down, ruin.Standing().Count); Assert.Equal(got.Planks, who.Has(Ware.Plank)); Assert.Equal((long)got.Planks * asks, got.Paid); Assert.Equal(coins - got.Paid, who.Coins); Assert.Equal(chest + got.Paid, place.Treasury);
         Assert.True(ruin.Standing().Count < stood); Assert.Equal(taken + got.Planks, r.TimberTaken); Assert.True(who.DayLeft(r.Day) < day - 0.2); Assert.Equal(r.CoinsBrought, r.CountCoins());
         Assert.DoesNotContain(ruin.Standing(), x => Lots.PartOf(x.Piece)?.Role is Role.Roof or Role.Ridge);
         // The day runs out; and no more goes into the pack than it holds.
-        for (int k = 0; k < 6; k++) r.TakeTimber(who, at); Assert.True(ruin.Gone || r.WhyNotTakeTimber(who, at) is { } why && (why.Contains("day is done") || why.Contains("carry")), r.WhyNotTakeTimber(who, at));
+        int gone = r.RuinsGone; for (int k = 0; k < 7; k++) r.TakeTimber(who, at); Assert.True(ruin.Gone || r.WhyNotTakeTimber(who, at) is { } why && (why.Contains("day is done") || why.Contains("carry")), r.WhyNotTakeTimber(who, at));
         // Day after day until nothing stands: the ruin is gone and its ground is anybody's.
-        int gone = r.RuinsGone;
         for (int d = 0; d < 60 && !ruin.Gone; d++) { who.Spend(Ware.Plank, who.Has(Ware.Plank)); if (who.Has(Ware.Bread) < 3) who.Take(Ware.Bread, 10); r.Drink(who, at); r.StepDay(); for (int k = 0; k < 4 && !ruin.Gone; k++) r.TakeTimber(who, at); }
         Assert.True(ruin.Gone, $"{ruin.Standing().Count} pieces still stand after sixty days at it: {r.WhyNotTakeTimber(who, at)}, health {who.Health}, hungry {who.DaysHungry}"); Assert.Empty(ruin.Standing()); Assert.True(r.RuinsGone > gone); Assert.NotSame(ruin, r.RuinBy(at)); Assert.DoesNotContain(ruin, place.Vacant); Assert.DoesNotContain(ruin.Pitch, place.Streets.Built);
         // Nothing to take where it stood, unless another house beside it has fallen meanwhile.

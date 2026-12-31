@@ -19,8 +19,8 @@ sealed class Yard
     public bool Lets(int who) => who == Keeper || Helpers.Contains(who);
 }
 
-/// <summary>How a door in a player's house is to somebody: shut but it opens to them, locked against them, broken in, or standing open.</summary>
-public enum DoorIs : byte { Opens, Barred, Broken, Open }
+/// <summary>How a door in a player's house is to somebody: shut but it opens to them, locked against them, broken in, or standing open. A lock on it is told of beside that.</summary>
+public enum DoorIs : byte { Opens, Barred, Broken, Open, HasLock }
 
 /// <summary>A wall somebody has built, where it really stands once its house has bent. On the map, with the heights it stands between.</summary>
 sealed record BuiltWall(Lot? Lot, Point A, Point B, double Bottom, double Top)

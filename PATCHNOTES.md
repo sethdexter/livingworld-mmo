@@ -6,23 +6,43 @@ Newest first. Every build sent to `game-build` adds its entry here. Times are UK
 
 - Goblins and bears now waylay travellers, and after dark werewolves and vampires too. Raiding bands fall on villages; kill one and the rest are driven off.
 
+**Farms**
+- Lay out a field of your own: L, then "Lay out a field". White stakes follow the mouse. R turns it, PgUp and PgDn change its length, + and - its number of strips, and a click takes it. You work it with F, as any strip.
+
+**Winter**
+- In a hard winter, about one in three, the rivers freeze and can be walked on, by you and by villagers, until spring. Nobody is left in the water at the thaw: you are set on the nearest bank. The sea never freezes.
+
 **Villages**
+- Villagers walk to each other's doors for what they settle there: hiring, healers and scribes, corn on trust, courting, weddings, quarrels and guild meetings.
+- Villagers look round the market stalls by day, most of them around midday.
 - Building on a village's ground needs its leader's leave where the leader asks a price. Without it you are warned once, then fined, and what you built can be pulled down.
 - Villagers steal from houses, stalls and purses. You can see it happen, and see them chased, caught and walked to jail.
 - Ask a household to come in. A yes lasts the day.
 - Standing on a house's plot, but outside its walls, no longer counts as being inside.
 - Doors work on houses that are being built or mended.
+- The village's tax chest stands in its town hall. A leader names the building.
+- Ale can become a habit. Drunkards weave as they walk, work less, and may end up sleeping rough. It can happen to you too.
+- A stall needs its keeper standing at it before you can use it. Your own always opens.
+- Farm animals, wolves and boar walk about instead of standing on one spot.
 
 **Things and screens**
 - Lanterns: chandlers make them, and a candle burns for four hours. T lights yours before a torch, and rain does not put it out.
 - Your stall, spilled things, the heap on your land and a leader's tax chest open on the bag screen. F on spilled things opens them, and F again takes everything.
 - The You page keeps what is about you. Clothes, keys and papers open from the bag page; doors, fires, beds and chests from the building panel.
 
+**Music**
+- Thirteen kinds of tune, taken in turn, in place of one for day, night, inn and fight. They are longer, about a minute and a quarter to two minutes, and more mysterious: deep hums, far bells, older modes.
+
 **Smaller things**
 - Boar tracks no longer take the arrow away from your job.
 - A sick person is tended once, not over and over.
 - The camera behind the shoulder is a little narrower.
 - Props, buildings and signs remodelled, and signs hang straight on leaning houses.
+
+**Who you ask**
+- A bed is asked of an innkeeper or a household with one to let. "Ask who has a bed" is still on the what-is-wanted page.
+- Who is wanted, and the wolf money, are asked of the guards or the village leader.
+- Guilds are asked about with their own members.
 
 ## Version 68: 30 December 2026, 23:40
 Not yet tried on Windows, and none of it has been seen on screen.

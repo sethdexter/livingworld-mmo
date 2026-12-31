@@ -307,7 +307,7 @@ public class PlayedInTheRealm
                 if (kinds.Contains(j.Kind) || j.Kind is TaskKind.Clear or TaskKind.Field or TaskKind.Craft || j is { Kind: TaskKind.Build, Target: < 0 } || r.TakeJob(who, j) is not { } t) continue;
                 Whole(r); long had = who.Coins; if (j.Kind is TaskKind.Bring or TaskKind.Tend && who.Take(j.What, j.Count) < j.Count) { r.GiveUp(t); continue; }
                 var step = r.Work(t, j.At); Assert.True(step.Moved, step.Say); if (!step.Finished) { continue; }
-                Assert.Equal(j.Pay, step.Paid); Assert.Equal(had + j.Pay, who.Coins); done++; kinds.Add(j.Kind);
+                long coin = j.Measure > 0 ? 0 : j.Pay; Assert.Equal(coin, step.Paid); Assert.Equal(had + coin, who.Coins); done++; kinds.Add(j.Kind);
             }
             f.Skip(24);
         }
@@ -326,7 +326,7 @@ public class PlayedInTheRealm
                 double Got() => j.Kind == TaskKind.Craft ? home.Stock[(int)j.What] : r.Commons.SelectMany(c => c.Strips).Where(x => x.Family == home.Id).Sum(x => x.Sown + x.Tended + x.Reaped - x.Rough); double before = Got(); JobStep step;
                 Assert.False(r.Work(t, new(j.At.X + 400, j.At.Y)).Moved);
                 do { step = r.Work(t, t.Job.At); Assert.True(step.Moved, step.Say); Whole(r); } while (!step.Finished);
-                Assert.True(Got() > before); Assert.Equal(had + step.Paid, who.Coins); Assert.InRange(step.Paid, 1, j.Pay); if (t.Did == j.Count) { Assert.Equal(j.Pay, step.Paid); Assert.True(who.DayLeft(r.Day) < 0.01); done.Add(j.Kind); }
+                Assert.True(Got() > before); Assert.Equal(had + step.Paid, who.Coins); Assert.InRange(step.Paid, 1, j.Pay); if (t.Did == j.Count) { Assert.Equal(j.Pay, step.Paid); Assert.Equal(Settler.ADay - 1, who.DayLeft(r.Day), 6); done.Add(j.Kind); }
             }
             f.Skip(24);
         }
@@ -378,5 +378,14 @@ public class PlayedInTheRealm
         Assert.Contains(home.Place, r.Wrongs[0].Told); Assert.True(r.LookedFor(who, home.Place)); who.Dress(5, false); Assert.False(r.LookedFor(who, home.Place)); who.Dress(0, false);
         var (paid, days) = r.Arrest(who, home.Place); Assert.True(paid > 0); Assert.Empty(r.Wrongs); Assert.False(r.LookedFor(who, home.Place)); Whole(r);
         int people = r.Souls.Count(p => p.Alive); last = f.Next(); int next = Enumerable.Range(0, last.Count).Select(i => last.Walkers[i]).First(w => r.Souls[w.Id] is { Alive: true, Clan: < 0 }).Id; Assert.True(f.Kill(who, next, f.Where(next, 1)!.Value.At).Done); Assert.False(r.Souls[next].Alive); last = f.Next(); Assert.DoesNotContain(next, last.Walkers.Take(last.Count).Select(w => w.Id)); Whole(r);
+    }
+
+    [Fact]
+    public void AWornWayIsQuicker()
+    {
+        var t = new Treading(); var way = new List<Point> { new(0, 0), new(200, 0) };
+        Assert.Equal(1, t.Quickens(way));
+        for (int i = 0; i < 60; i++) t.Walk(way, 0.2f);
+        Assert.InRange(t.Quickens(way), 1.14, 1 + Treading.MostQuicker);
     }
 }

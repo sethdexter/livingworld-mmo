@@ -15,7 +15,7 @@ sealed partial class Dealings
 
     Sheet PursePage()
     {
-        _realm.SortPurse(Me, At); var lines = new List<Line>(); bool forge = _realm.AtForge(Me, At), tool = Me.Has(Ware.Tool) >= 1; int i = 0;
+        _realm.SortPurse(Me, At); var lines = new List<Line>(); bool forge = _realm.AtForge(Me, At), tool = Me.HasTool(Ware.Shears); int i = 0;
         foreach (var l in Me.Purse)
         {
             int n = i++; var knobs = new List<Knob>(); if (n > 0) knobs.Add(new($"payfirst:{n}", "Pay with this first", true));

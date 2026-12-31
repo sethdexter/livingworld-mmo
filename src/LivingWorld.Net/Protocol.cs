@@ -52,7 +52,7 @@ public static class Protocol
     {
         nameof(Frame.Places), nameof(Frame.Wear), nameof(Frame.Trees), nameof(Frame.Tents), nameof(Frame.Crossings), nameof(Frame.Works), nameof(Frame.Fields), nameof(Frame.Commons),
         nameof(Frame.Counters), nameof(Frame.Wall), nameof(Frame.Gates), nameof(Frame.Camps), nameof(Frame.Gallows), nameof(Frame.TaxChests), nameof(Frame.Herds), nameof(Frame.Beds), nameof(Frame.Homes), nameof(Frame.HouseStages),
-        nameof(Frame.HouseWork), nameof(Frame.HouseLived),
+        nameof(Frame.HouseWork), nameof(Frame.HouseLived), nameof(Frame.HouseLocked),
     }.Select(n => typeof(Frame).GetField(n) ?? throw new MissingFieldException(nameof(Frame), n)).ToArray();
 
     /// <summary>What a game shows at the door. A server lets in only its own kind.</summary>
@@ -113,10 +113,10 @@ public static class Protocol
         var all = new MemoryStream(); using (var zip = new BrotliStream(new MemoryStream(packed.ToArray()), CompressionMode.Decompress)) zip.CopyTo(all); all.Position = 0; return all;
     }
 
-    /// <summary>Water too deep to wade, unless there is a bridge over it here. A brook can be waded.</summary>
+    /// <summary>Water too deep to wade, unless there is a bridge over it here, or it is a river frozen hard. A brook can be waded.</summary>
     public static bool Deep(Land land, Frame f, Point p)
     {
-        if (land.KindAt(p) is not (Terrain.Sea or Terrain.River)) return false;
+        var kind = land.KindAt(p); if (kind is not (Terrain.Sea or Terrain.River) || kind == Terrain.River && LivingWorld.Sim.Sky.Iced(land.Seed, f.Day)) return false;
         foreach (var c in f.Crossings)
         {
             double x = c.B.X - c.A.X, y = c.B.Y - c.A.Y, t = Math.Clamp(((p.X - c.A.X) * x + (p.Y - c.A.Y) * y) / Math.Max(1e-6, x * x + y * y), -0.05, 1.05);

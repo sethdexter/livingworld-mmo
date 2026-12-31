@@ -29,7 +29,7 @@ public sealed partial class Soul
     /// <summary>How long and how badly they have felt that something else would suit them better.</summary>
     internal double Restive;
     /// <summary>The last day they lay down at noon to get more out of it, and whether at home, in a bed or a tent, or on the ground by their work.</summary>
-    public int NapOn { get; internal set; } = -1; public bool NapAbed { get; internal set; }
+    public int WoodOn { get; internal set; } = -1; public int NapOn { get; internal set; } = -1; public bool NapAbed { get; internal set; }
     /// <summary>What work for others has lately brought them in a day, how much of the time they are asked, what for, and whom they worked for last.</summary>
     public float Share => Asked;
     internal double Hire; internal float Asked; internal Chore Known; internal Job KnownTrade; internal int Taken = -1, LastFor = -1; public int For = -1;
@@ -158,6 +158,7 @@ public sealed partial class Market
                         least = Math.Max(least, 0.5 * left / n * Math.Clamp(Want[w] / Math.Max(0.01, Made[w]), 0, 1));
                     }
                 if (least < double.MaxValue) Worth[w] += 0.3 * (least - Worth[w]);
+                if (Callings.Making((Ware)w) is { } piece) { double cost = DaysPay / 0.85 * piece.Days; foreach (var (t, n) in piece.Of) cost += n * Math.Min(Worth[(int)t], Price[(int)t] * 1.5); Worth[w] += 0.3 * (cost - Worth[w]); }
             }
     }
     /// <summary>How many come in from outside on each day of the week, lately.</summary>

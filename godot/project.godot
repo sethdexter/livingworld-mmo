@@ -39,6 +39,10 @@ snow_lies={
 "type": "float",
 "value": 0.0
 }
+ice_bears={
+"type": "float",
+"value": 0.0
+}
 
 [rendering]
 anti_aliasing/quality/msaa_3d=2

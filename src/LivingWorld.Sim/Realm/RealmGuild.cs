@@ -216,6 +216,7 @@ public sealed partial class Realm
         }
         // Somebody played who has put their part in is a fellow like any household.
         if (g.Fellows.Count < Enough) { Ends(g, m); return; }
+        var host = g.Fellows.FirstOrDefault(x => x.Family >= 0 && !Families[x.Family].Gone); if (host != null) foreach (var x in g.Fellows) if (x.Family >= 0) CallsOn(Head(Families[x.Family]), Families[host.Family], $"Goes to the meeting of the {c.Name}s' guild", 18);
         g.Best = BestOf(g.Fellows.Where(x => x.Family >= 0).Select(x => Families[x.Family]), g.Job);
         // More in the chest than anybody has asked for in a long while, and they put in less. When it has run low they put in more.
         long fair = FairDue(c, m) * g.Fellows.Count; g.Due = Math.Max(1, (long)(g.Chest > 6 * Math.Max(fair, g.Asked) ? g.Due * 0.7 : g.Chest < g.Asked + fair ? Math.Max(g.Due * 1.15, FairDue(c, m)) : g.Due + 0.3 * (FairDue(c, m) - g.Due))); g.Asked = g.PaidOut = 0;

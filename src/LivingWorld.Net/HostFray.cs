@@ -573,7 +573,7 @@ public sealed partial class Host
     void Follows(Chaser c, Point to, double pace, double delta)
     {
         // They run for as long as anybody can, and then walk until they have their wind again.
-        if (!c.Wind.Runs(pace > Map.WalksASecond * 1.2, delta)) pace = Math.Min(pace, Map.WalksASecond);
+        if (!c.Wind.Runs(pace > Map.WalksASecond * 1.2, delta)) pace = Math.Min(pace, Map.WalksASecond); pace *= Realm.Tread.Quickens(c.At);
         if (_time >= c.Looked + 1) { c.Looked = _time; c.Round = (Open(c.At, to) ? Realm.Skirt(new() { c.At, to }) : Realm.Skirt(Realm.Way(c.At, to))).Skip(1).ToList(); }
         while (c.Round.Count > 0 && Map.Distance(c.Round[0], c.At) < 0.5) c.Round.RemoveAt(0);
         var goal = c.Round.Count > 0 ? c.Round[0] : to; double d = Map.Distance(c.At, goal); if (d < 0.01) return; c.Facing = Math.Atan2(goal.Y - c.At.Y, goal.X - c.At.X); c.At = Map.Between(c.At, goal, Math.Min(1, pace * delta / d));

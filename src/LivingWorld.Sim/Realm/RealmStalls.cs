@@ -15,7 +15,7 @@ public sealed partial class Realm
     const double Nearby = 1500;
 
     /// <summary>About how many of a ware a day would go from one more stall at this market. Of food they buy whatever they are short of; for the rest they do not go looking. Most fell their own logs and make do with an old tool.</summary>
-    public static double WouldGo(Market m, Ware w) => w is Ware.Tool or Ware.Log ? m.Sold[(int)w] * 0.1 : m.Sold[(int)w] * 0.4 + (Callings.Food(w) && w != Ware.Flour ? m.Unmet[(int)w] * 0.5 : 0);
+    public static double WouldGo(Market m, Ware w) => w == Ware.Log || Callings.Tool(w) ? m.Sold[(int)w] * 0.1 : m.Sold[(int)w] * 0.4 + (Callings.Food(w) && w != Ware.Flour ? m.Unmet[(int)w] * 0.5 : 0);
     /// <summary>What a thing would have to be on a stall for to go: a little under what others ask.</summary>
     public int GoesFor(Market m, Ware w)
     {
@@ -43,7 +43,7 @@ public sealed partial class Realm
     /// <summary>What of the goods somebody carries could go on a stall: what they do not need for themselves.</summary>
     public int ToSpare(Settler who, Ware w)
     {
-        int has = who.Has(w); if (has == 0 || Callings.Service(w)) return 0; if (w == Ware.Tool) return has - 1;
+        int has = who.Has(w); if (has == 0 || Callings.Service(w)) return 0; if (Callings.Tool(w)) return has - 1;
         if (_benches.Exists(x => x.Keeper == who && x.Lent < 0 && (Callings.Of(x.Job)!.Takes.Any(t => t.W == w) || !x.Gear.Ready && Callings.Of(x.Job)!.Kit.Any(k => k.W == w)))) return 0;
         // Grain is what they keep to eat, if they have it: everything else fetches more.
         if (w == Ware.Grain) return Math.Max(0, has - (int)Math.Ceiling(4 / Callings.Feeds[(int)w]));
