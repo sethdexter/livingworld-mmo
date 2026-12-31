@@ -18,6 +18,6 @@ public class RealTools
     {
         foreach (var c in Callings.All) foreach (var t in Callings.ToolsOf(c.Job)) Assert.NotNull(Callings.Making(t));
         foreach (var c in Callings.Crafted) Assert.Equal(Callings.Tool(c.What), c.What != Ware.Lock);
-        Assert.Contains(Realm.Handworks, h => h.Gives == Ware.Lock); Assert.Contains(Realm.Handworks, h => h.Gives == Ware.Pan); Assert.True(Realm.Handworks.Length < 255);
+        Assert.Contains(Realm.Handworks, h => h.Gives == Ware.Lock); Assert.Contains(Realm.Handworks, h => h.Gives == Ware.Pan); Assert.True(Realm.Handworks.Length < 255); Assert.True(Callings.Wares <= (int)Bags.As(Arm.None), "goods have run into the numbers of weapons");
     }
 }
