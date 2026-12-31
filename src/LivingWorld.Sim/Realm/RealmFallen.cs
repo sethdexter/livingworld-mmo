@@ -19,7 +19,7 @@ public sealed class Spill
     /// <summary>Nothing but timber lies there.</summary>
     public bool OnlyLogs => Has(Ware.Log) > 0 && !Pack && Blocks == 0 && Armour == Armour.None && Arrows == 0 && Coins == 0 && Clothes <= 0 && Arms.Count == 0 && Keys.Count == 0 && Papers is not { Count: > 0 } && Goods.Where((_, w) => w != (int)Ware.Log).All(n => n == 0);
     /// <summary>Which wares lie there, a bit for each, for whoever draws them: clothes with what was worn, and in the bits after the wares coins, papers and blocks.</summary>
-    public int Wares { get { int all = (Coins > 0 ? 1 << 26 : 0) | (Papers is { Count: > 0 } ? 1 << 27 : 0) | (Blocks > 0 ? 1 << 28 : 0) | (Clothes > 0 ? 1 << (int)Ware.Clothes : 0); for (int i = 0; i < 26; i++) if (i != (int)Ware.Log && Goods[i] > 0) all |= 1 << i; return all; } }
+    public int Wares { get { int all = (Coins > 0 ? 1 << 26 : 0) | (Papers is { Count: > 0 } ? 1 << 27 : 0) | (Blocks > 0 ? 1 << 28 : 0) | (Goods[(int)Ware.Lantern] > 0 ? 1 << 29 : 0) | (Clothes > 0 ? 1 << (int)Ware.Clothes : 0); for (int i = 0; i < 26; i++) if (i != (int)Ware.Log && Goods[i] > 0) all |= 1 << i; return all; } }
     /// <summary>The same for what is not a ware: a bit for each arm, then keys, arrows and a pack, and in two bits which armour.</summary>
     public int Things { get { int all = (Keys.Count > 0 ? 1 << 16 : 0) | (Arrows > 0 ? 1 << 17 : 0) | (Pack ? 1 << 18 : 0) | ((int)Armour & 3) << 19; foreach (var a in Arms) all |= 1 << (int)a.Arm; return all; } }
     public bool Empty => !Pack && Armour == Armour.None && Arrows == 0 && Coins == 0 && Blocks == 0 && Clothes <= 0 && Arms.Count == 0 && Keys.Count == 0 && Papers is not { Count: > 0 } && Goods.All(n => n == 0);

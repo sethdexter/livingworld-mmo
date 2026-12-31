@@ -22,6 +22,10 @@ public sealed record Livelihood(Job Job, string Name, Haunt Site, double Loads, 
     public (Ware W, double N)[] Kit { get; init; } = Array.Empty<(Ware, double)>(); public double KitDays { get; init; } public string KitName { get; init; } = "";
     /// <summary>What of the things it makes takes none of what the day uses up: a night's bed takes no ale.</summary>
     public Ware[] Bare { get; init; } = Array.Empty<Ware>();
+    /// <summary>What else a day at the same bench can go into, and out of what: another day's work than the usual one, taken up when it is wanted (RealmLantern.cs).</summary>
+    public (Ware W, double N)[] Also { get; init; } = Array.Empty<(Ware, double)>(); public (Ware W, double N)[] AlsoTakes { get; init; } = Array.Empty<(Ware, double)>();
+    /// <summary>What a day makes and takes in which this thing is made.</summary>
+    public ((Ware W, double N)[] Makes, (Ware W, double N)[] Takes) DayFor(Ware w) => Array.Exists(Also, x => x.W == w) ? (Also, AlsoTakes) : (Makes, Takes);
     /// <summary>True for a trade nobody can take up with empty hands.</summary>
     public bool Craft => Kit.Length > 0 || Capital > 0;
     /// <summary>True for those who bring in raw food, and would sooner be at work than stand at a stall.</summary>
@@ -62,7 +66,7 @@ public static class Callings
         new(Job.Tailor, "tailor", Haunt.Home, 0, L((Ware.Clothes, 2)), L((Ware.Cloth, 2)), 0, "tailor_table") { Kit = L((Ware.Plank, 4), (Ware.Tool, 1)), KitDays = 1, KitName = "a cutting table" },
         new(Job.Tanner, "tanner", Haunt.Home, 0, L((Ware.Leather, 5)), L((Ware.Hide, 5)), 0, "tanning_vat") { Kit = L((Ware.Plank, 10), (Ware.Stone, 4)), KitDays = 3, KitName = "tanning vats" },
         new(Job.Shoemaker, "shoemaker", Haunt.Home, 0, L((Ware.Shoes, 3)), L((Ware.Leather, 2.4)), 0, "workbench") { Kit = L((Ware.Plank, 3), (Ware.Tool, 1)), KitDays = 1, KitName = "a last and a bench" },
-        new(Job.Chandler, "chandler", Haunt.Home, 0, L((Ware.Candle, 20)), L((Ware.Tallow, 14)), 0, "market_scales") { Kit = L((Ware.Pot, 4), (Ware.Plank, 3)), KitDays = 1, KitName = "candle moulds" },
+        new(Job.Chandler, "chandler", Haunt.Home, 0, L((Ware.Candle, 20)), L((Ware.Tallow, 14)), 0, "market_scales") { Kit = L((Ware.Pot, 4), (Ware.Plank, 3)), KitDays = 1, KitName = "candle moulds", Also = L((Ware.Lantern, 2)), AlsoTakes = L((Ware.Tool, 1), (Ware.Hide, 1)) },
         new(Job.Joiner, "joiner", Haunt.Home, 0, L((Ware.Furniture, 1)), L((Ware.Plank, 3.5)), 0, "workbench") { Kit = L((Ware.Plank, 4), (Ware.Tool, 3)), KitDays = 2, KitName = "a joiner's bench" },
         new(Job.Builder, "builder", Haunt.Round, 0, L((Ware.Building, 1)), L(), 0, "mason_bench"),
         new(Job.Healer, "healer", Haunt.Home, 0, L((Ware.Healing, 5)), L((Ware.Herb, 2)), 0, "herb_rack"),
@@ -80,7 +84,7 @@ public static class Callings
     /// <summary>What people call somebody of this trade. Guards, carters and warriors make nothing to sell, so they are in no list of livelihoods, but theirs is a trade all the same.</summary>
     public static string NameOf(Job job) => Of(job)?.Name ?? job switch { Job.None => "no trade", Job.Guard => "guard", Job.Carter => "carter", Job.Warrior => "warrior", _ => job.ToString().ToLowerInvariant() };
     /// <summary>The callings that make a thing.</summary>
-    public static readonly Livelihood[][] Makers = Enum.GetValues<Ware>().Select(w => All.Where(c => c.Makes.Any(m => m.W == w)).ToArray()).ToArray();
+    public static readonly Livelihood[][] Makers = Enum.GetValues<Ware>().Select(w => All.Where(c => c.Makes.Any(m => m.W == w) || c.Also.Any(m => m.W == w)).ToArray()).ToArray();
 
     /// <summary>What the first settlers remember things going for where they come from. Each market soon makes up its own mind: see <see cref="Market.Worth"/>.</summary>
     public static readonly int[] Remembered =
