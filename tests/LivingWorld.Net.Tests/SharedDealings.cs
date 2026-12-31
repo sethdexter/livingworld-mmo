@@ -247,6 +247,20 @@ public class SharedDealings
         Assert.True(took > 0, "no job was found");
     }
 
+    [Fact]
+    public void WhatOnePlayerAsksForAnotherCanBring()
+    {
+        var t = new Two(); var r = t.Realm; t.A.Me.Take(Ware.Log, 5); t.B.Me.Take(Ware.Grain, 1);
+        foreach (var s in r.Places.Where(p => p.Living))
+        {
+            if (t.Ask(t.A, s.Id) == null) continue; var ask = t.Do(t.A, "asking"); Assert.StartsWith("Ask in ", ask!.Title); t.Do(t.A, "askpost");
+            var p = Assert.Single(r.Postings); Assert.Equal((Ware.Grain, Ware.Log, 4), (p.Want, p.Wages, t.A.Me.Has(Ware.Log)));
+            var page = t.Ask(t.B, s.Id); t.Do(t.B, Find(page, k => k.Id == $"supply:{p.Id}")!.Value.Id); Assert.True(p.Met); Assert.Equal(1, t.B.Me.Has(Ware.Log));
+            t.Do(t.A, Find(t.Ask(t.A, s.Id), k => k.Id == $"collect:{p.Id}")!.Value.Id); Assert.Equal(1, t.A.Me.Has(Ware.Grain)); return;
+        }
+        Assert.Fail("nobody to ask anywhere");
+    }
+
     /// <summary>
     /// A well tells nobody anything. Whoever is asked says what their neighbours want done and shows the way to where they live; it is agreed there,
     /// with whoever wants it and in their own box. Nothing a household wants can be had from what others say of it.

@@ -27,7 +27,7 @@ public sealed partial class Realm
 
     /// <summary>How many jobs are spoken of at once, the best paid first.</summary>
     const int Jobs = 20;
-    Term JobTerm(Settler who, RealmJob j) => new($"job.{(int)j.Kind}.{j.Client}.{(int)j.What}.{j.Target}.{j.Count}.{j.Pay}", Talk.Work, j.Text, $"{j.Pay:N0} coins when it is done, within {j.Days} days", true, 0, "The work is yours. The arrow shows the way.", 0, WhyNot(who, j, listed: true), j) { Do = () => TakeJob(who, j) != null };
+    Term JobTerm(Settler who, RealmJob j) => new($"job.{(int)j.Kind}.{j.Client}.{(int)j.What}.{j.Target}.{j.Count}.{j.Pay}", Talk.Work, j.Text, $"{Wage(j)} when it is done, within {j.Days} days", true, 0, "The work is yours. The arrow shows the way.", 0, WhyNot(who, j, listed: true), j) { Do = () => TakeJob(who, j) != null };
 
     /// <summary>
     /// What a village has to say on a matter to whoever asks about in it, of anybody there. Work that one household wants done is that household's to

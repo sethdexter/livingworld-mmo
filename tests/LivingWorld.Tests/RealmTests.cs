@@ -307,7 +307,7 @@ public class PlayedInTheRealm
                 if (kinds.Contains(j.Kind) || j.Kind is TaskKind.Clear or TaskKind.Field or TaskKind.Craft || j is { Kind: TaskKind.Build, Target: < 0 } || r.TakeJob(who, j) is not { } t) continue;
                 Whole(r); long had = who.Coins; if (j.Kind is TaskKind.Bring or TaskKind.Tend && who.Take(j.What, j.Count) < j.Count) { r.GiveUp(t); continue; }
                 var step = r.Work(t, j.At); Assert.True(step.Moved, step.Say); if (!step.Finished) { continue; }
-                Assert.Equal(j.Pay, step.Paid); Assert.Equal(had + j.Pay, who.Coins); done++; kinds.Add(j.Kind);
+                long coin = j.Measure > 0 ? 0 : j.Pay; Assert.Equal(coin, step.Paid); Assert.Equal(had + coin, who.Coins); done++; kinds.Add(j.Kind);
             }
             f.Skip(24);
         }

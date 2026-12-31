@@ -133,7 +133,7 @@ public sealed partial class Realm
                 }
                 else if (j.Kind == TaskKind.Build) walk += 400 * j.Count; else if (j.Kind is TaskKind.Field or TaskKind.Craft) walk += 330; else walk += Map.Distance(s.Centre, j.At) / Afoot;
                 double left = j.Pay - cost; if (left < 1) continue; var to = j.Client >= 0 ? Door(Families[j.Client]) : s.Centre;
-                Put($"job.{s.Id}.{(int)j.Kind}.{j.Client}.{(int)j.What}.{j.Target}", j.Kind == TaskKind.Clear ? ProspectKind.Fight : ProspectKind.Work, Said(j), $"{j.Pay:N0} coins.{(s == here ? "" : $" In {s.Name}.")}{how}", to, left / (60 + walk), j.Pay, j.Kind == TaskKind.Clear ? 3 : 0);
+                Put($"job.{s.Id}.{(int)j.Kind}.{j.Client}.{(int)j.What}.{j.Target}", j.Kind == TaskKind.Clear ? ProspectKind.Fight : ProspectKind.Work, Said(j), $"{Wage(j)}.{(s == here ? "" : $" In {s.Name}.")}{how}", to, left / (60 + walk), j.Pay, j.Kind == TaskKind.Clear ? 3 : 0);
             }
         }
         static string Said(RealmJob j) => j.Kind == TaskKind.Tend && j.Text.IndexOf(" lies sick") is > 0 and var cut ? $"Bring herbs to {j.Text[..cut]}, who lies sick" : j.Kind == TaskKind.Build ? "Lend a hand: " + j.Text.TrimEnd('.') : j.Kind == TaskKind.Bring ? "Bring " + j.Text.Split(". ")[0].TrimEnd('.') : j.Text.TrimEnd('.');
