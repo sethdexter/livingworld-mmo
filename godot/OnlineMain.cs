@@ -240,6 +240,14 @@ public partial class OnlineMain : Node3D
             if (!_gear.TryGetValue(piece, out var batch)) _gear[piece] = batch = new KitBatch(this, _houses.Kit.Pieces[piece].Mesh);
             // A tent somebody pitched stands as a family's does (Land.Props): on the ground, opening the way it was turned.
             if (t.Own == Own.Tent) { batch.Put(new Transform3D(new Basis(Vector3.Up, Mathf.DegToRad(t.Grain) + Mathf.Pi / 2), at), 1, 2 + 32, Kit.AllBuilt, 2); continue; }
+            if (t.IsShop && t.Built >= 1 && _houses.Kit.Pieces.FindIndex(p => p.Name == "signpost") is >= 0 and var post)
+            {
+                var signAt = at + new Vector3(2, 0, 0);
+                if (!_gear.TryGetValue(post, out var posts)) _gear[post] = posts = new KitBatch(this, _houses.Kit.Pieces[post].Mesh);
+                posts.Put(new Transform3D(Basis.Identity, signAt), 0.5f, 1, Kit.AllBuilt, 1);
+                int sign = _houses.Kit.Pieces.FindIndex(p => p.Name == (Architect.SignFor(t.Craft) ?? "hanging_sign"));
+                if (sign >= 0) { if (!_gear.TryGetValue(sign, out var signs)) _gear[sign] = signs = new KitBatch(this, _houses.Kit.Pieces[sign].Mesh); signs.Put(new Transform3D(Basis.Identity, signAt + Vector3.Up * 1.55f), 0.5f, 1, Kit.AllBuilt, 1); }
+            }
             // The things of a home stand as they were turned.
             batch.Put(new Transform3D(t.Own != Own.None ? new Basis(Vector3.Up, Mathf.DegToRad(t.Grain)) : Basis.Identity, at), 0.5f, 1, t.Built >= 1 ? Kit.AllBuilt : t.Built, 1);
             if (t.Craft != Job.None && HearthOf(t.Craft) is { } hearth && _houses.Kit.Pieces.FindIndex(p => p.Name == hearth) is >= 0 and var h) { if (!_gear.TryGetValue(h, out var fires)) _gear[h] = fires = new KitBatch(this, _houses.Kit.Pieces[h].Mesh); fires.Put(new Transform3D(Basis.Identity, at + Behind), 0.5f, 1, t.Built >= 1 ? Kit.AllBuilt : t.Built, 1); }

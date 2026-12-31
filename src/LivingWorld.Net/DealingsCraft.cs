@@ -68,9 +68,9 @@ sealed partial class Dealings
                     rows.Add(new($"In the till for wages: [color=#e3a857]{x.Till:N0}[/color].", ("benchtill:100", "Put in 100", me.Coins >= 100), ("benchtill:1000", "Put in 1,000", me.Coins >= 1000), ("benchtillout", "Take it out", x.Till > 0)));
                     rows.Add(x.Most > 0 ? new($"You give up to [color=#e3a857]{x.Most:N0}[/color] for a day's help here.{work}{(x.Word.Length > 0 ? $"\n{x.Word}" : "")}", ($"seekhand:{x.Most + Math.Max(1, x.Most / 5)}", "Offer more", true), ($"seekhand:{x.Most - Math.Max(1, x.Most / 5)}", "Offer less", x.Most > 1), ("seekhand:0", "Ask for nobody", true))
                         : new($"Nobody works here but you. The readiest in the village would want about [color=#e3a857]{wants:N0}[/color] for a day.{work}", ("hands", "Let it be known in the village", true)));
-                    rows.Add(new("This place has shop status.", ("shop:0", "Close shop", true)));
+                    rows.Add(new("This place has shop status.", ("shopstatus:0", "Close shop", true)));
                 }
-                else rows.Add(new("This is a personal bench. Give it shop status to hire help and take orders.", ("shop:1", "Open as a shop", true)));
+                else rows.Add(new("This is a personal bench. Give it shop status to hire help.", ("shopstatus:1", "Open as a shop", true)));
                 if (_realm.GearFetches(x) is { } bid) rows.Add(new($"{_realm.Household(_realm.Families[bid.Family], true)} need {c.KitName}, and give [color=#e3a857]{bid.Price:N0}[/color] for yours.", ("benches", "Speak of it", true)));
             }
             if (_realm.Guilds.FirstOrDefault(g => g.Job == x.Job && g.Market == _realm.Places[x.Place].Market.Id) is { } guild) rows.Add(new(guild == _realm.GuildOf(me) ? $"You are in the {c.Name}s' guild." : $"The {c.Name}s here keep a guild.", ("guild", "See the guild", true)));
@@ -127,7 +127,7 @@ sealed partial class Dealings
             case "benchtill": return _realm.FillTill(me, at, N(1)) > 0 ? "It is in the till." : "You have not that much.";
             case "benchtillout": return _realm.FillTill(me, at, -(x?.Till ?? 0)) < 0 ? "You take it out again." : "The till is empty.";
             case "seekhand": return !_realm.SeekHand(me, at, N(1)) ? "That cannot be done here." : N(1) == 0 ? "You ask for nobody." : $"Word goes round that there is a day's work here for up to {N(1):N0}. Whoever wants it comes in the morning.";
-            case "shop": { bool on = N(1) == 1; int booth = on ? (_realm.Booths.FirstOrDefault(b => b.Keeper == me && b.Stands && b.Plot is { } p && Map.Distance(p, at) <= Realm.AtTheBench)?.Id ?? -1) : -1; return _realm.SetShop(me, at, on, booth) ? (on ? "This place is now a shop." : "Shop status closed.") : "That cannot be done here."; }
+            case "shopstatus": { bool on = N(1) == 1; int booth = on ? (_realm.Booths.FirstOrDefault(b => b.Keeper == me && b.Stands && b.Plot is { } p && Map.Distance(p, at) <= Realm.AtTheBench)?.Id ?? -1) : -1; return _realm.SetShop(me, at, on, booth) ? (on ? "This place is now a shop." : "Shop status closed.") : "That cannot be done here."; }
             case "clearbench": return x != null && _realm.ClearBench(x) > 0 ? "It is in your pack." : "You cannot carry any more.";
             case "leaveshop": { bool lent = x is { Lent: >= 0 }; if (x != null) _realm.LeaveShop(x); return lent ? "You give it back." : "You leave it to whoever has a use for it."; }
         }

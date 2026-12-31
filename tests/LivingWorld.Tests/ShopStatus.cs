@@ -16,6 +16,7 @@ public class ShopStatus
 
         // Personal bench cannot hire.
         Assert.False(r.SeekHand(who, spot, 500));
+        Assert.Equal(0, r.FillTill(who, spot, 200));
 
         // Assigning shop status enables hiring and till; revoking clears Most and refunds Till.
         long before = who.Coins;
@@ -31,5 +32,6 @@ public class ShopStatus
         Assert.Equal(0, bench.Till);
         Assert.Equal(before, who.Coins);
         Assert.False(r.SeekHand(who, spot, 500));
+        Assert.Equal(0, r.FillTill(who, spot, 200));
     }
 }

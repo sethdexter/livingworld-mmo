@@ -25,7 +25,7 @@ public sealed partial class Realm
     /// <summary>Puts coins in the till at their own bench, or takes them out again if the number is below 0. Returns what moved.</summary>
     public long FillTill(Settler who, Point at, long coins)
     {
-        if (ShopAt(who, at) is not { Lent: < 0 } x) return 0; long n = coins > 0 ? Math.Min(coins, who.Coins) : -Math.Min(-coins, x.Till); if (n == 0) return 0;
+        if (ShopAt(who, at) is not { Lent: < 0, Shop: true } x) return 0; long n = coins > 0 ? Math.Min(coins, who.Coins) : -Math.Min(-coins, x.Till); if (n == 0) return 0;
         who.Pay(-n); x.Till += n; who.Touch(); return n;
     }
     /// <summary>Says what a day's help at this bench is worth to them at most. 0 asks for nobody.</summary>
