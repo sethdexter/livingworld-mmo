@@ -44,7 +44,7 @@ public sealed partial class Realm
     /// <summary>Marks out a workshop where they stand. Nothing is there yet but what they bring to it.</summary>
     public Bench? BeginShop(Settler who, Point at, Job job)
     {
-        if (NoShop(who, at) != null || Callings.Of(job) is not { } c || !OwnCrafts.Contains(c)) return null;
+        if (NoShop(who, at) != null || BenchOf(job) is not { } c || job != Job.Healer && !OwnCrafts.Contains(Callings.Of(job)!)) return null;
         var gear = new Workshop { Job = job }; foreach (var _ in c.Kit) gear.In.Add(0); var shop = new Bench { Keeper = who, Place = PlaceAt(at)!.Id, At = at, Job = job, Gear = gear }; _benches.Add(shop); Bring(shop); who.Touch(); return shop;
     }
     /// <summary>Sets that stand idle in this village, whose they are, and what they want for one carried over.</summary>
@@ -57,16 +57,16 @@ public sealed partial class Realm
         var s = PlaceAt(at)!; s.Market.GearForSale.Remove(all[0]); var shop = new Bench { Keeper = who, Place = s.Id, At = at, Job = job, Gear = gear }; _benches.Add(shop); who.Touch(); return shop;
     }
     /// <summary>What the gear still lacks before it can be put together.</summary>
-    public static IReadOnlyList<(Ware W, int N)> Lacks(Bench x) { var kit = Callings.Of(x.Job)!.Kit; return x.Gear.Ready ? Array.Empty<(Ware, int)>() : kit.Select((k, i) => (k.W, N: (int)Math.Ceiling(k.N - x.Gear.In[i] - 0.01))).Where(k => k.N > 0).ToArray(); }
+    public static IReadOnlyList<(Ware W, int N)> Lacks(Bench x) { var kit = BenchOf(x.Job).Kit; return x.Gear.Ready ? Array.Empty<(Ware, int)>() : kit.Select((k, i) => (k.W, N: (int)Math.Ceiling(k.N - x.Gear.In[i] - 0.01))).Where(k => k.N > 0).ToArray(); }
     static void Bring(Bench x)
     {
-        var kit = Callings.Of(x.Job)!.Kit; for (int i = 0; i < kit.Length; i++) { int n = Math.Min((int)Math.Ceiling(kit[i].N - x.Gear.In[i] - 0.01), x.Keeper.Has(kit[i].W)); if (n > 0 && x.Keeper.Spend(kit[i].W, n)) { double over = Math.Max(0, x.Gear.In[i] + n - kit[i].N); x.Gear.In[i] += n - over; x.Stock[(int)kit[i].W] += (float)over; } }
+        var kit = BenchOf(x.Job).Kit; for (int i = 0; i < kit.Length; i++) { int n = Math.Min((int)Math.Ceiling(kit[i].N - x.Gear.In[i] - 0.01), x.Keeper.Has(kit[i].W)); if (n > 0 && x.Keeper.Spend(kit[i].W, n)) { double over = Math.Max(0, x.Gear.In[i] + n - kit[i].N); x.Gear.In[i] += n - over; x.Stock[(int)kit[i].W] += (float)over; } }
     }
 
     /// <summary>A spell at the workshop: putting the gear together, or making what the craft makes out of what they brought.</summary>
     public Spell WorkShop(Settler who, Point at)
     {
-        if (ShopAt(who, at) is not { } x) return new(false, "You have no workshop here."); var c = Callings.Of(x.Job)!; var s = Places[x.Place]; var m = s.Market; double left = who.DayLeft(Day);
+        if (ShopAt(who, at) is not { } x) return new(false, "You have no workshop here."); var c = BenchOf(x.Job); var s = Places[x.Place]; var m = s.Market; double left = who.DayLeft(Day);
         if (x.Lent >= 0 && x.PaidOn != Day) return new(false, "You have not hired it for today.");
         if (left < 0.01) return new(false, "You are exhausted. Rest a while, or sleep.");
         if (!x.Gear.Ready)
@@ -74,6 +74,7 @@ public sealed partial class Realm
             Bring(x); if (Lacks(x) is { Count: > 0 } lacks) return new(false, $"For {c.KitName} you still need {string.Join(", ", lacks.Select(k => $"{k.N} {Named(k.W)}"))}.");
             x.Gear.Built += Strength(who, tool: Ware.Hammer) * 0.7; if (x.Gear.Built < c.KitDays) return new(true, $"It takes shape. About {Math.Max(0.3, (c.KitDays - x.Gear.Built) / 0.7):0.#} days more."); x.Gear.Ready = true; GearMade++; return new(true, $"You have {c.KitName}.");
         }
+        if (x.Job == Job.Healer) return new(false, "Your rack stands ready. See to the sick where they lie.");
         // What goes in comes out of the pack, as far as a spell needs it.
         double hand = who.CraftSkill(x.Job) * (x.Gear.Worn < 1 ? 1 : WornOut) * (c.Job == Job.Miller ? 0.25 : 1), most = Math.Min(ASpell, left) * Able(who, Callings.ToolsOf(x.Job)[0]) * hand; Spot? ground = null;
         if (WildOf(c) is { } wild) { ground = GroundFor(s, wild, Day + _benches.IndexOf(x)); if (ground is not { } g) return new(false, "There is nothing to dig near here for it."); most *= WildStock.Finds(wild, g.Stretch) * Tired(g.Far, c.Loads); }
@@ -103,6 +104,6 @@ public sealed partial class Realm
     /// <summary>Walks away from it. Somebody in the village has the gear then.</summary>
     public void LeaveShop(Bench x)
     {
-        if (!_benches.Remove(x)) return; ClearBench(x); x.Keeper.Pay(x.Till); x.Till = 0; if (x.Lent < 0 && x.Gear.Ready && Places[x.Place].Families.Select(i => Families[i]).Where(f => !f.Gone && f.Members.Count > 0).OrderByDescending(f => Follows(f, x.Job)).FirstOrDefault() is { } to) to.Gear.Add(x.Gear); x.Keeper.Touch();
+        if (!_benches.Remove(x)) return; ClearBench(x); x.Keeper.Pay(x.Till); x.Till = 0; if (x.Lent < 0 && x.Gear.Ready && x.Job != Job.Healer && Places[x.Place].Families.Select(i => Families[i]).Where(f => !f.Gone && f.Members.Count > 0).OrderByDescending(f => Follows(f, x.Job)).FirstOrDefault() is { } to) to.Gear.Add(x.Gear); x.Keeper.Touch();
     }
 }

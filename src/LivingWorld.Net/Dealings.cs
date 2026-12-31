@@ -350,6 +350,7 @@ sealed partial class Dealings
         if (Near.FirstOrDefault(n => n.Id == id).Deals is not { } them) return null; Drink(); them.Drink();       // so that the land knows where both of them stand
         if (!_realm.Beside(Me, them.Me)) return null; var lines = new List<Line>();
         Rights(lines, them.Me.Soul);
+        if (_realm.HasRack(Me) && (them.Me.Health < 100 || them.Me.Bleeds || them.Me.Poisoned || _realm.WoundLeft(them.Me) > 0)) lines.Add(new("They are hurt.", new Knob($"dress:{id}", "Dress their wounds", Me.Has(Ware.Herb) > 0)));
         if (SoughtHere(them.Me, them.At) is { } w) lines.Add(new($"[color=#d08770]{w.Place.Name} is looking for them, for {w.For}.[/color] {Worth(w.Price)} They are brought in by being struck down here."));
         bool lets = Yards.Find(Who)?.Helpers.Contains(them.Who) == true, letsMe = Yards.Find(them.Who)?.Helpers.Contains(Who) == true;
         lines.Add(new((lets ? "They may build on your houses, and take down what they put up themselves." : "You could let them build on your houses. They pay for what they put up, and can take down nothing of yours. Rent for the ground is yours to pay.") + (letsMe ? " You may build on theirs." : ""), new Knob($"{(lets ? "nohelp" : "help")}:{id}", lets ? "No more" : "Let them build", true)));
@@ -398,6 +399,7 @@ sealed partial class Dealings
         // What a household makes or lets is had of whoever does it, at their work.
         if (!shuns && f.Members.Select(m => _realm.Souls[m]).FirstOrDefault(m => m.Alive && (m.Calling is Job.Innkeeper or Job.Smith or Job.Tanner or Job.Shoemaker or Job.Joiner || Realm.Handworks.Any(h => h.Craft == m.Calling && (h.Makes is Arm.Bow or Arm.Longbow || h.Arrows > 0 || h.Wears != Armour.None))) && !(m.Id == id && Me.AtPost == id)) is { } maker)
             lines.Add(new(Faint($"For what {(maker.Id == id ? "they do" : $"{maker.Name} does")}, speak with {(maker.Id == id ? "them" : maker.Name)} at their work.")));
+        if (_realm.HasRack(Me) && _realm.Examine(p) is { } ails) lines.Insert(0, new(ails, p.Sick ? Realm.Remedies.Select((r, i) => new Knob($"physic:{id}:{i}", r, Me.Has(Ware.Herb) > 0)).ToArray() : new[] { new Knob($"physic:{id}:0", "Clean and bind it", Me.Has(Ware.Herb) > 0) }));
         AskInRow(lines, id); PlaceRow(lines, id); RoadRows(lines, id); HireRows(lines, id);
         if (_realm.PersonOf(Me) is { Spouse: < 0 } mine && mine.Years(_realm.Day) >= World.OfAge && p.Spouse < 0 && p.Woman != mine.Woman && p.Years(_realm.Day) >= World.OfAge) lines.Add(new(_realm.WhyNotWed(Me, id) is { } why ? Faint(why) : "You are close enough to ask.", new Knob($"wed:{id}", "Ask them to marry you", _realm.WhyNotWed(Me, id) == null)));
         if (_realm.ChildOf(Me, p)) lines.Add(new(p.RaisedBy > 0 && _realm.Day - p.RaisedOn < Realm.RaisedFor ? $"You have taken them in. In {Realm.RaisedFor - (_realm.Day - p.RaisedOn)} days they count as your own." : p.Years(_realm.Day) < Realm.LivesOnFrom ? $"Your child. From {Realm.LivesOnFrom} on you could live on as them." : _realm.LivesOnAs(Me) == p ? "Your child. If you died, you would live on as them." : "Your child.", new Knob($"heir:{id}", "Name them to live on as", Me.Chosen != id + 1)));
@@ -654,6 +656,8 @@ sealed partial class Dealings
                 if (N(1) < 0 || N(1) >= _realm.Souls.Count || _realm.Souls[N(1)] is not { Alive: true, Clan: < 0 } sought || _frames.Where(N(1), Part, Now) is not { Indoors: false }) { _word = "They are not to be seen any more."; break; }
                 _toSoul = N(1); _toDoor = -1; _toLand = null; Open(""); _word = $"The arrow leads to where {sought.Name} is now."; break;
             case "look": _word = Enum.TryParse<Arm>(w.Length > 1 ? w[1] : "", out var turned) ? _realm.LooksOver(Me, turned) : "You have no such thing."; break;
+            case "physic": _word = StandsBy(N(1)) ? _realm.Physic(Me, N(1), N(2)) : "They have gone."; Bend(Does.Knead); break;
+            case "dress": if (Near.FirstOrDefault(n => n.Id == N(1)).Deals is { } patient && _realm.Beside(Me, patient.Me)) { _word = _realm.Dress(Me, patient.Me); Bend(Does.Knead); } break;
             case "bind": _word = _realm.Bind(Me) ? "You bind the wound with herbs." : "You need a bundle of herbs."; break;
             case "wolfpay": _word = WolfPay(); break;
             case "hood": _word = _realm.Hood(Me, !Me.Hooded).Say; break;
@@ -728,7 +732,7 @@ sealed partial class Dealings
     /// <summary>They stand over somebody with their weapon raised, for all to see, for so long.</summary>
     public void Stands(int ms) => Bend(Does.Chop, ms);
     void Bend(Does work, int ms = 1600) { _hands = work; _handsAt = At; _handsUntil = Environment.TickCount64 + ms; }
-    static Palm HeldFor(string knob) => knob switch { "redeem" or "pin" or "unpin" or "givepaper" or "tear" or "compare" or "paperput" or "papertake" or "forgepass" or "forgeslip" or "forgewill" or "will" or "slip" => Palm.Paper, "buyright" or "buyleave" or "pass" or "permit" or "bribe" => Palm.Coins, "dose" or "brewpoison" => Palm.Vial, _ => Palm.Nothing };
+    static Palm HeldFor(string knob) => knob switch { "redeem" or "pin" or "unpin" or "givepaper" or "tear" or "compare" or "paperput" or "papertake" or "forgepass" or "forgeslip" or "forgewill" or "will" or "slip" => Palm.Paper, "buyright" or "buyleave" or "pass" or "permit" or "bribe" => Palm.Coins, "dose" or "brewpoison" or "physic" or "dress" => Palm.Vial, _ => Palm.Nothing };
     public List<int> Saw(Stir? how = null)
     {
         var saw = new List<int>(); var tread = how ?? Stirs;

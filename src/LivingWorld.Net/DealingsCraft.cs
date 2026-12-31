@@ -12,7 +12,7 @@ sealed partial class Dealings
         note = left < 0.01 ? "You are exhausted." : $"You are {(left > 0.9 ? "fresh" : left > 0.6 ? "a little tired" : left > 0.3 ? "tired" : "nearly exhausted")}.";
         if (_realm.ShopAt(me, at) is { } x)
         {
-            var c = Callings.Of(x.Job)!; double skill = me.CraftSkill(x.Job); title = $"Your workshop: {c.Name}";
+            var c = Realm.BenchOf(x.Job); double skill = me.CraftSkill(x.Job); title = $"Your workshop: {c.Name}";
             if (x.Lent >= 0)
             {
                 string whose = _realm.Household(_realm.Families[x.Lent]); title = $"The workshop of {whose}: {c.Name}"; bool paid = x.PaidOn == _realm.Day;
@@ -21,6 +21,11 @@ sealed partial class Dealings
                 else rows.Add(new("[color=#998c75]They need it themselves today.[/color]"));
                 var lying = Enum.GetValues<Ware>().Where(w => !Callings.Service(w) && x.Has(w) > 0).ToList(); if (lying.Count > 0) rows.Add(new($"By the bench: {string.Join(", ", lying.Select(w => $"{Realm.Counted(x.Has(w), w)}"))}.", ("clearbench", "Take it", lying.Any(w => me.RoomFor(w) > 0))));
                 rows.Add(new("", ($"trade:{x.Lent}", $"Deal with {whose}", Within(x.Lent)), ("leaveshop", "Give it back", true))); return;
+            }
+            if (x.Job == Job.Healer && x.Gear.Ready)
+            {
+                rows.Add(new($"Your herb rack. With it you are a healer: with herbs on you, speak to the sick, or go up to a hurt player. {(skill < 0.7 ? "You are a beginner." : skill < 0.95 ? "You are getting the hang of it." : "You are good at it.")}"));
+                rows.Add(new("", ("leaveshop", "Leave it for good", true))); return;
             }
             if (!x.Gear.Ready) { var lacks = Realm.Lacks(x); rows.Add(new(lacks.Count > 0 ? $"For {c.KitName} you still need {string.Join(", ", lacks.Select(k => $"{Realm.Counted(k.N, k.W)}"))}." : $"Everything for {c.KitName} is here. It takes some days to put together.", ("atwork", "Work on it", left >= 0.01))); }
             else
@@ -51,9 +56,10 @@ sealed partial class Dealings
         if (_realm.PlaceAt(at) is { } here && _realm.Terms(me, here.Id, Talk.Benches, at) is { Count: > 0 } idle) rows.Add(new($"There is gear standing idle in {here.Name}: a day at somebody's bench{(idle.Exists(t => t.Id.StartsWith("kit")) ? ", or a kit for good" : "")}.", ("benches", "Ask about it", true)));
         // What others have left half made on their benches here lies in plain sight.
         foreach (var s in _realm.PiecesLying(me, at)) rows.Add(new($"A half-made {s.Piece!.Of.Name} lies on {(_realm.PersonOf(s)?.Name ?? "somebody")}'s bench.", new Knob($"hwtake:{_realm.Settlers.ToList().IndexOf(s)}", "Take it", me.Piece == null)));
-        foreach (var y in _realm.Benches.Where(b => b.Keeper == me)) rows.Add(new($"You have {(y.Lent >= 0 ? "the use of " : y.Gear.Ready ? "" : "the beginnings of ")}{Callings.Of(y.Job)!.KitName} in {_realm.Places[y.Place].Name}, {Map.Distance(y.At, at):N0} m from here."));
+        foreach (var y in _realm.Benches.Where(b => b.Keeper == me)) rows.Add(new($"You have {(y.Lent >= 0 ? "the use of " : y.Gear.Ready ? "" : "the beginnings of ")}{Realm.BenchOf(y.Job).KitName} in {_realm.Places[y.Place].Name}, {Map.Distance(y.At, at):N0} m from here."));
         string? no = _realm.NoShop(me, at); if (no != null) { rows.Add(new($"[color=#998c75]{no}[/color]")); return; }
         rows.Add(new("There is room for a workshop here. You can build your own gear."));
+        rows.Add(new($"Healer: an herb rack takes {Stuffs(Realm.BenchOf(Job.Healer).Kit)}.", ($"beginshop:{(int)Job.Healer}", "Begin here", true)));
         // What pays best here comes first, by what the households would give for it today.
         foreach (var c in Realm.OwnCrafts.OrderByDescending(Pays)) rows.Add(new($"{Large(c.Name)}: {c.KitName} takes {Stuffs(c.Kit)} and about {Realm.ADays(c.KitDays / 0.7)}. {(Pays(c) > 0 ? $"A day at it would leave you about [color=#e3a857]{Pays(c):N0}[/color] here." : Pays(c) > -1e5 ? "[color=#998c75]It would cost you more than it brought today.[/color]" : "[color=#998c75]The stuff for it is not to be had here, or not for your coins.[/color]")}", ($"beginshop:{(int)c.Job}", "Begin here", true)));
     }
