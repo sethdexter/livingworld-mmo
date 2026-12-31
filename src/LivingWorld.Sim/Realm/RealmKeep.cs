@@ -79,13 +79,18 @@ public sealed partial class Realm
         }
     }
 
-    /// <summary>Food in the pack and on a stall goes off as it does in anybody's larder.</summary>
+    /// <summary>Food spoils and goods break in the pack as they do at home.</summary>
     void GoesOff(Settler who)
     {
         for (int w = 0; w <= (int)Ware.Cheese; w++)
         {
             int n = who.Has((Ware)w); if (n == 0) { who.Going[w] = 0; continue; }
             who.Going[w] += (float)(n * (1 - Callings.Lasts[w])); int gone = Math.Min(n, (int)who.Going[w]); if (gone > 0 && who.Spend((Ware)w, gone)) who.Going[w] -= gone;
+        }
+        foreach (var w in Breakables)
+        {
+            int gone = Broken(w, who.Has(w), ref who.Going[(int)w]);
+            if (gone > 0) who.Spend(w, gone);
         }
     }
 

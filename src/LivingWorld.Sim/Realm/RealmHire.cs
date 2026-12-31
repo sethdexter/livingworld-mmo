@@ -78,7 +78,7 @@ public sealed partial class Realm
         foreach (int i in f.Members)
         {
             if (Souls[i].Calling is not (not (Job.None or Job.Forager or Job.Farmer or Job.Merchant or Job.Guard or Job.Grocer or Job.Priest or Job.Healer or Job.Coachman) and var trade) || Callings.Of(trade) is not { } c) continue;
-            var (made, n) = c.Makes[0]; double runs = 3; foreach (var (w, k) in c.Takes) runs = Math.Min(runs, f.Stock[(int)w] / k);
+            var (made, n) = c.Makes[0]; double runs = trade == Job.Potter ? KilnRoom(f, c) : 3; foreach (var (w, k) in c.Takes) runs = Math.Min(runs, f.Stock[(int)w] / k);
             double lack = m.Unmet[(int)made]; if (runs < 1.8 || lack < 0.15 * n) continue;
             double worth = 0; foreach (var (w, k) in c.Makes) worth += k * m.Price[(int)w]; foreach (var (w, k) in c.Takes) worth -= k * m.Price[(int)w];
             into.Add(new(f, Chore.Craft, worth * 0.6 * Math.Min(1, lack / n), null, null, trade)); break;

@@ -11,7 +11,7 @@ public partial class RealmHud
 {
     static readonly Dictionary<string, Texture2D?> _pics = new();
     public static Texture2D? Pic(string name) { if (!_pics.TryGetValue(name, out var t)) _pics[name] = t = ResourceLoader.Exists($"res://ui/{name}.png") ? GD.Load<Texture2D>($"res://ui/{name}.png") : null; return t; }
-    public static Texture2D? Pic(Ware w) => Pic(w == Ware.Stone ? "block" : w.ToString().ToLowerInvariant());
+    public static Texture2D? Pic(Ware w) => Pic(w == Ware.Stone ? "block" : w == Ware.Clay ? "ore" : w.ToString().ToLowerInvariant());
     public static Texture2D? Pic(Arm a) => Pic(a == Arm.SwordAndShield ? "sword" : a.ToString().ToLowerInvariant());
     /// <summary>The picture of what a button on a page puts in or takes out, if it is a thing with one.</summary>
     static Texture2D? PicOf(string id) => id.Split(':') is { Length: >= 2 } p && int.TryParse(p[1], out int n) ? p[0] switch { "chestin" or "chestout" or "heapup" or "heapdown" => Pic((Ware)n), "cheststow" or "chestarm" => Pic((Arm)n), _ => null } : null;

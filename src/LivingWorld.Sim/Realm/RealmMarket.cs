@@ -15,7 +15,7 @@ public sealed partial class Realm
         if (Callings.Food(w)) return uses + eats * 1.2 / Callings.Feeds[(int)w];
         if (w == Ware.Log) return uses + (Season is 2 or 3 ? 9 : 4) + (Roofed(f) ? 0 : 40);
         if (w == Ware.Plank) return uses + (f.Home is { Complete: false } ? 80 : 0);
-        return uses + (Callings.Tool(w) && NeedsTool(f, w) ? 1.3 : w == Ware.Lantern ? 1 : w == Ware.Candle && HasLantern(f) ? CandlesKept : 0);
+        return uses + (Callings.Tool(w) && NeedsTool(f, w) ? 1.3 : w is Ware.Pot or Ware.Lantern ? 1 : w == Ware.Candle && HasLantern(f) ? CandlesKept : 0);
     }
 
     bool Dealer(Family f) => f.Members.Exists(i => Souls[i].Calling is Job.Grocer or Job.Merchant);
@@ -146,7 +146,7 @@ public sealed partial class Realm
             {
                 if (c.Also.Length > 0) StuffForLanterns(f, m, c);
                 double value = c.Makes.Sum(x => x.N * m.Price[(int)x.W]), cost = c.Takes.Sum(x => x.N * m.Worth[(int)x.W]);
-                if (f.Stock[(int)c.Makes[0].W] > c.Makes[0].N * 5 && !Callings.Service(c.Makes[0].W)) continue;
+                if (c.Job == Job.Potter ? KilnRoom(f, c) < 0.1 : f.Stock[(int)c.Makes[0].W] > c.Makes[0].N * 5 && !Callings.Service(c.Makes[0].W)) continue;
                 double busy = Math.Clamp((m.Sold[(int)c.Makes[0].W] + m.Unmet[(int)c.Makes[0].W] + ForCrafts(m, c.Job, c.Makes[0].W) + 0.15 * c.Makes[0].N) / c.Makes[0].N / Math.Max(1, m.Hands[(int)c.Job]), 0.05, 1);
                 double left = value * 0.85 - m.DaysPay - c.Takes.Sum(x => x.N * m.Price[(int)x.W]);          // what the work would bring them beyond a day's pay: they would give up to half of it to have the stuff
                 foreach (var (w, n) in c.Takes) { double craft = ForCrafts(m, c.Job, w) / Math.Max(1, m.Hands[(int)c.Job]), want = (n * busy + craft) * (away ? 6 : 3) - f.Stock[(int)w]; if (want <= 0) continue; double before = m.UnmetToday[(int)w]; Buy(f, null, m, w, want, Math.Max(m.Worth[(int)w] * Math.Clamp(value * 0.85 / cost, 0.3, 4), m.Price[(int)w] + left * 0.5 / (n * c.Takes.Length))); m.UnmetToday[(int)w] = Math.Min(m.UnmetToday[(int)w], before + n * busy + craft); }
@@ -161,7 +161,8 @@ public sealed partial class Realm
         if (Season == 3 && f.Due[(int)Ware.Clothes] >= 1 && f.Stock[(int)Ware.Clothes] < 1 && f.Stock[(int)Ware.Wool] >= HomeSpun && m.Price[(int)Ware.Wool] * HomeSpun < m.Price[(int)Ware.Clothes] * 0.5) { f.Stock[(int)Ware.Wool] -= HomeSpun; f.Stock[(int)Ware.Clothes] += 1; }
         Wants(Ware.Clothes, 0.0045 * head, 1.4, !pressed); Wants(Ware.Shoes, 0.006 * head, 1.2, !pressed);
         if (Day % 3 == f.Id % 3) BuysTools(f, m, rich, pressed);
-        Wants(Ware.Pot, 0.008 + 0.003 * head, 1, !pressed); Wants(Ware.Candle, 0.12, 0.7, !pressed && rich > 0.4);
+        if (!pressed && f.Stock[(int)Ware.Pot] < RunsLow) Need(Ware.Pot, 1, 1.5);
+        Wants(Ware.Candle, 0.12, 0.7, !pressed && rich > 0.4);
         if (!pressed && rich > 0.4) ALantern(f, m, rich);
         Wants(Ware.Furniture, 0.0016 * head, 0.6, rich > 1 && Roofed(f)); Wants(Ware.Ale, (0.12 + 0.35 * who.Sociable) * adults, 0.8, !pressed && rich > 0.3);
         Wants(Ware.Cheer, CheerWanted(who.Sociable) * adults + 0.6 * f.Members.Sum(i => Souls[i].Rough ? 0 : Souls[i].Habit), 0.8, !pressed && rich > 0.4); Wants(Ware.Blessing, 0.04 * head, 1, !pressed); 

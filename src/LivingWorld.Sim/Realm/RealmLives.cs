@@ -5,6 +5,11 @@ public sealed partial class Realm
 {
     void Evening(Family f)
     {
+        foreach (var w in Breakables)
+        {
+            ref float stock = ref f.Stock[(int)w];
+            stock = Math.Max(0, stock - Broken(w, stock, ref f.Due[(int)w]));
+        }
         if (f.Members.TrueForAll(i => Away(Souls[i]))) { for (int w = 0; w <= (int)Ware.Ale; w++) f.Stock[w] *= (float)Callings.Lasts[w]; return; }      // an empty house eats nothing
         double eats = Eats(f), need = eats, s;
         // What will not keep is eaten first.
@@ -177,7 +182,7 @@ public sealed partial class Realm
         void Join(Soul who, Family from, Family to)
         {
             double share = 0.8 / (from.Members.Count + 1); long coins = (long)(Math.Max(0, from.Coins) * share); from.Coins -= coins; to.Coins += coins; double head = from.Herd * share; from.Herd -= head; to.Herd += head; int yoked = from.Oxen / 2; from.Oxen -= yoked; to.Oxen += yoked; if (from.Horses > 1) { from.Horses--; to.Horses++; }
-            foreach (int g in Callings.Goods) if ((Ware)g is var w and (Ware.Grain or Ware.Log or Ware.Cheese or Ware.Iron) || Callings.Tool(w = (Ware)g)) { float part = (float)(from.Stock[(int)w] * share); from.Stock[(int)w] -= part; to.Stock[(int)w] += part; }
+            foreach (int g in Callings.Goods) if ((Ware)g is var w and (Ware.Grain or Ware.Log or Ware.Cheese)) { float part = (float)(from.Stock[(int)w] * share); from.Stock[(int)w] -= part; to.Stock[(int)w] += part; }
             if (from.Fields.Count > 1 && who.Calling == Job.Farmer) { var x = from.Fields[^1]; from.Fields.Remove(x); to.Fields.Add(x); x.Family = to.Id; }
             from.Members.Remove(who.Id); if (!Follows(from, who.Calling) && from.GearFor(who.Calling) is { } own) { from.Gear.Remove(own); to.Gear.Add(own); } to.Members.Add(who.Id); who.Family = to.Id;
         }

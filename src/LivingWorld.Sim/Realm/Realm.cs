@@ -150,7 +150,8 @@ public sealed partial class Realm
         }
         f.Coins = 2500 + (long)(9000 * Math.Pow(_rng.Unit(), 1.6)); BringsTools(f, s); CoinsBrought += f.Coins;
         double eats = Eats(f);
-        f.Stock[(int)Ware.Grain] = (float)(eats * food * 1.15); f.Stock[(int)Ware.Cheese] = (float)(eats * 4); StartingTools(f); f.Stock[(int)Ware.Log] = 3; f.Stock[(int)Ware.Pot] = 1;
+        f.Stock[(int)Ware.Grain] = (float)(eats * food * 1.15); f.Stock[(int)Ware.Cheese] = (float)(eats * 4); f.Stock[(int)Ware.Log] = 3;
+        if (quietly) { StartingTools(f); f.Stock[(int)Ware.Pot] = 1; }
         f.Herd = (quietly ? 8 : 2) + (quietly ? 12 : 9) * Own(f.Id, 0, 94); f.HasCart = true; f.Oxen = quietly ? 2 : 1; ComesOnHorse(f); PitchTent(f, s);
         if (!quietly) { Came += f.Members.Count; Tell("arrival", $"The {name} family, {f.Members.Count} of them, come to {s.Name}."); }
         return f;
