@@ -88,7 +88,7 @@ public sealed partial class Realm
         var prices = DealingAt(who, stall); double more = 0; for (int w = 0; w < swap.Gives.Length; w++) { if (swap.Gives[w] > prices.Find(b => (int)b.What == w && !b.Sells).Count) return $"The stall has no use for so much {Named((Ware)w)}."; more += (swap.Gives[w] - swap.Gets[w]) * Callings.Weighs[w]; }
         if (stall.Weight + more > Booth.Holds) return "The stall will not hold so much."; if (swap.Coins > 0 && stall.Clerk >= 0 && Bites(who, Families[Souls[stall.Clerk].Family], swap.Coins) is { } bad) return bad; if (Pass(who, stall.Books, swap) is { } no) return no;
         var s = Places[stall.Place]; for (int w = 0; w < swap.Gives.Length; w++) if (swap.Gives[w] > 0 && stall.Books.Ask[w] == 0) stall.Books.Ask[w] = Math.Max(1, (int)(s.Market.Price[w] * 1.2));
-        Reckon(who, stall.Books, s, swap, prices); Know(who, Souls[stall.Clerk].Family); stall.Keeper.Touch(); return null;
+        Reckon(who, stall.Books, s, swap, prices); if (stall.Clerk >= 0) Know(who, Souls[stall.Clerk].Family); stall.Keeper.Touch(); return null;
     }
 
     static bool Fits(Settler who, Swap swap)

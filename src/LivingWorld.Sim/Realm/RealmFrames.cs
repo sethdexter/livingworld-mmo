@@ -132,8 +132,10 @@ public sealed partial class RealmFrames
         // A horse somebody is out on does not stand in its stable.
         List<int>? out_ = null; for (int i = 0; i < n; i++) if (walkers[i].Rides) (out_ ??= new()).Add(r.Souls[walkers[i].Id].Family);
         if (out_ != null) f.Herds = _still.Herds.Select(h => h.Kind == Beast.Horse && h.Family >= 0 && out_.Count(x => x == h.Family) is > 0 and var gone ? h with { Beasts = Math.Max(0, h.Beasts - gone) } : h).Where(h => h.Beasts > 0).ToArray();
-        // A stall stands as long as somebody is behind it.
-        f.Counters = _counters.Where(c => _beings.TryGetValue(c.Who, out var b) && b.Works && !b.Hidden && b.Going == null && Map.Distance(b.At, c.At.At) < 2).Select(c => c.At with { On = r.OnShow(c.At.Family) }).ToArray();
+        // A player's stall stays up even when nobody is behind it.
+        f.Counters = _counters.Where(c => c.At.Family >= 0 && _beings.TryGetValue(c.Who, out var b) && b.Works && !b.Hidden && b.Going == null && Map.Distance(b.At, c.At.At) < 2)
+            .Select(c => c.At).Concat(r.Booths.Where(b => b.Stands && b.Plot != null).Select(PlayerCounter))
+            .Select(c => c with { On = r.OnShow(c.Family) }).ToArray();
         if (n < walkers.Length) Array.Resize(ref walkers, n); f.Walkers = walkers; f.Count = n; Potter(f); _last = f; f.Diary = _diary.ToArray();
         _heard.AddRange(r.Events.Skip(_news)); _news = r.Events.Count;
         f.News = _heard.Where(e => e.Day < day || e.Hour <= _hour).ToArray(); _heard.RemoveAll(e => e.Day < day || e.Hour <= _hour);
@@ -222,6 +224,14 @@ public sealed partial class RealmFrames
 
     // ---- a day ----
 
+    static Counter PlayerCounter(Booth b)
+    {
+        int best = 0;
+        for (int w = 1; w < Callings.Wares; w++)
+            if (b.Books.Stock[w] * b.Books.Ask[w] > b.Books.Stock[best] * b.Books.Ask[best]) best = w;
+        return new Counter(b.Plot!.Value, b.Facing, (Ware)best, -1 - b.Id);
+    }
+
     void Dawn()
     {
         var r = Realm; r.StepDay(); int day = r.Day - 1;
@@ -231,7 +241,14 @@ public sealed partial class RealmFrames
         var counters = new List<Counter>(); var minding = new Dictionary<int, Counter>();
         // A clerk is paid to stand at the stall that hired them: it is set up first, and their own household's goes without them that day.
         foreach (var b in r.Booths)
-            if (b is { Stands: true, Clerk: >= 0 } && !minding.ContainsKey(b.Clerk)) { int best = 0; for (int w = 1; w < Callings.Wares; w++) if (b.Books.Stock[w] * b.Books.Ask[w] > b.Books.Stock[best] * b.Books.Ask[best]) best = w; if (SetUp(r.Places[b.Place], -1 - b.Id, (Ware)best, day) is { } c) { counters.Add(c); minding[b.Clerk] = c; } }
+        {
+            if (b.Plot is not { } plot || !(b.Stands || b.Reserved)) continue;
+            _pitches[(b.Place, -1 - b.Id)] = (plot, b.Facing, day);
+            if (!b.Stands) continue;
+            var counter = PlayerCounter(b);
+            counters.Add(counter);
+            if (b.Clerk >= 0) minding.TryAdd(b.Clerk, counter);
+        }
         foreach (var m in r.Markets) { var coming = m.Stalls.Select(x => x.Family).ToHashSet(); foreach (var (family, sells) in m.Stalls) if (r.Minder(r.Families[family], day) is >= 0 and var who && !minding.ContainsKey(who) && SetUp(r.Places[m.Seat], family, sells, day, coming) is { } c) { counters.Add(c); minding[who] = c; } }
         _counters = minding.Select(x => (x.Key, x.Value)).ToList();
         foreach (var k in _pitches.Where(x => day - x.Value.Day > 25).Select(x => x.Key).ToList()) _pitches.Remove(k);
