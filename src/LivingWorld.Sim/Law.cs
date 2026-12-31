@@ -62,6 +62,9 @@ public readonly record struct Deed(bool Done, string Say, long Coins, int Goods,
 
 public sealed partial class Settler
 {
+    /// <summary>Who of the land they are speaking to at that one's own work, or -1 for nobody: only that one serves them. Null where nobody stands anywhere, as in a land run by itself.</summary>
+    public int? AtPost;
+    public bool Serving(int soul) => AtPost == null || AtPost == soul;
     /// <summary>What they have on, as a number for each outfit. Those who saw a crime but not whose it was remember this.</summary>
     public int Look { get; private set; }
     public bool Hooded { get; private set; }

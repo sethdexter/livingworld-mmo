@@ -376,18 +376,28 @@ sealed partial class Dealings
         if (guild && _realm.Guilds.Any(g => g.Market == s.Market.Id)) lines.Add(new("Some of the crafts here keep a guild.", new Knob("guild", "Ask about them", true)));
     }
 
+    /// <summary>Whether somebody is at their work where they are, and not on the way, at table or in bed.</summary>
+    bool Working(int id)
+    {
+        foreach (ref readonly var w in Now.Walkers.AsSpan(0, Now.Count)) if (w.Id == id) return w.At(Part, out _, out _, out bool moving) ? !moving && w.WorksAt(Part) : w.Inside(Part, 0, out var nook, out _) && nook.Works;
+        return false;
+    }
     Sheet? Person(int id)
     {
         if (id < 0 || id >= _realm.Souls.Count || _realm.Souls[id] is not { Alive: true, Clan: < 0, Family: >= 0 } p || _frames.Reach(id, Part, Now) is not { } there || Map.Distance(there, At) > TalkReach) return null;
         var (name, line, facts) = _frames.Describe(id); if (_realm.ThinksOf(p, Me) is { } thinks) facts = facts.Append(thinks).ToArray();
         var f = _realm.Families[p.Family]; bool shuns = _realm.Shuns(f, Me);
+        Me.AtPost = Working(id) ? id : -1;
         var lines = new List<Line>(); if (Alarm() is { } alarm) lines.Add(alarm);
         lines.Add(new("", new Knob("jobs", "Ask what people here want done", true)));
         // Each other matter is asked of whoever it belongs to: a bed of those who have one to let, the wanted and the wolf money of the watch, a guild of its own people.
         var home = _realm.Places[f.Place];
-        if (!shuns && Grown(id) && (p.Calling == Job.Innkeeper || _realm.Beds(Me, home.Id).Any(b => b.Family == p.Family))) lines.Add(new("", new Knob("beds", "Ask for a bed", true)));
+        if (!shuns && Grown(id) && _realm.Beds(Me, home.Id).Any(b => b.Family == p.Family && (!b.Inn || Me.AtPost == id && p.Calling == Job.Innkeeper))) lines.Add(new("", new Knob("beds", "Ask for a bed", true)));
         if (!shuns && Grown(id) && _realm.PlaceAt(At)?.Id == home.Id) MattersRows(lines, home, Watches(home, p), f.Guild != null);
-        if (!shuns && p.Calling == Job.Innkeeper && _realm.CheerAt(Me, At) is { Bar: null } inn && inn.Family == p.Family) lines.Insert(0, HearRow(inn));
+        if (!shuns && p.Calling == Job.Innkeeper && Me.AtPost == id && _realm.CheerAt(Me, At) is { Bar: null } inn && inn.Family == p.Family) lines.Insert(0, HearRow(inn));
+        // What a household makes or lets is had of whoever does it, at their work.
+        if (!shuns && f.Members.Select(m => _realm.Souls[m]).FirstOrDefault(m => m.Alive && (m.Calling is Job.Innkeeper or Job.Smith or Job.Tanner or Job.Shoemaker or Job.Joiner || Realm.Handworks.Any(h => h.Craft == m.Calling && (h.Makes is Arm.Bow or Arm.Longbow || h.Arrows > 0 || h.Wears != Armour.None))) && !(m.Id == id && Me.AtPost == id)) is { } maker)
+            lines.Add(new(Faint($"For what {(maker.Id == id ? "they do" : $"{maker.Name} does")}, speak with {(maker.Id == id ? "them" : maker.Name)} at their work.")));
         AskInRow(lines, id); PlaceRow(lines, id); RoadRows(lines, id); HireRows(lines, id);
         if (_realm.PersonOf(Me) is { Spouse: < 0 } mine && mine.Years(_realm.Day) >= World.OfAge && p.Spouse < 0 && p.Woman != mine.Woman && p.Years(_realm.Day) >= World.OfAge) lines.Add(new(_realm.WhyNotWed(Me, id) is { } why ? Faint(why) : "You are close enough to ask.", new Knob($"wed:{id}", "Ask them to marry you", _realm.WhyNotWed(Me, id) == null)));
         if (_realm.ChildOf(Me, p)) lines.Add(new(p.RaisedBy > 0 && _realm.Day - p.RaisedOn < Realm.RaisedFor ? $"You have taken them in. In {Realm.RaisedFor - (_realm.Day - p.RaisedOn)} days they count as your own." : p.Years(_realm.Day) < Realm.LivesOnFrom ? $"Your child. From {Realm.LivesOnFrom} on you could live on as them." : _realm.LivesOnAs(Me) == p ? "Your child. If you died, you would live on as them." : "Your child.", new Knob($"heir:{id}", "Name them to live on as", Me.Chosen != id + 1)));
@@ -444,7 +454,7 @@ sealed partial class Dealings
     Sheet? Beds()
     {
         if (_realm.PlaceAt(At) is not { } s || !Tells) return null; var had = Me.Bed >= 0 ? new[] { new Line($"You have a bed with the {_realm.NameOf(_realm.Families[Me.Bed])} family, for {Me.BedCosts} a night.", new Knob("leavebed", "Leave it", true)) } : Array.Empty<Line>();
-        return new($"A bed in {s.Name}", $"Paid each night, until you leave it. Wounds mend faster in a bed, and the frost stays out. Without one, a fire of {Realm.FireLogs} logs keeps you from freezing in winter.", had, Village(Talk.Beds));
+        return new($"A bed in {s.Name}", $"Paid each night, until you leave it. Wounds mend faster in a bed, and the frost stays out. A bed at an inn is asked of the innkeeper at their work. Without one, a fire of {Realm.FireLogs} logs keeps you from freezing in winter.", had, Village(Talk.Beds));
     }
 
     /// <summary>What there is to go unknown with, and how far they are known already.</summary>
