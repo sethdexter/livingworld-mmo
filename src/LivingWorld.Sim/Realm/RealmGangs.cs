@@ -19,7 +19,7 @@ public sealed partial class Clan
     /// <summary>The road they watch, by the two places it joins.</summary>
     public int RoadA = -1, RoadB = -1;
     /// <summary>What they have taken and not yet got rid of, ware by ware.</summary>
-    public float[] Loot = new float[Callings.Wares];
+    [PerWare] public float[] Loot = new float[Callings.Wares];
     /// <summary>What the road has lately brought them in a day, in coins; what it brought today; the day they came to this road; and the day a village last went out against them.</summary>
     public double Takes, Today; public int CameOn, Hunted = -999;
     /// <summary>They keep off the road until this day.</summary>
@@ -74,7 +74,7 @@ public sealed partial class Realm
     public Clan? GangOf(Soul p) => p.Gang >= 0 ? Clans[p.Gang] : null;
 
     void Passed(int from, int to, double worth) { if (from != to && worth > 0) { var k = RoadOf(from, to); _passes[k] = _passes.GetValueOrDefault(k) + worth * 0.03; } }
-    static double WorthOf(float[] load, Market m) { double sum = 0; for (int w = 0; w < (int)Ware.Building; w++) sum += load[w] * m.Price[w]; return sum; }
+    static double WorthOf(float[] load, Market m) { double sum = 0; foreach (int w in Callings.Goods) sum += load[w] * m.Price[w]; return sum; }
 
     // ---- the morning ----
 
@@ -212,7 +212,7 @@ public sealed partial class Realm
         {
             if (WorthOf(g.Loot, s.Market) < 0.3 * s.Market.DaysPay) return;
             var f = s.Families.Select(i => Families[i]).Where(f => !f.Gone && f.Coins > 0.5 * s.Market.DaysPay && Head(f)!.Nature.Careful < 0.5).OrderByDescending(f => f.Coins * (1 - Head(f)!.Nature.Careful)).FirstOrDefault(); if (f == null) continue;
-            long purse = (long)(f.Coins * 0.5), paid = 0; for (int w = 0; w < (int)Ware.Building; w++) { if (g.Loot[w] <= 0.01f) continue; double price = s.Market.Price[w] * 0.5; float n = (float)Math.Min(g.Loot[w], (purse - paid) / Math.Max(0.01, price)); if (n <= 0) continue; g.Loot[w] -= n; f.Stock[w] += n; f.Ask[w] = Math.Max(1, (int)(s.Market.Price[w] * 0.95)); paid += (long)(n * price); }
+            long purse = (long)(f.Coins * 0.5), paid = 0; foreach (int w in Callings.Goods) { if (g.Loot[w] <= 0.01f) continue; double price = s.Market.Price[w] * 0.5; float n = (float)Math.Min(g.Loot[w], (purse - paid) / Math.Max(0.01, price)); if (n <= 0) continue; g.Loot[w] -= n; f.Stock[w] += n; f.Ask[w] = Math.Max(1, (int)(s.Market.Price[w] * 0.95)); paid += (long)(n * price); }
             if (paid <= 0) continue; f.Coins -= paid; g.Coins += paid; if (_rng.Chance(0.1)) Tell("robbers", $"Somebody in {s.Name} has been buying what is taken on the road."); Goes(g, s); return;
         }
     }
@@ -295,7 +295,7 @@ public sealed partial class Realm
     {
         var p = Souls[t.Who]; if (Stops(g, p, t.Guards, hit, TownPlan.Along(t.Path, hit), out bool dead, 1.1 * t.Sworn.Count(w => ByTheCart(w, t))) is not { } end) return false; if (end == HoldupEnd.BeatsThemOff) return true;
         double part = end == HoldupEnd.Yields ? Handed : ByForce, food = 0, worth = 0; var m = Places[t.To].Market;
-        for (int w = 0; w < Callings.Wares; w++) { float n = (float)(t.Cargo[w] * part); if (n <= 0) continue; t.Cargo[w] -= n; if (w < (int)Ware.Building) worth += n * m.Price[w]; if (Callings.Food((Ware)w)) food += n * Callings.Feeds[w]; else g.Loot[w] += n; }
+        for (int w = 0; w < Callings.Wares; w++) { float n = (float)(t.Cargo[w] * part); if (n <= 0) continue; t.Cargo[w] -= n; if (!Callings.Service((Ware)w)) worth += n * m.Price[w]; if (Callings.Food((Ware)w)) food += n * Callings.Feeds[w]; else g.Loot[w] += n; }
         long purse = (long)(Math.Max(0, f.Coins) * (end == HoldupEnd.Yields ? PurseHanded : PurseBeaten)); f.Coins -= purse; g.Coins += purse; g.Food += food; TookFrom(g, Places[f.Place], worth + purse, t.From, t.To, end == HoldupEnd.Yields ? 0.2 : 0.4);
         Tell("robbery", $"{p.Name} of {Places[f.Place].Name} {(end == HoldupEnd.Yields ? "hands robbers what they ask for on the road" : "is beaten and robbed on the road")}."); if (dead) Die(p, "at the hands of robbers"); return true;
     }
@@ -303,7 +303,7 @@ public sealed partial class Realm
     bool WalkerStopped(Clan g, Wayfarer w, Family f, double hit)
     {
         var p = Souls[w.Who]; var others = _wayfarers.Where(o => o != w && o.Path != null && o.Homeward == w.Homeward && o.To == w.To && Math.Abs(o.Gone - w.Gone) < 400).Select(o => o.Who).ToList(); if (Stops(g, p, others, hit, TownPlan.Along(w.Path!, hit), out bool dead) is not { } end) return false; if (end == HoldupEnd.BeatsThemOff) return true;
-        double part = end == HoldupEnd.Yields ? 0.5 : 1, worth = 0; var m = Places[f.Place].Market; for (int k = 0; k < (int)Ware.Building; k++) { float n = (float)(w.Bag[k] * part); if (n <= 0) continue; w.Bag[k] -= n; worth += n * m.Price[k]; if (Callings.Food((Ware)k)) g.Food += n * Callings.Feeds[k]; else g.Loot[k] += n; }
+        double part = end == HoldupEnd.Yields ? 0.5 : 1, worth = 0; var m = Places[f.Place].Market; foreach (int k in Callings.Goods) { float n = (float)(w.Bag[k] * part); if (n <= 0) continue; w.Bag[k] -= n; worth += n * m.Price[k]; if (Callings.Food((Ware)k)) g.Food += n * Callings.Feeds[k]; else g.Loot[k] += n; }
         long purse = (long)(Math.Max(0, f.Coins) * (end == HoldupEnd.Yields ? 0.08 : 0.15)); f.Coins -= purse; g.Coins += purse; TookFrom(g, Places[f.Place], worth + purse, StandsIn(w), BoundFor(w), end == HoldupEnd.Yields ? 0.12 : 0.25);
         Tell("robbery", $"{p.Name} of {Places[f.Place].Name} {(end == HoldupEnd.Yields ? "gives robbers their purse on the road" : "is beaten and robbed on the road")}."); if (dead) Die(p, "at the hands of robbers"); return true;
     }
@@ -395,12 +395,12 @@ public sealed partial class Realm
     public Structure? JailOf(Settlement s) => s.Works.Find(w => w.Plan == "jail" && w.Done);
     public int Jailed, Hanged, BrokeOut;
     /// <summary>Somebody taken for robbery is brought to the nearest jail, or held bound on the square of the place that has them until it has one.</summary>
-    void Jails(Soul p, Settlement by)
+    void Jails(Soul p, Settlement by, string reason = "robbery")
     {
         if (p.Gang >= 0) GangLoses(p); var to = Places.Where(s => s.Living && Map.Distance(s.Centre, by.Centre) < TakesThem && JailOf(s) != null).OrderBy(s => Map.Distance(s.Centre, by.Centre)).FirstOrDefault() ?? by; var f = Families[p.Family];
         long paid = Math.Min(p.Owes, Math.Max(0, f.Coins) / 2); f.Coins -= paid; by.Treasury += paid; p.Owes -= paid; p.Jail = to.Id; p.JailedOn = Day; _held.Add(p.Id); p.Taken = Day; Jailed++;
         int days = Math.Clamp(LeastHeld + (int)(p.Owes / (WorksOff * by.Market.DaysPay)), LeastHeld, MostHeld); p.FreeOn = Day + days; p.HeardOn = p.Killings > 0 || p.Owes > 10 * by.Market.DaysPay ? Day + 3 : -1;
-        Tell("jail", $"{p.Name} of {Places[f.Place].Name} is taken for robbery and held in {to.Name}{(p.HeardOn > 0 ? ", to be heard" : $" for {days} days")}.");
+        Tell("jail", $"{p.Name} of {Places[f.Place].Name} is taken for {reason} and held in {to.Name}{(p.HeardOn > 0 ? ", to be heard" : $" for {days} days")}.");
     }
     void JailDay()
     {

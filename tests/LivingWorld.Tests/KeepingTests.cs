@@ -27,6 +27,16 @@ public sealed class AKeptLand : IDisposable
         var deed = land.Land.StealFrom(you, family, 5, chest, 0, land.Shown); Assert.True(deed.Done); Assert.True(deed.Goods > 0); Assert.NotEmpty(realm.Wrongs);
     }
 
+    [Fact]
+    public void FromBeforeAWareWasThoughtOfIsBroughtUpToDate()
+    {
+        const System.Reflection.BindingFlags any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic; var land = Land(3, 60); var realm = land.Land.Realm; int old = 32;
+        void Short(object of, string field) { var f = of.GetType().GetField(field, any)!; var a = (Array)f.GetValue(of)!; var b = Array.CreateInstance(a.GetType().GetElementType()!, old); Array.Copy(a, b, old); f.SetValue(of, b); }
+        foreach (var f in realm.Families) foreach (var n in new[] { "Stock", "Due", "Uses", "Ask" }) Short(f, n); foreach (var m in realm.Markets) foreach (var n in new[] { "Price", "Worth", "Sold", "Unmet", "OnSale" }) Short(m, n); Short(realm, "_offers"); realm.GetType().GetField("_waresKnown", any)!.SetValue(realm, 0);
+        double log = realm.Markets[0].Price[(int)Ware.Log]; var back = Keeping.Read(Keeping.Write(land)).Land; Assert.All(back.Realm.Families, f => Assert.Equal(Callings.Wares, f.Stock.Length));
+        Assert.Equal(log, back.Realm.Markets[0].Price[(int)Ware.Log]); Assert.Equal(Callings.Remembered[old], back.Realm.Markets[0].Price[old]); back.Skip(72);
+    }
+
     [Theory, InlineData(3), InlineData(6)]
     public void GoesOnAsItWouldHave(int seed)
     {
@@ -36,6 +46,7 @@ public sealed class AKeptLand : IDisposable
         // A stall stands only where a market sits, and where strangers are not asked for a permit first.
         var town = realm.Places.Where(p => p.Living && p.Market.Seat == p.Id).OrderBy(p => realm.WhyNoStall(you, p.Id) == null ? 0 : 1).ThenByDescending(p => p.Streets.Reach).First();
         if (realm.Beds(you, town.Id) is { Count: > 0 } beds) realm.TakeBed(you, beds[0].Family); if (realm.Board(town.Id).FirstOrDefault(j => realm.WhyNot(you, j) == null) is { } job) land.Heading = realm.TakeJob(you, job);
+        if (realm.WhyNoStall(you, town.Id) != null) realm.BuyPermit(you, Enumerable.Range(0, realm.Souls.Count).First(i => realm.PermitAsked(you, i) != null && realm.Families[realm.Souls[i].Family].Place == town.Id));
         if (realm.OpenBooth(you, town.Id) is { } stall) { realm.Shelve(stall, Ware.Log, 4); realm.MoveCoins(stall, 400); realm.HireClerk(stall); realm.SetBid(stall, Ware.Grain, 10, 100); }
         var who = land.Shown.Walkers.Take(land.Shown.Count).First(w => realm.Souls[w.Id].Clan < 0); land.Land.Steal(you, who.Id, 5, land.Land.StoreOf(realm.Souls[who.Id].Family) ?? who.From, 0, land.Shown); Assert.NotEmpty(realm.Wrongs); Assert.True(realm.Booths.Count > 0, $"no stall: {realm.WhyNoStall(you, town.Id)}");
 

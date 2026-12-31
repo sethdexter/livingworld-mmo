@@ -57,7 +57,7 @@ public sealed record Holding(int Id, Vessel Kind, byte Whose, int Holds, int Wei
 /// <summary>Everything a player has on them, for their own bag page.</summary>
 public sealed class Belongings
 {
-    public long Coins; public int Weight, Limit, OnFoot, Blocks, ArmourLeft, Arrows, Keys, Papers, Doses, Clothes; public Slings On; public bool Loaded, HasHood, Hooded, Torch, Hurt; public Armour Armour; public Arm InHand;
+    public long Coins; public int Weight, Limit, OnFoot, Blocks, ArmourLeft, Arrows, Keys, Papers, Doses, Clothes; public Slings On; public bool Loaded, HasHood, Hooded, Torch, Lantern, Hurt; public Armour Armour; public Arm InHand;
     public readonly int[] Goods = new int[Callings.Wares]; public (Arm Arm, int Condition)[] Arms = Array.Empty<(Arm, int)>();
     public int Has(Ware w) => Goods[(int)w];
     /// <summary>The weapons and armour in their bags, and how many of anything lie in them.</summary>
@@ -79,7 +79,7 @@ public sealed class Belongings
     internal static byte[] Pack(Settler me, Arm inHand, Marks marks = Marks.None, Chest? cart = null, Point at = default, Holding? open = null)
     {
         var w = new NetDataWriter(); w.Put((byte)Tells.Bag); w.Put(me.Coins); w.Put(me.Weight); w.Put(me.Limit); w.Put(me.OnFoot); w.Put(me.Has(Stuff.Block)); w.Put(me.ArmourLeft); w.Put(me.Arrows); w.Put(me.Keys.Count); w.Put(me.Papers.Count); w.Put(me.Doses); w.Put((int)Math.Round(me.Condition(Gear.Clothes)));
-        w.Put((byte)me.On); w.Put(me.Hitched || me.HasHorse); w.Put(me.HasHood); w.Put(me.Hooded); w.Put(me.TorchLit); w.Put(me.Health < 100 || me.Bleeds); w.Put((byte)me.Armour); w.Put((byte)inHand); w.Put((byte)marks);
+        w.Put((byte)me.On); w.Put(me.Hitched || me.HasHorse); w.Put(me.HasHood); w.Put(me.Hooded); w.Put(me.TorchLit); w.Put(me.ByLantern); w.Put(me.Health < 100 || me.Bleeds); w.Put((byte)me.Armour); w.Put((byte)inHand); w.Put((byte)marks);
         for (int i = 0; i < Callings.Wares; i++) w.Put((ushort)Math.Min(ushort.MaxValue, me.Has((Ware)i)));
         var arms = me.Bears.ToArray(); w.Put((byte)arms.Length); foreach (var a in arms) { w.Put((byte)a); w.Put((byte)Math.Clamp(Upkeep.Of(a) is { } g ? me.Condition(g) : 100, 0, 100)); }
         var packed = me.Packed.Weapons.ToArray(); w.Put((byte)packed.Length); foreach (var (a, c) in packed) { w.Put((byte)a); w.Put((byte)c); } var suits = me.Packed.Armours.ToArray(); w.Put((byte)suits.Length); foreach (var (a, left) in suits) { w.Put((byte)a); w.Put((byte)left); }
@@ -91,7 +91,7 @@ public sealed class Belongings
     }
     internal static Belongings Unpack(NetDataReader from)
     {
-        var b = new Belongings { Coins = from.GetLong(), Weight = from.GetInt(), Limit = from.GetInt(), OnFoot = from.GetInt(), Blocks = from.GetInt(), ArmourLeft = from.GetInt(), Arrows = from.GetInt(), Keys = from.GetInt(), Papers = from.GetInt(), Doses = from.GetInt(), Clothes = from.GetInt(), On = (Slings)from.GetByte(), Loaded = from.GetBool(), HasHood = from.GetBool(), Hooded = from.GetBool(), Torch = from.GetBool(), Hurt = from.GetBool(), Armour = (Armour)from.GetByte(), InHand = (Arm)from.GetByte(), Marks = (Marks)from.GetByte() };
+        var b = new Belongings { Coins = from.GetLong(), Weight = from.GetInt(), Limit = from.GetInt(), OnFoot = from.GetInt(), Blocks = from.GetInt(), ArmourLeft = from.GetInt(), Arrows = from.GetInt(), Keys = from.GetInt(), Papers = from.GetInt(), Doses = from.GetInt(), Clothes = from.GetInt(), On = (Slings)from.GetByte(), Loaded = from.GetBool(), HasHood = from.GetBool(), Hooded = from.GetBool(), Torch = from.GetBool(), Lantern = from.GetBool(), Hurt = from.GetBool(), Armour = (Armour)from.GetByte(), InHand = (Arm)from.GetByte(), Marks = (Marks)from.GetByte() };
         for (int i = 0; i < b.Goods.Length; i++) b.Goods[i] = from.GetUShort(); b.Arms = new (Arm, int)[from.GetByte()]; for (int i = 0; i < b.Arms.Length; i++) b.Arms[i] = ((Arm)from.GetByte(), from.GetByte());
         b.Packed = new (Arm, int)[from.GetByte()]; for (int i = 0; i < b.Packed.Length; i++) b.Packed[i] = ((Arm)from.GetByte(), from.GetByte()); b.Suits = new (Armour, int)[from.GetByte()]; for (int i = 0; i < b.Suits.Length; i++) b.Suits[i] = ((Armour)from.GetByte(), from.GetByte());
         b.Cart = (CartIs)from.GetByte(); b.HasHorse = from.GetBool(); if (b.Cart == CartIs.Away) b.CartAt = new(from.GetFloat(), from.GetFloat()); if (b.Cart == CartIs.Here) { b.CartBlocks = from.GetInt(); for (int i = 0; i < b.OnCart.Length; i++) b.OnCart[i] = from.GetUShort(); }
@@ -118,8 +118,8 @@ sealed partial class Dealings
     {
         if (Lid() is { } c)
             return new(c.Id, c.Kind, (byte)(c.Keeper == Me ? 0 : Shares(c) ? 1 : 2), (int)c.Room, (int)Math.Ceiling(c.Weight), c.Coins, Enumerable.Range(0, Callings.Wares).Select(w => c.Has((Ware)w)).ToArray(), c.Kept.Take(200).ToArray(), c.Armours.Take(200).ToArray());
-        if (Household() is not (>= 0 and var family)) return null; var f = _realm.Families[family];
-        return new(-1 - family, Vessel.Chest, 2, 0, 0, 0, Enumerable.Range(0, Callings.Wares).Select(w => w < (int)Ware.Building ? (int)f.Stock[w] : 0).ToArray(), Array.Empty<(Arm, int)>(), Array.Empty<(Armour, int)>());
+        if (Household() is not (>= 0 and var family)) return Bin(); var f = _realm.Families[family];
+        return new(-1 - family, Vessel.Chest, 2, 0, 0, 0, Enumerable.Range(0, Callings.Wares).Select(w => Callings.Service((Ware)w) ? 0 : (int)f.Stock[w]).ToArray(), Array.Empty<(Arm, int)>(), Array.Empty<(Armour, int)>());
     }
     Chest? Lid() => _page.StartsWith("chest:") && AtHand() is { } c && _page == "chest:" + c.Id && _realm.Opens(Me, c, c.Keeper == Me || Shares(c)) ? c : null;
     int Household() => _page.StartsWith("store:") && int.TryParse(_page[6..], out int f) && _frames.StoreAt(At, RealmFrames.StoreReach + 1) == f ? f : -1;
@@ -131,6 +131,7 @@ sealed partial class Dealings
         {
             if (w == null || count <= 0) return ""; var deed = _frames.StealFrom(Me, family, (int)count, At, Part, Now, Watched.Count > 0 ? Stir.Loud : Stirs, Low, w); if (deed is { Done: true, Seen: 0 }) _realm.Did(Me, "stole"); return Said(deed);
         }
+        if (BinOut(w, arm, count, suit) is { } binned) return binned;
         if (Lid() is not { } c) return "That has changed.";
         if (c.Keeper == Me || Shares(c)) return w is { } ware ? _realm.TakeOut(c, Me, ware, (int)count) is > 0 and var n ? $"{Large(Realm.Counted(n, ware))}." : no : arm != Arm.None ? _realm.Unstow(c, Me, arm) ? "You take it up again." : "There is no room for it on you or in your bags." : suit != Armour.None ? _realm.TakeSuit(c, Me, suit) ? $"You take up {Realm.Named(suit)}." : "There is no room for it on you or in your bags." : _realm.MoveCoins(c, Me, -count) is < 0 and var out0 ? $"{-out0:N0} coins out of it." : no;
         if (_realm.Child(Me) || _realm.Child(c.Keeper)) return _realm.Child(Me) ? "You are too young for that." : "It is a child's. Nobody robs a child.";
@@ -153,6 +154,7 @@ sealed partial class Dealings
             case "load" when N(2) is >= 0 and < Callings.Wares && MyCart() is { } c: _word = _realm.PutIn(c, Me, (Ware)N(2), N(3)) is > 0 and var put ? $"{Large(Realm.Counted(put, (Ware)N(2)))} on the cart." : "The cart will not take any more."; break;
             case "unload" when N(2) is >= 0 and < Callings.Wares && MyCart() is { } c: _word = _realm.TakeOut(c, Me, (Ware)N(2), N(3)) is > 0 and var off ? $"{Large(Realm.Counted(off, (Ware)N(2)))} off the cart." : "You cannot carry any more."; break;
             case "blocks" when MyCart() is { } c: _realm.MoveBlocks(c, Me, N(2) == 1 ? 10_000 : -10_000); break;
+            case "in" when N(2) is >= 0 and < Callings.Wares && BinIn((Ware)N(2), Math.Max(0, N(3))): break;
             case "in" when N(2) is >= 0 and < Callings.Wares && Lid() is { } into: _word = _realm.PutIn(into, Me, (Ware)N(2), N(3)) is > 0 and var laid ? $"{Large(Realm.Counted(laid, (Ware)N(2)))} into the {into.Name}." : into.Takes((Ware)N(2)) ? "It will not hold any more." : "It takes food and drink only."; break;
             // Weapons and armour go by their number among all that lies in bags. The last word says whether it comes off the body or out of a bag.
             case "ingear" when Gear(N(2)) && Lid() is { } into: _word = _realm.StowGear(into, Me, (Ware)N(2), N(3) == 1) ? $"You lay it in the {into.Name}." : into.Shuts ? "It will not hold any more." : Bags.Of(into.Kind) != Slings.None ? "It does not fit in there." : "It does not shut. Weapons and armour go in a chest or a trunk."; break;
@@ -160,6 +162,8 @@ sealed partial class Dealings
             case "unpack" when Gear(N(2)): _word = _realm.Unpack(Me, (Ware)N(2), Enum.IsDefined((Arm)N(3)) ? (Arm)N(3) : Arm.None) ? Bags.ArmourOf((Ware)N(2)) is not Armour.None and var on ? $"You put on {Realm.Named(on)}." : "" : Me.Owns(Bags.ArmOf((Ware)N(2))) && Bags.ArmOf((Ware)N(2)) != Arm.None ? "You bear one like it already." : "What you have there would not go in your bags."; break;
             case "laygear" when Gear(N(2)): if (_realm.LayPacked(Me, At, (Ware)N(2))) _word = "You lay it down."; break;
             case "outsuit" when Enum.IsDefined((Armour)N(2)) && N(2) > 0: _word = Lift(null, Arm.None, 1, (Armour)N(2)); break;
+            case "incoins" when TaxOpen() is { }: _word = "Only what is gathered in tax goes in it."; break;
+            case "incoins" when LooseStall() is { } till: _realm.MoveCoins(till, Math.Max(0, N(2))); break;
             case "incoins" when Lid() is { } into: _word = _realm.MoveCoins(into, Me, Math.Max(0, N(2))) is > 0 and var moved ? $"{moved:N0} coins into the {into.Name}." : into.Shuts ? "There is nothing to move." : "It does not shut. Coins go in a chest or a trunk."; break;
             case "out" when N(2) is >= 0 and < Callings.Wares: _word = Lift((Ware)N(2), Arm.None, N(3)); break;
             case "outarm" when Enum.IsDefined((Arm)N(2)) && N(2) > 0: _word = Lift(null, (Arm)N(2), 1); break;

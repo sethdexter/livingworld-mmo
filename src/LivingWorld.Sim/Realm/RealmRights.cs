@@ -36,6 +36,7 @@ public sealed partial class Realm
     {
         int price = greed <= 0.6 && need == 0 ? 0 : (int)Math.Round(s.Market.DaysPay * (0.5 + 1.5 * greed + Math.Clamp(need, 0, 1)));
         foreach (var r in Enum.GetValues<Right>()) SetsRight(s, r, HasGround(s, r) && s.Families.Exists(i => Families[i].Members.Exists(m => Souls[m].Calling == TradesWithRights[(int)r] && !Away(Souls[m]))) ? price : 0);
+        s.BuildAsk = price;
     }
     void SetsRight(Settlement s, Right r, int price)
     {

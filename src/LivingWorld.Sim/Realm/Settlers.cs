@@ -53,12 +53,12 @@ public sealed partial class Family
     public int Id, Place;
     public readonly List<int> Members = new();
     public long Coins;
-    public readonly float[] Stock = new float[Callings.Wares];
+    [PerWare] public readonly float[] Stock = new float[Callings.Wares];
     /// <summary>The day the household last paid for an evening's cheer: 0 if never. Not kept; a land read back starts from never.</summary>
     public int CheeredOn;
-    internal readonly float[] Due = new float[Callings.Wares], Uses = new float[Callings.Wares];
+    [PerWare] internal readonly float[] Due = new float[Callings.Wares], Uses = new float[Callings.Wares];
     /// <summary>What they ask for what they sell.</summary>
-    public readonly int[] Ask = new int[Callings.Wares];
+    [PerWare] public readonly int[] Ask = new int[Callings.Wares];
     public House? Home;
     /// <summary>Whose house they share while they have none, or -1; and where their tent stands if nobody's.</summary>
     public int LodgesWith = -1; public Plot Tent;
@@ -111,7 +111,7 @@ public sealed partial class Journey
 {
     public int Who, From, To;
     public List<Point> Path = new(); public double Metres, Gone, Before;
-    public readonly float[] Cargo = new float[Callings.Wares];
+    [PerWare] public readonly float[] Cargo = new float[Callings.Wares];
     /// <summary>Days left to stay where they are, once there.</summary>
     public int Stays = -1; public bool Homeward, Packed;
     /// <summary>The last day they had a bed for the night at the far market, the household that gave it (none: an inn) and what it asked.</summary>
@@ -119,19 +119,19 @@ public sealed partial class Journey
     /// <summary>Those hired to walk beside the cart to where it goes and home again, and what each is paid for a day of it.</summary>
     public readonly List<int> Guards = new(); public long GuardPay;
     /// <summary>What they mean to load, and how much.</summary>
-    internal readonly float[] Means = new float[Callings.Wares];
+    [PerWare] internal readonly float[] Means = new float[Callings.Wares];
 }
 
 /// <summary>Buying and selling between those who live near enough to meet: what things go for, what is sold and what is asked for in vain.</summary>
 public sealed partial class Market
 {
     public int Id, Seat;            // the settlement it is held in
-    public readonly double[] Price = Callings.Remembered.Select(w => (double)w).ToArray();
+    [PerWare] public readonly double[] Price = Callings.Remembered.Select(w => (double)w).ToArray();
     /// <summary>What a day's work has lately brought here, clear of what it used up.</summary>
     public double DaysPay = Remembered;
     internal const double Remembered = 500;
     /// <summary>What each thing costs to make: the day that goes into it, at what a day is worth here, and what it is made from.</summary>
-    public readonly double[] Worth = Callings.Remembered.Select(w => (double)w).ToArray();
+    [PerWare] public readonly double[] Worth = Callings.Remembered.Select(w => (double)w).ToArray();
     internal void Appraise()
     {
         for (int turn = 0; turn < 3; turn++)
@@ -140,7 +140,7 @@ public sealed partial class Market
                 double least = double.MaxValue;
                 foreach (var c in Callings.Makers[w])
                 {
-                    double stuff = 0, all = 0; foreach (var (t, n) in c.Takes) stuff += n * Math.Min(Worth[(int)t], Price[(int)t] * 1.5); foreach (var (t, n) in c.Makes) all += n * Price[(int)t];
+                    var (makes, takes) = c.DayFor((Ware)w); double stuff = 0, all = 0; foreach (var (t, n) in takes) stuff += n * Math.Min(Worth[(int)t], Price[(int)t] * 1.5); foreach (var (t, n) in makes) all += n * Price[(int)t];
                     // What is served in one day's keeping (an evening's cheer, a night's bed) is not made out of the other's price, or whichever went for more would carry the whole day and the other be worth nothing.
                     // Each carries an equal part of the day, and what the day uses up goes to those that are made of it.
                     if (c.Makes.Length > 1 && Array.TrueForAll(c.Makes, x => Callings.Service(x.W)))
@@ -162,13 +162,13 @@ public sealed partial class Market
     }
     /// <summary>How many come in from outside on each day of the week, lately.</summary>
     public readonly double[] Crowd = new double[7]; internal int CameToday;
-    internal double WorkedToday, Turnover, FieldsPer = 3; internal readonly double[] UsedToday = new double[Callings.Wares];
+    internal double WorkedToday, Turnover, FieldsPer = 3; [PerWare] internal readonly double[] UsedToday = new double[Callings.Wares];
     /// <summary>Lately, by the day: sold, wanted and not to be had, made, and all that is wanted, down to what the makers need for it.</summary>
-    public readonly double[] Sold = new double[Callings.Wares], Unmet = new double[Callings.Wares], Made = new double[Callings.Wares], Want = new double[Callings.Wares];
+    [PerWare] public readonly double[] Sold = new double[Callings.Wares], Unmet = new double[Callings.Wares], Made = new double[Callings.Wares], Want = new double[Callings.Wares];
     /// <summary>What those who have lately changed trade will be making, or have stopped making, that nobody has seen on the stalls yet. Neighbours talk.</summary>
-    internal readonly double[] Coming = new double[Callings.Wares];
-    internal readonly double[] SoldToday = new double[Callings.Wares], PaidToday = new double[Callings.Wares], UnmetToday = new double[Callings.Wares], MadeToday = new double[Callings.Wares];
-    internal readonly double[] OnSale = new double[Callings.Wares];
+    [PerWare] internal readonly double[] Coming = new double[Callings.Wares];
+    [PerWare] internal readonly double[] SoldToday = new double[Callings.Wares], PaidToday = new double[Callings.Wares], UnmetToday = new double[Callings.Wares], MadeToday = new double[Callings.Wares];
+    [PerWare] internal readonly double[] OnSale = new double[Callings.Wares];
     public double FoodWant, FoodMade, RawTurnover;
     /// <summary>What a day's work brings here against what it did where the first settlers come from. And what a day's plain food costs.</summary>
     public double Level => DaysPay / Remembered;
@@ -195,6 +195,8 @@ public sealed partial class Settlement
     internal int Racked; internal readonly double[] Rack = new double[2];
     /// <summary>What thieves have been taking, by the day, in coin; what the place would like to have in its chest; and the part of every sale that goes there.</summary>
     internal double Stolen, Wish; public double Dues;
+    /// <summary>The part of it their own neighbours took, which nobody lays at a stranger's door.</summary>
+    internal double AmongOwn;
     /// <summary>The household that last kept the watch for nothing, by its number and one more; 0 while no watch is kept by turns.</summary>
     internal int WatchOf;
     public Rampart? Wall;

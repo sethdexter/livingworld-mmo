@@ -10,7 +10,7 @@ public class WalkedIn
         var r = new Realm(new RealmOptions { Seed = 9 }); var frames = new RealmFrames(r) { HourSeconds = 600 }; frames.Skip(24 * World.DaysPerYear * 6 + (live ? 10 : 0)); if (live) frames.Next();
         var s = r.Places.Where(p => p.Living).OrderByDescending(p => r.JailOf(p) != null).ThenByDescending(p => p.People).First(); bool jail = r.JailOf(s) != null;
         var taken = r.Families.Where(f => !f.Gone && f.Place == s.Id).SelectMany(f => f.Members).Select(i => r.Souls[i]).First(p => p.Alive && p.Grown(r.Day) && !r.Away(p) && p.Calling != Job.Guard && p.Doing != Doing.Travel); int id = taken.Id;
-        typeof(Realm).GetMethod("Jails", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(r, new object[] { taken, s }); Assert.True(taken.Jail >= 0); var lane = r.Families.Where(f => !f.Gone && f.Place == s.Id).Select(f => r.Way(r.HomeOf(f), s.Centre)).MaxBy(TownPlan.Length)!; var caught = TownPlan.Along(lane, TownPlan.Length(lane) * 0.4); if (live) frames.Binds(id, caught);
+        typeof(Realm).GetMethod("Jails", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(r, new object?[] { taken, s, null }); Assert.True(taken.Jail >= 0); var lane = r.Families.Where(f => !f.Gone && f.Place == s.Id).Select(f => r.Way(r.HomeOf(f), s.Centre)).MaxBy(TownPlan.Length)!; var caught = TownPlan.Along(lane, TownPlan.Length(lane) * 0.4); if (live) frames.Binds(id, caught);
         int looks = 0, nears = 0; Walker last = default; Point? was = null; double jumps = 0;
         for (int h = 0; h < (live ? 5 : 24); h++)
         {

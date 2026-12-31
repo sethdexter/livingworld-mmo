@@ -82,7 +82,7 @@ public sealed partial class Realm
             string? no = NoShop(who, at);
             foreach (var (f, job, price) in GearHere(who, at).Where(x => Theirs(x.Family)).GroupBy(x => (x.Family, x.Job)).Select(g => g.First()).Take(8)) all.Add(new($"kit.{f}.{(int)job}", Talk.Benches, $"{Large(Callings.Of(job)!.KitName)}{From(f)}, for good", $"{price:N0} coins, carried over to where you stand", false, price, "They help you carry it over. It is yours.", 0, no) { Do = () => BuyGear(who, at, f, job) != null });
             foreach (var x in _benches.Where(x => x.Keeper == who && x.Place == place).ToList())
-                if (GearFetches(x) is { } to && Theirs(to.Family)) all.Add(new($"shop.{(int)x.Job}.{(int)x.At.X}.{(int)x.At.Y}", Talk.Benches, $"Your workshop, with {Callings.Of(x.Job)!.KitName}", $"{By(to.Family)} would give {to.Price:N0} for it{(x.Till > 0 ? $", and you take the {x.Till:N0} out of its till" : "")}", true, -to.Price - x.Till, "It has gone to somebody who needs it.", -x.Till, Enumerable.Range(0, (int)Ware.Building).Any(w => x.Has((Ware)w) > 0) ? "Something of yours still lies by the bench." : null) { Do = () => SellShop(x) });
+                if (GearFetches(x) is { } to && Theirs(to.Family)) all.Add(new($"shop.{(int)x.Job}.{(int)x.At.X}.{(int)x.At.Y}", Talk.Benches, $"Your workshop, with {Callings.Of(x.Job)!.KitName}", $"{By(to.Family)} would give {to.Price:N0} for it{(x.Till > 0 ? $", and you take the {x.Till:N0} out of its till" : "")}", true, -to.Price - x.Till, "It has gone to somebody who needs it.", -x.Till, Callings.Goods.Any(w => x.Has((Ware)w) > 0) ? "Something of yours still lies by the bench." : null) { Do = () => SellShop(x) });
         }
         if (On(Talk.Hands))
         {

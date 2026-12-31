@@ -86,10 +86,10 @@ public sealed partial class Realm
             int n = Math.Min(lacks, q.B.Count); return ($"Buy {Counted(n, Ware.Plank)} from the {NameOf(Families[q.Family])} family", $"For a stall in {seat.Name}. {pays[(pays.IndexOf("would", StringComparison.Ordinal))..].Insert(0, "It ")} They ask {q.B.Price:N0} each.", HomeOf(Families[q.Family]), 0);
         }
         var s = Places[b.Place]; var m = s.Market; double far = Map.Distance(s.Centre, at); bool here = far < s.Streets.Reach + 100;
-        long costs = StallCosts(s); double left = Enumerable.Range(0, (int)Ware.Building).Sum(w => Math.Min(b.Has((Ware)w), WouldGo(m, (Ware)w)) * b.Ask((Ware)w));
+        long costs = StallCosts(s); double left = Callings.Goods.Sum(w => Math.Min(b.Has((Ware)w), WouldGo(m, (Ware)w)) * b.Ask((Ware)w));
         bool worth = b.Till + who.Coins >= costs * 3 && (left + InHand(who, s) >= costs); if (b.Clerk < 0 && worth) return ($"Find somebody to mind your stall in {s.Name}", $"It is shut until then. It costs about {ClerkAsks(s):N0} coins a day out of the till, which holds {b.Till:N0}. J has your stall.", s.Centre, 0);
         if (b.Clerk < 0) return Shut();
-        var plans = Plans(who, s); var mine = Enumerable.Range(0, (int)Ware.Building).Select(w => (W: (Ware)w, N: Math.Min(ToSpare(who, (Ware)w), (int)Math.Ceiling(WouldGo(m, (Ware)w) * Stocked * 2) - b.Has((Ware)w)))).Where(x => x.N > 0 && !plans.Contains(x.W) && WouldGo(m, x.W) >= 0.2).OrderByDescending(x => x.N * GoesFor(m, x.W)).ToList();
+        var plans = Plans(who, s); var mine = Callings.Goods.Select(w => (W: (Ware)w, N: Math.Min(ToSpare(who, (Ware)w), (int)Math.Ceiling(WouldGo(m, (Ware)w) * Stocked * 2) - b.Has((Ware)w)))).Where(x => x.N > 0 && !plans.Contains(x.W) && WouldGo(m, x.W) >= 0.2).OrderByDescending(x => x.N * GoesFor(m, x.W)).ToList();
         if (mine.Count > 0) return ($"Put your {string.Join(" and ", mine.Take(2).Select(x => Named(x.W)))} on the stall in {s.Name}", $"{string.Join(", ", mine.Take(2).Select(x => $"{Large(Named(x.W))} would go for about {GoesFor(m, x.W):N0}, {Math.Max(1, WouldGo(m, x.W)):0} a day"))}.", s.Centre, (long)mine.Sum(x => (double)x.N * GoesFor(m, x.W)));
         // What it is to earn in a day has to be on it first.
         if (left < costs * 2 && FreightFor(who, s).Where(f => f.Price * 2 <= who.Coins && b.Has(f.What) < f.ADay * 1.5).Cast<Freight?>().FirstOrDefault() is { } go)

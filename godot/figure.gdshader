@@ -16,6 +16,8 @@ uniform vec3 pivot[10];             // where the body, head, arms, legs, forearm
 uniform vec3 hood_at;               // the middle of the hood, and how far from it the head may reach while it is up; nothing for whoever has none
 uniform vec3 hood_wide = vec3(0.0);
 uniform float cloth_gain = 1.0;
+uniform float frost = 0.0;          // how far freezing has got with them: rime on whatever faces the sky, and a shiver
+varying float rimed;
 uniform float dye_all = 0.0;        // 1 for a body that takes its colour all over, as a troll's hide does
 uniform vec3 livery : source_color = vec3(0.52, 0.17, 0.15);       // the town's colour, worn by its guards
 
@@ -24,6 +26,7 @@ const float ROWS = 33.0;            // moments stored for each movement, as in F
 varying vec2 dyed;                  // how far this spot takes the wearer's own colour, and the town's
 varying vec3 tint;
 varying float torch;               // of the torch: 3 wood, 4 pitched cloth, 5 iron, 6 the flame, 7 its heart; 0 for all else
+varying float glows;               // 1 on a lit lantern, whose horn panes shine
 varying float wooden;              // 1 on a leg that is a wooden peg
 
 // Turns a point by a turn written as four numbers.
@@ -93,6 +96,7 @@ void vertex() {
 	// Under a hood that is up, whatever stands out from the head is pressed in: hair, and the brim of a hat.
 	bool hooded = COLOR.a < 0.5 && hood_wide.x > 0.0, hood = carried > 14.5, brand = carried > 13.5 && !hood;
 	torch = brand ? UV2.y : 0.0;
+	glows = !brand && UV2.y > 7.5 ? 1.0 : 0.0;
 	if (brand && torch > 5.5) {
 		// The flame licks about, more the higher up it is.
 		float t = TIME * 9.0 + float(INSTANCE_ID) * 1.7 + UV.y * 9.0;
@@ -125,10 +129,12 @@ void vertex() {
 	// Whatever is not in hand just now shrinks to nothing.
 	bool own = carried > 12.5 && !hood && !brand;      // the tool a trade was modelled with, put away while there is something else in hand
 	if (hood ? !hooded : brand ? !lit || lost > 1.5 : own ? abs(held - 13.0) < 0.5 : carried > 0.5 && abs(carried - held) > 0.5) p = shift;
+	rimed = clamp(n.y * 0.9 + 0.35, 0.0, 1.0);
+	if (frost > 0.0 && p.y > 0.15) p.xz += vec2(sin(TIME * 41.0 + float(INSTANCE_ID)), sin(TIME * 33.0 + float(INSTANCE_ID) * 2.0)) * 0.006 * frost;
 	VERTEX = p + rise_in(MODEL_MATRIX, rise_at(MODEL_MATRIX[3].xz));
 	NORMAL = n;
 
-	float marks = brand ? 0.0 : floor(UV2.y + 0.5), town = floor(marks / 2.0);
+	float marks = brand ? 0.0 : UV2.y > 7.5 ? 0.0 : floor(UV2.y + 0.5), town = floor(marks / 2.0);
 	dyed = vec2(max(marks - town * 2.0, dye_all), town);
 	// Colours are given as they look. The renderers that light in linear colour need them turned; the older one does not.
 	tint = OUTPUT_IS_SRGB ? COLOR.rgb : pow(COLOR.rgb, vec3(2.2));
@@ -146,6 +152,12 @@ void fragment() {
 	SPECULAR = 0.0;       // no shine: everything is painted, metal too
 	// A darker line where a shape turns away, as the painter would draw round it.
 	ALBEDO *= 1.0 - 0.55 * smoothstep(0.62, 0.92, 1.0 - abs(dot(normalize(NORMAL), VIEW)));
+	if (frost > 0.0) {
+		float speck = 0.5 + 0.25 * (sin(UV.x * 1700.0 + 3.0 * sin(UV.y * 610.0)) + sin(UV.y * 1900.0 + 3.0 * sin(UV.x * 530.0)));
+		ALBEDO = mix(ALBEDO, ALBEDO * vec3(0.8, 0.9, 1.15), frost * 0.8);      // the blood gone out of them
+		ALBEDO = mix(ALBEDO, vec3(0.62, 0.70, 0.80), frost * 0.75 * smoothstep(0.3, 1.15, rimed + (speck - 0.5) * 0.18));
+	}
+	if (glows > 0.5) EMISSION = vec3(1.0, 0.58, 0.2) * 1.5 * smoothstep(0.06, 0.24, c.r - c.b);      // the panes are the only yellow on it
 	if (torch > 2.5) {
 		ALBEDO = torch < 3.5 ? vec3(0.23, 0.15, 0.09) : torch < 4.5 ? vec3(0.06, 0.045, 0.035) : torch < 5.5 ? vec3(0.14, 0.14, 0.15) : vec3(0.0);
 		if (torch > 5.5) EMISSION = torch > 6.5 ? vec3(1.0, 0.78, 0.32) * 2.2 : mix(vec3(1.0, 0.42, 0.08), vec3(0.8, 0.12, 0.02), clamp(UV.y * 2.6, 0.0, 1.0)) * 1.8;

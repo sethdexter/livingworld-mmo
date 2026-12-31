@@ -10,6 +10,9 @@ namespace LivingWorld.Sim;
 /// <summary>A saved land that cannot be read back: damaged, or made by a version that kept things differently.</summary>
 public sealed class KeepingException : Exception { public KeepingException(string why) : base(why) { } }
 
+/// <summary>On an array with one place for each <see cref="Ware"/>. A land kept before there were as many has a shorter one, which is made longer when it is read.</summary>
+[AttributeUsage(AttributeTargets.Field)] public sealed class PerWareAttribute : Attribute { }
+
 /// <summary>What is kept of a game: the land, the hour being looked at, and where the player is in it.</summary>
 public sealed class Kept
 {
@@ -259,7 +262,12 @@ public static class Keeping
                 default: return Ref();
             }
         }
-        void Fields(Made k, object v) { for (int i = 0; i < k.Fields.Length; i++) { var x = Value(k.Was[i]!); k.Fields[i]?.SetValue(v, x); } }
+        void Fields(Made k, object v) { for (int i = 0; i < k.Fields.Length; i++) { var x = Value(k.Was[i]!); k.Fields[i]?.SetValue(v, x is Array a && a.Rank == 1 && a.Length is > 0 and < Callings.Wares && k.Fields[i]!.IsDefined(typeof(PerWareAttribute), false) ? Longer(a) : x); } }
+        static Array Longer(Array a)
+        {
+            var of = a.GetType().GetElementType()!; var all = Array.CreateInstance(of, Callings.Wares); Array.Copy(a, all, a.Length);
+            if (!of.IsValueType) for (int i = a.Length; i < all.Length; i++) all.SetValue(Activator.CreateInstance(of), i); return all;
+        }
         /// <summary>A field that the save knows nothing of.</summary>
         static void Begin(object v, FieldInfo f)
         {

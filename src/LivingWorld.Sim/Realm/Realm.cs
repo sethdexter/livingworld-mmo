@@ -220,6 +220,7 @@ public sealed partial class Realm
         Trolls(); if (Options.Trolls) MustersDay();
         GuildsDay(); ByresDay(); GrudgesDay(); Clues();
         if (DayOfYear == 90) foreach (var f in Families) if (!f.Gone) LookBack(f);
+        Thieves();
         foreach (var f in Families) if (!f.Gone) { Pilfer(f); Evening(f); }
         foreach (var s in Places) if (s.Living) Affairs(s);
         Lives();

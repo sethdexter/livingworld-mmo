@@ -268,7 +268,7 @@ public class SharedDealings
     [Fact]
     public void WorkIsHeardOfFromPeopleAndAgreedWithWhoeverWantsIt()
     {
-        var t = new Two(); var r = t.Realm; var d = t.A; int wells = 0, doors = 0, others = 0; var why = new List<string>(); (Family F, string Id)? open = null;
+        var t = new Two(3, 2); var r = t.Realm; var d = t.A; int wells = 0, doors = 0, others = 0; var why = new List<string>(); (Family F, string Id)? open = null;
         // Those with no door of their own yet want things too: every one of them is out of firewood here, and can pay for some.
         foreach (var f in r.Families.Where(f => !f.Gone && f.Members.Count > 0 && !Realm.Roofed(f))) { f.Stock[(int)Ware.Log] = 0; f.Coins = Math.Max(f.Coins, 2000); }
         foreach (var s in r.Places.Where(p => p.Living))

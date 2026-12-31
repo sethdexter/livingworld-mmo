@@ -77,13 +77,14 @@ public static class Things
     {
         var key = (has, BuildOf(body)); if (_worn.TryGetValue(key, out var made)) return made; var s = Shapes()[has.Thing]; var pivots = _builds[key.Item2]; float grown = pivots[1].Y > 1 ? 1 : 0.65f;
         var (part, place) = Placed(has, s); var face = new Basis(Vector3.Up, Mathf.Pi / 2); var to = new Transform3D(face, pivots[part]) * new Transform3D(place.Basis.Scaled(Vector3.One * grown), place.Origin * grown); var square = to.Basis.Inverse().Transposed();
-        var v = new Vector3[s.V.Length]; var n = new Vector3[v.Length]; var tags = new Vector2[v.Length]; for (int i = 0; i < v.Length; i++) { v[i] = to * s.V[i]; n[i] = (square * s.N[i]).Normalized(); tags[i] = new Vector2(part, 0); }
+        var v = new Vector3[s.V.Length]; var n = new Vector3[v.Length]; var tags = new Vector2[v.Length]; for (int i = 0; i < v.Length; i++) { v[i] = to * s.V[i]; n[i] = (square * s.N[i]).Normalized(); tags[i] = new Vector2(part, has.Thing == "lantern" ? 8 : 0); }
         var mesh = Of(v, n, s.Uv, tags, s.I); mesh.CustomAabb = new Aabb(new Vector3(-3, -3, -3), new Vector3(6, 6, 6));
         var paint = (ShaderMaterial)body.Duplicate(); paint.SetShaderParameter("atlas", _atlas); paint.SetShaderParameter("mask", _mask); paint.SetShaderParameter("masked", 1f); paint.SetShaderParameter("skirted", 0f); paint.SetShaderParameter("hood_wide", Vector3.Zero); paint.SetShaderParameter("dye_all", 0f);
         return _worn[key] = (mesh, paint);
     }
 
     /// <summary>Which part of the body bears it, and where from that part's joint, in the art's own space: x to the person's left, y up, z ahead, with the arms hanging.</summary>
+    const float LanternHigh = 0.365f;
     static (int Part, Transform3D Place) Placed(Has has, Shape s)
     {
         static Basis Turn(float x, float y, float z) => Basis.FromEuler(new Vector3(Mathf.DegToRad(x), Mathf.DegToRad(y), Mathf.DegToRad(z)));
@@ -92,6 +93,8 @@ public static class Things
         float low = 0; foreach (var v in s.V) low = Math.Min(low, v.Y); bool sword = has.Thing is "sword" or "dagger";
         return has.Where switch
         {
+            // A lantern stands in the art, and hangs by its handle here.
+            Where.Left when has.Thing == "lantern" => (ForearmL, new(Basis.Identity.Scaled(Vector3.One * 1.25f), new(-0.02f, -0.355f - 1.25f * LanternHigh, 0))),
             Where.Right => (ForearmR, new(Basis.Identity, new(0.012f, -0.355f, 0))), Where.Left => (ForearmL, new(Basis.Identity, new(-0.012f, -0.355f, 0))),
             // Food is modelled as it lies on a table, a whole loaf or cheese: in the hand it is a piece of one.
             Where.Morsel => (ForearmR, new(Basis.Identity.Scaled(Vector3.One * 0.45f), new(0, -0.40f, 0.02f))),
@@ -116,16 +119,17 @@ public static class Things
     public static string NameOf(Ware ware) => ware.ToString().ToLowerInvariant();
     static readonly List<Has> _has = new();
     /// <summary>Everything that shows on somebody. <paramref name="drawn"/>: how far their bow is drawn, 0 to 1, or less than nought once the arrow has gone.</summary>
-    public static Has[] Of(Hold hold, Arm inHand, Slung slung, Palm shows, Does does, float drawn = 0, bool lit = false)
+    public static Has[] Of(Hold hold, Arm inHand, Slung slung, Palm shows, Does does, float drawn = 0, bool lit = false, bool lantern = false)
     {
         _has.Clear(); bool lies = does is Does.Sleep or Does.Fall or Does.Down or Does.Bound or Does.Stocks, sits = does is Does.Sit or Does.Seated or Does.Dine or Does.Chat or Does.Drink or Does.Eat or Does.Warm or Does.Play or Does.Cook;
         if (does == Does.Bound) _has.Add(new("rope_wrists", Where.Wrists)); if ((slung.Marks & Marks.Cloth) != 0) _has.Add(new("face_cloth", Where.Face)); if ((slung.Marks & Marks.Band) != 0) _has.Add(new("arm_band", Where.Band));
         if (shows != Palm.Nothing && !lies) _has.Add(new(shows switch { Palm.Paper => "paper", Palm.Coins => "coins", Palm.Vial => "dose", _ => "bundle" }, Where.Palm));
-        if (hold == Hold.TaxBag && !lies) _has.Add(new(Named[(int)hold], Where.Left));
+        if (lit && lantern && !lies) _has.Add(new("lantern", Where.Left));
+        if (hold == Hold.TaxBag && !lies && !(lit && lantern)) _has.Add(new(Named[(int)hold], Where.Left));
         else if (hold is not (Hold.None or Hold.TaxBag) && !lies)
         {
             bool pole = hold is Hold.Hoe or Hold.Spade or Hold.Rake or Hold.Scythe or Hold.Crook or Hold.FishSpear or Hold.MashPaddle or Hold.GrainShovel or Hold.StaffLeader or Hold.Fork; bool works = does is Does.Fork or Does.Stab;
-            _has.Add(new(Named[(int)hold], hold == Hold.Ledger ? Where.Left : hold >= Hold.Bread ? Where.Morsel : pole ? works && hold is Hold.Fork or Hold.FishSpear && works ? Where.PoleDown : Where.Pole : Where.Right));
+            _has.Add(new(Named[(int)hold], hold == Hold.Ledger && !(lit && lantern) ? Where.Left : hold == Hold.Ledger ? Where.Right : hold >= Hold.Bread ? Where.Morsel : pole ? works && hold is Hold.Fork or Hold.FishSpear && works ? Where.PoleDown : Where.Pole : Where.Right));
             string? other = lit ? null : hold switch { Hold.HammerSmith => "tongs", Hold.Mallet => "chisel", Hold.Quill => "ledger", Hold.KnifeTable => "bread", _ => null }; if (other is not (null or "bread")) _has.Add(new(other, Where.Left));
         }
         if (inHand is Arm.Bow or Arm.Longbow && !lies) { string bow = NameOf(inHand); _has.Add(new(bow, Where.Left)); _has.Add(new($"{bow}_string{(drawn > 0 ? Math.Clamp((int)(drawn * Pulls), 1, Pulls - 1) : 0)}", Where.Left)); _has.Add(new("quiver", Where.Quiver)); }

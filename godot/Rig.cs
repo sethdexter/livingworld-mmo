@@ -147,7 +147,7 @@ public partial class Rig : Node3D
         Cam.Position = eye + new Vector3(0, Lift, 0) + back * dist; if (_near > 0.5f) Cam.Position = new Vector3(Cam.Position.X, Mathf.Max(Cam.Position.Y, Rise.At(Cam.Position) + 0.3f), Cam.Position.Z);
         // Tilted low, it also looks up from what it follows, so that far mountains come into sight over it.
         float up = Level ? 0 : Mathf.Max(0, 0.5f - pitch) * 0.55f * (1 - _near), look = pitch - up; Cam.Basis = Basis.LookingAt(-new Vector3(Mathf.Sin(Yaw) * Mathf.Cos(look), Mathf.Sin(look), Mathf.Cos(Yaw) * Mathf.Cos(look)), Vector3.Up);
-        Cam.Fov = Mathf.Lerp(28, 50, _near);
+        Cam.Fov = Mathf.Lerp(28, 42, _near);
         Cam.Near = Mathf.Lerp(Mathf.Max(0.5f, Dist * 0.08f), 0.1f, _near);
         Cam.Far = Dist * 7 + 4000;
         _env.FogDensity = 0.08f / Mathf.Max(Dist, 40 * _near) * Mathf.Lerp(0.3f, 1, Mathf.Clamp((pitch - 0.2f) / 0.35f, 0, 1));

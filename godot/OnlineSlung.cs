@@ -18,7 +18,7 @@ public partial class OnlineMain
         var hold = _poseHold ?? _visit.Stands.Holds; if (_poseBow >= -1) (hand, hold) = (Arm.Longbow, Hold.None);
         float drawn = hand is Arm.Bow or Arm.Longbow ? Draws(MyBow, _me.Feet, _me.Facing, _poseBow >= 0 || Swinging, _poseBow >= 0 ? _poseBow : Swinging ? (float)((_time - _swungAt) / _visit.Body.Seconds) : 0, (float)Combat.Of(hand).Reach) : 0;
         var slung = _poseSlung ?? (_visit.Bag is { } bag ? Slung.Of(bag.Arms.Select(a => a.Arm), hand, bag.On, bag.Weight, bag.OnFoot) with { Marks = bag.Marks, Load = bag.Load } : default);
-        Stand(); _me.Has = Things.Of(hold, hand, slung, _visit.Stands.Shows, does, drawn, _me.Lit); _me.Burdened = slung.Load != Shouldered.Nothing; _me.Bare = hold != Hold.None || _visit.Stands.Shows != Palm.Nothing || hand is Arm.Bow or Arm.Longbow;
+        Stand(); _me.Has = Things.Of(hold, hand, slung, _visit.Stands.Shows, does, drawn, _lit, _visit.Stands.Lantern); _me.Burdened = slung.Load != Shouldered.Nothing; _me.Bare = hold != Hold.None || _visit.Stands.Shows != Palm.Nothing || hand is Arm.Bow or Arm.Longbow;
     }
     Hold? _poseHold;
     float _pace; Slung? _poseSlung;
@@ -89,6 +89,12 @@ public partial class OnlineMain
         await Drag(_hud.WhereInBag("Your satchel"), new Vector2(250, 650)); await wait(0.6); Gear("the satchel off"); await snap("8-satchel-off"); OpenBag(false); await wait(1); _rig.GoalDist = 5; _rig.Pitch = 35; await wait(1); await snap("9-it-lies-there"); _visit.Do("use"); await wait(1.5); await snap("10-opened"); if (_visit.Bag.Open is { } lain) { _visit.Do($"chestwear:{lain.Id}"); await wait(1); Gear("and on again"); } OpenBag(true); await wait(1.5);
         if (_hud.WhereInBag("cloth", true) is { } heap) { Move(heap, false); await wait(0.1); Button(heap, true, MouseButton.Right); await wait(0.05); Button(heap, false, MouseButton.Right); await wait(0.5); await snap("3-the-menu"); } Input.ParseInputEvent(new InputEventKey { Keycode = Key.Escape, Pressed = true }); await wait(0.3);
         if (_hud.WhereInBag("cloth", true) is { } quick) { Button(quick, true, ctrl: true); await wait(0.05); Button(quick, false); await wait(0.8); Tell("ctrl and click takes it off"); } await snap("4-after"); OpenBag(false);
+    }
+
+    /// <summary>What lies spilled, opened and taken from. HOST="--outfit".</summary>
+    async System.Threading.Tasks.Task Spilled(Func<double, System.Threading.Tasks.Task> wait, Func<string, System.Threading.Tasks.Task> snap)
+    {
+        await wait(2); _visit.Do($"bag:lay:{(int)Ware.Bread}:5"); _visit.Do($"bag:layarm:{(int)Arm.Axe}"); await wait(1); _visit.Do("use"); await wait(2); await snap("1-spilled"); GD.PrintErr($"bins: open {_visit.Bag?.Open != null}, page '{_visit.Page?.Title}', told '{string.Join(" / ", _told)}'");
     }
 
     /// <summary>A cart by the shafts, set down, loaded, looked at from a little way off, and taken along again. HOST="--outfit --free-building yes".</summary>
