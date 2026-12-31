@@ -20,8 +20,11 @@ public partial class Land
         {
             // Each ware for sale has its own stretch of the counter, on a little stepped rack, and no more pieces are laid out than there are to sell.
             var wares = new List<(string Of, int Count)>(); for (int k = 0; k < 4; k++) { int slot = (int)(counter.On >> 16 * k & 0xffff); if (slot >> 8 > 0 && Things.NameOf((Ware)(slot & 255)) is var of && Things.Known(of)) wares.Add((of, slot >> 8)); }
-            if (wares.Count == 0) continue;
-            var seed = (uint)counter.Family; var stall = new Wonk((int)(seed % Wonk.Seeds), 2, 3); var stands = At(counter.At, counter.Facing); stands.Origin = Rise.Up(stands.Origin);
+            var seed = (uint)counter.Family;
+            // A grocer's: shelves behind whoever serves, a barrel at each end.
+            if (counter.Grocer) foreach (var (of, x, z) in new[] { ("cloth_shelf", 0f, -1.25f), ("barrel", -1.5f, -0.3f), ("barrel", 1.5f, -0.3f) })
+                if (_kit.Has(of)) { var t = At(counter.At, counter.Facing) * new Transform3D(Basis.Identity, new Vector3(x, 0, z)); t.Origin = Rise.Up(t.Origin); Prop(of).Put(t, seed % Wonk.Seeds, 34, Kit.AllBuilt, 2); }
+            if (wares.Count == 0) continue; var stall = new Wonk((int)(seed % Wonk.Seeds), 2, 3); var stands = At(counter.At, counter.Facing); stands.Origin = Rise.Up(stands.Origin);
             float wide = 2.1f / wares.Count;
             for (int s = 0; s < wares.Count; s++)
             {
