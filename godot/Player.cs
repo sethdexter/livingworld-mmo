@@ -68,7 +68,7 @@ public partial class Player : CharacterBody3D
     /// <summary>Whether they hold up a lit torch.</summary>
     public bool Lit;
     /// <summary>In the saddle: how much faster than on foot, as a part of it, and how high the body sits. Both are nought on foot.</summary>
-    public float Swifter, Seat;
+    public float Swifter, Seat, Road = 1;
     /// <summary>Where the body is drawn, off from where they stand: on the bed they have lain down in.</summary>
     public Vector3 Aside;
     /// <summary>How fast time goes for them, as a part of what the clock says: less in the moment a blow lands.</summary>
@@ -361,7 +361,7 @@ public partial class Player : CharacterBody3D
         if (Drunk && wish.LengthSquared() > 0.001f) wish = wish.Rotated(Vector3.Up, 0.4f * Mathf.Sin((float)_clock * 2.3f));      // drunk: they cannot hold a line
         delta = Mathf.Min(delta, 0.25f);        // after a long hitch, walk on from here rather than leap
         run &= !Wounded && !Slow && !Carts;
-        float speed = (Seat > 0 || Carts ? run ? RideRun : RideWalk : run ? RunSpeed : WalkSpeed) * (1 + Swifter);
+        float speed = (Seat > 0 || Carts ? run ? RideRun : RideWalk : run ? RunSpeed : WalkSpeed) * (1 + Swifter) * Road;
         if (Wounded) speed *= Mathf.Lerp(WoundedPace, 1, Mathf.Clamp((Health * 100 - Sim.Combat.WakesWith) / (Sim.Combat.Limps - Sim.Combat.WakesWith), 0, 1));
         if (Slow) speed = Mathf.Min(speed, GuardSpeed);
         var sent = wish.LengthSquared() > 0.001f ? null : Goal;
