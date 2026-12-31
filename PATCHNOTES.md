@@ -2,8 +2,13 @@
 
 Newest first. Every build sent to `game-build` adds its entry here. Times are UK.
 
-## Next build
+## Version 73: 31 December 2026, 09:11
+Not yet tried on Windows.
 
+- Three times the work fits in a day, for you and for villagers.
+- What was "strength for work" is now exhaustion. It wears off by itself while you are up, about a fifth in an hour, and slower when you are hungry or thirsty.
+- Endurance is a new skill. Working builds it, and the better it is, the sooner exhaustion wears off.
+- Sleep works every time you lie down, not only once a day, and takes exhaustion off twice as fast.
 - Animals no longer move in jumps on lands that have run for years.
 - Barrels, sacks, crates and cupboards no longer stand inside each other in houses and inns.
 - Children sit on the floor and on seats, not in the floor.
