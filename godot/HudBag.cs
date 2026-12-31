@@ -105,7 +105,7 @@ public partial class RealmHud
         if (b.Keys > 0) small.AddChild(Thing("keys", Pic("key"), b.Keys == 1 ? "A key. J says to what." : $"{b.Keys} keys. J says to what.", b.Keys > 1 ? b.Keys.ToString() : "", Slot, Slot));
         if (b.Papers > 0) small.AddChild(Thing("papers", Pic("paper"), b.Papers == 1 ? "A paper. J reads it." : $"{b.Papers} papers. J reads them.", b.Papers > 1 ? b.Papers.ToString() : "", Slot, Slot));
         if (b.Doses > 0) small.AddChild(Thing("doses", Pic("dose"), b.Doses == 1 ? "A dose of poison." : $"{b.Doses} doses of poison.", b.Doses > 1 ? b.Doses.ToString() : "", Slot, Slot));
-        if (b.Torch) small.AddChild(Thing("torch", Pic("torch"), "A lit torch. T puts it out.", "", Slot, Slot));
+        if (b.Torch) small.AddChild(b.Lantern ? Thing("torch", Pic("lantern"), "Your lantern, alight. T puts it out.", "", Slot, Slot) : Thing("torch", Pic("torch"), "A lit torch. T puts it out.", "", Slot, Slot));
 
         bool Carted = b.Cart is not (CartIs.None or CartIs.Away);
         (string, string, bool)[] Can(Ware w)

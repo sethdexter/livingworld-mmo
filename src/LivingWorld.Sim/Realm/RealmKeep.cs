@@ -3,7 +3,7 @@ namespace LivingWorld.Sim;
 public sealed partial class Settler
 {
     /// <summary>What part of the next one of each food in the pack has gone bad.</summary>
-    internal readonly float[] Going = new float[Callings.Wares];
+    [PerWare] internal readonly float[] Going = new float[Callings.Wares];
     /// <summary>The family whose bed they have, or -1, what it costs a night, and how they last slept.</summary>
     public int Bed { get; internal set; } = -1; public int BedCosts { get; internal set; }
     public Night Slept { get; internal set; }
@@ -14,7 +14,7 @@ public enum Night { None, Bed, Fire, Sky, Frozen, Home, Cold, Tent }
 public sealed partial class Booth
 {
     /// <summary>What the stall buys: up to how many it should have of each, and the most it gives for one.</summary>
-    internal readonly int[] Fill = new int[Callings.Wares], Gives = new int[Callings.Wares];
+    [PerWare] internal readonly int[] Fill = new int[Callings.Wares], Gives = new int[Callings.Wares];
     public int Wanted(Ware w) => Fill[(int)w]; public int Bid(Ware w) => Gives[(int)w];
 }
 
@@ -170,7 +170,7 @@ public sealed partial class Realm
     }
     void StallBuys(Booth b, Market m)
     {
-        for (int w = 0; w < (int)Ware.Building; w++)
+        foreach (int w in Callings.Goods)
         {
             double lacks = Math.Min(b.Fill[w] - b.Books.Stock[w], (Booth.Holds - b.Weight) / Math.Max(0.1, Callings.Weighs[w])); if (lacks < 0.5) continue;
             // Whole ones only, and the wages stay in the till.

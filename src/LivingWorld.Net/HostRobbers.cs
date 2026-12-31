@@ -22,7 +22,7 @@ public sealed partial class Host
         return best;
     }
     /// <summary>By the chest of a household where the most people would see somebody at it, if there are four.</summary>
-    Point? Watched() { if (_now.Hour is < 9 or > 17) return null; Point? best = null; int most = 3; foreach (var f in Realm.Families) if (!f.Gone && f.Stock.Take((int)Ware.Building).Any(n => n >= 1) && _frames.StoreOf(f.Id) is { } at && _frames.Onlookers(at, 0.1, _now).Count(i => Realm.Souls[i].Years(Realm.Day) >= 16) is var n && n > most) { most = n; best = at; } if (best != null) _log($"robbers: {most} would see it"); return best; }
+    Point? Watched() { if (_now.Hour is < 9 or > 17) return null; Point? best = null; int most = 3; foreach (var f in Realm.Families) if (!f.Gone && Array.Exists(Callings.Goods, w => f.Stock[w] >= 1) && _frames.StoreOf(f.Id) is { } at && _frames.Onlookers(at, 0.1, _now).Count(i => Realm.Souls[i].Years(Realm.Day) >= 16) is var n && n > most) { most = n; best = at; } if (best != null) _log($"robbers: {most} would see it"); return best; }
     Point? InACell() { foreach (int i in Realm.HeldNow) if (Realm.JailOf(Realm.Places[Realm.Souls[i].Jail]) is { } j) return j.Place.At; return null; }
     static bool Waits(Clan c) => c is { Folk: true, Living: true, Lurk.Members.Count: > 1 };
     /// <summary>Where there is something of robbers to be seen now or soon: a holdup, a camp, or people who are held.</summary>

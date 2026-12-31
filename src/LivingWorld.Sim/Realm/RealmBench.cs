@@ -13,7 +13,7 @@ public sealed partial class Bench
     public required Settler Keeper { get; set; } public required int Place { get; init; } public required Point At { get; init; } public required Job Job { get; init; }
     public Workshop Gear { get; internal set; } = null!;
     /// <summary>The family whose bench it is, if it is only hired, and the day it was last paid for.</summary>
-    public int Lent = -1, PaidOn = -1; internal readonly float[] Stock = new float[Callings.Wares];
+    public int Lent = -1, PaidOn = -1; [PerWare] internal readonly float[] Stock = new float[Callings.Wares];
     public int Has(Ware w) => (int)(Stock[(int)w] + 1e-3f);
 }
 
@@ -91,7 +91,7 @@ public sealed partial class Realm
     }
 
     /// <summary>What lies beside the bench, for whoever has room for it.</summary>
-    public int ClearBench(Bench x) { int all = 0; for (int w = 0; w < (int)Ware.Building; w++) if (x.Has((Ware)w) is > 0 and var n) { int took = x.Keeper.Take((Ware)w, n); x.Stock[w] = Math.Max(0, x.Stock[w] - took); all += took; } return all; }
+    public int ClearBench(Bench x) { int all = 0; foreach (int w in Callings.Goods) if (x.Has((Ware)w) is > 0 and var n) { int took = x.Keeper.Take((Ware)w, n); x.Stock[w] = Math.Max(0, x.Stock[w] - took); all += took; } return all; }
     /// <summary>A family here that would take the gear off them, and what it would give. Null if nobody needs it.</summary>
     public (int Family, long Price)? GearFetches(Bench x)
     {

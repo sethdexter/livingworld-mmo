@@ -24,16 +24,31 @@ public sealed partial class Realm
     /// <summary>Lights a torch or puts it out. Returns what to tell them.</summary>
     public string Torch(Settler who, Arm arm)
     {
+        if (who.TorchLit && who.ByLantern) { who.TorchLit = false; who.Touch(); return "You blow out the candle in your lantern."; }
         if (who.TorchLit) { who.TorchLit = false; who.Touch(); return "You put the torch out, and keep what is left of it."; }
         if (who.LostLimbs > 1) return "You have no left hand to hold a torch.";
         if (BothHands(arm)) return "What you have in hand takes both hands. Put it away first.";
-        if (who.TorchLeft <= 0) { if (who.Has(Ware.Log) < 1) return "A torch takes one log, and you have none."; who.Spend(Ware.Log, 1); who.TorchLeft = TorchBurns; }
+        if (who.Has(Ware.Lantern) > 0 && (who.CandleLeft > 0 || who.Has(Ware.Candle) > 0))
+        {
+            if (who.CandleLeft <= 0) { who.Spend(Ware.Candle, 1); who.CandleLeft = CandleBurns; }
+            who.TorchLit = who.ByLantern = true; who.Touch(); return "You light your lantern. The rain will not put it out.";
+        }
+        who.ByLantern = false;
+        if (who.TorchLeft <= 0) { if (who.Has(Ware.Log) < 1) return who.Has(Ware.Lantern) > 0 ? "Your lantern wants a candle, or a torch one log, and you have none." : "A torch takes one log, and you have none."; who.Spend(Ware.Log, 1); who.TorchLeft = TorchBurns; }
         who.TorchLit = true; who.Touch(); return "You light a torch. You see by it, and are seen by it from as far as by day.";
     }
     /// <summary>A lit torch burns for so many hours. Returns what to tell them if it is out, or null.</summary>
     public string? Burn(Settler who, double hours, Arm arm, bool rained = false)
     {
-        if (!who.TorchLit) return null; who.TorchLeft = Math.Max(0, who.TorchLeft - hours);
+        if (!who.TorchLit) return null;
+        if (who.ByLantern)
+        {
+            string? Out(string said) { who.TorchLit = false; who.Touch(); return said; }
+            if (who.Has(Ware.Lantern) < 1) return Out("Your lantern is gone, and its light with it."); if (BothHands(arm) || who.LiesAt != null) return Out("You put the lantern out.");
+            who.CandleLeft -= hours; if (who.CandleLeft > 0) return null; who.CandleLeft = 0; if (who.Has(Ware.Candle) < 1) return Out("The candle in your lantern has burnt down, and you have no other.");
+            who.Spend(Ware.Candle, 1); who.CandleLeft = CandleBurns; who.Touch(); return "You put a fresh candle in your lantern.";
+        }
+        who.TorchLeft = Math.Max(0, who.TorchLeft - hours);
         if (who.TorchLeft <= 0) { who.TorchLit = false; who.Touch(); return "Your torch has burnt out."; }
         if (rained) { who.TorchLit = false; who.Touch(); return "The rain puts your torch out."; }
         if (BothHands(arm) || who.LiesAt != null) { who.TorchLit = false; who.Touch(); return "You put the torch out."; }
