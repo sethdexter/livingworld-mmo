@@ -341,6 +341,15 @@ public class PlayedInTheRealm
     }
 
     [Fact]
+    public void ASickPersonIsTendedOnce()
+    {
+        var (f, r, who) = Start(); RealmJob? Sick() => r.Places.SelectMany(s => r.Board(s.Id)).FirstOrDefault(j => j.Kind == TaskKind.Tend);
+        RealmJob? j = Sick(); for (int d = 0; d < 90 && j == null; d++) { f.Skip(24); j = Sick(); }
+        var t = r.TakeJob(who, j!)!; who.Take(Ware.Herb, 1); Assert.True(r.Work(t, j!.At).Finished);
+        Assert.DoesNotContain(r.Places.SelectMany(s => r.Board(s.Id)), o => o.Kind == TaskKind.Tend && o.Target == j.Target); Whole(r);
+    }
+
+    [Fact]
     public void AJobLeftUndoneIsRemembered()
     {
         var (f, r, who) = Start(); var j = r.Places.SelectMany(s => r.Board(s.Id)).First(j => j.Client >= 0 && j.Kind != TaskKind.Letter); var t = r.TakeJob(who, j)!; r.GiveUp(t);

@@ -161,7 +161,7 @@ public sealed partial class Realm
         if (job == Job.Gardener) return Tends(p, f, s);
         if (job == Job.Grocer) { p.Doing = Doing.Work; p.Acting = job; p.At = HomeOf(f); Learn(p, job); return true; }
         if (Fits(p, f, c)) return true;
-        var first = c.Makes[0]; bool service = Callings.Service(first.W);
+        var (makes, takes) = AtLanterns(f, m, c) ? (c.Also, c.AlsoTakes) : (c.Makes, c.Takes); var first = makes[0]; bool service = Callings.Service(first.W);
         if (!service && f.Stock[(int)first.W] > first.N * 6) return false;          // the shelves are full
         var (at, far, plenty) = PlaceFor(s, f, c, m.Hands[(int)job]);
         if (far > 6000 || f.GearFor(job)?.UsedOn == Day && !f.Members.Exists(i => i != p.Id && Souls[i].Calling == job)) return false;          // somebody else has the bench today
@@ -173,7 +173,7 @@ public sealed partial class Realm
         if (job == Job.Sawyer && Works.Any(w => w.Owner == f.Id && w.Plan == "sawmill" && w.Done)) done *= 1.5;
         // What a day's brewing takes comes off the evenings served, not off the beds: the house is kept either way.
         double hand = done, brewed = job == Job.Innkeeper ? BrewsOwn(f, m, done) : 0; done = Math.Max(0, done - brewed / OwnBrewADay);
-        foreach (var (w, n) in c.Takes) done = Math.Min(done, f.Stock[(int)w] / n);
+        foreach (var (w, n) in takes) done = Math.Min(done, f.Stock[(int)w] / n);
         // A night's bed takes no ale. Whoever keeps an inn and has run dry still keeps the house, and lets what beds stand empty.
         bool lets = false; if (hand >= 0.1) foreach (var (w, n) in c.Makes) if (w == Ware.Lodging && BedsToLet(f) - f.Stock[(int)w] >= 1) lets = true;
         if (done < 0.1 && !lets && brewed <= 0) return false;
@@ -182,9 +182,9 @@ public sealed partial class Realm
         if (WildOf(c) is { } wild && GroundFor(s, wild, f.Id) is { } ground) { done = WildStock.Take(wild, ground.Stretch, done * Uses(c)) / Uses(c); if (done < 0.05) return false; }
         if (job == Job.Quarryman) { done = Math.Min(done, s.Lie.Rock!.Left / first.N); s.Lie.Rock.Left -= done * first.N; if (s.Lie.Rock.Left <= 1) { s.Lie.Rock.Left = 0; Tell("mine", $"The quarry by {s.Name} is worked out."); Survey(s); } }
         if (job == Job.Miner) { double dug = Math.Min(done * first.N, s.Lie.Ore!.Left); s.Lie.Ore.Left -= dug; long silver = SilverIn(dug, s.Lie.Ore); f.Coins += silver; CoinsBrought += silver; Pile(m.Pool, new() { Of = Money.Silver, Count = silver }); if (s.Lie.Ore.Left <= 0) { Tell("mine", $"The mine by {s.Name} is worked out."); Survey(s); } }
-        foreach (var (w, n) in c.Takes) { if (!service) f.Stock[(int)w] -= (float)(n * done); m.UsedToday[(int)w] += n * done; }
+        foreach (var (w, n) in takes) { if (!service) f.Stock[(int)w] -= (float)(n * done); m.UsedToday[(int)w] += n * done; }
         m.WorkedToday++;
-        foreach (var (w, n) in c.Makes) { double made = n * done; if (w == Ware.Lodging) made = Math.Max(0, Math.Min(n * hand, BedsToLet(f) - f.Stock[(int)w])); f.Stock[(int)w] += (float)made; m.MadeToday[(int)w] += made; }       // no more beds for the night than stand empty
+        foreach (var (w, n) in makes) { double made = n * done; if (w == Ware.Lodging) made = Math.Max(0, Math.Min(n * hand, BedsToLet(f) - f.Stock[(int)w])); f.Stock[(int)w] += (float)made; m.MadeToday[(int)w] += made; }       // no more beds for the night than stand empty
         if (Tooled(c)) WearTool(f); if ((lent?.Gear ?? f.GearFor(job)) is { } gear) { gear.Worn += 1 / GearLasts; gear.UsedOn = Day; }
         p.Doing = Doing.Work; p.Acting = job; p.AtHome = far < 1; Learn(p, job); if (f.Guild is { } guild && guild.Job == job && p.SkillAt(job) < guild.Best) Learn(p, job);          // the others show them how
         p.At = far < 1 ? at : Near(at, c.Site == Haunt.Pasture ? 120 : c.Site == Haunt.Woods ? 60 : 16, p.Seed + Day / 3);

@@ -1,10 +1,12 @@
 namespace LivingWorld.Sim;
 
-/// <summary>Everything that is made, eaten, worn, burned or done for somebody in the wider land. The last six are services: a day's work, gone at nightfall.</summary>
+/// <summary>Everything that is made, eaten, worn, burned or done for somebody in the wider land. From Building to Writing they are services: a day's work, gone at nightfall.</summary>
 public enum Ware
 {
     Grain, Flour, Bread, Greens, Fish, Meat, Cheese, Ale, Log, Plank, Stone, Ore, Charcoal, Tool, Pot, Beast, Wool, Cloth, Clothes,
-    Hide, Leather, Shoes, Tallow, Candle, Herb, Furniture, Building, Healing, Cheer, Lodging, Blessing, Writing
+    Hide, Leather, Shoes, Tallow, Candle, Herb, Furniture, Building, Healing, Cheer, Lodging, Blessing, Writing,
+    // What came later goes on at the end, so that a land that was kept still means the same by its numbers.
+    Lantern,
 }
 
 /// <summary>Where a calling is followed: at home, or out where the thing is.</summary>
@@ -20,6 +22,10 @@ public sealed record Livelihood(Job Job, string Name, Haunt Site, double Loads, 
     public (Ware W, double N)[] Kit { get; init; } = Array.Empty<(Ware, double)>(); public double KitDays { get; init; } public string KitName { get; init; } = "";
     /// <summary>What of the things it makes takes none of what the day uses up: a night's bed takes no ale.</summary>
     public Ware[] Bare { get; init; } = Array.Empty<Ware>();
+    /// <summary>What else a day at the same bench can go into, and out of what: another day's work than the usual one, taken up when it is wanted (RealmLantern.cs).</summary>
+    public (Ware W, double N)[] Also { get; init; } = Array.Empty<(Ware, double)>(); public (Ware W, double N)[] AlsoTakes { get; init; } = Array.Empty<(Ware, double)>();
+    /// <summary>What a day makes and takes in which this thing is made.</summary>
+    public ((Ware W, double N)[] Makes, (Ware W, double N)[] Takes) DayFor(Ware w) => Array.Exists(Also, x => x.W == w) ? (Also, AlsoTakes) : (Makes, Takes);
     /// <summary>True for a trade nobody can take up with empty hands.</summary>
     public bool Craft => Kit.Length > 0 || Capital > 0;
     /// <summary>True for those who bring in raw food, and would sooner be at work than stand at a stall.</summary>
@@ -32,7 +38,10 @@ public sealed record Livelihood(Job Job, string Name, Haunt Site, double Loads, 
 /// </summary>
 public static class Callings
 {
-    public const int Wares = 32;
+    /// <summary>How many wares there are. Weapons in a bag are numbered from 64, so it goes no higher than that.</summary>
+    public const int Wares = 33;
+    /// <summary>The numbers of all that can be laid down and carried: every ware that is not a service.</summary>
+    public static readonly int[] Goods = Enumerable.Range(0, Wares).Where(w => !Service((Ware)w)).ToArray();
     static (Ware, double)[] L(params (Ware, double)[] all) => all;
     public static readonly Livelihood[] All =
     {
@@ -57,7 +66,7 @@ public static class Callings
         new(Job.Tailor, "tailor", Haunt.Home, 0, L((Ware.Clothes, 2)), L((Ware.Cloth, 2)), 0, "tailor_table") { Kit = L((Ware.Plank, 4), (Ware.Tool, 1)), KitDays = 1, KitName = "a cutting table" },
         new(Job.Tanner, "tanner", Haunt.Home, 0, L((Ware.Leather, 5)), L((Ware.Hide, 5)), 0, "tanning_vat") { Kit = L((Ware.Plank, 10), (Ware.Stone, 4)), KitDays = 3, KitName = "tanning vats" },
         new(Job.Shoemaker, "shoemaker", Haunt.Home, 0, L((Ware.Shoes, 3)), L((Ware.Leather, 2.4)), 0, "workbench") { Kit = L((Ware.Plank, 3), (Ware.Tool, 1)), KitDays = 1, KitName = "a last and a bench" },
-        new(Job.Chandler, "chandler", Haunt.Home, 0, L((Ware.Candle, 20)), L((Ware.Tallow, 14)), 0, "market_scales") { Kit = L((Ware.Pot, 4), (Ware.Plank, 3)), KitDays = 1, KitName = "candle moulds" },
+        new(Job.Chandler, "chandler", Haunt.Home, 0, L((Ware.Candle, 20)), L((Ware.Tallow, 14)), 0, "market_scales") { Kit = L((Ware.Pot, 4), (Ware.Plank, 3)), KitDays = 1, KitName = "candle moulds", Also = L((Ware.Lantern, 2)), AlsoTakes = L((Ware.Tool, 1), (Ware.Hide, 1)) },
         new(Job.Joiner, "joiner", Haunt.Home, 0, L((Ware.Furniture, 1)), L((Ware.Plank, 3.5)), 0, "workbench") { Kit = L((Ware.Plank, 4), (Ware.Tool, 3)), KitDays = 2, KitName = "a joiner's bench" },
         new(Job.Builder, "builder", Haunt.Round, 0, L((Ware.Building, 1)), L(), 0, "mason_bench"),
         new(Job.Healer, "healer", Haunt.Home, 0, L((Ware.Healing, 5)), L((Ware.Herb, 2)), 0, "herb_rack"),
@@ -75,22 +84,23 @@ public static class Callings
     /// <summary>What people call somebody of this trade. Guards, carters and warriors make nothing to sell, so they are in no list of livelihoods, but theirs is a trade all the same.</summary>
     public static string NameOf(Job job) => Of(job)?.Name ?? job switch { Job.None => "no trade", Job.Guard => "guard", Job.Carter => "carter", Job.Warrior => "warrior", _ => job.ToString().ToLowerInvariant() };
     /// <summary>The callings that make a thing.</summary>
-    public static readonly Livelihood[][] Makers = Enum.GetValues<Ware>().Select(w => All.Where(c => c.Makes.Any(m => m.W == w)).ToArray()).ToArray();
+    public static readonly Livelihood[][] Makers = Enum.GetValues<Ware>().Select(w => All.Where(c => c.Makes.Any(m => m.W == w) || c.Also.Any(m => m.W == w)).ToArray()).ToArray();
 
     /// <summary>What the first settlers remember things going for where they come from. Each market soon makes up its own mind: see <see cref="Market.Worth"/>.</summary>
     public static readonly int[] Remembered =
     {
         62, 74, 78, 52, 62, 125, 80, 32, 95, 85, 70, 85, 105, 330, 65, 430, 65, 270, 610,
-        95, 220, 400, 32, 50, 90, 1000, 550, 140, 55, 60, 45, 160
+        95, 220, 400, 32, 50, 90, 1000, 550, 140, 55, 60, 45, 160,
+        360
     };
     /// <summary>How many days one grown person lives on one of it.</summary>
     public static readonly double[] Feeds = Of32(new[] { 0.85, 0.9, 1, 0.75, 1, 1.4, 1.2 });
     /// <summary>What is left of it a day later. Moths have wool.</summary>
     public static readonly double[] Lasts = Of32(new[] { 0.9988, 0.998, 0.8, 0.94, 0.85, 0.93, 0.996, 0.99, 1, 1, 1, 1, 1, 1, 1, 1, 0.998 }, 1);
     /// <summary>Kilograms, for whoever carries it.</summary>
-    public static readonly double[] Weighs = Of32(new[] { 1.0, 1, 1, 1.5, 1, 1, 0.6, 1.5, 30, 12, 40, 15, 8, 3, 3, 120, 2, 3, 2, 6, 4, 1.5, 1, 0.3, 0.5, 40 });
+    public static readonly double[] Weighs = Of32(new[] { 1.0, 1, 1, 1.5, 1, 1, 0.6, 1.5, 30, 12, 40, 15, 8, 3, 3, 120, 2, 3, 2, 6, 4, 1.5, 1, 0.3, 0.5, 40, 0, 0, 0, 0, 0, 0, 1.5 });
     static double[] Of32(double[] some, double rest = 0) => Enumerable.Range(0, Wares).Select(i => i < some.Length ? some[i] : rest).ToArray();
-    public static bool Service(Ware w) => w >= Ware.Building;
+    public static bool Service(Ware w) => w is >= Ware.Building and <= Ware.Writing;
     public static bool Food(Ware w) => w <= Ware.Cheese;
     /// <summary>Food a grocer deals in.</summary>
     public static bool Raw(Ware w) => w is Ware.Grain or Ware.Greens or Ware.Fish or Ware.Meat or Ware.Cheese;

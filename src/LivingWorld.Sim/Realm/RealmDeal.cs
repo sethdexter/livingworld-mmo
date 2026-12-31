@@ -18,7 +18,7 @@ public sealed partial class Realm
     public List<Bargain> DealingAt(Settler who, Booth stall)
     {
         var all = new List<Bargain>(); if (!Serves(stall, who)) return all; long till = Math.Max(0, stall.Books.Coins - stall.Wage);
-        for (int w = 0; w < (int)Ware.Building; w++)
+        foreach (int w in Callings.Goods)
         {
             if (stall.Has((Ware)w) >= 1) all.Add(new((Ware)w, true, stall.Has((Ware)w), Math.Max(1, stall.Books.Ask[w])));
             if (stall.Gives[w] <= 0) continue;
