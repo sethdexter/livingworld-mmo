@@ -2,12 +2,35 @@
 
 Newest first. Every build sent to `game-build` adds its entry here. Times are UK.
 
-## Next build
+## Version 77: 31 December 2026, 14:55
+Not yet tried on Windows, and the new things below have not been looked over in a running game.
 
-- Makers take orders: bows and arrows from joiners, armour from tailors and smiths, bags from tanners and shoemakers, carts from joiners.
-- Iron, pots and tools now wear out and break. Potters need clay (from the new clay diggers) and logs. Only the founding families start with free tools.
+**Start a new island land to see the land changes.** A land you already have opens as before, without them.
 
-- For testing: `Start a rich test land.cmd` opens a brand new land where your new character has 100,000 to spend. Where a village has no coin yet, the purse reads it as worth of goods.
+**The land (new lands only)**
+- What the soil, game and wild greens give now differs from one kind of country to another.
+- Far more stone and ore: up to 220 rock seams and 80 ore seams, ore mostly in the fells and pinewoods.
+- Clay pits lie beside rivers and brooks, and villagers dig clay there.
+- Rocks, ore seams and clay pits can be seen on the ground. A worked-out seam still looks full.
+
+**Things cost and wear out**
+- Iron, pots and tools wear out and break.
+- Pots need clay and logs to make. Clay comes from the new clay diggers.
+- Only the founding families start with free tools.
+
+**Orders**
+- In the trade box you can order bows and arrows from joiners, padded, mail and plate armour from joiners, tailors or smiths, bags from tanners and shoemakers, and carts from joiners. They are made from what the household has in stock.
+
+**Woodcutters**
+- A woodcutter now walks up to a tree and chops it until it falls, instead of swinging at empty air.
+
+**For testing**
+- `Start a rich test land.cmd` opens a brand new land where your new character has 100,000 to spend. Where a village has no coin yet, the purse reads it as worth of goods.
+
+**Known gaps**
+- You cannot dig clay yourself yet; get it from others.
+- You can still fell and split wood at full speed without an axe.
+- Goods stored in chests or on shelves do not wear.
 
 ## Version 73: 31 December 2026, 09:11
 Not yet tried on Windows.
