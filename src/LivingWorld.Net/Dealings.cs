@@ -372,6 +372,8 @@ sealed partial class Dealings
     bool Watches(Settlement s, Soul p) => p.Calling == Job.Guard || s.Leader == p.Id || s.Leader < 0 && !s.Families.Any(i => _realm.Families[i].Members.Any(m => _realm.Souls[m] is { Alive: true, Calling: Job.Guard }));
     void MattersRows(List<Line> lines, Settlement s, bool watch, bool guild)
     {
+        if (watch && Me.GuardsAt == 0) lines.Add(new($"A village can use another guard: {_realm.WatchPays(s):N0} a day from its chest, with your own weapon.", new Knob($"standguard:{s.Id}", "Ask to stand guard", true)));
+        if (watch && Me.GuardsAt == s.Id + 1) lines.Add(new($"You stand guard for {s.Name}.", new Knob("quitguard", "Give up the watch", true)));
         if (watch && _realm.WolfReward(Me, s.Id) is > 0 and var skins) lines.Add(new($"You have killed wolves that were at the beasts of {s.Name}. They would give [color=#e3a857]{skins:N0} coins[/color] for it.", new Knob("wolfpay", "Take it", true)));
         if (watch && _realm.WantedIn(s.Id).Count > 0) lines.Add(new("There is somebody the village is looking for.", new Knob("wanted", "Hear whom", true)));
         if (guild && _realm.Guilds.Any(g => g.Market == s.Market.Id)) lines.Add(new("Some of the crafts here keep a guild.", new Knob("guild", "Ask about them", true)));
@@ -612,6 +614,8 @@ sealed partial class Dealings
             case "right": _word = StandsBy(N(1)) ? _realm.OrderRight(Me, N(1), (Right)N(2), N(3)) : "They have gone."; break;
             case "pass": _word = Person(N(1)) == null ? "They have gone." : _realm.BuyPass(Me, N(1)).Say; Open(""); break;
             case "follow": _word = Person(N(1)) == null ? "They have gone." : _realm.AskToFollow(Me, N(1)); break;
+            case "standguard": _word = _realm.StandGuard(Me, _realm.Places[N(1)]); break;
+            case "quitguard": _word = _realm.LeaveWatch(Me); break;
             case "guardhire": _word = Person(N(1)) == null ? "They have gone." : _realm.HireGuard(Me, N(1)); break;
             case "guardgo": _word = Person(N(1)) == null ? "They have gone." : _realm.LetGuardGo(Me, N(1)); break;
             case "takeup": TakeUp(); break;

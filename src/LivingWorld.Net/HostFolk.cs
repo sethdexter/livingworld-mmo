@@ -141,7 +141,7 @@ public sealed partial class Host
     Marks MarksOn(int id, Point at) { if (id >= Realm.Souls.Count) return Marks.None; var p = Realm.Souls[id]; var band = p.Clan < 0 && p.Jail < 0 ? Realm.GangOf(p) : null; return (band != null && band.Runner != id && _hoods.Contains(id) && Map.Distance(at, band.Camp) > 25 ? Marks.Cloth : 0) | (Realm.OnHire(id) ? Marks.Band : 0); }
     /// <summary>Whoever is hired to guard a road or a cart stays in their own plain clothes, with a weapon in hand and the band on the arm: a village's uniform is for the village's guards.</summary>
     Figure Hired(int id) => Folk.Of(Look.Commoner, Job.Warrior, SeedOf(id), true);
-    Marks MarksOn(Settler s) => (s.Hooded && Realm.BandOf(s) != null ? Marks.Cloth : 0) | (Realm.Sworn(s) ? Marks.Band : 0);
+    Marks MarksOn(Settler s) => (s.Hooded && Realm.BandOf(s) != null ? Marks.Cloth : 0) | (Realm.Sworn(s) || s.GuardsAt > 0 ? Marks.Band : 0);
     /// <summary>What a trader on the road has aboard, in kilograms.</summary>
     int CargoOf(int id) { if (Realm.Souls[id].Family is not (>= 0 and var f) || Realm.Families[f].Trip is not { } t) return 0; double kg = 0; for (int w = 0; w < t.Cargo.Length; w++) kg += t.Cargo[w] * Callings.Weighs[w]; return (int)kg; }
     static long WagonKey(Coach c) => -5_000_000_000_000_000L - c.Id;

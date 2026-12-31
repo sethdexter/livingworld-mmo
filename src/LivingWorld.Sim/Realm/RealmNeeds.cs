@@ -60,6 +60,7 @@ public sealed partial class Realm
     {
         s.Dread *= 0.996; s.Stolen *= 0.985; s.AmongOwn *= 0.985; s.Keeps *= 0.99; var on = s.Families.SelectMany(i => Families[i].Members).Select(i => Souls[i]).Where(p => p.Calling == Job.Guard).ToList();
         foreach (var p in on.ToList()) if (s.Treasury >= p.Pay) { s.Treasury -= p.Pay; Families[p.Family].Coins += p.Pay; Families[p.Family].Took += p.Pay; } else { LetsGo(s, p); on.Remove(p); }
+        PaysWatch(s);
         if (Day % 7 != s.Id % 7) return;
         double holds = Folk(s), walled = Walled(s), now = Fears(s, holds, walled);
         // Half of what thieves take, one pair of eyes would stop, and the next pair half of what is left.
