@@ -44,7 +44,7 @@ public sealed partial class Realm
     /// <summary>Marks out a workshop where they stand. Nothing is there yet but what they bring to it.</summary>
     public Bench? BeginShop(Settler who, Point at, Job job)
     {
-        if (NoShop(who, at) != null || BenchOf(job) is not { } c || job is not (Job.Healer or Job.Priest) && !OwnCrafts.Contains(Callings.Of(job)!)) return null;
+        if (NoShop(who, at) != null || BenchOf(job) is not { } c || job is not (Job.Healer or Job.Priest or Job.Scribe) && !OwnCrafts.Contains(Callings.Of(job)!)) return null;
         var gear = new Workshop { Job = job }; foreach (var _ in c.Kit) gear.In.Add(0); var shop = new Bench { Keeper = who, Place = PlaceAt(at)!.Id, At = at, Job = job, Gear = gear }; _benches.Add(shop); Bring(shop); who.Touch(); return shop;
     }
     /// <summary>Sets that stand idle in this village, whose they are, and what they want for one carried over.</summary>
@@ -76,6 +76,7 @@ public sealed partial class Realm
         }
         if (x.Job == Job.Healer) return new(false, "Your rack stands ready. See to the sick where they lie.");
         if (x.Job == Job.Priest) return new(false, "Your table stands ready. Go to the people.");
+        if (x.Job == Job.Scribe) return new(false, "Your desk stands ready. Go to whoever wants something written.");
         // What goes in comes out of the pack, as far as a spell needs it.
         double hand = who.CraftSkill(x.Job) * (x.Gear.Worn < 1 ? 1 : WornOut) * (c.Job == Job.Miller ? 0.25 : 1), most = Math.Min(ASpell, left) * Able(who, Callings.ToolsOf(x.Job)[0]) * hand; Spot? ground = null;
         if (WildOf(c) is { } wild) { ground = GroundFor(s, wild, Day + _benches.IndexOf(x)); if (ground is not { } g) return new(false, "There is nothing to dig near here for it."); most *= WildStock.Finds(wild, g.Stretch) * Tired(g.Far, c.Loads); }

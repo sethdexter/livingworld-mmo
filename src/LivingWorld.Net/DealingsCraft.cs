@@ -39,6 +39,7 @@ sealed partial class Dealings
                 rows.Add(new($"Your herb rack. With it you are a healer: with herbs on you, speak to the sick, or go up to a hurt player. {(skill < 0.7 ? "You are a beginner." : skill < 0.95 ? "You are getting the hang of it." : "You are good at it.")}"));
                 rows.Add(new("", ("leaveshop", "Leave it for good", true))); return;
             }
+            if (x.Job == Job.Scribe && x.Gear.Ready) { double hand = me.CraftSkill(Job.Scribe); rows.Add(new($"Your writing desk. With it you are a scribe: speak to people to write their letters and books. {(hand < 0.7 ? "You are a beginner." : hand < 0.95 ? "You are getting the hang of it." : "You write a good hand.")}")); rows.Add(new(_realm.WhyNoRecords(me, at) ?? "The village's records are due.", ("records", "Write up the records", _realm.WhyNoRecords(me, at) == null), ("leaveshop", "Leave it for good", true))); return; }
             if (x.Job == Job.Priest && x.Gear.Ready) { rows.Add(new("Your candle table.", ("leaveshop", "Leave it for good", true))); return; }
             if (!x.Gear.Ready) { var lacks = Realm.Lacks(x); rows.Add(new(lacks.Count > 0 ? $"For {c.KitName} you still need {string.Join(", ", lacks.Select(k => $"{Realm.Counted(k.N, k.W)}"))}." : $"Everything for {c.KitName} is here. It takes some days to put together.", ("atwork", "Work on it", left >= 0.01))); }
             else
@@ -74,6 +75,7 @@ sealed partial class Dealings
         rows.Add(new("There is room for a workshop here. You can build your own gear."));
         rows.Add(new($"Healer: an herb rack takes {Stuffs(Realm.BenchOf(Job.Healer).Kit)}.", ($"beginshop:{(int)Job.Healer}", "Begin here", true)));
         rows.Add(new($"Priest: a candle table takes {Stuffs(Realm.BenchOf(Job.Priest).Kit)}.", ($"beginshop:{(int)Job.Priest}", "Begin here", true)));
+        rows.Add(new($"Scribe: a writing desk takes {Stuffs(Realm.BenchOf(Job.Scribe).Kit)}.", ($"beginshop:{(int)Job.Scribe}", "Begin here", true)));
         // What pays best here comes first, by what the households would give for it today.
         foreach (var c in Realm.OwnCrafts.OrderByDescending(Pays)) rows.Add(new($"{Large(c.Name)}: {c.KitName} takes {Stuffs(c.Kit)} and about {Realm.ADays(c.KitDays / 0.7)}. {(Pays(c) > 0 ? $"A day at it would leave you about [color=#e3a857]{Pays(c):N0}[/color] here." : Pays(c) > -1e5 ? "[color=#998c75]It would cost you more than it brought today.[/color]" : "[color=#998c75]The stuff for it is not to be had here, or not for your coins.[/color]")}", ($"beginshop:{(int)c.Job}", "Begin here", true)));
     }
@@ -106,6 +108,7 @@ sealed partial class Dealings
             case "hwtake": { if (N(1) < 0 || N(1) >= _realm.Settlers.Count) return ""; var (said, value) = _realm.TakePiece(me, _realm.Settlers[N(1)], at, _clock); return value > 0 ? said + " " + _realm.Wronged(CrimeKind.Theft, me, _realm.Settlers[N(1)], at, value, Saw()).Say : said; }
             case "hwdone": Bend(Does.Serve); return _realm.FinishPiece(me, at, _clock);
             case "service": { var (say, come) = _realm.Service(me, at); if (come.Count > 0) { ToChapel(come, at, "Goes to the service"); Bend(Does.Serve, 6000); } return say; }
+            case "records": Bend(Does.Knead); return _realm.KeepRecords(me, at);
             case "alms": return _realm.GiveAlms(me, N(1) == 1);
             case "atwork": Open(""); Begin(Busy.Craft, _clock, SpellSeconds); return "";
             case "layby": { int n = 0; if (x != null) foreach (var (w, _) in Callings.Of(x.Job)!.Takes) n += _realm.LayBy(me, at, w, me.Has(w)); return n > 0 ? "It lies by the bench." : "You have nothing for it with you."; }

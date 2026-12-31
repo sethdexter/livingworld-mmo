@@ -10,6 +10,14 @@ Newest first. Every build sent to `game-build` adds its entry here. Times are UK
 - You can set up an herb rack (K, "Healer", 3 planks) and work as a healer.
 - Sick villagers: read their signs, pick a remedy, give it for a bundle of herbs. The household pays you.
 - Hurt villagers and players: clean and dress their wounds.
+**Scribes**
+- You can set up a writing desk (K, "Scribe", 4 planks) and work as a scribe.
+- Speak to people to write for them, do the books of merchants, grocers and innkeepers, or write a letter to kin in another village. A sheet of cloth each, once every 10 days a house.
+- Carry a letter to whoever it is for and you are paid for the journey too.
+- Draw up deeds to villagers' houses.
+- Ask a village head to take you as clerk: better pay for the records, and serve their writs on households that kept back tax (a tenth is yours).
+- Every 10 days, write up a village's records at your desk page, paid from the village chest.
+- The practice also makes your copied hands better.
 **Priests**
 - You can set up a candle table (K, "Priest", 3 planks) and work as a priest.
 - Every 7th day, hold a service at a chapel: the village walks there and leaves offerings.
