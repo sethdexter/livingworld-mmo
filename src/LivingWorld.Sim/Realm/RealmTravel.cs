@@ -131,12 +131,12 @@ public sealed partial class Realm
     }
 
     /// <summary>A household leaves its village to keep a house on the road: it takes on one that stands empty there, or builds.</summary>
-    bool OpenOnTheRoad(Family f, Point at, Point site, string why)
+    bool OpenOnTheRoad(Family f, Point at, Point site, string why, double oldPlace = 2000)
     {
-        var from = Places[f.Place]; var s = Deserted(at, 2000) ?? Found(site, Places.Where(o => o.Living && o.Market.Seat == o.Id).OrderBy(o => Map.Distance(o.Centre, site)).First());
+        var from = Places[f.Place]; var s = Deserted(at, oldPlace) ?? Found(site, Places.Where(o => o.Living && o.Market.Seat == o.Id).OrderBy(o => Map.Distance(o.Centre, site)).First());
         Move(f, from, s); var stands = s.Works.Find(w => w.Plan == "waystation" && w.Landlord == null); if (stands != null) stands.Owner = f.Id;
         bool keeps = stands != null || Build(s, "waystation", f.Id, null); if (keeps) { var host = Head(f)!; from.Market.Hands[(int)host.Calling]--; s.Market.Hands[(int)Job.Innkeeper]++; host.Calling = host.Spare = Job.Innkeeper; host.SinceDay = Day; host.ThinkDay = Day + 400; }
-        Tell("inn", $"{Head(f)!.Name} means to keep an inn on the road at {s.Name}, {why}."); return keeps;
+        if (keeps) Tell("inn", $"{Head(f)!.Name} means to keep an inn on the road at {s.Name}, {why}."); return keeps;
     }
 
     /// <summary>How far a road inn stands from the middle of any village, and from any other inn. Claude's numbers.</summary>
@@ -161,7 +161,7 @@ public sealed partial class Realm
             var f = new[] { a, b }.SelectMany(v => v.Families).Select(i => Families[i])
                 .Where(x => !x.Gone && Roofed(x) && x.Trip == null && Head(x)!.Calling != Job.Innkeeper && x.Coins >= CostOf("waystation", Places[x.Place].Market) * 0.45 && !Works.Any(w => w.Owner == x.Id && !Structure.IsByre(w.Plan)))
                 .OrderByDescending(x => Head(x)!.Nature.Restless + Head(x)!.Nature.Sociable).FirstOrDefault();
-            if (f != null && OpenOnTheRoad(f, at, at, "a long way from anywhere else to stop")) return;
+            if (f != null && OpenOnTheRoad(f, at, at, "a long way from anywhere else to stop", 100)) return;
         }
     }
 
