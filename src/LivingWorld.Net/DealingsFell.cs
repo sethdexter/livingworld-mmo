@@ -18,7 +18,7 @@ sealed partial class Dealings
     /// <summary>Set when they have got better at something, until the server has told them.</summary>
     public bool Bettered { get; set; }
     /// <summary>How fast they cut: strokes for every one of somebody who has only just taken up an axe.</summary>
-    float Pace => _busy == Busy.Fell ? (float)Mastery.Fells(Me.CraftSkill(Job.Woodcutter)) : 0;
+    float Pace => _busy == Busy.Fell ? (float)(Mastery.Fells(Me.CraftSkill(Job.Woodcutter)) * (Me.HasTool(Ware.Axe) ? 1 : 0.5)) : 0;     // bare hands can, an axe is twice as fast
 
     const string FellPrompt = "F  fell a tree";
     /// <summary>Whether there is timber within an axe's reach of them, in the piece of land they stand on or the next.</summary>
