@@ -20,7 +20,7 @@ public partial class OnlineMain
         public Transform3D Trestle; public double Sawed = double.NegativeInfinity;
     }
     readonly Dictionary<int, Body> _folkSeen = new(); readonly Dictionary<int, double> _going = new(); int _spoke = -1; Moves? _trolls;
-    static readonly int[] Worn = Enum.GetValues<Looks>().Select(f => f switch { Looks.Wagon => Crowd.Wagon, Looks.HorseWagon => Crowd.HorseWagon, Looks.Coach => Crowd.Coach, Looks.Wolf or Looks.Boar => 0, Looks.Archer or Looks.Longbowman => Crowd.WornOf(nameof(Looks.Townsman)), _ => Crowd.WornOf(f.ToString()) }).ToArray();
+    static readonly int[] Worn = Enum.GetValues<Looks>().Select(f => f switch { Looks.Wagon => Crowd.Wagon, Looks.HorseWagon => Crowd.HorseWagon, Looks.Coach => Crowd.Coach, Looks.Wolf or Looks.Boar or >= Looks.Goblin => 0, Looks.Archer or Looks.Longbowman => Crowd.WornOf(nameof(Looks.Townsman)), _ => Crowd.WornOf(f.ToString()) }).ToArray();
     static int WornBy(Looks figure, int seed) => figure is Looks.Archer or Looks.Longbowman ? Crowd.PlainlyWorn(seed) : Worn[(int)figure];
     /// <summary>How long one thing somebody does takes to give way to the next, in seconds.</summary>
     const float Gives = 0.25f;

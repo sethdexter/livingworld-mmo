@@ -4,6 +4,8 @@ Newest first. Every build sent to `game-build` adds its entry here. Times are UK
 
 ## Next build
 
+- Fixed: nothing was drawn when a land opened in version 71 (you stood alone on dark water).
+
 - Big towns take a little less work to run, about an eighth.
 - Inns on the roads no longer stop just short of finished, and are not put up in old empty places.
 
