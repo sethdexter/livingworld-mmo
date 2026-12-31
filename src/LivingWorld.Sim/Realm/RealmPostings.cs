@@ -1,6 +1,12 @@
 namespace LivingWorld.Sim;
 
 public sealed partial class Family { internal int[]? _soldOn; }
+public sealed partial class Settler
+{
+    int _across;
+    /// <summary>Which of a household they are dealing with, or -1 for the household as one.</summary>
+    public int Across { get => _across - 1; set => _across = value + 1; }
+}
 
 /// <summary>What a played person asks for in a place, and what of their own they lay down for it. The goods stay with the asking until it is met or called off.</summary>
 public sealed class Posting
@@ -84,7 +90,14 @@ public sealed partial class Realm
     void Sold(Family f, Ware w) => (f._soldOn ??= new int[Callings.Wares])[(int)w] = Day + 1;
     bool JustSold(Family f, Ware w) => f._soldOn is { } on && on[(int)w] > 0 && Day + 1 - on[(int)w] < SoldDays;
 
-    /// <summary>Each morning households with plenty of what is asked for bring it, for what is offered.</summary>
+    /// <summary>Only whoever heads a household, or is married to them, parts with all it has over. Anybody else of it parts with their own share.</summary>
+    public bool SpeaksForAll(Family f, int soul) => soul < 0 || Head(f) is not { } head || head.Id == soul || head.Spouse == soul;
+    int Share(Settler who, Family f, int over) => SpeaksForAll(f, who.Across) ? over : (over + Math.Max(1, Adults(f)) - 1) / Math.Max(1, Adults(f));
+
+    /// <summary>
+    /// Each morning a household with plenty of what a player asks for brings it, for what is offered.
+    /// shortcut: households do not take up each other's goods jobs, they trade at market; adding it shifts how every land grows.
+    /// </summary>
     void Barters()
     {
         foreach (var s in Places)
@@ -95,12 +108,6 @@ public sealed partial class Realm
             foreach (var p in _postings)
                 if (!p.Met && !Had(p) && p.Place == s.Id && p.Measure * m.Price[(int)p.Wages] >= p.Count * m.Price[(int)p.Want] && Has(p.Want, p.Count, -1) is { } b && !Shuns(b, p.Who))
                 { b.Stock[(int)p.Want] -= p.Count; b.Stock[(int)p.Wages] += p.Measure; p.Met = true; p.Who.Touch(); }
-            foreach (var j in Board(s.Id))
-            {
-                // What is for something going up is left to whoever carries it there.
-                if (j.Measure <= 0 || j.Target >= 0 || Families[j.Client] is var a && a.Stock[(int)j.Wages] < j.Measure || Has(j.What, j.Count, j.Client) is not { } b) continue;
-                b.Stock[(int)j.What] -= j.Count; a.Stock[(int)j.What] += j.Count; a.Stock[(int)j.Wages] -= j.Measure; b.Stock[(int)j.Wages] += j.Measure;
-            }
         }
     }
 }

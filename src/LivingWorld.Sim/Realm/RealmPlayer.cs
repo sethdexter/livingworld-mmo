@@ -112,7 +112,7 @@ public sealed partial class Realm
         for (int w = 0; w < (int)Ware.Building; w++)
         {
             int over = (int)(f.Stock[w] - Keep(f, (Ware)w, eats, farms)); int ask = f.Ask[w] > 0 ? f.Ask[w] : Math.Max(1, (int)m.Price[w]);
-            if (over >= 1 && !Short(f, (Ware)w)) all.Add(new((Ware)w, true, over, ask));
+            if (over >= 1 && !Short(f, (Ware)w)) all.Add(new((Ware)w, true, Share(who, f, over), ask));
             var (room, pays) = Wanted(f, (Ware)w, m, eats); if (!barter) room = Math.Min(room, f.Coins / Math.Max(1.0, pays)); if (room >= 1 && pays > 0 && over < 1) all.Add(new((Ware)w, false, (int)room, pays));
         }
         return all;

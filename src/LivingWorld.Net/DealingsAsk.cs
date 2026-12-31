@@ -8,6 +8,11 @@ sealed partial class Dealings
     Ware _want = Ware.Grain, _wages = Ware.Log; int _wantN = 1, _wagesN = 1;
     static readonly Ware[] Asked_ = Enum.GetValues<Ware>().Where(w => w < Ware.Building && w != Ware.Beast).ToArray();
 
+    void SpeaksWith(Family f, int soul, List<Line> lines)
+    {
+        Me.Across = soul;
+        if (!_realm.SpeaksForAll(f, soul) && _realm.Head(f) is { } head) lines.Add(new(Faint($"{_realm.Souls[soul].Name} can part with their own share only. For the rest, speak with {head.Name}.")));
+    }
     void Askings(List<Line> lines, Settlement s)
     {
         foreach (var p in _realm.Postings.Where(p => p.Place == s.Id))

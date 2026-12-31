@@ -298,6 +298,8 @@ sealed partial class Dealings
         // Whoever they shun is still told what the village holds against them, so that it can be put right.
         if (_realm.Shuns(f, Me)) { if (Tells && _realm.PlaceAt(At) is { } s && _realm.FineOn(Me, s.Id) > 0) lines.Add(Owes(s)); return new(title, "They want nothing to do with you.", lines.ToArray()); }
         if (KeeperOf(family) is >= 0 and var keeps) lines.Add(ToKeeper(keeps));
+        // At the door the head of the house answers for all of it, if they are in.
+        if (_realm.Head(f) is { } head) SpeaksWith(f, _frames.Where(head.Id, Part, Now) is { } h && Map.Distance(h.At, At) < (h.Indoors ? 30 : TalkReach) ? head.Id : f.Members.FirstOrDefault(i => i != head.Id && Grown(i), head.Id), lines);
         // Whoever deals with a household can ask them about the rest of the village, unless it is only their goods that are here, with nobody behind them.
         if (Alarm() is { } alarm) lines.Add(alarm);
         if (Tells) lines.Add(new("", new Knob("jobs", "Ask what their neighbours want done", true)));
@@ -383,6 +385,7 @@ sealed partial class Dealings
         if (_realm.BribeAsked(Me, id) is { } asks) lines.Add(new(Faint("They are a guard, and this place has something on you. Some guards can be bought; some remember who tried."), new Knob($"bribe:{id}", $"Offer them {asks:N0} to forget it", Me.Coins >= asks)));
         if (p.Years(_realm.Day) >= 16) lines.Add(new(Faint("With a spare set of clothes you could make yourself look like them."), new Knob($"dresslike:{id}", "Dress as them", Me.Has(Ware.Clothes) > 0 && Me.PassesFor != id + 1)));
         lines.Add(new(Faint("Against the law, if anybody sees and tells:"), new Knob($"rob:{id}", "Demand their purse", InHand != Arm.None && p.Years(_realm.Day) >= 16))); lines.Add(new(Faint(string.Join("\n", facts))));
+        SpeaksWith(f, id, lines);
         return new(name, shuns ? Faint(line) + "\nThey want nothing to do with you." : Faint(line) + (Grown(id) ? "" : "\nThey are a child, and do not barter. Speak to somebody grown of their household."), lines.ToArray(), shuns || !Grown(id) || !_realm.TakesFrom(Me, id) ? null : Box.With(_realm, Me, p.Family, _swap, At));
     }
 
