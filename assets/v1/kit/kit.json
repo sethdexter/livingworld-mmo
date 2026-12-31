@@ -1804,6 +1804,36 @@
    "file": "prop_stall_rack.gltf",
    "description": "Stepped rack on a stall counter, one ware to a rack",
    "triangles": 84
+  },
+  "quarry_face": {
+   "file": "prop_quarry_face.gltf",
+   "description": "Large rock face to quarry, about 8 m wide and 5 m tall",
+   "triangles": 2560
+  },
+  "quarry_ledge": {
+   "file": "prop_quarry_ledge.gltf",
+   "description": "Large stepped rock to quarry, about 7 m wide and 3 m tall",
+   "triangles": 2080
+  },
+  "quarry_boulder": {
+   "file": "prop_quarry_boulder.gltf",
+   "description": "Small rock to break, about 1.6 m",
+   "triangles": 480
+  },
+  "ore_seam": {
+   "file": "prop_ore_seam.gltf",
+   "description": "Large ore seam: a rock face banded with rusty ore, about 8 m wide",
+   "triangles": 5040
+  },
+  "ore_seam_low": {
+   "file": "prop_ore_seam_low.gltf",
+   "description": "Large low ore seam, about 7 m wide",
+   "triangles": 4000
+  },
+  "ore_boulder": {
+   "file": "prop_ore_boulder.gltf",
+   "description": "Small ore rock to mine, about 1.6 m",
+   "triangles": 1520
   }
  },
  "plans": {
