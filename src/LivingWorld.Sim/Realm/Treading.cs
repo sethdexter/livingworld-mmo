@@ -93,6 +93,8 @@ public sealed class Overland
 
     public Overland(Land land, Treading tread) { _land = land; _tread = tread; Weigh(); }
     public bool Bridged(int cell) => _bridged.Contains(cell);
+    /// <summary>The rivers bear: crossing one costs what open ground does.</summary>
+    public bool Iced;
     public void Bridge(IEnumerable<int> cells) { foreach (int c in cells) _bridged.Add(c); Weigh(); }
 
     /// <summary>Looks over the land afresh. Everybody thinks again about the ways they know.</summary>
@@ -101,7 +103,7 @@ public sealed class Overland
         for (int c = 0; c < _field.Cost.Length; c++)
         {
             if (_bridged.Contains(c)) { _field.Cost[c] = 60; continue; }
-            int cost = _land.Kind[c] switch { Terrain.Sea => 0, Terrain.River => Wading, Terrain.Brook => 260, Terrain.Meadow => 100, Terrain.Heath => 112, Terrain.Forest => 165, Terrain.Marsh => 230, _ => 215 };
+            int cost = _land.Kind[c] switch { Terrain.Sea => 0, Terrain.River => Iced ? 100 : Wading, Terrain.Brook => 260, Terrain.Meadow => 100, Terrain.Heath => 112, Terrain.Forest => 165, Terrain.Marsh => 230, _ => 215 };
             _field.Cost[c] = (ushort)(_land.Kind[c] <= Terrain.Brook ? cost : cost * (1 - 0.62 * _tread.Broad(c)));
         }
         _known.Clear();

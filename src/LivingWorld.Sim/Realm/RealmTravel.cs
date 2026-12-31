@@ -186,6 +186,7 @@ public sealed partial class Realm
     /// <summary>Somebody wades a river, wet to the waist, and would give something for a bridge.</summary>
     void Wade(List<Point> path)
     {
+        if (Over.Iced) return;
         int last = -1;
         for (int i = 1; i < path.Count; i++)
         {

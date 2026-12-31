@@ -8,6 +8,7 @@ uniform sampler2D land : filter_linear, repeat_disable;
 uniform float span = 16000.0;
 uniform vec4 eyes = vec4(0.0);
 global uniform float snow_lies;
+global uniform float ice_bears;
 varying vec3 world;
 varying float over;       // how deep it is
 varying float bank;       // how steeply the bed goes down there
@@ -44,8 +45,11 @@ void fragment() {
 	float thick = clamp(mix(0.45, 1.0, smoothstep(0.0, sea ? 2.5 : 0.9, over)) + 0.5 * along + froth + quick * 0.3, 0.0, 1.0);
 	// In a hard winter still water skins over by the bank.
 	if (!sea && snow_lies > 0.3) { float ice = smoothstep(0.3, 0.8, snow_lies) * (1.0 - quick) * (1.0 - smoothstep(2.0, 2.6, out_ + (grain(p * 0.35) - 0.5) * 4.0)); col = mix(col, vec3(0.27, 0.35, 0.41) * (0.85 + 0.3 * grain(p * 0.8)), 0.9 * ice); thick = max(thick, ice); }
+	// Frozen hard: a pale lid from bank to bank, mottled, with white cracks, and nothing moves.
+	float hard = sea ? 0.0 : ice_bears;
+	col = mix(col, mix(vec3(0.33, 0.42, 0.48) * (0.85 + 0.3 * grain(p * 0.25)), vec3(0.55, 0.62, 0.66), curl(p * 0.22) * 0.6), hard); thick = max(thick, hard);
 	if (eyes.w > 0.0) col += vec3(0.02, 0.03, 0.035) * eyes.w * smoothstep(24.0, 5.0, distance(world.xz, eyes.xz));
-	vec2 q = p * 0.55 - runs * TIME * 0.5, rocks = (vec2(noise(q), noise(q + 9.0)) - 0.5) * 0.35 * near;
+	vec2 q = p * 0.55 - runs * TIME * 0.5, rocks = (vec2(noise(q), noise(q + 9.0)) - 0.5) * 0.35 * near * (1.0 - hard);
 	NORMAL = normalize((VIEW_MATRIX * vec4(rocks.x, 1.0, rocks.y, 0.0)).xyz);
 	ALBEDO = col; ROUGHNESS = 1.0; SPECULAR = 0.0;
 	ALPHA = thick * smoothstep(0.0, 0.05, over) * (sea ? 1.0 : smoothstep(310.0, 230.0, far) * smoothstep(0.05, 0.14, texture(land, (p + span * 0.5) / span).a));
