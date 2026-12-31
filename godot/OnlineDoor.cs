@@ -88,7 +88,7 @@ public partial class OnlineDoor : CanvasLayer
     public override void _Process(double delta)
     {
         _nearby?.Step(delta); List();
-        if (Straight && Fresh) { Straight = false; Wait(); Sharing.StartNew(years: OS.GetCmdlineUserArgs() is [_, "--years", var years] ? int.Parse(years) : 16); }
+        if (Straight && Fresh) { Straight = false; Wait(); Sharing.StartNew(years: OS.GetCmdlineUserArgs() is [_, "--years", var years, ..] ? int.Parse(years) : 16); }
         if (Straight && !_waits)
         {
             if (_nearby?.Lands.Where(l => l.Fits).ToList() is { Count: > 0 } fit) { var l = fit[0]; Straight = false; GD.Print("Straight in: joining a land open in this house."); Go(l.Host, l.Port, _tried); return; }
@@ -106,7 +106,7 @@ public partial class OnlineDoor : CanvasLayer
     /// <summary>The game was started plainly, as anybody starts it: then it goes straight into a shared land.</summary>
     public static bool Plain => OS.GetCmdlineUserArgs().Length == 0 || Fresh;
     /// <summary>"Start a new land.cmd", and with "--years 40" "Start a land 40 years in.cmd": as a plain start, but into a land that has never been. Those that are kept stay as they are.</summary>
-    static bool Fresh => OS.GetCmdlineUserArgs() is ["--new-land"] or ["--new-land", "--years", _];
+    static bool Fresh => OS.GetCmdlineUserArgs() is ["--new-land", ..];
 }
 
 public partial class OnlineMain
