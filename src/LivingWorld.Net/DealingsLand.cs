@@ -32,7 +32,7 @@ sealed partial class Dealings
             }
             bool near = _realm.AtHolding(me, at); var lies = Enum.GetValues<Ware>().Where(w => h.Has(w) > 0).ToList();
             if (lies.Count > 0 || near) rows.Add(new($"On your heap: {(lies.Count == 0 ? "nothing" : string.Join(", ", lies.Select(w => $"{Realm.Counted(h.Has(w), w)}")))}.{(near ? "" : " [color=#998c75]You have to be there to take anything off it.[/color]")}",
-                lies.Where(_ => near).Select(w => new Knob($"heapup:{(int)w}", $"Take {Realm.Named(w)}", me.RoomFor(w) > 0)).Concat(near && me.Has(Ware.Grain) > 0 ? new Knob[] { ($"heapdown:{(int)Ware.Grain}", $"Put down {me.Has(Ware.Grain)} grain", true) } : Array.Empty<Knob>()).ToArray()));
+                (near ? new Knob[] { ("heap", "Look in it", true) } : Array.Empty<Knob>()).Concat(lies.Where(_ => near).Select(w => new Knob($"heapup:{(int)w}", $"Take {Realm.Named(w)}", me.RoomFor(w) > 0)).Concat(near && me.Has(Ware.Grain) > 0 ? new Knob[] { ($"heapdown:{(int)Ware.Grain}", $"Put down {me.Has(Ware.Grain)} grain", true) } : Array.Empty<Knob>())).ToArray()));
             if (h.Strips.Count > 0)
             {
                 int asks = _realm.HandsAsk(s), step = Math.Max(1, asks / 10); long most = h.Most > 0 ? h.Most : (long)(asks * 1.3);
