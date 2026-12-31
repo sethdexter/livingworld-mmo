@@ -26,7 +26,7 @@ public sealed partial class Realm
                 field = true; string why = Season switch { 0 => "who have more to sow than hands", 1 => "whose weeds are getting ahead of them", _ => "who have more corn standing than hands" };
                 add(new(TaskKind.Field, Profession.Food, s.Id, f.Id, Ware.Grain, Spells, pay, x.At, -1, 3, $"A day to {FieldWork} for {name}, {why}."));
             }
-            else if (n.What == Chore.Craft && HelpsAt(n.Trade)) { var c = Callings.Of(n.Trade)!; add(new(TaskKind.Craft, Profession.Resources, s.Id, f.Id, c.Makes[0].W, Spells, pay, door, (int)n.Trade, 3, $"A day's help for {name}, who are asked for more {Named(c.Makes[0].W)} than their {c.Name} can make.")); }
+            else if (n.What == Chore.Craft && HelpsAt(n.Trade) && f.GearFor(n.Trade) != null) { var c = Callings.Of(n.Trade)!; add(new(TaskKind.Craft, Profession.Resources, s.Id, f.Id, c.Makes[0].W, Spells, pay, door, (int)n.Trade, 3, $"A day's help for {name}, who are asked for more {Named(c.Makes[0].W)} than their {c.Name} can make.")); }
         }
     }
     /// <summary>What a played person has given their word on is not asked of a neighbour as well.</summary>
@@ -51,7 +51,7 @@ public sealed partial class Realm
         if (c == null ? !OnTheirLand(j, at) : Map.Distance(at, j.At) > HireBoard.Near) return No("Not here.");
         double can = c == null ? 0 : c.Takes.Min(x => f.Stock[(int)x.W] / x.N);
         if (c is { Job: Job.Potter }) can = Math.Min(can, KilnRoom(f, c));
-        if (f.Gone || (c == null ? NextStrip(f) == null : can < 0.05)) return NoMore(t);
+        if (f.Gone || (c == null ? NextStrip(f) == null : can < 0.05 || Geared(f, c) == 0)) return NoMore(t);
         if (who.DayLeft(Day) < ASpell - 0.01) return No("You are exhausted. Rest a while, or sleep.");
         if (c == null) Tills(who, f, StripAt(at)!); else WorksWith(who, f, s.Market, c, can);
         if (++t.Did >= j.Count) return Finish(t); who.Touch(); string left = $"{t.Did} of {j.Count} parts of the day done.";
