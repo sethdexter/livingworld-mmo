@@ -230,7 +230,7 @@ public sealed partial class Realm
             foreach (var one in Bags.Each)
             {
                 int n = Bags.Leather(one);
-                if (who.On.HasFlag(one) || one == Slings.Saddlebags && !who.HasHorse || f.Stock[(int)Ware.Leather] < n) continue;
+                if (who.On.HasFlag(one) || one == Slings.Saddlebags && !who.HorseWith || f.Stock[(int)Ware.Leather] < n) continue;
                 int price = Price(Ware.Leather, n, leather);
                 yield return ($"bag.{(int)one}", one.ToString(), price, () => { if (who.On.HasFlag(one) || !Buys(Ware.Leather, n, price)) return false; who.Wear(one, true); who.Touch(); return true; });
             }

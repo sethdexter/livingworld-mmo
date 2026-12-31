@@ -79,7 +79,7 @@ public sealed class Belongings
     internal static byte[] Pack(Settler me, Arm inHand, Marks marks = Marks.None, Chest? cart = null, Point at = default, Holding? open = null)
     {
         var w = new NetDataWriter(); w.Put((byte)Tells.Bag); w.Put(me.Coins); w.Put(me.Weight); w.Put(me.Limit); w.Put(me.OnFoot); w.Put(me.Has(Stuff.Block)); w.Put(me.ArmourLeft); w.Put(me.Arrows); w.Put(me.Keys.Count); w.Put(me.Papers.Count); w.Put(me.Doses); w.Put((int)Math.Round(me.Condition(Gear.Clothes)));
-        w.Put((byte)me.On); w.Put(me.Hitched || me.HasHorse); w.Put(me.HasHood); w.Put(me.Hooded); w.Put(me.TorchLit); w.Put(me.ByLantern); w.Put(me.Health < 100 || me.Bleeds); w.Put((byte)me.Armour); w.Put((byte)inHand); w.Put((byte)marks);
+        w.Put((byte)me.On); w.Put(me.Hitched || me.HorseWith); w.Put(me.HasHood); w.Put(me.Hooded); w.Put(me.TorchLit); w.Put(me.ByLantern); w.Put(me.Health < 100 || me.Bleeds); w.Put((byte)me.Armour); w.Put((byte)inHand); w.Put((byte)marks);
         for (int i = 0; i < Callings.Wares; i++) w.Put((ushort)Math.Min(ushort.MaxValue, me.Has((Ware)i)));
         var arms = me.Bears.ToArray(); w.Put((byte)arms.Length); foreach (var a in arms) { w.Put((byte)a); w.Put((byte)Math.Clamp(Upkeep.Of(a) is { } g ? me.Condition(g) : 100, 0, 100)); }
         var packed = me.Packed.Weapons.ToArray(); w.Put((byte)packed.Length); foreach (var (a, c) in packed) { w.Put((byte)a); w.Put((byte)c); } var suits = me.Packed.Armours.ToArray(); w.Put((byte)suits.Length); foreach (var (a, left) in suits) { w.Put((byte)a); w.Put((byte)left); }

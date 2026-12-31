@@ -37,6 +37,8 @@ public class Horses
         var r = new Realm(new RealmOptions { Seed = 3 }); r.RunDays(5 * World.DaysPerYear); var s = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var f = r.Families[s.Families.First(i => r.Families[i].Trip == null)]; f.Horses = 1;
         var who = r.Settle(500_000); long coins = r.CountCoins(); var (family, price) = r.HorsesFor(who, s.Centre).First(x => x.Family == f.Id); int limit = who.Limit;
         Assert.Equal(0, who.Swifter); Assert.True(r.BuyHorse(who, s.Centre, family)); Assert.Equal(500_000 - price, who.Coins); Assert.Equal(coins, r.CountCoins()); Assert.Equal(limit + Settler.InTheBags, who.Limit); Assert.Equal(0, f.Horses);
+        var at = s.Centre; Assert.Null(r.LeaveHorse(who, at, 0)); Assert.False(r.Mount(who, true)); Assert.Equal(limit, who.Limit); Assert.NotNull(r.TakeHorse(who, new(at.X + 20, at.Y)));
+        Assert.Equal(at, Again(r).Settlers[^1].HorseStays); Assert.Null(r.TakeHorse(who, at)); Assert.Equal(limit + Settler.InTheBags, who.Limit);
         Assert.True(r.Mount(who, true)); Assert.InRange(who.Swifter, 0.5, 1); who.Take(Ware.Grain, 40); r.StepDay(); Assert.Equal(37, who.Has(Ware.Grain)); Assert.True(who.HorseFed > 0.6);
         who.Spend(Ware.Grain, 37); for (int i = 0; i < 9 && who.HasHorse; i++) r.StepDay(); if (who.HasHorse) { Assert.True(who.HorseFed < 0.6); Assert.NotEqual("", who.HorseWord); if (r.HorseFetches(who, s.Centre) is { } to) { long had = who.Coins; Assert.True(r.SellHorse(who, s.Centre)); Assert.Equal(had + to.Price, who.Coins); Assert.False(who.HasHorse || who.Riding); } }
     }

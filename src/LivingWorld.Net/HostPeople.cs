@@ -218,6 +218,8 @@ public sealed partial class Host
             .Concat(Realm.Campfires.Select(f => new Thing(Job.None, (float)f.At.X, (float)f.At.Y, 1, 0, 0, Realm.Burns(f, Protocol.HourOf(_now) % 24 + _part) ? Own.Fire : Own.Ashes)))
             // The scales stand outside a mint while it strikes, for whoever brings silver to be weighed.
             .Concat(Realm.Mints.Where(x => x.Work >= 0 && !x.Shut).Select(x => Realm.Works.First(w => w.Id == x.Work)).Select(w => (Plot: w.Place, Turn: w.Place.Facing)).Select(p => new Thing(Job.None, (float)(p.Plot.At.X + 5.0 * Math.Cos(p.Turn) - 1.6 * Math.Sin(p.Turn)), (float)(p.Plot.At.Y + 5.0 * Math.Sin(p.Turn) + 1.6 * Math.Cos(p.Turn)), 1, 0, 0, Own.Scales)))
+            // A horse told to wait: which way it stands goes in the place of the grain, and whether it has its saddlebags in that of the logs.
+            .Concat(Realm.Settlers.Where(s => s.HorseStays != null).Select(s => new Thing(Job.None, (float)s.HorseStays!.Value.X, (float)s.HorseStays!.Value.Y, 1, (int)Math.Round(s.HorseTurn * 180 / Math.PI), s.HorseBags ? 1 : 0, Own.Horse)))
             .Concat(Realm.LeaveSigns().Select(p => new Thing(Job.None, (float)p.X, (float)p.Y, 1, 0, 0, Own.Sign))).ToList();
         foreach (var g in _guests.Values)
         {

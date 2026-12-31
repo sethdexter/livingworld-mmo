@@ -54,7 +54,8 @@ sealed partial class Dealings
         }
         if (me.HasHorse)
         {
-            var bid = _realm.HorseFetches(me, at); string fed = me.HorseFed > 0.75 ? "well fed" : me.HorseFed > 0.4 ? "thin" : "starving"; var row = new List<Knob> { (me.Riding ? "dismount" : "mount", me.Riding ? "Get down" : "Get in the saddle", me.Riding || !me.Hitched) };
+            var bid = _realm.HorseFetches(me, at); string fed = me.HorseFed > 0.75 ? "well fed" : me.HorseFed > 0.4 ? "thin" : "starving"; var row = me.HorseStays is { } waits ? new List<Knob> { ("takehorse", "Take it along", Map.Distance(waits, at) <= Settler.TakesHorseWithin) } : new List<Knob> { ("leavehorse", "Leave it here", !me.ByHorse), (me.Riding ? "dismount" : "mount", me.Riding ? "Get down" : "Get in the saddle", me.Riding || !me.Hitched) };
+            if (me.HorseStays is { } stays) row.Add(("horsefar", $"It waits {Map.Distance(stays, at):N0} m off", false));
             if (bid is { } b) row.Add(("horses", $"The {_realm.NameOf(_realm.Families[b.Family])} family would have it", true));
             rows.Add(new($"You have a horse, {fed}. It eats 3 grain from your pack on a day you ride, and 1 on a winter's day in any case. It drinks at any brook, river or well you lead it to. {me.HorseWord}".TrimEnd(), row.ToArray()));
         }
@@ -94,6 +95,8 @@ sealed partial class Dealings
             case "breakin": return _realm.BreakIn(me, at) ? "It takes half the day, and then it walks in the yoke." : "Not today.";
             case "unyoke": return _realm.Unyoke(me, at) ? "It goes back to the grass." : "";
             case "butcher": return _realm.Butcher(me, at) ? "Meat and a hide lie on your heap." : "";
+            case "leavehorse": return _realm.LeaveHorse(me, at, Facing) ?? "Your horse waits here. X beside it takes it along again.";
+            case "takehorse": return _realm.TakeHorse(me, at) ?? "Your horse comes with you.";
             case "mount": Open(""); return Ride(true); case "dismount": return Ride(false);
             case "shed": return _realm.ShedPlanks(me, at);
             case "cart": if (!_realm.MakeCart(me)) return "You have not the wood for it."; _realm.StandCart(me, at, Facing); return "Your cart stands here. Pull it yourself, or put an ox or a horse before it.";
