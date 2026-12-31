@@ -148,7 +148,7 @@ public static class Architect
 
     static string? BenchFor(Job trade) => trade switch
     {
-        Job.Smith => "anvil", Job.Carter or Job.Builder or Job.Woodcutter => "workbench", Job.Healer => "herb_rack", Job.Miner => "mason_bench", Job.Baker => "table", _ => Callings.Of(trade)?.Bench
+        Job.Carter or Job.Builder or Job.Woodcutter => "workbench", Job.Healer => "herb_rack", Job.Miner => "mason_bench", Job.Baker => "bread_oven", _ => Callings.Of(trade)?.Bench
     };
     /// <summary>The sign a trade hangs out, or null for one that has nothing to sell at its own door. A trade the kit has no picture for hangs a plain board.</summary>
     public static string? SignFor(Job trade) => trade switch
@@ -287,7 +287,13 @@ public static class Architect
         Put("table", right - 1, Middle + 1, 0); Put("bench", right - 1, Middle + 0.25f, 0); if (fine) Put("bench", right - 1, Middle + 1.75f, 0);
         var cells = BedCells(d); int next = 0;
         for (int i = 0; i < d.Beds && next < cells.Count;) { var (c, r, s) = cells[next++]; float x = X(c) + (r == 1 ? 0.25f : 0); int t = r % 2 == 0 ? 4 : 0; if (new (float, float, int)[] { (0, 0, t), (0.4f, 0, 2), (-0.4f, 0, 2), (0, 0.4f, 2), (0, -0.4f, 2) }.Any(k => Put("bed", x + k.Item1, Z(r) + k.Item2, s, k.Item3))) i++; }       // clear of the door, or turned along the wall
-        if (BenchFor(d.Trade) is { } bench && next < cells.Count) for (int k = cells.Count - 1; k >= next; k--) { var (c, r, s) = cells[k]; if (Put(bench, X(c), Z(r) - 0.25f, s)) break; }
+        if (BenchFor(d.Trade) is { } bench) for (int k = cells.Count - 1; k >= next; k--)
+        {
+            var (c, r, s) = cells[k];
+            // Leave room behind the anvil for the forge. Keep the anvil as the worker's first work spot.
+            if (d.Trade == Job.Smith && Put(bench, X(c), Z(r) + 0.65f, s)) { Put("forge", X(c), Z(r) - 0.3f, s); break; }
+            if (Put(bench, X(c), Z(r) - (d.Trade == Job.Baker ? 0 : 0.25f), s)) break;
+        }
         if (d.Storeys > 1 && door != 0) { Put("barrel", left + 0.5f, Middle + 0.5f, 0); Put("sack", left + 0.5f, Middle + 1.25f, 0); if (fine) Put("crate", left + 1.25f, Middle + 1.5f, 0); }
         if (SignFor(d.Sign) is { } sign) Put(sign, X(1 - door), Front + Out, 0);        // beside the door, clear of a porch
         // The first piece staked out a lot of its own, wherever it fell; a house is measured from the middle of its plot.

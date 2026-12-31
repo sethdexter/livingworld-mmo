@@ -18,7 +18,7 @@ public partial class OnlineMain
         var hold = _poseHold ?? _visit.Stands.Holds; if (_poseBow >= -1) (hand, hold) = (Arm.Longbow, Hold.None);
         float drawn = hand is Arm.Bow or Arm.Longbow ? Draws(MyBow, _me.Feet, _me.Facing, _poseBow >= 0 || Swinging, _poseBow >= 0 ? _poseBow : Swinging ? (float)((_time - _swungAt) / _visit.Body.Seconds) : 0, (float)Combat.Of(hand).Reach) : 0;
         var slung = _poseSlung ?? (_visit.Bag is { } bag ? Slung.Of(bag.Arms.Select(a => a.Arm), hand, bag.On, bag.Weight, bag.OnFoot) with { Marks = bag.Marks, Load = bag.Load } : default);
-        Stand(); _me.Has = Things.Of(hold, hand, slung, _visit.Stands.Shows, does, drawn, _lit, _visit.Stands.Lantern); _me.Burdened = slung.Load != Shouldered.Nothing; _me.Bare = hold != Hold.None || _visit.Stands.Shows != Palm.Nothing || hand is Arm.Bow or Arm.Longbow;
+        Stand(); _me.Has = Things.Of(Workshop(does, hold, _me.Feet, _me.Facing), hand, slung, _visit.Stands.Shows, does, drawn, _lit, _visit.Stands.Lantern); _me.Burdened = slung.Load != Shouldered.Nothing; _me.Bare = hold != Hold.None || _visit.Stands.Shows != Palm.Nothing || hand is Arm.Bow or Arm.Longbow;
     }
     Hold? _poseHold;
     float _pace; Slung? _poseSlung;

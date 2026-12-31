@@ -25,12 +25,12 @@ public sealed partial class Market
 
 /// <summary>
 /// Workshops. Whoever takes up a craft needs the gear for it: they buy a set that stands idle at somebody's, or get the stuff together and build one,
-/// and until then they make shift. It wears with use, and those who give a craft up sell what they did it with.
+/// and until then they need to borrow one. It wears with use, and those who give a craft up sell what they did it with.
 /// </summary>
 public sealed partial class Realm
 {
     /// <summary>How much of a day's work gets done without the gear, and with gear that is worn out; the days of work a set lasts; and the days over which somebody reckons its price against what it brings.</summary>
-    const double MakesShift = 0.35, WornOut = 0.6, GearLasts = 500, GearAhead = 1.5 * World.DaysPerYear;
+    const double MakesShift = 0, WornOut = 0.6, GearLasts = 500, GearAhead = 1.5 * World.DaysPerYear;
     public int GearMade { get; private set; } public int GearSold { get; private set; }
 
     /// <summary>What a set would cost to make: the stuff at today's prices, and the days.</summary>
@@ -88,7 +88,7 @@ public sealed partial class Realm
     {
         if (p.Calling != c.Job || f.Gear.Find(g => !g.Ready && g.Job == c.Job) is not { } made) return false;
         for (int k = 0; k < c.Kit.Length; k++) if (made.In[k] < c.Kit[k].N - 0.05) return false;
-        made.Built += Math.Max(0.5, p.SkillAt(Job.Builder)) * Math.Clamp(p.Health, 0.3, 1); WearTool(f, Job.Builder); Learn(p, Job.Builder); p.Doing = Doing.Work; p.Acting = c.Job; p.At = HomeOf(f); p.AtHome = true;
+        made.Built += Math.Max(0.5, p.SkillAt(Job.Builder)) * Math.Clamp(p.Health, 0.3, 1); WearTool(f, Job.Builder); Learn(p, Job.Builder); p.Doing = Doing.Build; p.Acting = Job.Builder; p.At = HomeOf(f); p.AtHome = true;
         if (made.Built >= c.KitDays) { made.Ready = true; f.Gear.RemoveAll(g => g.Job == c.Job && g.Worn >= 0.9); GearMade++; Tell("trade", $"{p.Name} of {Places[f.Place].Name} has built {c.KitName}."); }
         return true;
     }

@@ -18,8 +18,8 @@ public partial class OnlineMain
         public Clip Clip, Before; public float BeforePhase, LastPhase; public double Since = -9;
         /// <summary>A woodcutter's tree, where they stand to it, and how far that has them drawn from where the server has them.</summary>
         public StandingTree? Tree; public Vector3 Stands, Off;
-        /// <summary>The sawhorse they were last seen sawing at out of doors, and when.</summary>
-        public Transform3D Trestle; public double Sawed = double.NegativeInfinity;
+        /// <summary>The saw pit they were last seen sawing at out of doors, and when.</summary>
+        public Transform3D Pit; public double Sawed = double.NegativeInfinity;
     }
     readonly Dictionary<int, Body> _folkSeen = new(); readonly Dictionary<int, double> _going = new(); int _spoke = -1; Moves? _trolls;
     static readonly int[] Worn = Enum.GetValues<Looks>().Select(f => f switch { Looks.Wagon => Crowd.Wagon, Looks.HorseWagon => Crowd.HorseWagon, Looks.Coach => Crowd.Coach, Looks.Wolf or Looks.Boar or >= Looks.Goblin => 0, Looks.Archer or Looks.Longbowman => Crowd.WornOf(nameof(Looks.Townsman)), _ => Crowd.WornOf(f.ToString()) }).ToArray();
@@ -50,18 +50,68 @@ public partial class OnlineMain
     {
         if (_visit.Stands.Along.Riding || _visit.Stands.Doing == Busy.Drive) _trail.Begun = false; else _land.Treads.Goes(ref _trail, _me.Feet, _me.Feet, _crouch || _sneak || Crawling ? 0.45f : Crowd.WalkStride / 2);
         foreach (var (id, at) in _going) if (_time >= at) { if (_folkSeen.Remove(id, out var b)) b.Train?.QueueFree(); _going.Remove(id); }
-        _extras.Clear(); _trestles?.Clear(); foreach (var b in _folkSeen.Values) if (b.Heard.Count > 0) Show(b, delta); _trestles?.Upload(); if (_poseArmour > 0) InArmour(); _extras.AddRange(_poseThings); if (_visit.Stands.Doing == Busy.Drive) _extras.Add(new Crowd.Extra(OwnWagon, Look.Commoner, Job.None, _me.Feet + Vector3.Up * 0.02f, _me.Facing, Clip.Idle, 0, Worn: Crowd.Coach, Bare: true)); Wilds(); BowsAndArrows(delta); Bearing(); Torches();
+        _extras.Clear(); foreach (var b in _folkSeen.Values) if (b.Heard.Count > 0) Show(b, delta); if (_poseArmour > 0) InArmour(); _extras.AddRange(_poseThings); if (_visit.Stands.Doing == Busy.Drive) _extras.Add(new Crowd.Extra(OwnWagon, Look.Commoner, Job.None, _me.Feet + Vector3.Up * 0.02f, _me.Facing, Clip.Idle, 0, Worn: Crowd.Coach, Bare: true)); Wilds(); BowsAndArrows(delta); Bearing(); _workshops?.Upload(); Torches();
     }
 
-    KitBatch? _trestles;
-    /// <summary>A sawyer out of doors has a sawhorse with a log on it before them. It stays while they fetch the next one; under a roof the bench of the house is there already.</summary>
-    void Saws(Body b)
+    Yard? _workshops;
+    Mesh? _pit, _blade, _wheel, _stones;
+
+    static Mesh Equipment(Hold tool)
     {
-        if (b.Is.Does == Does.Saw && b.Is.Hold == Hold.Saw && !_houses.Roofs(b.Shown)) { b.Sawed = _time; b.Trestle = new(new Basis(Vector3.Up, b.Facing - Mathf.Pi / 2), b.Shown + WayOf(b.Facing) * 0.8f); }
-        if (_time - b.Sawed > 120) return;
-        (_trestles ??= new KitBatch(this, _houses.Kit.Pieces[_houses.Kit.PieceId("sawhorse")].Mesh)).Put(b.Trestle, 1, 2 + 32, Kit.AllBuilt, 2);
+        var m = new MeshBuilder(); var wood = new Color("895631");
+        if (tool == Hold.Saw)
+        {
+            m.Box(new(0, -0.12f, 0), new(2.2f, 0.16f, 0.92f), new Color("170f0a"));
+            foreach (float x in new[] { -0.94f, 0.94f })
+            {
+                foreach (float z in new[] { -0.49f, 0.49f }) m.Box(new(x, -0.1f, z), new(0.16f, 0.54f, 0.16f), wood);
+                m.Box(new(x, 0.44f, 0), new(0.19f, 0.16f, 1.32f), wood);
+            }
+            m.Xf = new(new Basis(Vector3.Back, -Mathf.Pi / 2), new(-1.4f, 0.78f, 0));
+            m.Lathe(Vector3.Zero, 12, new Color("654027"), (0, 0), (0.18f, 0), (0.18f, 2.8f), (0, 2.8f));
+        }
+        else if (tool == Hold.Spade)
+        {
+            m.Lathe(Vector3.Zero, 20, wood, (0.38f, 0), (0.38f, 0.1f), (0.08f, 0.1f), (0.08f, 0.78f), (0.33f, 0.78f), (0.33f, 0.85f), (0, 0.85f));
+            m.Lathe(Vector3.Zero, 16, new Color("b65b36"), (0.09f, 0.85f), (0.15f, 0.98f), (0.08f, 1.09f), (0.1f, 1.12f), (0.07f, 1.12f), (0.06f, 1.02f));
+        }
+        else if (tool == Hold.GrainShovel)
+        {
+            m.Lathe(Vector3.Zero, 24, new Color("736e65"), (0.46f, 0), (0.46f, 0.39f), (0, 0.39f));
+            m.Lathe(Vector3.Zero, 24, new Color("aba492"), (0.44f, 0.4f), (0.44f, 0.65f), (0.1f, 0.72f), (0.1f, 0.4f));
+            m.Box(new(0.32f, 0.66f, 0), new(0.06f, 0.25f, 0.06f), wood);
+        }
+        else
+        {
+            m.Box(Vector3.Zero, new(0.025f, 1.13f, 0.14f), new Color("b2bbc2"));
+            m.Box(new(0, 1.13f, 0), new(0.45f, 0.06f, 0.06f), wood);
+        }
+        var mesh = m.Build(); mesh.SurfaceSetMaterial(0, new StandardMaterial3D { VertexColorUseAsAlbedo = true }); return mesh;
     }
 
+    // The action and tool together distinguish a potter from a digger and a miller from a farmer.
+    Hold Workshop(Does doing, Hold tool, Vector3 feet, float facing, Body? body = null)
+    {
+        bool saw = doing == Does.Saw && tool == Hold.Saw && !_houses.Roofs(feet);
+        bool pot = doing == Does.Knead && tool == Hold.Spade, mill = doing == Does.Fork && tool == Hold.GrainShovel;
+        if (saw || pot || mill)
+        {
+            var at = Rise.Up(feet + WayOf(facing) * (pot ? 0.54f : 0.75f));
+            var xf = new Transform3D(new Basis(Vector3.Up, facing - Mathf.Pi / 2), at);
+            _workshops ??= new Yard(this);
+            if (saw)
+            {
+                if (body != null) { body.Sawed = _time; body.Pit = xf; }
+                _workshops.Put(_pit ??= Equipment(tool), xf);
+                _workshops.Put(_blade ??= Equipment(Hold.None), xf.TranslatedLocal(new(0, 0.12f + 0.12f * Mathf.Sin((float)_time * Mathf.Tau / 1.6f), -0.09f)));
+            }
+            else _workshops.Put(pot ? (_wheel ??= Equipment(tool)) : (_stones ??= Equipment(tool)), xf.RotatedLocal(Vector3.Up, (float)_time * (pot ? 4 : 1)));
+            return mill ? tool : Hold.None;
+        }
+        // Leave the pit in the yard while the sawyer fetches timber.
+        if (body != null && _time - body.Sawed <= 120) _workshops!.Put(_pit!, body.Pit);
+        return tool;
+    }
     void Show(Body b, float delta)
     {
         // Between the last thing heard before the moment shown and the first after it.
@@ -112,8 +162,8 @@ public partial class OnlineMain
         if (b.Is.Does is Does.Walk or Does.Stagger or Does.Run or Does.Creep or Does.Sneak && !b.Is.Along.Riding && worn < Crowd.Wagon) _land.Treads.Goes(ref b.Trail, b.Shown, _me.Feet, b.Is.Does == Does.Run ? Crowd.RunStride / 2 : b.Is.Does is Does.Creep or Does.Sneak ? 0.45f : Crowd.WalkStride / 2, troll ? b.Is.Size * 1.5f : 1); else b.Trail.Begun = false;
         if (b.Is.Shows != Palm.Nothing && !b.Is.Along.Riding && b.Is.Does < Does.Strike && b.Is.Does != Does.Sleep) (clip, phase) = (Clip.Serve, 0.5f);
         var bow = b.Is.Arm; float drawn = bow is Arm.Bow or Arm.Longbow ? Draws(b.Is.Id, b.Shown, b.Facing, b.Is.Does == Does.Strike, b.Is.Does == Does.Strike ? phase : 0, (float)Combat.Of(bow).Reach) : 0;
-        var has = troll || worn >= Crowd.Wagon ? null : Things.Of(b.Is.Hold, bow, b.Is.Slung, b.Is.Shows, b.Is.Does, drawn, b.Is.Lit, b.Is.Lantern);
-        Saws(b); if (clip != b.Clip) { b.Before = b.Clip; b.BeforePhase = b.LastPhase; b.Since = b.Fresh ? -9 : _time; b.Clip = clip; } b.LastPhase = phase; b.Fresh = false;
+        var has = troll || worn >= Crowd.Wagon ? null : Things.Of(Workshop(b.Is.Does, b.Is.Hold, b.Shown, b.Facing, b), bow, b.Is.Slung, b.Is.Shows, b.Is.Does, drawn, b.Is.Lit, b.Is.Lantern);
+        if (clip != b.Clip) { b.Before = b.Clip; b.BeforePhase = b.LastPhase; b.Since = b.Fresh ? -9 : _time; b.Clip = clip; } b.LastPhase = phase; b.Fresh = false;
         if (worn < Crowd.Wagon) b.Train = Follow(b.Train, delta, b.Shown, was, b.Is.Along, b.Facing); float mixed = b.Is.Does >= Does.Strike ? 0 : 1 - (float)(_time - b.Since) / Gives;
         // Drunk: they weave, off their line and turning with it.
         float weave = b.Is.Does == Does.Stagger && !b.Is.Along.Riding ? Mathf.Sin((float)(_time * 2.3 + own * 6)) : 0;
