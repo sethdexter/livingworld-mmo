@@ -423,7 +423,7 @@ public class SharedBuilding
             Assert.True(came, "nobody pulled anything down"); pace.SecondsPerHour = 600; int fell = r.Spills.Sum(s => s.Has(Ware.Plank)) / Lots.PartOf("wall_timber")!.Planks; Assert.InRange(fell, 1, up - 1); Assert.True(Until(host, both, () => Pieces(a, up - fell) && Pieces(b, up - fell), 5)); Assert.Empty(r.PulledDown(ann)); Assert.True(Until(host, both, () => told.Any(t => t.Contains("pulled down")), 3));
             Assert.All(r.Spills, s => Assert.Equal(ann, s.Of)); a.Do("here"); Assert.True(Until(host, both, () => a.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id == "debts")) == true, 5)); a.Do("close"); Place(host, a, DoorIn(r, found.F.Place)); a.Do("here"); Assert.True(Until(host, both, () => a.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id == "debts" && k.Can)) == true, 5)); a.Do("debts"); Assert.True(Until(host, both, () => Offers(a, $"good.{found.F.Id}."), 5)); Agree(host, both, a, $"good.{found.F.Id}."); Assert.True(Until(host, both, () => ann.Coins < coins, 3));
             // Its place can be built on again when the way is free, and the planks taken up.
-            Place(host, a, r.Spills[0].At); Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("take up what is yours here"), 3)); a.Do("close"); a.Do("use"); Assert.True(Until(host, both, () => ann.Has(Stuff.Plank) > had, 3)); return;
+            Place(host, a, r.Spills[0].At); Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("look at what is yours here"), 3)); a.Do("close"); a.Do("use"); a.Do("use"); Assert.True(Until(host, both, () => ann.Has(Stuff.Plank) > had, 3)); return;
         }
         Assert.Fail("no household could be shut in");
     }
