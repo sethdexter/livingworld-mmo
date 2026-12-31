@@ -22,6 +22,11 @@ Newest first. Every build sent to `game-build` adds its entry here. Times are UK
 - The camera behind the shoulder is a little narrower.
 - Props, buildings and signs remodelled, and signs hang straight on leaning houses.
 
+**Who you ask**
+- A bed is asked of an innkeeper or a household with one to let. "Ask who has a bed" is still on the what-is-wanted page.
+- Who is wanted, and the wolf money, are asked of the guards or the village leader.
+- Guilds are asked about with their own members.
+
 ## Version 68: 30 December 2026, 23:40
 Not yet tried on Windows, and none of it has been seen on screen.
 

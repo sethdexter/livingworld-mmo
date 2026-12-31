@@ -354,8 +354,19 @@ sealed partial class Dealings
         if (Behind(them)) lines.Add(new("Their back is to you, and their purse hangs at their belt.", new Knob($"pick:{id}", "Try for their purse", true)));
         StewardRow(lines, them.Me.Soul);
         PeaceRows(lines, id, them);
+        // Whoever plays and holds the office or the craft is asked the same things.
+        if (_realm.PlaceAt(At) is { } here) MattersRows(lines, here, _realm.LedBy(them.Me)?.Id == here.Id, _realm.GuildOf(them.Me) != null);
         if (Partner is { } laid && laid._swap.Coins > 0) lines.Add(new("They have put money down.", new Knob($"weighs:{id}", "Weigh and bite it first", true)));
         return new("Somebody stands before you", "", lines.ToArray(), BoxWith(them));
+    }
+
+    /// <summary>The watch is the guards and whoever leads the place. Where it has neither, anybody speaks for it.</summary>
+    bool Watches(Settlement s, Soul p) => p.Calling == Job.Guard || s.Leader == p.Id || s.Leader < 0 && !s.Families.Any(i => _realm.Families[i].Members.Any(m => _realm.Souls[m] is { Alive: true, Calling: Job.Guard }));
+    void MattersRows(List<Line> lines, Settlement s, bool watch, bool guild)
+    {
+        if (watch && _realm.WolfReward(Me, s.Id) is > 0 and var skins) lines.Add(new($"You have killed wolves that were at the beasts of {s.Name}. They would give [color=#e3a857]{skins:N0} coins[/color] for it.", new Knob("wolfpay", "Take it", true)));
+        if (watch && _realm.WantedIn(s.Id).Count > 0) lines.Add(new("There is somebody the village is looking for.", new Knob("wanted", "Hear whom", true)));
+        if (guild && _realm.Guilds.Any(g => g.Market == s.Market.Id)) lines.Add(new("Some of the crafts here keep a guild.", new Knob("guild", "Ask about them", true)));
     }
 
     Sheet? Person(int id)
@@ -364,7 +375,11 @@ sealed partial class Dealings
         var (name, line, facts) = _frames.Describe(id); if (_realm.ThinksOf(p, Me) is { } thinks) facts = facts.Append(thinks).ToArray();
         var f = _realm.Families[p.Family]; bool shuns = _realm.Shuns(f, Me);
         var lines = new List<Line>(); if (Alarm() is { } alarm) lines.Add(alarm);
-        lines.Add(new("", new Knob("jobs", "Ask what people here want done", true), new Knob("beds", "Ask for a bed", true)));
+        lines.Add(new("", new Knob("jobs", "Ask what people here want done", true)));
+        // Each other matter is asked of whoever it belongs to: a bed of those who have one to let, the wanted and the wolf money of the watch, a guild of its own people.
+        var home = _realm.Places[f.Place];
+        if (!shuns && Grown(id) && (p.Calling == Job.Innkeeper || _realm.Beds(Me, home.Id).Any(b => b.Family == p.Family))) lines.Add(new("", new Knob("beds", "Ask for a bed", true)));
+        if (!shuns && Grown(id) && _realm.PlaceAt(At)?.Id == home.Id) MattersRows(lines, home, Watches(home, p), f.Guild != null);
         if (!shuns && p.Calling == Job.Innkeeper && _realm.CheerAt(Me, At) is { Bar: null } inn && inn.Family == p.Family) lines.Insert(0, HearRow(inn));
         AskInRow(lines, id); PlaceRow(lines, id); RoadRows(lines, id); HireRows(lines, id);
         if (_realm.PersonOf(Me) is { Spouse: < 0 } mine && mine.Years(_realm.Day) >= World.OfAge && p.Spouse < 0 && p.Woman != mine.Woman && p.Years(_realm.Day) >= World.OfAge) lines.Add(new(_realm.WhyNotWed(Me, id) is { } why ? Faint(why) : "You are close enough to ask.", new Knob($"wed:{id}", "Ask them to marry you", _realm.WhyNotWed(Me, id) == null)));
@@ -403,9 +418,6 @@ sealed partial class Dealings
         else if (_realm.Threats(s.Id).Count > 0) lines.Add(new(_realm.Threats(s.Id).Any(x => !_realm.Clans[x.Clan].Folk) ? "People talk of trolls near by." : "People talk of robbers on the roads.", new Knob("muster", "Hear what they say", true)));
         foreach (var (j, door, no) in _realm.Hearsay(Me, s.Id))
             lines.Add(new($"{j.Text} {Coin(j.Pay)} coins, within {j.Days} days.{(no != null ? " " + Faint(no) : "")}", new Knob($"seek:{j.Client}", Within(j.Client) ? "Agree it with them" : $"Show me {(Realm.Roofed(_realm.Families[j.Client]) ? "their door" : "where they live")} ({Map.Distance(door, At):0} m)", true)));
-        if (_realm.WolfReward(Me, s.Id) is > 0 and var skins) lines.Add(new($"You have killed wolves that were at the beasts of {s.Name}. They would give [color=#e3a857]{skins:N0} coins[/color] for it.", new Knob("wolfpay", "Take it", true)));
-        if (_realm.WantedIn(s.Id).Count > 0) lines.Add(new("People talk of somebody the village is looking for.", new Knob("wanted", "Hear whom", true)));
-        if (_realm.Guilds.Any(g => g.Market == s.Market.Id)) lines.Add(new("Some of the crafts here keep a guild.", new Knob("guild", "Ask about them", true)));
         if (_realm.FineOn(Me, s.Id) > 0) lines.Add(Owes(s));
         WrongRows(lines);
         lines.Add(new("", new Knob("beds", "Ask who has a bed for the night", true)));

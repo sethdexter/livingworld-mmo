@@ -165,7 +165,7 @@ public sealed partial class Realm
             {
                 new("Lain down to sleep", "Z lies you down where you stand, and Z again or a step gets you up. Everybody sees you lie there, and a thief may go through you.", who.Done.Contains("lain")),
                 new("A quarter of an hour asleep on the bare ground", $"Away from any bed of yours. Poor sleep: it mends {RoughMendsAnHour:0} an hour, never past {RestedWithoutABed * 100:0} of 100, and in winter only a fire keeps the frost off.", who.Done.Contains("rough")),
-                new("A bed to sleep in", "Ask anybody in a village who has a bed (F, then ask for a bed), or make one in a room of your own.", Once("bed", bed)),
+                new("A bed to sleep in", "Ask anybody in a village who has a bed (F, what people want done, then who has a bed), or make one in a room of your own.", Once("bed", bed)),
                 new("A quarter of an hour asleep in a bed", $"Stand by your bed, or under the roof where you have one, and press Z. A bed mends {BedMendsAnHour:0} an hour, {BedMends} a day at most.", who.Done.Contains("abed")),
             }));
             all.Add(new("tent", "A tent of your own", "Canvas over your head wherever you stop: better sleep than the bare ground, and yours to take down and carry on.", new Rung[]
