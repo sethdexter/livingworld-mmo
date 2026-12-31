@@ -293,7 +293,7 @@ public sealed partial class RealmFrames
                 }
                 else Claim(b.At, hour, free, room);
             }
-            { var all = b.Day.ToArray(); for (int i = 0; i < all.Length; i++) if (all[i] is { Path: not null } road)
+            { var all = b.Day.ToArray(); for (int i = 0; i < all.Length; i++) if (all[i] is { Path: not null, File: false } road)       // somebody led and whoever leads them go where they are taken
                 {
                     // Whoever comes by a way to where somebody already stands stops a step or two short of them.
                     double till = i + 1 < all.Length ? all[i + 1].Leaves + 0.01 : 30; for (int k = 0; k < 4 && road.Until > 1.5 && Taken(TownPlan.Along(road.Path, road.Until), road.Leaves, till, room); k++) road.Until -= 0.75;
@@ -314,7 +314,7 @@ public sealed partial class RealmFrames
             if (b.Day.Count == 0 || pinned.Contains(id)) continue; var p = r.Souls[id]; double room = RoomOf(p); var day_ = b.Day.ToArray(); bool behind = fixed_.Contains(id);
             for (int i = 0; i < day_.Length; i++)
             {
-                var e = day_[i]; if (e.Fixed || e.Inside || e.Fetches || e.By != Team.None || e.Path != null || behind && e.Works) continue; double until = i + 1 < day_.Length ? day_[i + 1].Leaves : 30;
+                var e = day_[i]; if (e.Fixed || e.Pose == Pose.Bound || e.Inside || e.Fetches || e.By != Team.None || e.Path != null || behind && e.Works) continue; double until = i + 1 < day_.Length ? day_[i + 1].Leaves : 30;
                 if (Taken(e.To, e.Leaves, until, room)) e.To = Beside(e.To, e.Leaves, until, room, p.Seed + day * 7 + i);
                 Claim(e.To, e.Leaves, until, room);
             }
