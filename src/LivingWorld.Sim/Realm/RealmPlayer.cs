@@ -189,7 +189,8 @@ public sealed partial class Realm
         foreach (var clan in Clans) if (clan.Lurk is { } lair && Places[Nearest(lair.At).Market.Seat] == s) Add(new(TaskKind.Clear, Profession.Infrastructure, s.Id, -1, Ware.Iron, lair.Members.Count, (long)Math.Min(s.Treasury, Bounty(s, lair)), lair.At, clan.Id, 12, $"{lair.Members.Count} {They(clan)} hold the road {Map.Distance(lair.At, s.Centre) / 1000:0.0} km out. Drive them off."), s.Treasury);
         return all;
 
-        void Add(RealmJob j, long purse) { if (j.Pay > 0 && purse >= j.Pay + 100 && !(j.Kind == TaskKind.Bring && all.Exists(o => o.Kind == j.Kind && o.Client == j.Client && o.Target == j.Target && o.What == j.What)) && !_tasks.Exists(t => t.State == JobState.Open && t.Job.Kind == j.Kind && t.Job.Place == j.Place && t.Job.Client == j.Client && t.Job.Target == j.Target && t.Job.What == j.What)) all.Add(j); }
+        // A sick person who has had their visit is not offered again while it is remembered, cured or not.
+        void Add(RealmJob j, long purse) { if (j.Pay > 0 && purse >= j.Pay + 100 && !(j.Kind == TaskKind.Bring && all.Exists(o => o.Kind == j.Kind && o.Client == j.Client && o.Target == j.Target && o.What == j.What)) && !_tasks.Exists(t => (t.State == JobState.Open || t.State == JobState.Done && j.Kind == TaskKind.Tend) && t.Job.Kind == j.Kind && t.Job.Place == j.Place && t.Job.Client == j.Client && t.Job.Target == j.Target && t.Job.What == j.What)) all.Add(j); }
     }
     public static string Named(Ware w) => w switch { Ware.Log => "logs", Ware.Plank => "planks", Ware.Stone => "stones", Ware.Beast => "beasts", Ware.Hide => "hides", Ware.Pot => "pots", Ware.Herb => "bundles of herbs", Ware.Candle => "candles", Ware.Lantern => "lanterns", Ware.Iron => "bars of iron", Ware.Knife => "knives", Ware.Rod => "fishing rods", Ware.Pestle => "pestles and mortars", Ware.Shears => "shears", Ware.Tongs => "tongs", >= Ware.Axe => w.ToString().ToLowerInvariant() + "s", _ => w.ToString().ToLowerInvariant() };
     /// <summary>So many of a ware, in words: one log, two logs.</summary>
@@ -238,7 +239,8 @@ public sealed partial class Realm
             case TaskKind.Clear: if (Clans[j.Target].Lurk != null) return No("They are still there."); t.Did = j.Count; Soothe(Places[j.Place], 0.1); break;
         }
         if (t.Did < j.Count) { who.Touch(); return new(true, false, 0, 0, false, j.Kind == TaskKind.Build ? $"{j.Count - t.Did} more to go." : $"{j.Count - t.Did} more {Named(j.What)}."); }
-        return Finish(t);
+        var end = Finish(t);
+        return j.Kind != TaskKind.Tend ? end : end with { Say = (Souls[j.Target].Sick ? "They are easier, but still ill. " : "The fever breaks. ") + end.Say };
         static JobStep No(string say) => new(false, false, 0, 0, false, say);
     }
     JobStep Finish(Undertaking t)

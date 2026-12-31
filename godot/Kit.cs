@@ -63,6 +63,9 @@ public sealed class KitPiece
     public bool Steps;
     /// <summary>True for the leaf of a door, which is hung on its own so that it can swing.</summary>
     public bool Leaf => Name is "door_plank" or "door_barn";
+    /// <summary>True for signs and the posts and boards of the street: they stand true however crooked the house.</summary>
+    public bool Upright => Stands(Name);
+    public static bool Stands(string name) => name.StartsWith("sign_") || name is "hanging_sign" or "signpost" or "lantern_post" or "notice_board" or "wanted_board" or "coach_stop";
     /// <summary>True for a ladder, which is climbed hand over hand and does not block the way either.</summary>
     public bool Ladder;
     /// <summary>True for a mill's sails or a water wheel, which go round on their own axle.</summary>
@@ -217,7 +220,9 @@ public sealed class Kit
     /// <summary>Loose triangles sorted by what they are made of.</summary>
     internal sealed class Shape
     {
-        public sealed class Part { public readonly List<Vector3> V = new(), N = new(); public readonly List<Vector2> Uv = new(); public readonly List<int> I = new(); }
+        public sealed class Part { public readonly List<Vector3> V = new(), N = new(); public readonly List<Vector2> Uv = new(); public readonly List<int> I = new();
+            /// <summary>Four numbers to a corner where something stands upright in a leaning house: the point it hangs or stands by, and then 2. All noughts for what bends with the house.</summary>
+            public readonly List<float> Stands = new(); }
         public readonly SortedDictionary<string, Part> Parts = new(StringComparer.Ordinal);
         public int Triangles;
 
@@ -284,12 +289,20 @@ public sealed class Kit
             return corners.ToArray();
         }
 
+        /// <summary>Has the whole of it stand true, however crooked the building it is on.</summary>
+        public void Upright() { foreach (var part in Parts.Values) { part.Stands.Clear(); foreach (var _ in part.V) part.Stands.AddRange(new float[] { 0, 0, 0, 2 }); } }
+
         public void Add(Shape other, Transform3D xf)
         {
             foreach (var (made, from) in other.Parts)
             {
                 if (!Parts.TryGetValue(made, out var to)) Parts[made] = to = new Part();
                 int first = to.V.Count;
+                if (from.Stands.Count > 0)
+                {
+                    while (to.Stands.Count < first * 4) to.Stands.Add(0);
+                    for (int i = 0; i < from.Stands.Count; i += 4) { var by = xf * new Vector3(from.Stands[i], from.Stands[i + 1], from.Stands[i + 2]); bool up = from.Stands[i + 3] > 1; to.Stands.AddRange(up ? new[] { by.X, by.Y, by.Z, 2 } : new float[4]); }
+                }
                 foreach (var v in from.V) to.V.Add(xf * v);
                 foreach (var n in from.N) to.N.Add(xf.Basis * n);
                 to.Uv.AddRange(from.Uv);
@@ -311,7 +324,13 @@ public sealed class Kit
                 arrays[(int)Mesh.ArrayType.Normal] = part.N.ToArray();
                 arrays[(int)Mesh.ArrayType.TexUV] = part.Uv.ToArray();
                 arrays[(int)Mesh.ArrayType.Index] = part.I.ToArray();
-                mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+                Mesh.ArrayFormat kind = 0;
+                if (part.Stands.Count > 0)
+                {
+                    while (part.Stands.Count < part.V.Count * 4) part.Stands.Add(0);
+                    arrays[(int)Mesh.ArrayType.Custom0] = part.Stands.ToArray(); kind = (Mesh.ArrayFormat)((long)Mesh.ArrayCustomFormat.RgbaFloat << (int)Mesh.ArrayFormat.FormatCustom0Shift);
+                }
+                mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, flags: kind);
                 mesh.SurfaceSetMaterial(mesh.GetSurfaceCount() - 1, material);
             }
             // The shader bends buildings after this box is worked out, so leave room for the lean.
@@ -358,6 +377,7 @@ public sealed class Kit
     public static void Corners(List<Vector3> into, KitPiece piece, Vector3 at, float turn, in Wonk wonk, in Transform3D xf)
     {
         var stand = new Transform3D(new Basis(Vector3.Up, turn), at);
+        if (piece.Upright) { var by = Bent(wonk, at) - at; foreach (var corner in piece.Corners) into.Add(xf * (stand * corner + by)); return; }
         foreach (var corner in piece.Corners) into.Add(xf * Bent(wonk, stand * corner));
     }
 
@@ -477,6 +497,7 @@ public sealed class Kit
 
         foreach (var (name, file, shape, prop) in pieceShapes)
         {
+            if (KitPiece.Stands(name)) shape.Upright();
             var piece = new KitPiece { Name = name, Shape = shape, Mesh = shape.Build(kit._near, file, true), Triangles = shape.Triangles, Prop = prop, Solid = !name.StartsWith("door_") && !name.EndsWith("_gate") && !name.StartsWith("ladder_"), Steps = name.StartsWith("stairs_"), Ladder = name.StartsWith("ladder_"), Spins = name is "windmill_sails" or "waterwheel", Corners = shape.Corners() };
             if (piece.Corners.Length > 0)
             {

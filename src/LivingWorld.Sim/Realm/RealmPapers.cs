@@ -147,7 +147,7 @@ public sealed partial class Realm
         if (who != null) { who.HasHorse = true; who.HorseFed = 1; who.HorseDry = 0; who.HorseDrank = true; who.Touch(); return; }
         foreach (var f in Families.Where(f => f.Horses == 0 && f.Members.Exists(i => Souls[i] is { Alive: true } p && (p.Calling == Job.Herder || p.Acting == Job.Herder))).Take(6)) { f.Horses++; f.Fed = 1; }
     }
-    public void Outfit(Settler who) { who.Take(Ware.Log, 3); who.Gain(Arm.Bow); who.Gain(Arm.Dagger); who.Gain(Arm.Longbow); who.Arrows += 24; PutOn(who, Armour.Mail, 0); who.Take(Ware.Cloth, 3); who.Doses++; who.Touch(); }
+    public void Outfit(Settler who) { who.Take(Ware.Log, 3); who.Take(Ware.Lantern, 1); who.Take(Ware.Candle, 2); who.Gain(Arm.Bow); who.Gain(Arm.Dagger); who.Gain(Arm.Longbow); who.Arrows += 24; PutOn(who, Armour.Mail, 0); who.Take(Ware.Cloth, 3); who.Doses++; who.Touch(); }
 
     /// <summary>Whether this guard keeps the night watch these days and sleeps by day: two in five do, by turns of six days.</summary>
     public bool NightWatch(Soul p, int day) => p.Doing == Doing.Work && p.Acting == Job.Guard && Own(p.Seed, day / 6, 89) < 0.4 && Places[Families[p.Family].Place].Families.Sum(i => Families[i].Members.Count(k => Souls[k] is { Alive: true, Calling: Job.Guard })) > 1;

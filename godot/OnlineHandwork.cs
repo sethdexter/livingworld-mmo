@@ -49,6 +49,9 @@ public partial class OnlineMain
                 case Job.Smith:
                     // The bar draws out long as it is worked, and glows as hot as it is.
                     float hot = MathF.Round(Mathf.Clamp((p.Heat - 0.25f) / 0.6f, 0, 1) * 8) / 8; string iron = p.Done < 0.5f || p.Of.Gives == Ware.Iron ? "bar" : "blade"; if (p.Of.Gives is { } tool and not Ware.Iron && p.Done >= 0.95f) { Put(Things.NameOf(tool), at + new Vector3(0, 0.03f, 0), Mathf.Pi / 2); break; } Put(p.Done >= 0.95f && p.Of.Makes != Arm.None ? Things.NameOf(p.Of.Makes) : iron + (hot > 0.1f ? "_hot" : "_iron"), at + new Vector3(0, p.Done >= 0.95f && p.Of.Makes != Arm.None ? 0.04f : 0, 0), Mathf.Pi / 2 * (p.Done >= 0.95f && p.Of.Makes != Arm.None ? 1 : 0), p.Of.Makes == Arm.Dagger && p.Done is >= 0.5f and < 0.95f ? 0.6f : 1, null, hot); break;
+                case Job.Chandler:
+                    // Bars bent into two frames, and then the horn goes in.
+                    if (p.Done < 0.4f) { Put("bar_iron", at + new Vector3(-0.1f, 0, 0), 0.2f); Put("bar_iron", at + new Vector3(0.12f, 0, 0.1f), 1.1f); } else foreach (int side in new[] { -1, 1 }) Put("lantern", at + new Vector3(side * 0.16f, 0, 0), side * 0.4f, 0.6f + 0.4f * p.Done); break;
                 case Job.Scribe: Put(p.Done < 0.6f ? "paper" : "ledger", at, 0.2f); Put("quill", at + new Vector3(0.3f, 0.02f, 0), 0.6f); break;
                 default:
                     if (p.Of.Gives is { } made and not Ware.Furniture) Put(p.Done < 0.7f ? "stave" : Things.NameOf(made), at, 0); else if (p.Of.Gives == Ware.Furniture) { if (p.Done < 0.7f) Put("plank", at, 0, 1.0f); else Put("furniture", at, 0.4f); } else if (p.Of.Arrows > 0) Put(p.Done < 0.6f ? "plank" : "arrows", at, p.Done < 0.6f ? 0 : 1.5f, p.Done < 0.6f ? 0.8f : 1); else Put("stave", at, 0, p.Of.Makes == Arm.Longbow ? 1.45f : 1);
