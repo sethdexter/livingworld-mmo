@@ -2,7 +2,20 @@
 
 Newest first. Every build sent to `game-build` adds its entry here. Times are UK.
 
-## Next build
+## Version 82: 31 December 2026, 16:57
+Not yet tried on Windows, and the new things below have not been looked over in a running game.
+
+**Gathering**
+- Stone and ore are mined by timed strokes, like felling a tree: F at the rock. Rock seams shrink as they empty.
+- An axe or pick makes gathering faster. It is never required, and it wears.
+- Mining and quarrying are skills. Villagers walk to the rock and swing a pick. Dressing stone is seen.
+
+**Market stalls**
+- Get a permit if the village asks for one, buy a plot on the market square, build your stall on it (8 planks, F at the plot), and run it with F at the stall. You can serve your own stall by standing at it.
+
+**Workshops**
+- A household workshop makes nothing without its equipment. The sawyer works at a saw pit, the smith has an anvil and forge, the baker a bread oven, and potter's wheels and millstones are seen at work.
+
 **Stone towns**
 - Villages with rock to quarry wall themselves in stone, laid course by course, with towers at the gates and along the wall. Without rock they keep the wooden palisade.
 - A great stone wall gets a keep, which makes it a castle.
