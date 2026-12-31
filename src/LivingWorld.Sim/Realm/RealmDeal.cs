@@ -12,7 +12,7 @@ public sealed partial class Realm
 
     /// <summary>Whether whoever minds a stall would serve this person at all: it stands, somebody is behind it, it is not their own, and the one behind it does not shun them.</summary>
     public bool Serves(Booth stall, Settler who) =>
-        _settlers.Contains(who) && _booths.Contains(stall) && stall is { Stands: true, Clerk: >= 0 } && stall.Keeper != who && Souls[stall.Clerk] is { Alive: true } clerk && !Shuns(Families[clerk.Family], who);
+        _settlers.Contains(who) && _booths.Contains(stall) && stall.Manned && stall.Keeper != who && (stall.Clerk < 0 || Souls[stall.Clerk] is { Alive: true } clerk && !Shuns(Families[clerk.Family], who));
 
     /// <summary>What a stall of somebody else's sells and buys today: what is on it at its ask, and what it still wants at its bid, as far as the till goes once the helper's wage is put by.</summary>
     public List<Bargain> DealingAt(Settler who, Booth stall)
@@ -33,7 +33,7 @@ public sealed partial class Realm
         if (DealingAt(who, stall).FirstOrDefault(b => b.What == what && b.Sells) is not { Count: > 0 } b) return (0, 0);
         int n = (int)Math.Min(Math.Min(count, b.Count), Math.Min(who.Coins / b.Price, who.RoomFor(what))); if (n <= 0) return (0, 0); n = who.Take(what, n); if (n <= 0) return (0, 0);
         var s = Places[stall.Place]; long cost = (long)n * b.Price; who.Pay(-cost); long got = Levy(s, cost); stall.Books.Coins += got; stall.Books.Took += got; stall.Books.Stock[(int)what] -= n;
-        s.Market.SoldToday[(int)what] += n; s.Market.PaidToday[(int)what] += cost; Know(who, Souls[stall.Clerk].Family); stall.Keeper.Touch(); return (n, cost);
+        s.Market.SoldToday[(int)what] += n; s.Market.PaidToday[(int)what] += cost; if (stall.Clerk >= 0) Know(who, Souls[stall.Clerk].Family); stall.Keeper.Touch(); return (n, cost);
     }
     /// <summary>Sells to somebody else's stall at its bid. Returns how many and what was paid, after the dues.</summary>
     public (int Count, long Paid) SellAt(Settler who, Booth stall, Ware what, int count)
@@ -42,7 +42,7 @@ public sealed partial class Realm
         int n = Math.Min(Math.Min(count, b.Count), who.Has(what)); if (n <= 0 || !who.Spend(what, n)) return (0, 0);
         var s = Places[stall.Place]; long cost = (long)n * b.Price, paid = Levy(s, cost); stall.Books.Coins -= cost; stall.Books.Stock[(int)what] += n; who.Pay(paid);
         if (stall.Books.Ask[(int)what] == 0) stall.Books.Ask[(int)what] = Math.Max(1, (int)(s.Market.Price[(int)what] * 1.2));
-        s.Market.SoldToday[(int)what] += n; s.Market.PaidToday[(int)what] += cost; Know(who, Souls[stall.Clerk].Family); stall.Keeper.Touch(); return (n, paid);
+        s.Market.SoldToday[(int)what] += n; s.Market.PaidToday[(int)what] += cost; if (stall.Clerk >= 0) Know(who, Souls[stall.Clerk].Family); stall.Keeper.Touch(); return (n, paid);
     }
 
     /// <summary>Whether two who play stand near enough to hand each other something. Where the land has not been told where one of them stands, it takes the caller's word.</summary>

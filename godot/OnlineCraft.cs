@@ -45,7 +45,14 @@ public partial class OnlineMain
             }
             if (_visit.Aims.Here.FirstOrDefault(p => p.Id == "stall.best") is not { } p || p.What == last) { await wait(2); continue; }
             last = p.What; _aim = p.Id; await Till(() => Map.Distance(MyPoint, p.At) < 20, 8); await wait(1); _visit.Do("mine"); await Till(() => _visit.Page != null, 4); await wait(0.5);
-            if (p.What.StartsWith("Take a stall")) { await snap("2-taking-the-ground"); await Press(k => k.Id == "open"); await snap("3-an-empty-stall"); }
+            if (p.What.StartsWith("Take a stall"))
+            {
+                await snap("2-taking-the-ground"); await Press(k => k.Id == "plot");
+                bool CanBuild() => _visit.Stands.Prompt.StartsWith("F  build your stall");
+                await Till(CanBuild, 5);
+                if (!CanBuild()) { GD.PrintErr("No build prompt after buying the stall plot."); break; }
+                _visit.Do("use"); await Till(() => _visit.Page?.Title.StartsWith("Your stall") == true, 5); await snap("3-an-empty-stall");
+            }
             else
             {
                 await Press(k => k.Id == "stall");
