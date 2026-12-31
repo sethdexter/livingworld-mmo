@@ -189,8 +189,8 @@ public sealed partial class RealmFrames
                 }
                 t = leaves;
             }
-            double can = (end - t) * pace, left = b.Until - b.Gone, step = Math.Min(can, left);
-            b.Gone += step; walked += step; t += step / pace;
+            double goes = pace * Realm.Tread.Quickens(b.Path!), can = (end - t) * goes, left = b.Until - b.Gone, step = Math.Min(can, left);
+            b.Gone += step; walked += step; t += step / goes;
             if (b.Going.By != Team.None) (hauls ??= new()).Add((took, walked, b.Going, b.Gone - step <= 1e-6, step >= left - 1e-6)); took = walked;
             if (step < left - 1e-6) { b.At = TownPlan.Along(b.Path!, b.Gone); t = end; break; }
             var there = b.Going; b.At = there.Path != null ? TownPlan.Along(there.Path, there.Until) : there.To; b.Going = null; b.Path = null; Arrive(there, t);

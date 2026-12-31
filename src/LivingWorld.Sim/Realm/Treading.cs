@@ -28,6 +28,19 @@ public sealed class Treading
     public float At(Point p) => Find(p, out int t, out int c) && _patches.TryGetValue(t, out var patch) ? patch.Worn[c] : 0;
     public float Broad(int landCell) => _broad[landCell];
 
+    /// <summary>How much faster anybody goes on bare earth than on grass. Ground less worn gives that much less.</summary>
+    public const double MostQuicker = 0.15;
+    public static double Quickens(double worn) => 1 + MostQuicker * worn;
+    public double Quickens(Point p) => Quickens(At(p));
+    /// <summary>The same over a whole way, looked at every 8 m.</summary>
+    public double Quickens(List<Point> path)
+    {
+        double sum = 0; int n = 0;
+        for (int i = 1; i < path.Count; i++)
+            for (double d = Map.Distance(path[i - 1], path[i]), at = 0; at < d; at += 8, n++) sum += At(Map.Between(path[i - 1], path[i], at / d));
+        return n == 0 ? 1 : Quickens(sum / n);
+    }
+
     public void Clear(Point p) { if (Find(p, out int t, out int c) && _patches.TryGetValue(t, out var patch)) { patch.Worn[c] = 0; patch.Version++; } }
 
     /// <summary>Where a walk that is told of bit by bit has got to, so that no spot counts again with every bit.</summary>

@@ -183,7 +183,7 @@ public sealed partial class Host : IDisposable
             if (_hasReady) { _now = _ready; _hasReady = false; _part = Math.Min(_part - 1, 0.3); }
             else _part = 1;
         }
-        foreach (var g in _guests.Values) if (!g.Brawl.Fray.Swinging) g.Leave = Math.Min(g.Leave + delta * (g.Stood?.Along is { } with && (with.Riding || with.Cart || g.Deals.Doing == Busy.Drive) ? Protocol.RidesBy : Protocol.Fastest) * (1 + (g.Stood?.Swifter ?? 0)) * 1.1 * (g.Gait >= Gait.Crouch ? Protocol.SlyPace : g.Stood?.Along.Cart == true || g.Brawl.Fray.Wind.Spent && g.Stood?.Along.Riding != true && g.Deals.Doing != Busy.Drive ? Protocol.WalksOfARun : 1), g.Gait >= Gait.Crouch ? 2 : 12);
+        foreach (var g in _guests.Values) if (!g.Brawl.Fray.Swinging) g.Leave = Math.Min(g.Leave + delta * (g.Stood?.Along is { } with && (with.Riding || with.Cart || g.Deals.Doing == Busy.Drive) ? Protocol.RidesBy : Protocol.Fastest) * (1 + (g.Stood?.Swifter ?? 0)) * Treading.Quickens(1.0) * 1.1 * (g.Gait >= Gait.Crouch ? Protocol.SlyPace : g.Stood?.Along.Cart == true || g.Brawl.Fray.Wind.Spent && g.Stood?.Along.Riding != true && g.Deals.Doing != Busy.Drive ? Protocol.WalksOfARun : 1), g.Gait >= Gait.Crouch ? 2 : 12);
         ComeAndGo(); See(delta); Torches(delta); TellOfFolk(); ShowBuilt();
         if (_o.File != null && _time >= _savedAt + _o.SaveEvery && _next == null && _saving is not { IsCompleted: false }) { _savedAt = _time; Save(false); }
     }

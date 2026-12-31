@@ -193,6 +193,13 @@ public partial class Land : Node3D
         if (_farTex == null) _ground.SetShaderParameter("worn_far", _farTex = ImageTexture.CreateFromImage(image)); else _farTex.Update(image);
     }
 
+    /// <summary>How much faster the worn ground at a spot lets the player go.</summary>
+    public float Road(Vector3 at)
+    {
+        int i = (int)((at.X - LivingWorld.Sim.Land.Corner) / Treading.Fine), j = (int)((-at.Z - LivingWorld.Sim.Land.Corner) / Treading.Fine);
+        return (float)Treading.Quickens(i >= 0 && j >= 0 && _tiles.TryGetValue((i / Treading.Tile, j / Treading.Tile), out var tile) ? tile.Cells[j % Treading.Tile * Treading.Tile + i % Treading.Tile] / 255.0 : 0);
+    }
+
     /// <summary>From where on ground is walked too bare for anything to be sown, as the land itself has it (<see cref="Realm.Path"/>).</summary>
     const float Bare = (float)Realm.Path * 255; bool _pathsMoved;
     /// <summary>Whether a spot is walked bare, smoothed between the cells so that a path has no steps in its sides.</summary>
