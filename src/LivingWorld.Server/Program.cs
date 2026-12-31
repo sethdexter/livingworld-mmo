@@ -1,7 +1,7 @@
 using LivingWorld.Net;
 
 // The shared land, without a window.  --port 24610  --seed 1  --years 5  --hour-seconds 600  --land file
-var o = new HostOptions { Island = true, Wolves = true, Travel = true, Kin = true, DeathIsFinal = true };
+var o = new HostOptions { Island = true, Wolves = true, Dark = true, Travel = true, Kin = true, DeathIsFinal = true };
 for (int i = 0; i + 1 < args.Length; i += 2)
     switch (args[i])
     {

@@ -25,7 +25,7 @@ public sealed class HostOptions
     /// <summary>True if building by hand takes nothing from the pack. For trying things out.</summary>
     public bool FreeBuilding;
     /// <summary>Whether there are wolves and boar in the woods. A land that had none has them from the day it is opened with this.</summary>
-    public bool Wolves, Travel;
+    public bool Wolves, Travel, Dark;
     /// <summary>Somebody new begins as a grown son in a household of the land, with what it spares them, and not as a grown stranger with a purse.</summary>
     public bool Kin;
     /// <summary>For trying things out and for pictures: somebody new comes as a grown stranger with a bow, arrows, mail, cloth and a dose, by the post of a guard who watches a road if there is one.</summary>
@@ -98,7 +98,7 @@ public sealed partial class Host : IDisposable
         /// <summary>Who they are in the land, and the secret by which they are known again.</summary>
         public required string Secret; public required Dealings Deals;
         public Standing? Stood; public string? Shown; public Thing[] Laid = Array.Empty<Thing>(); public required Brawl Brawl; public float? Blow; public double BlowAt;
-        public double PagedAt, AimedAt = -9, Asks = 10; public byte[]? Aims, Bag; public Point[][] Pegged = Array.Empty<Point[]>(); public double PeggedAt = -9; public Point WildAt; public int HowledAt = -9; public readonly Queue<string> Wants = new();
+        public double PagedAt, AimedAt = -9, Asks = 10; public byte[]? Aims, Bag; public Point[][] Pegged = Array.Empty<Point[]>(); public double PeggedAt = -9; public Point WildAt; public int HowledAt = -9; public double DangerAt; public readonly Queue<string> Wants = new();
         /// <summary>Which of the land's settlers they are, what they have asked of the builder's hand, what they have put up on this visit, and what they have been told stands.</summary>
         public required int Who; public double Hands = 12; public readonly Queue<Wish> Wishes = new(); public readonly List<(Yard Yard, Lot Lot, Laid Piece)> Built = new(); public readonly Dictionary<Lot, (int Keeper, int Version, bool May, int Doors)> Shows = new();
     }
@@ -122,7 +122,7 @@ public sealed partial class Host : IDisposable
         if (kept != null) { _frames = kept.Land; _now = kept.Shown; _part = kept.Part; if (kept.Ahead != null) _next = Task.FromResult(kept.Ahead); _o.Seed = kept.Seed; _frames.HourSeconds = _o.SecondsPerHour; _log($"The land of seed {_o.Seed} goes on, in year {Realm.Year + 1}."); }
         else
         {
-            var realm = new Realm(new RealmOptions { Seed = _o.Seed, Island = _o.Island, Wolves = _o.Wolves, Coaches = _o.Travel }); _frames = new RealmFrames(realm); _log($"A new land, seed {_o.Seed}. Letting {_o.Years} years go by.");
+            var realm = new Realm(new RealmOptions { Seed = _o.Seed, Island = _o.Island, Wolves = _o.Wolves, Dark = _o.Dark, Coaches = _o.Travel }); _frames = new RealmFrames(realm); _log($"A new land, seed {_o.Seed}. Letting {_o.Years} years go by.");
             _frames.HourSeconds = _o.SecondsPerHour; _frames.Skip(_o.Years * World.DaysPerYear * 24 + _o.Opens, r => { if (r.Day % (5 * World.DaysPerYear) == 0) _log($"The land is growing: {r.Day / World.DaysPerYear} of {_o.Years} years gone by."); return false; });
             // A first day lived hour by hour, so that everybody is where their days have taken them, and then on until the dark finds somebody on the road.
             // For the picture run: the whole wagon is paid for by whoever comes first, and the land goes on to the hour before it leaves.
@@ -149,7 +149,7 @@ public sealed partial class Host : IDisposable
             if (_o.Helps && !_o.Acclaimed) for (int h = 0; h < 960 * 24 && !Realm.Places.Any(AtIt); h++) _now = _frames.Next();
             if (_o.Robbers != "") for (int h = 0; h < 24 * (_o.Robbers is "hanged" or "cell" ? 1200 : 20) && !Shows(); h++) _now = _frames.Next();
         }
-        if (_o.Wolves) Realm.Wolves = true; if (_o.Travel) Realm.Coaches = true; Realm.DeathIsFinal = _o.DeathIsFinal; _self = Self(); _salt = SHA256.HashData(_self.ExportECPrivateKey()); _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000, BroadcastReceiveEnabled = true, UnconnectedMessagesEnabled = true };
+        if (_o.Wolves) Realm.Wolves = true; if (_o.Dark) Realm.DarkThings = true; if (_o.Travel) Realm.Coaches = true; Realm.DeathIsFinal = _o.DeathIsFinal; _self = Self(); _salt = SHA256.HashData(_self.ExportECPrivateKey()); _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000, BroadcastReceiveEnabled = true, UnconnectedMessagesEnabled = true };
         _ears.ConnectionRequestEvent += r =>
         {
             if (_knocked.Count >= _o.MostPlayers) { Refuse(r, "The land is full."); return; }

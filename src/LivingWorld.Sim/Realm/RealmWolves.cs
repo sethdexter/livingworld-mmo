@@ -48,7 +48,7 @@ public sealed partial class Realm
 
     const int WolfIds = 2_000_000, BoarIds = 3_000_000;
     public static bool IsWolf(int id) => id is >= WolfIds and < BoarIds;
-    public static bool IsBoar(int id) => id >= BoarIds;
+    public static bool IsBoar(int id) => id is >= BoarIds and < DarkIds;
 
     /// <summary>What a wolf eats in a day, in meat, how far a pack goes from its den for it, how far apart packs live and how near to people they will den.</summary>
     const double WolfEats = 0.4, Ranges = 1500, PacksApart = 3200, FromPeople = 900;
