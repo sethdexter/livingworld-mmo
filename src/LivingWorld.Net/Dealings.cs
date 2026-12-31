@@ -298,6 +298,7 @@ sealed partial class Dealings
         // Whoever they shun is still told what the village holds against them, so that it can be put right.
         if (_realm.Shuns(f, Me)) { if (Tells && _realm.PlaceAt(At) is { } s && _realm.FineOn(Me, s.Id) > 0) lines.Add(Owes(s)); return new(title, "They want nothing to do with you.", lines.ToArray()); }
         if (KeeperOf(family) is >= 0 and var keeps) lines.Add(ToKeeper(keeps));
+        if (Answering >= 0 && _realm.Souls[Answering].Family == family) AskInRow(lines, Answering);
         // Whoever deals with a household can ask them about the rest of the village, unless it is only their goods that are here, with nobody behind them.
         if (Alarm() is { } alarm) lines.Add(alarm);
         if (Tells) lines.Add(new("", new Knob("jobs", "Ask what their neighbours want done", true)));
@@ -359,7 +360,7 @@ sealed partial class Dealings
         var lines = new List<Line>(); if (Alarm() is { } alarm) lines.Add(alarm);
         lines.Add(new("", new Knob("jobs", "Ask what people here want done", true), new Knob("beds", "Ask for a bed", true)));
         if (!shuns && p.Calling == Job.Innkeeper && _realm.CheerAt(Me, At) is { Bar: null } inn && inn.Family == p.Family) lines.Insert(0, HearRow(inn));
-        PlaceRow(lines, id); RoadRows(lines, id); HireRows(lines, id);
+        AskInRow(lines, id); PlaceRow(lines, id); RoadRows(lines, id); HireRows(lines, id);
         if (_realm.PersonOf(Me) is { Spouse: < 0 } mine && mine.Years(_realm.Day) >= World.OfAge && p.Spouse < 0 && p.Woman != mine.Woman && p.Years(_realm.Day) >= World.OfAge) lines.Add(new(_realm.WhyNotWed(Me, id) is { } why ? Faint(why) : "You are close enough to ask.", new Knob($"wed:{id}", "Ask them to marry you", _realm.WhyNotWed(Me, id) == null)));
         if (_realm.ChildOf(Me, p)) lines.Add(new(p.RaisedBy > 0 && _realm.Day - p.RaisedOn < Realm.RaisedFor ? $"You have taken them in. In {Realm.RaisedFor - (_realm.Day - p.RaisedOn)} days they count as your own." : p.Years(_realm.Day) < Realm.LivesOnFrom ? $"Your child. From {Realm.LivesOnFrom} on you could live on as them." : _realm.LivesOnAs(Me) == p ? "Your child. If you died, you would live on as them." : "Your child.", new Knob($"heir:{id}", "Name them to live on as", Me.Chosen != id + 1)));
         else if (_realm.WhyNotAdopt(Me, p) is var no && no == null) lines.Add(new("They have no mother or father living.", new Knob($"adopt:{id}", "Take them in as your own", true)));
@@ -574,6 +575,7 @@ sealed partial class Dealings
             case "ownup" or "forgive": _word = Peace(w[0], N(1)); break;
             case "person": Open(what); break;
             case "forcedoor": ForceDoorway(N(1)); break;
+            case "askin": AskIn(N(1)); break;
             // Whoever wants the work is dealt with at once if they are within reach. If not, the arrow leads to their door.
             case "seek":
                 if (N(1) < 0 || N(1) >= _realm.Families.Count || _realm.Families[N(1)] is not { Gone: false } wants) { _word = "They have gone from here."; break; }
