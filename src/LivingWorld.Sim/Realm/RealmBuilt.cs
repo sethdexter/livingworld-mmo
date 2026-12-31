@@ -108,7 +108,7 @@ public sealed partial class Realm
         foreach (var x in OwnTents) if (Map.Distance(x.At, at) < 3) return x.Keeper == who ? "Your tent stands there. Strike it first." : "Somebody's tent stands there.";
         if (PlaceAt(at, 40) is { } s)
         {
-            if (s.Wall is { } wall) { foreach (var gate in wall.Gates) if (Map.Distance(gate.At, at) < 7) return "That would block a gate."; foreach (var run in wall.Runs) if (Off(at, run.A, run.B) < 3) return $"The palisade of {s.Name} runs there."; }
+            if (s.Wall is { } wall) { foreach (var gate in wall.Gates) if (Map.Distance(gate.At, at) < 7) return "That would block a gate."; foreach (var run in wall.Runs) if (Off(at, run.A, run.B) < 3) return $"The wall of {s.Name} runs there."; foreach (var run in wall.Keep) if (Off(at, run.A, run.B) < 3) return $"The keep of {s.Name} stands there."; }
             if (Map.Distance(at, s.Centre) < s.Streets.SquareAt(Math.Atan2(at.Y - s.Centre.Y, at.X - s.Centre.X)) + 1) return $"That is the market place of {s.Name}. It is kept open for the well and the stalls.";
             if (s.Streets.OnPlot(at, 1)) return "Somebody's house stands there.";
             foreach (var w in s.Works) if (w.Plan is not ("wall" or "bridge") && Map.Distance(w.Place.At, at) < 6) return $"That is too close to the {Structure.Called(w.Plan)}.";

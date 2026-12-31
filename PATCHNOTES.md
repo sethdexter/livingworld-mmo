@@ -3,6 +3,10 @@
 Newest first. Every build sent to `game-build` adds its entry here. Times are UK.
 
 ## Next build
+**Stone towns**
+- Villages with rock to quarry wall themselves in stone, laid course by course, with towers at the gates and along the wall. Without rock they keep the wooden palisade.
+- A great stone wall gets a keep, which makes it a castle.
+- New houses look like their land: mostly stone near a quarry, timber and some brick elsewhere.
 **Grocers**
 - Fit out your market stall as a grocer's shop (stall page, 6 planks): shelves and barrels stand behind it, and you serve with a scoop while you mind it.
 - A grocer household's stall shows the same shelves and barrels.

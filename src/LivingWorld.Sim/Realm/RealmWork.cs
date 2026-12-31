@@ -422,7 +422,7 @@ public sealed partial class Realm
     {
         var head = Head(f)!; int adults = Adults(f);
         long purse = (long)(Math.Max(0, f.Coins - 4 * Places[f.Place].Market.DaysPay) * 0.8 / Places[f.Place].Market.Level) + 9000 + 4500 * Math.Min(3, adults);      // coin, and what their own hands are worth
-        return new Needs(head.Seed, f.Members.Count, f.Members.Select(i => Souls[i].Calling).FirstOrDefault(j => Callings.Of(j)?.Bench != null), purse);
+        return new Needs(head.Seed, f.Members.Count, f.Members.Select(i => Souls[i].Calling).FirstOrDefault(j => Callings.Of(j)?.Bench != null), purse, Places[f.Place].Lie.Far[(int)Haunt.Quarry] < 600);   // rock near by: they build in it; none: timber, and brick for some
     }
 
     /// <summary>The family finds itself a house that stands empty, or ground for one of its own.</summary>
