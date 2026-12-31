@@ -472,8 +472,8 @@ var to = _visit.About.Values.Where(q => q.Does is not (Does.Walk or Does.Run) &&
     /// <summary>For looking at hoods: put down among people in winter, sews one and puts it up, from close by, with a spear in hand, and from further off.</summary>
     async Task Hoods(Func<double, Task> wait, Func<string, Task> snap)
     {
-        _visit.Do("mine"); await wait(0.5); _visit.Do("makehood"); await wait(0.5); _visit.Do("close"); _rig.Zoom(0.3f); await wait(2); await snap("1-down");
-        _visit.Do("mine"); await wait(0.5); _visit.Do("hood"); await wait(0.5); _visit.Do("close"); await wait(1.5); await snap("2-up"); GD.PrintErr($"hoods: up {_visit.Stands.Hooded}, {_visit.Stands.Purse}");
+        _visit.Do("carried"); await wait(0.5); _visit.Do("makehood"); await wait(0.5); _visit.Do("close"); _rig.Zoom(0.3f); await wait(2); await snap("1-down");
+        _visit.Do("carried"); await wait(0.5); _visit.Do("hood"); await wait(0.5); _visit.Do("close"); await wait(1.5); await snap("2-up"); GD.PrintErr($"hoods: up {_visit.Stands.Hooded}, {_visit.Stands.Purse}");
         _visit.Do("arm"); await wait(1.5); await snap("3-armed"); _rig.Zoom(2.5f); await wait(2); await snap("4-further");
     }
 
