@@ -400,6 +400,7 @@ sealed partial class Dealings
         if (!shuns && f.Members.Select(m => _realm.Souls[m]).FirstOrDefault(m => m.Alive && (m.Calling is Job.Innkeeper or Job.Smith or Job.Tanner or Job.Shoemaker or Job.Joiner || Realm.Handworks.Any(h => h.Craft == m.Calling && (h.Makes is Arm.Bow or Arm.Longbow || h.Arrows > 0 || h.Wears != Armour.None))) && !(m.Id == id && Me.AtPost == id)) is { } maker)
             lines.Add(new(Faint($"For what {(maker.Id == id ? "they do" : $"{maker.Name} does")}, speak with {(maker.Id == id ? "them" : maker.Name)} at their work.")));
         if (_realm.HasRack(Me) && _realm.Examine(p) is { } ails) lines.Insert(0, new(ails, p.Sick ? Realm.Remedies.Select((r, i) => new Knob($"physic:{id}:{i}", r, Me.Has(Ware.Herb) > 0)).ToArray() : new[] { new Knob($"physic:{id}:0", "Clean and bind it", Me.Has(Ware.Herb) > 0) }));
+        if (_realm.HasDesk(Me)) lines.Insert(0, new("You are a scribe.", new Knob($"scribe:{id}", "Write for them (a sheet of cloth)", Me.Has(Ware.Cloth) > 0)));
         if (_realm.TableOf(Me) != null)
         {
             var rites = new List<Knob> { new($"bless:{id}", "Bless them", true) };
@@ -664,6 +665,7 @@ sealed partial class Dealings
                 _toSoul = N(1); _toDoor = -1; _toLand = null; Open(""); _word = $"The arrow leads to where {sought.Name} is now."; break;
             case "look": _word = Enum.TryParse<Arm>(w.Length > 1 ? w[1] : "", out var turned) ? _realm.LooksOver(Me, turned) : "You have no such thing."; break;
             case "physic": _word = StandsBy(N(1)) ? _realm.Physic(Me, N(1), N(2)) : "They have gone."; Bend(Does.Knead); break;
+            case "scribe": _word = StandsBy(N(1)) ? _realm.WriteFor(Me, N(1)) : "They have gone."; Bend(Does.Knead); break;
             case "bless": _word = StandsBy(N(1)) ? _realm.Bless(Me, N(1)) : "They have gone."; Bend(Does.Serve); break;
             case "marry": if (StandsBy(N(1))) { var other = _realm.Betrothed(N(1)); _word = _realm.Marry(Me, N(1)); if (other != null) { ToChapel(new() { N(1), other.Id }, At, "Goes to be married"); Bend(Does.Serve, 4000); } } break;
             case "burial": if (StandsBy(N(1))) { var (said, mourners) = _realm.Burial(Me, _realm.Souls[N(1)].Family); _word = said; ToChapel(mourners, At, "Goes to the burial"); Bend(Does.Serve, 4000); } break;
@@ -742,7 +744,7 @@ sealed partial class Dealings
     /// <summary>They stand over somebody with their weapon raised, for all to see, for so long.</summary>
     public void Stands(int ms) => Bend(Does.Chop, ms);
     void Bend(Does work, int ms = 1600) { _hands = work; _handsAt = At; _handsUntil = Environment.TickCount64 + ms; }
-    static Palm HeldFor(string knob) => knob switch { "redeem" or "pin" or "unpin" or "givepaper" or "tear" or "compare" or "paperput" or "papertake" or "forgepass" or "forgeslip" or "forgewill" or "will" or "slip" => Palm.Paper, "buyright" or "buyleave" or "pass" or "permit" or "bribe" => Palm.Coins, "dose" or "brewpoison" or "physic" or "dress" => Palm.Vial, _ => Palm.Nothing };
+    static Palm HeldFor(string knob) => knob switch { "redeem" or "pin" or "unpin" or "givepaper" or "tear" or "compare" or "paperput" or "papertake" or "forgepass" or "forgeslip" or "forgewill" or "will" or "slip" or "scribe" => Palm.Paper, "buyright" or "buyleave" or "pass" or "permit" or "bribe" => Palm.Coins, "dose" or "brewpoison" or "physic" or "dress" => Palm.Vial, _ => Palm.Nothing };
     public List<int> Saw(Stir? how = null)
     {
         var saw = new List<int>(); var tread = how ?? Stirs;

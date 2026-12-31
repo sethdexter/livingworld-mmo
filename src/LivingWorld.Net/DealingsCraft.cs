@@ -39,6 +39,7 @@ sealed partial class Dealings
                 rows.Add(new($"Your herb rack. With it you are a healer: with herbs on you, speak to the sick, or go up to a hurt player. {(skill < 0.7 ? "You are a beginner." : skill < 0.95 ? "You are getting the hang of it." : "You are good at it.")}"));
                 rows.Add(new("", ("leaveshop", "Leave it for good", true))); return;
             }
+            if (x.Job == Job.Scribe && x.Gear.Ready) { rows.Add(new("Your writing desk. With it you are a scribe: speak to people to write for them.", ("leaveshop", "Leave it for good", true))); return; }
             if (x.Job == Job.Priest && x.Gear.Ready) { rows.Add(new("Your candle table.", ("leaveshop", "Leave it for good", true))); return; }
             if (!x.Gear.Ready) { var lacks = Realm.Lacks(x); rows.Add(new(lacks.Count > 0 ? $"For {c.KitName} you still need {string.Join(", ", lacks.Select(k => $"{Realm.Counted(k.N, k.W)}"))}." : $"Everything for {c.KitName} is here. It takes some days to put together.", ("atwork", "Work on it", left >= 0.01))); }
             else
@@ -74,6 +75,7 @@ sealed partial class Dealings
         rows.Add(new("There is room for a workshop here. You can build your own gear."));
         rows.Add(new($"Healer: an herb rack takes {Stuffs(Realm.BenchOf(Job.Healer).Kit)}.", ($"beginshop:{(int)Job.Healer}", "Begin here", true)));
         rows.Add(new($"Priest: a candle table takes {Stuffs(Realm.BenchOf(Job.Priest).Kit)}.", ($"beginshop:{(int)Job.Priest}", "Begin here", true)));
+        rows.Add(new($"Scribe: a writing desk takes {Stuffs(Realm.BenchOf(Job.Scribe).Kit)}.", ($"beginshop:{(int)Job.Scribe}", "Begin here", true)));
         // What pays best here comes first, by what the households would give for it today.
         foreach (var c in Realm.OwnCrafts.OrderByDescending(Pays)) rows.Add(new($"{Large(c.Name)}: {c.KitName} takes {Stuffs(c.Kit)} and about {Realm.ADays(c.KitDays / 0.7)}. {(Pays(c) > 0 ? $"A day at it would leave you about [color=#e3a857]{Pays(c):N0}[/color] here." : Pays(c) > -1e5 ? "[color=#998c75]It would cost you more than it brought today.[/color]" : "[color=#998c75]The stuff for it is not to be had here, or not for your coins.[/color]")}", ($"beginshop:{(int)c.Job}", "Begin here", true)));
     }

@@ -37,6 +37,22 @@ public sealed partial class Settler
 
 public sealed partial class Realm
 {
+    /// <summary>A played scribe: a writing desk of their own, and letters, wills and notes written for whoever they speak to.</summary>
+    public bool HasDesk(Settler who) => _benches.Exists(x => x.Keeper == who && x.Job == Job.Scribe && x.Gear.Ready);
+    public const int WritesAgain = 10;
+    readonly Dictionary<int, int> _wroteFor = new();   // household, and the day
+    public string WriteFor(Settler who, int soul)
+    {
+        var p = Souls[soul]; if (!HasDesk(who) || !p.Alive || p.Family < 0) return "You cannot.";
+        if (_wroteFor.TryGetValue(p.Family, out int day) && Day - day < WritesAgain) return "Their house has nothing more to be written just now.";
+        var f = Families[p.Family]; var m = Places[f.Place].Market; double skill = who.CraftSkill(Job.Scribe);
+        long pay = Math.Min(f.Coins, (long)(m.DaysPay * 0.3 * (0.5 + skill) + m.Price[(int)Ware.Cloth])); if (pay <= 0) return "They cannot pay you.";
+        if (!who.Spend(Ware.Cloth, 1)) return "You have nothing to write on. A length of cloth makes a sheet.";
+        _wroteFor[p.Family] = Day; f.Coins -= pay; who.Pay(pay); Know(who, p.Family);
+        who.Crafts[Job.Scribe] = skill + 0.01 * Math.Max(0, 1.4 - skill); who.Penned++; who.Touch();   // a practised hand also forges better
+        return $"You write what {p.Name} tells you. They pay you {pay:N0}.";
+    }
+
     int _paperIds;
     /// <summary>How many papers somebody can carry, and how long one can be.</summary>
     public const int PapersAtMost = 12, PaperHolds = 200;
