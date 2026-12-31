@@ -125,7 +125,7 @@ public sealed partial class Realm
         else
         {
             var f = Families[family]; var m = Places[f.Place].Market; double eats = Eats(f); bool farms = f.Fields.Count > 0;
-            foreach (int w in Callings.Goods) if ((int)(f.Stock[w] - Keep(f, (Ware)w, eats, farms)) is >= 1 and var over) all.Add(((long)over * (f.Ask[w] > 0 ? f.Ask[w] : Math.Max(1, (int)m.Price[w])), w, over));
+            foreach (int w in Callings.Goods) if ((int)(f.Stock[w] - Keep(f, (Ware)w, eats, farms)) is >= 1 and var over && !Short(f, (Ware)w)) all.Add(((long)over * (f.Ask[w] > 0 ? f.Ask[w] : Math.Max(1, (int)m.Price[w])), w, over));
         }
         long on = 0; int at = 0; foreach (var (_, w, count) in all.OrderByDescending(x => x.Worth).Take(4)) on |= (long)(w | Math.Min(255, count) << 8) << 16 * at++;
         return on;
