@@ -2,6 +2,10 @@
 
 Newest first. Every build sent to `game-build` adds its entry here. Times are UK.
 
+## Next build
+
+- Inns on the roads no longer stop just short of finished, and are not put up in old empty places.
+
 ## Version 71: 31 December 2026, 02:06
 The last big pre-alpha build. Not yet tried on Windows, and most of it has not been seen on screen.
 
