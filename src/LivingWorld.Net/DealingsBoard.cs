@@ -10,6 +10,7 @@ sealed partial class Dealings
         var place = _realm.Places[board.Settlement]; var rules = _realm.RulesPosted(place.Id); var rows = new List<Line>();
         rows.Add(new(_realm.RuleOf(place.Id) ?? $"Nobody leads {place.Name}. Its households see to things together."));
         if (place is { Leader: >= 0, BuildAsk: > 0 }) rows.Add(new($"Nobody builds here without leave. {Realm.LeavePrice(place)}"));
+        if (_realm.TownHall(place) is { } hall && place.ChestIn == hall.Id) rows.Add(new($"The {Structure.Called(hall.Plan)} is the town hall. The chest of {place.Name} stands in it."));
         rows.Add(new(rules.Count == 0 ? Faint("Nothing is asked of strangers here just now.") : "What is asked of strangers here:"));
         foreach (var rule in rules) rows.Add(new(rule));
         rows.Add(new(Faint(board.Pinned.Count == 0 ? "Nobody has pinned anything up." : "Pinned up, for anybody to read or take down:")));
@@ -21,9 +22,18 @@ sealed partial class Dealings
     /// <summary>The chest of a place: whoever leads sees what is in it and may take some. Anybody else sees that it is shut.</summary>
     Sheet? TaxChestPage(int id)
     {
-        if (_realm.ChestBy(At) is not { } s || s.Id != id) return null; string title = $"The chest of {s.Name}", what = "What is gathered in tax lies here. It pays the guards and what the village builds.";
+        if (TaxChestHere() is not { } s || s.Id != id) return null; string title = $"The chest of {s.Name}", what = "What is gathered in tax lies here. It pays the guards and what the village builds.";
         if (_realm.LedBy(Me) != s) return new(title, what, new Line[] { new(_realm.RuleOf(id) ?? $"Nobody leads {s.Name}."), new(Faint("It is shut. Only whoever leads the village opens it.")) });
-        bool some = s.Treasury > 0; return new(title, what, new Line[] { new($"There is {s.Treasury:N0}{(s.Market.InCoin ? "" : " worth of goods")} in it."), new($"{(s.Leader == Me.Soul ? "You lead here" : "It is left in your hands")}, and nobody will stop you. Whoever sees you take from it will tell the others.", new Knob($"taxtake:{id}:10", "Take a tenth", some), new Knob($"taxtake:{id}:50", "Take half", some), new Knob($"taxtake:{id}:100", "Take it all", some)) });
+        bool some = s.Treasury > 0; var rows = new List<Line> { new($"There is {s.Treasury:N0}{(s.Market.InCoin ? "" : " worth of goods")} in it."), new($"{(s.Leader == Me.Soul ? "You lead here" : "It is left in your hands")}, and nobody will stop you. Whoever sees you take from it will tell the others.", new Knob($"taxtake:{id}:10", "Take a tenth", some), new Knob($"taxtake:{id}:50", "Take half", some), new Knob($"taxtake:{id}:100", "Take it all", some)) }; HallRows(rows, s, -1); return new(title, what, rows.ToArray());
+    }
+    /// <summary>The chest of the place they stand at, with no wall between.</summary>
+    Settlement? TaxChestHere() => _realm.ChestBy(At) is { } s && Up < 1.5 && !_frames.WallBetween(At, s.ChestAt) ? s : null;
+    /// <summary>Whoever leads says which building is the town hall, where the chest stands.</summary>
+    void HallRows(List<Line> rows, Settlement s, int soul)
+    {
+        var halls = _realm.Halls(s); if (halls.Count == 0) { rows.Add(new(Faint($"{s.Name} has no building that could be its town hall yet. Its chest stands by the square until it has."))); return; }
+        rows.Add(new(_realm.TownHall(s) is { } now ? $"The {Structure.Called(now.Plan)} is the town hall.{(s.ChestIn == now.Id ? " The chest stands in it." : " The chest will stand in it by tomorrow morning.")}" : "No building is the town hall yet. The chest stands in the one you name."));
+        foreach (var w in halls) if (w.Id != s.Hall) rows.Add(new(Faint($"The {Structure.Called(w.Plan)}, {Map.Distance(At, w.Place.At):N0} metres from here."), new Knob($"hall:{soul}:{w.Id}", "Make it the town hall", true)));
     }
     /// <summary>Whoever leads can name whom they speak to steward, villager or player, and put them out of it again.</summary>
     void StewardRow(List<Line> rows, int soul)

@@ -30,7 +30,7 @@ public partial class OnlineMain
     /// <summary>Call every frame, after the walker has moved.</summary>
     void Building(float delta)
     {
-        _built.DoorIs ??= _visit.Door;
+        _built.DoorIs ??= _visit.Door; _built.DoorLocked ??= _visit.DoorLocked;
         int yard = YardInHand();
         if (yard != _yard || _builtSeen != _visit.BuiltVersion)
         {

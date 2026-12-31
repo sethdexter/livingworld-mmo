@@ -34,7 +34,7 @@ public sealed partial class Host
         var realm = _frames.Realm;
         foreach (var s in realm.Places)
         {
-            if (Helps(s) && _took.GetValueOrDefault(s.Id, -1) != _now.Day) for (int i = 0; i < _now.Count; i++) { ref readonly var w = ref _now.Walkers[i]; if (w.Id == s.Takings[^1].Who && w.At(_part, out var by_, out _, out bool goes) && !goes && Map.Distance(by_, s.AtChest) < 1) { _took[s.Id] = _now.Day; Says(w.Id, by_, w.Id == s.Leader ? "I see to this village. This is what I am owed for it." : "They are away, and I do the work. They will not miss this.", 1); } }
+            if (Helps(s) && _took.GetValueOrDefault(s.Id, -1) != _now.Day) if (_frames.Where(s.Takings[^1].Who, _part, _now) is { } by_ && Map.Distance(by_.At, s.AtChest) < 1) { int took = s.Takings[^1].Who; _took[s.Id] = _now.Day; Says(took, by_.At, took == s.Leader ? "I see to this village. This is what I am owed for it." : "They are away, and I do the work. They will not miss this.", 1); }
             if (!Gathering(s) || Loose(s.Collector)) continue; Point? stands = null;
             for (int i = 0; i < _now.Count; i++) { ref readonly var w = ref _now.Walkers[i]; if (w.Id != s.Collector) continue; if (w.At(_part, out var spot, out _, out bool moving) && !moving && w.PoseAt(_part) == Pose.Talks) stands = spot; break; }
             if (stands is not { } at) continue; bool Here(int k) => k >= 0 && k < s.TaxCalls.Count && Map.Distance(s.TaxCalls[k].At, at) < 2.5;     // they step aside for whoever is at the door already

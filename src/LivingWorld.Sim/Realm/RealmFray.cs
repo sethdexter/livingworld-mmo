@@ -167,20 +167,20 @@ public sealed partial class Realm
 
     // ---- arms ----
 
-    /// <summary>What goes into each: tools' worth of iron, logs, and the smith's time in days.</summary>
+    /// <summary>What goes into each: bars of iron, logs, and the smith's time in days.</summary>
     static readonly (Arm Arm, int Iron, int Wood, double Days)[] Forged = { (Arm.Axe, 1, 1, 0.15), (Arm.Spear, 1, 1, 0.25), (Arm.Hammer, 1, 0, 0.15), (Arm.Pick, 1, 1, 0.15), (Arm.Maul, 2, 1, 0.3), (Arm.SwordAndShield, 3, 2, 1), (Arm.Dagger, 1, 0, 0.15) };
     /// <summary>What a family with a smith in it could make for a settler out of what they have: the stuff at their own price, and a smith's time.</summary>
     public List<Forging> Forges(Settler who, int family)
     {
         var all = new List<Forging>(); if (family < 0 || family >= Families.Count || Families[family] is not { Gone: false } f || Shuns(f, who) || f.Members.Select(i => Souls[i]).FirstOrDefault(p => p.Calling == Job.Smith && !p.Sick) is not { } smith) return all; var m = Places[f.Place].Market;
-        foreach (var (arm, iron, wood, days) in Forged) if (!who.Owns(arm) && f.Stock[(int)Ware.Tool] >= iron && f.Stock[(int)Ware.Log] >= wood)
-            all.Add(new(arm, (int)Math.Ceiling(iron * Math.Max(f.Ask[(int)Ware.Tool], m.Price[(int)Ware.Tool]) + wood * m.Price[(int)Ware.Log] + days * Asks(smith))));
+        foreach (var (arm, iron, wood, days) in Forged) if (!who.Owns(arm) && f.Stock[(int)Ware.Iron] >= iron && f.Stock[(int)Ware.Log] >= wood)
+            all.Add(new(arm, (int)Math.Ceiling(iron * Math.Max(f.Ask[(int)Ware.Iron], m.Price[(int)Ware.Iron]) + wood * m.Price[(int)Ware.Log] + days * Asks(smith))));
         return all;
     }
     public bool Forge(Settler who, int family, Arm arm)
     {
         if (!_settlers.Contains(who) || Forges(who, family).FirstOrDefault(x => x.Arm == arm) is not { Price: > 0 } x || who.Coins < x.Price) return false;
-        var f = Families[family]; var (_, iron, wood, _) = Forged.First(q => q.Arm == arm); f.Stock[(int)Ware.Tool] -= iron; f.Stock[(int)Ware.Log] -= wood;
+        var f = Families[family]; var (_, iron, wood, _) = Forged.First(q => q.Arm == arm); f.Stock[(int)Ware.Iron] -= iron; f.Stock[(int)Ware.Log] -= wood;
         who.Pay(-x.Price); long got = Levy(Places[Places[f.Place].Market.Seat], x.Price); f.Coins += got; f.Took += got; GiveArm(who, who.Stood ?? Places[f.Place].Centre, arm, Made(f.Members.Select(i => Souls[i]).First(p => p.Calling == Job.Smith && !p.Sick), f, arm, who)); Know(who, family); return true;
     }
 }

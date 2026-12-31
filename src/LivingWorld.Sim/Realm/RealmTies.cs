@@ -72,12 +72,12 @@ public sealed partial class Realm
                 if (feels < -Hateful && mood < 0.02 * (1 - p.Nature.Steady) * (1.5 - o.Nature.Steady))
                 {
                     GrudgeBlows++; p.Health = Math.Max(0.3, p.Health - 0.05 - 0.1 * Own(o.Seed, Day, 183)); o.Health = Math.Max(0.3, o.Health - 0.05 - 0.1 * Own(p.Seed, Day, 184)); Moves(p, o.Id, -0.1); Moves(o, p.Id, -0.2);
-                    Tell("fight", $"{p.Name} and {o.Name} of {Places[f.Place].Name} come to blows."); break;
+                    CallsOn(p, g, $"Goes to have it out with {o.Name}", 16); Tell("fight", $"{p.Name} and {o.Name} of {Places[f.Place].Name} come to blows."); break;
                 }
                 if (mood > 1 - 0.03 * (1 - p.Nature.Careful) * (0.3 + Math.Min(1, f.Hunger * 4)))
                 {
                     int w = (int)(g.Stock[(int)Ware.Bread] >= 2 ? Ware.Bread : Ware.Grain); float n = Math.Min(6, g.Stock[w] * 0.2f); if (n < 1) continue;
-                    g.Stock[w] -= n; f.Stock[w] += n; GrudgeThefts++; if (Own(p.Seed, Day, 185) > 0.35 + 0.4 * p.Nature.Careful) break;       // nobody saw
+                    g.Stock[w] -= n; f.Stock[w] += n; GrudgeThefts++; CallsOn(p, g, $"Slips off to the {NameOf(g)} family's store", ByNight); if (Own(p.Seed, Day, 185) > 0.35 + 0.4 * p.Nature.Careful) break;       // nobody saw
                     GrudgeTheftsSeen++; float back = Math.Min(f.Stock[w], n * 2); f.Stock[w] -= back; g.Stock[w] += back; if (Head(g) is { } wronged) Moves(wronged, p.Id, -0.3);
                     Tell("theft", $"{p.Name} of {Places[f.Place].Name} is seen at the {NameOf(g)} family's store, and gives it back twice over."); break;
                 }

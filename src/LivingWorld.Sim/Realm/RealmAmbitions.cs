@@ -46,7 +46,7 @@ public sealed partial class Realm
         // What they lack for a bed, and who has it.
         string BedWants()
         {
-            if (Lacking(Ware.Tool, 1)) return "You want a tool to make one. " + Sold(Ware.Tool, 1); if (Lacking(Ware.Plank, PlanksForABed)) return $"It takes {PlanksForABed} planks, and you carry {who.Has(Ware.Plank)}. " + Sold(Ware.Plank, PlanksForABed - who.Has(Ware.Plank));
+            if (!who.HasTool(Ware.Hammer)) return "You want a hammer to make one. " + Sold(Ware.Hammer, 1); if (Lacking(Ware.Plank, PlanksForABed)) return $"It takes {PlanksForABed} planks, and you carry {who.Has(Ware.Plank)}. " + Sold(Ware.Plank, PlanksForABed - who.Has(Ware.Plank));
             return Lacking(Ware.Cloth, ClothForABed) && Lacking(Ware.Hide, ClothForABed) ? "It wants a length of cloth to lie on, or a hide. Hunt for one, or buy it. " + Sold(Ware.Cloth, ClothForABed) : "You have all it takes. Make it where you stand, in your own room."; bool Lacking(Ware w, int n) => who.Has(w) < n;
         }
         // Who would sell them some, the nearest village first, as anybody asked would say.
@@ -113,7 +113,7 @@ public sealed partial class Realm
             if (_benches.Exists(b => b.Keeper == who && (b.Lent < 0 || b.PaidOn == Day))) return "You have a bench to work at. F there, with what it takes in your pack.";
             Settlement? s = null; Living l = default; foreach (var p in Places.Where(p => p.Living && !Shuns(p, who)).OrderBy(p => Map.Distance(p.Centre, at)).Take(4)) if (LivingsHere(who, p).FirstOrDefault(x => x.Family >= 0 && x.Gain > 0) is { Share: > 0 } x) { (s, l) = (p, x); break; }
             if (s == null) return "Nobody near has a bench standing idle today that would pay. Ask again tomorrow, or set up with gear of your own (K in a village).";
-            var c = Callings.Of(l.Job)!; return $"In {s.Name}{(Map.Distance(s.Centre, at) > s.Streets.Reach + 100 ? $", {Map.Distance(s.Centre, at) / 1000:0.0} km off," : "")} a day as a {c.Name} would leave you about {l.Gain:N0} coins. The {NameOf(Families[l.Family])} family let {c.KitName} for {l.Hire:N0}. Ask at their door.{(who.Has(Ware.Tool) == 0 ? " With a tool of your own you would get far more done." : "")}";
+            var c = Callings.Of(l.Job)!; return $"In {s.Name}{(Map.Distance(s.Centre, at) > s.Streets.Reach + 100 ? $", {Map.Distance(s.Centre, at) / 1000:0.0} km off," : "")} a day as a {c.Name} would leave you about {l.Gain:N0} coins. The {NameOf(Families[l.Family])} family let {c.KitName} for {l.Hire:N0}. Ask at their door.{(!who.HasTool(Callings.ToolsOf(l.Job)[0]) ? $" With {ToolNamed(Callings.ToolsOf(l.Job)[0])} of your own you would get far more done." : "")}";
         }
         string Begins()
         {
@@ -165,7 +165,7 @@ public sealed partial class Realm
             {
                 new("Lain down to sleep", "Z lies you down where you stand, and Z again or a step gets you up. Everybody sees you lie there, and a thief may go through you.", who.Done.Contains("lain")),
                 new("A quarter of an hour asleep on the bare ground", $"Away from any bed of yours. Poor sleep: it mends {RoughMendsAnHour:0} an hour, never past {RestedWithoutABed * 100:0} of 100, and in winter only a fire keeps the frost off.", who.Done.Contains("rough")),
-                new("A bed to sleep in", "Ask anybody in a village who has a bed (F, then ask for a bed), or make one in a room of your own.", Once("bed", bed)),
+                new("A bed to sleep in", "Ask anybody in a village who has a bed (F, what people want done, then who has a bed), or make one in a room of your own.", Once("bed", bed)),
                 new("A quarter of an hour asleep in a bed", $"Stand by your bed, or under the roof where you have one, and press Z. A bed mends {BedMendsAnHour:0} an hour, {BedMends} a day at most.", who.Done.Contains("abed")),
             }));
             all.Add(new("tent", "A tent of your own", "Canvas over your head wherever you stop: better sleep than the bare ground, and yours to take down and carry on.", new Rung[]

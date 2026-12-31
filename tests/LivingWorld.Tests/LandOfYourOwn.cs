@@ -21,7 +21,7 @@ public class LandOfYourOwn
     [Fact]
     public void AStripIsTakenPloughedSownAndReaped()
     {
-        var r = Grown(6); Season(r, 1); var s = Largest(r); var who = r.Settle(20_000); who.Take(Ware.Tool, 2); long coins = r.CountCoins() - r.CoinsBrought; var x = Takes(r, who, s)!; Assert.NotNull(x); Assert.Contains(x, r.HoldingOf(who)!.Strips); Assert.Equal(Footing.Yours, r.GroundAt(who, x.At).What); Assert.Contains(x, x.In.Strips); Assert.Equal(-1, x.Family); Assert.Equal(coins, r.CountCoins() - r.CoinsBrought);
+        var r = Grown(6); Season(r, 1); var s = Largest(r); var who = r.Settle(20_000); who.Take(Ware.Sickle, 2); long coins = r.CountCoins() - r.CoinsBrought; var x = Takes(r, who, s)!; Assert.NotNull(x); Assert.Contains(x, r.HoldingOf(who)!.Strips); Assert.Equal(Footing.Yours, r.GroundAt(who, x.At).What); Assert.Contains(x, x.In.Strips); Assert.Equal(-1, x.Family); Assert.Equal(coins, r.CountCoins() - r.CoinsBrought);
         // No seed, no corn.
         while (x.Rough > 0) { if (!r.TillHere(who, x.At).Done) { who.Take(Ware.Bread, 3); r.StepDay(); } }
         if (r.Season != 0) return; r.StepDay(); Assert.False(r.TillHere(who, x.At).Done); Assert.Equal(0, x.Sown);
@@ -57,7 +57,7 @@ public class LandOfYourOwn
         var h = r.HoldingOf(who)!; Assert.Equal(40, h.Beasts); double flock = s.Flock; r.StepDay(); Assert.True(s.Flock > flock + 30); r.RunDays(59);
         Assert.InRange(h.Beasts, 26, 75);      // where nobody herds, one in five strays in that time
         // Minding them brings the wool and the milk to one's own heap.
-        who.Take(Ware.Bread, 40); who.Take(Ware.Tool, 1); for (int i = 0; i < 3; i++) { var did = r.Mind(who, r.Pasture(s.Id)!.Value); Assert.True(did.Done, did.Say); for (int k = 0; k < 3; k++) r.Mind(who, r.Pasture(s.Id)!.Value); r.StepDay(); } Assert.True(h.Has(Ware.Wool) + h.Has(Ware.Cheese) > 0);
+        who.Take(Ware.Bread, 40); who.Take(Ware.Crook, 1); for (int i = 0; i < 3; i++) { var did = r.Mind(who, r.Pasture(s.Id)!.Value); Assert.True(did.Done, did.Say); for (int k = 0; k < 3; k++) r.Mind(who, r.Pasture(s.Id)!.Value); r.StepDay(); } Assert.True(h.Has(Ware.Wool) + h.Has(Ware.Cheese) > 0);
         int had = h.Beasts; Assert.Equal(2, r.Lead(who, s.Centre, 2)); Assert.Equal(had - 2, h.Beasts); int meat = h.Has(Ware.Meat); Assert.True(r.Butcher(who, s.Centre)); Assert.True(h.Has(Ware.Meat) > meat); Assert.Equal(had - 3, h.Beasts);
     }
 
@@ -101,7 +101,7 @@ public class LandOfYourOwn
     [Fact]
     public void AnOxDrawsWhatABackCannotCarry()
     {
-        var r = Grown(4); var s = Largest(r); var who = r.Settle(1000); Assert.False(r.MakeCart(who)); who.Take(Ware.Plank, Realm.PlanksForACart); who.Take(Ware.Tool, 1); Assert.True(r.MakeCart(who)); Assert.Equal(0, who.Has(Ware.Plank)); Assert.False(r.Hitch(who, s.Centre));
+        var r = Grown(4); var s = Largest(r); var who = r.Settle(1000); Assert.False(r.MakeCart(who)); who.Take(Ware.Plank, Realm.PlanksForACart); who.Take(Ware.Hammer, 1); Assert.True(r.MakeCart(who)); Assert.Equal(0, who.Has(Ware.Plank)); Assert.False(r.Hitch(who, s.Centre));
         // By the shafts it takes less and goes slowly, slower still with a full cart, wants no ox and gives none back; set down with more on it than a back carries, the rest stays on it where it stands.
         int bare = who.Limit; Assert.True(r.TakeShafts(who)); Assert.Equal(bare + Settler.ByHandOnTheCart, who.Limit); Assert.True(who.Swifter < 0); double empty = who.Swifter; Assert.False(r.Hitch(who, s.Centre));
         who.Take(Ware.Log, who.RoomFor(Ware.Log)); Assert.True(who.Weight > bare); Assert.True(who.Swifter < empty - 0.1); int logs = who.Has(Ware.Log); Assert.True(r.Unhitch(who, s.Centre)); Assert.Equal(bare, who.Limit); Assert.Equal(0, who.Swifter); Assert.True(who.Weight <= bare); var stands = r.CartOf(who)!; Assert.Equal(logs, stands.Has(Ware.Log) + who.Has(Ware.Log)); Assert.True(stands.Has(Ware.Log) > 0);

@@ -25,7 +25,7 @@ public static class Carpentry
 /// <summary>
 /// A house, standing piece by piece on its plot. It has a drawing, and some or all of the drawing's pieces are up.
 /// </summary>
-public sealed class House
+public sealed partial class House
 {
     /// <summary>Stages are what the pieces add up to: a quarter of the work each, and the last means it can be lived in.</summary>
     public const int Finished = 4;
@@ -45,6 +45,7 @@ public sealed class House
     public int Planks;
     /// <summary>Goes up whenever a piece is put up or taken down.</summary>
     public int Version { get; private set; }
+    internal void Touch() => Version++;
 
     Design _design;
     Laid[]? _plan; int _shell;

@@ -1,4 +1,5 @@
 using LivingWorld.Sim;
+using System.Globalization;
 namespace LivingWorld.Net;
 
 // Working their own strip spell after spell, and what is pegged out on the ground for them. As when somebody plays alone, only that the days
@@ -26,6 +27,17 @@ sealed partial class Dealings
             Footing.Taken => (false, g.No ?? ""), _ => (false, g.No ?? (g.What == Footing.Free ? "L  this strip is nobody's" : g.What == Footing.New ? "L  you could break new ground here" : "L  there is room for one more strip here")),
         };
     }
+    /// <summary>A field they set out on the screen: "layfield:x:y:facing:along:strips". It has to be where they are.</summary>
+    bool FieldDo(string what)
+    {
+        if (!what.StartsWith("layfield:")) return false;
+        var w = what.Split(':'); var n = new double[5]; if (w.Length != 6 || Bound || _busy == Busy.Lie) return true;
+        for (int i = 0; i < 5; i++) if (!double.TryParse(w[i + 1], CultureInfo.InvariantCulture, out n[i])) return true;
+        var mid = new Point(n[0], n[1]); if (!(Map.Distance(At, mid) <= FieldWithin)) { _word = "Too far away. Walk closer."; return true; }
+        if (n[4] != Math.Floor(n[4])) return true;
+        _word = _realm.LayField(Me, mid, n[2], n[3], (int)n[4]) ?? "The field is yours to work."; Tilled |= _realm.HoldingOf(Me) != null; _turfOn = -9; _couldHave = null; return true;
+    }
+    public const double FieldWithin = 40;
     void Till(double now)
     {
         // With nothing to do here, or no strength left for it, the land says so at once.

@@ -30,7 +30,7 @@ public sealed partial class Realm
             // A night in a bed mends. Whoever has none is never quite rested: fed, they come to nine tenths of their strength and no further.
             // Whoever is away with the cart is rested by the bed they found that night, at the far market or at an inn on the way, and not by
             // the one at home. Where the dark found them on the road with no inn near they slept rough beside it, which rests like the floor.
-            bool bed = f.Trip is { } away && away.Who == id && (away.Stays >= 0 || away.Homeward || away.Gone > 0) ? away.BedDay == Day : Abroad(id) is { } far ? far.BedDay == Day : !floor.Contains(id);
+            bool bed = f.Trip is { } away && away.Who == id && (away.Stays >= 0 || away.Homeward || away.Gone > 0) ? away.BedDay == Day : Abroad(id) is { } far ? far.BedDay == Day : !floor.Contains(id) && !p.Rough;
             double mends = bed ? 0.02 : p.Health < RestedWithoutABed ? Math.Min(0.02, RestedWithoutABed - p.Health) : Math.Max(-0.01, RestedWithoutABed - p.Health);
             p.Health = Math.Clamp(p.Health + (went > 0.35 ? -0.035 * went : mends) - (p.Sick ? 0.03 : 0), 0, 1);
             if (p.Sick) { if (_rng.Chance(0.11)) p.Sick = false; else if (p.Health < 0.3 && _rng.Chance(0.05)) { Die(p, f.Hunger > 0.3 ? "of hunger" : "of a fever"); continue; } }
@@ -67,9 +67,10 @@ public sealed partial class Realm
                 var child = Born(p.Name.Split(' ')[^1], 0, f, _rng.Chance(0.5)); child.BornDay = Day; child.Mother = id; child.Father = p.Spouse;
                 child.Nature = Nature.Child(p.Nature, Souls[p.Spouse].Nature, child.Seed); Births++;
             }
+            DrinkTells(p, f, Places[f.Place]);
             if (p.Spouse < 0 && age is >= World.OfAge and < 50 && !_settlers.Exists(s => s.Soul == p.Id)) Court(p, f);      // nobody who is played is married off
         }
-        foreach (var f in Families) if (!f.Gone && (Day + f.Id * 7) % 60 == 0) Settle(f);
+        foreach (var f in Families) if (!f.Gone && (Day + f.Id * 7) % 60 == 0 && !f.Members.TrueForAll(i => Souls[i].Rough)) Settle(f);
         foreach (var f in Families) if (!f.Gone && f.GoesTo >= 0) GoForAHouse(f);
     }
 
@@ -128,7 +129,8 @@ public sealed partial class Realm
             if (p.Mother >= 0 && (p.Mother == q.Mother || p.Mother == q.Id) || q.Mother == p.Id) continue;
             double likes = Likes(q); if (likes > best) { best = likes; match = q; }
         }
-        if (match == null || !_rng.Chance(Math.Min(1, best))) return;
+        if (match == null) return; CallsOn(p, Families[match.Family], $"Goes courting {match.Name}", 17);
+        if (!_rng.Chance(Math.Min(1, best))) return;
         Wed(p, match);
     }
     /// <summary>Whether these two could marry at all: both free, of age, near enough in years, and no near kin.</summary>
@@ -155,6 +157,8 @@ public sealed partial class Realm
     {
         var f = Families[p.Family]; var s = Places[f.Place];
         var g = Families[match.Family]; p.Spouse = match.Id; match.Spouse = p.Id;
+        // Both households come to the door for it, before anybody moves.
+        var host = Roofed(f) || !Roofed(g) ? f : g; var door = host.Home?.Pitch.Door ?? host.Tent.At; foreach (int i in f.Members.Concat(g.Members)) if (Souls[i].Grown(Day)) _calls.Add(new(i, door, $"Goes to the wedding of {p.Name} and {match.Name}", 12));
         bool pHeads = Adults(f) == 1, qHeads = Adults(g) == 1;
         if (pHeads || qHeads)
         {
@@ -173,7 +177,7 @@ public sealed partial class Realm
         void Join(Soul who, Family from, Family to)
         {
             double share = 0.8 / (from.Members.Count + 1); long coins = (long)(Math.Max(0, from.Coins) * share); from.Coins -= coins; to.Coins += coins; double head = from.Herd * share; from.Herd -= head; to.Herd += head; int yoked = from.Oxen / 2; from.Oxen -= yoked; to.Oxen += yoked; if (from.Horses > 1) { from.Horses--; to.Horses++; }
-            foreach (var w in new[] { Ware.Grain, Ware.Tool, Ware.Log, Ware.Cheese }) { float part = (float)(from.Stock[(int)w] * share); from.Stock[(int)w] -= part; to.Stock[(int)w] += part; }
+            foreach (int g in Callings.Goods) if ((Ware)g is var w and (Ware.Grain or Ware.Log or Ware.Cheese or Ware.Iron) || Callings.Tool(w = (Ware)g)) { float part = (float)(from.Stock[(int)w] * share); from.Stock[(int)w] -= part; to.Stock[(int)w] += part; }
             if (from.Fields.Count > 1 && who.Calling == Job.Farmer) { var x = from.Fields[^1]; from.Fields.Remove(x); to.Fields.Add(x); x.Family = to.Id; }
             from.Members.Remove(who.Id); if (!Follows(from, who.Calling) && from.GearFor(who.Calling) is { } own) { from.Gear.Remove(own); to.Gear.Add(own); } to.Members.Add(who.Id); who.Family = to.Id;
         }
@@ -224,7 +228,13 @@ public sealed partial class Realm
             if (Callings.Food(w) && w is not Ware.Bread and not Ware.Flour) sells = Math.Max(sells, (m.FoodWant * 1.15 - FoodSoon(m)) / Callings.Feeds[(int)w] / out_ * 0.8);
             sells = Math.Clamp(sells, 0, 1); busy = Math.Max(busy, sells); make += out_ * m.Price[(int)w] * sells;
         }
-        return Math.Max(0, make - take * hand * Math.Min(1, make / Math.Max(1, c.Makes.Sum(x => x.N * hand * m.Price[(int)x.W])))) * there - kit / GearAhead;
+        // What is asked for by the piece fills as much of the day, at what each of them brings beyond its stuff.
+        double pieces = 0, days = 0; foreach (var x in Callings.Crafted) if (x.By == c.Job)
+        {
+            double each = Custom(m, x.What) / hands, gain = m.Price[(int)x.What]; foreach (var (w, n) in x.Of) gain -= n * m.Price[(int)w]; if (gain > 0) { pieces += each * gain; days += each * x.Days / hand; }
+        }
+        if (days > 1) { pieces /= days; days = 1; } busy = Math.Max(busy, days);
+        return pieces + (1 - days) * Math.Max(0, make - take * hand * Math.Min(1, make / Math.Max(1, c.Makes.Sum(x => x.N * hand * m.Price[(int)x.W])))) * there - kit / GearAhead;
     }
 
     static string A(string what) => ("aeiou".Contains(what[0]) ? "an " : "a ") + what;

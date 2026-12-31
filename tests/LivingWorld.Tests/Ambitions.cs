@@ -17,7 +17,7 @@ public class Longer
         land.SetBuilt(me, new[] { c }, sides[..3], null, Array.Empty<Point>()); Assert.Equal("Four walls and a door", Of(land, me, at, "roof").Next!.Value.What);
         land.SetBuilt(me, new[] { c }, sides[..3], sides[3..], Array.Empty<Point>()); Assert.Equal("A roof over it", Of(land, me, at, "roof").Next!.Value.What);
         land.SetBuilt(me, new[] { c }, sides[..3], sides[3..], new[] { c }); Assert.Equal("A bed in it", Of(land, me, at, "roof").Next!.Value.What);
-        me.Take(Ware.Tool, 1); me.Take(Ware.Cloth, 2); me.Take(Ware.Plank, 6); Assert.Null(land.WhyNoBed(me, c)); Assert.NotNull(land.MakeBed(me, c)); Assert.Equal("A night slept at home", Of(land, me, at, "roof").Next!.Value.What);
+        me.Take(Ware.Hammer, 1); me.Take(Ware.Cloth, 2); me.Take(Ware.Plank, 6); Assert.Null(land.WhyNoBed(me, c)); Assert.NotNull(land.MakeBed(me, c)); Assert.Equal("A night slept at home", Of(land, me, at, "roof").Next!.Value.What);
         // The roof comes off again, and it says so.
         land.SetBuilt(me, new[] { c }, sides[..3], sides[3..], Array.Empty<Point>()); Assert.Equal("A roof over it", Of(land, me, at, "roof").Next!.Value.What);
     }
@@ -43,7 +43,7 @@ public class ByHand
     public void A_day_splits_so_many_logs_and_no_more()
     {
         var land = new Realm(new RealmOptions { Seed = 1 }); var me = land.Settle(0); me.Take(Ware.Log, 20); int planks = 0; while (land.Cleave(me).Done) planks++;
-        Assert.Equal(Realm.CleavesADay, planks); Assert.Equal(planks, me.Has(Ware.Plank)); Assert.Equal(20 - planks, me.Has(Ware.Log)); Assert.NotNull(land.WhyNotCleave(me)); land.StepDay(); Assert.True(land.Cleave(me).Done);
+        Assert.Equal(Realm.CleavesADay * (int)Settler.ADay, planks); Assert.Equal(planks, me.Has(Ware.Plank)); Assert.Equal(20 - planks, me.Has(Ware.Log)); Assert.NotNull(land.WhyNotCleave(me)); land.StepDay(); Assert.True(land.Cleave(me).Done);
     }
 
     [Fact]

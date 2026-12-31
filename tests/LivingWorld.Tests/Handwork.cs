@@ -14,9 +14,9 @@ public class HandworkAtTheAnvil
         var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(200); var s = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var who = r.Settle(50_000); Bench? x = null; Point at = default;
         for (int i = 0; i < 400 && x == null; i++) { at = new Point(s.Centre.X + (8 + i * 0.2) * Math.Cos(i * 2.4), s.Centre.Y + (8 + i * 0.2) * Math.Sin(i * 2.4)); x = r.BeginShop(who, at, Job.Smith); }
         Assert.NotNull(x); var spear = Realm.Handworks.First(h => h.Name == "spear"); Assert.NotNull(r.WhyNoHandwork(who, at, spear));
-        foreach (var (w, n) in Realm.Lacks(x!)) Fill(who, w, n + 2); Fill(who, Ware.Tool, 2);
+        foreach (var (w, n) in Realm.Lacks(x!)) Fill(who, w, n + 2); Fill(who, Ware.Hammer, 2);
         for (int d = 0; d < 40 && !x!.Gear.Ready; d++) { while (r.WorkShop(who, at).Done) { } Fill(who, Ware.Bread, 2); r.StepDay(); }
-        Assert.True(x!.Gear.Ready); Fill(who, Ware.Ore, 6); Fill(who, Ware.Charcoal, 3); Fill(who, Ware.Tool, 1);
+        Assert.True(x!.Gear.Ready); Fill(who, Ware.Ore, 6); Fill(who, Ware.Charcoal, 3); Fill(who, Ware.Hammer, 1);
 
         // Heated to orange, each part given its blows, back to the fire when it cools, quenched near the right heat: a sound spear.
         double t = 1000; Assert.Contains("fire", r.BeginHandwork(who, at, spear, t)); Assert.Contains("in the fire", r.StrikePiece(who, at, 0, 2, t));
@@ -40,9 +40,9 @@ public class HandworkAtTheAnvil
     {
         var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(200); var s = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var who = r.Settle(50_000); Bench? x = null; Point at = default;
         for (int i = 0; i < 400 && x == null; i++) { at = new Point(s.Centre.X + (8 + i * 0.2) * Math.Cos(i * 2.4), s.Centre.Y + (8 + i * 0.2) * Math.Sin(i * 2.4)); x = r.BeginShop(who, at, Job.Joiner); }
-        Assert.NotNull(x); foreach (var (w, n) in Realm.Lacks(x!)) Fill(who, w, n + 2); Fill(who, Ware.Tool, 2);
+        Assert.NotNull(x); foreach (var (w, n) in Realm.Lacks(x!)) Fill(who, w, n + 2); Fill(who, Callings.ToolsOf(Job.Joiner)[0], 2);
         for (int d = 0; d < 40 && !x!.Gear.Ready; d++) { while (r.WorkShop(who, at).Done) { } Fill(who, Ware.Bread, 2); r.StepDay(); }
-        Assert.True(x!.Gear.Ready); Fill(who, Ware.Tool, 1); Fill(who, Ware.Plank, 8 - who.Has(Ware.Plank)); var chair = Realm.Handworks.First(h => h.Craft == Job.Joiner); int had = who.Has(Ware.Furniture);
+        Assert.True(x!.Gear.Ready); Fill(who, Callings.ToolsOf(Job.Joiner)[0], 1); Fill(who, Ware.Plank, 8 - who.Has(Ware.Plank)); var chair = Realm.Handworks.First(h => h.Craft == Job.Joiner); int had = who.Has(Ware.Furniture);
         Assert.Contains("bench", r.BeginHandwork(who, at, chair, 0)); for (int part = 0; part < 3; part++) for (int k = 0; k < chair.Parts[part].Needs; k++) r.StrikePiece(who, at, part, 1, 0);
         Assert.Contains("made", r.FinishPiece(who, at, 0)); Assert.Equal(had + 1, who.Has(Ware.Furniture)); Assert.Contains("day's work", r.WhyNoHandwork(who, at, chair)); r.StepDay();     // a chair is a day's work
         Assert.Contains("bench", r.BeginHandwork(who, at, chair, 0)); for (int part = 0; part < 3; part++) for (int k = 0; k < 4; k++) r.StrikePiece(who, at, part, 3, 0);
@@ -72,7 +72,7 @@ public class HandworkAtTheAnvil
         {
             var r = new Realm(new RealmOptions { Seed = seed, Trolls = false }); r.RunDays(5 * World.DaysPerYear); var who = r.Settle(9000); Point at = default; (int Family, Job Job, long Price) o = default;
             for (int d = 0; d < 90 && o.Price == 0; d++) { foreach (var s in r.Places.Where(p => p.Living)) if (r.BenchesToHire(who, s.Centre).FirstOrDefault(b => b.Job == Job.Joiner && r.Families[b.Family].Members.Max(i => r.Souls[i].SkillAt(Job.Joiner)) > who.CraftSkill(Job.Joiner) + 0.3) is { Price: > 0 } b) { o = b; at = s.Centre; break; } if (o.Price == 0) r.StepDay(); }
-            if (o.Price == 0) continue; var x = r.HireBench(who, at, o.Family, o.Job); Assert.NotNull(x); var chair = Realm.Handworks.First(h => h.Craft == Job.Joiner); Fill(who, Ware.Tool, 1); Fill(who, Ware.Plank, 4);
+            if (o.Price == 0) continue; var x = r.HireBench(who, at, o.Family, o.Job); Assert.NotNull(x); var chair = Realm.Handworks.First(h => h.Craft == Job.Joiner); Fill(who, Callings.ToolsOf(Job.Joiner)[0], 1); Fill(who, Ware.Plank, 4);
             double was = who.CraftSkill(Job.Joiner); Assert.Contains("bench", r.BeginHandwork(who, x!.At, chair, 0)); for (int part = 0; part < 3; part++) for (int k = 0; k < chair.Parts[part].Needs; k++) r.StrikePiece(who, x.At, part, 1, 0);
             string said = r.FinishPiece(who, x.At, 0); Assert.Contains("shows you", said); Assert.True(who.CraftSkill(Job.Joiner) - was > 1.5 * Mastery.PerFind * 3, $"{who.CraftSkill(Job.Joiner) - was}"); return;
         }

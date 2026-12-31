@@ -73,7 +73,7 @@ public sealed partial class Realm
     public string? WhyNotPatch(Settler who, Point at)
     {
         if (!_settlers.Contains(who) || SteadOf(who) is not { Timber: > 0 } st || OwnSquare(who, at) == null) return "Stand on what you have built to see to it.";
-        if (st.Worn < 1) return "Nothing of it wants a plank yet."; if (who.Has(Ware.Tool) < 1) return "You need a tool for it."; if (who.Has(Ware.Plank) < 1) return "It wants planks, and you have none with you.";
+        if (st.Worn < 1) return "Nothing of it wants a plank yet."; if (!who.HasTool(Ware.Hammer)) return "You need a hammer for it."; if (who.Has(Ware.Plank) < 1) return "It wants planks, and you have none with you.";
         if (who.DayLeft(Day) < 0.01) return "The day is done."; return null;
     }
     /// <summary>
@@ -82,7 +82,7 @@ public sealed partial class Realm
     /// </summary>
     public int PatchUp(Settler who, Point at)
     {
-        if (WhyNotPatch(who, at) != null || SteadOf(who) is not { } st) return 0; double hand = Strength(who); if (hand <= 0) return 0;
+        if (WhyNotPatch(who, at) != null || SteadOf(who) is not { } st) return 0; double hand = Strength(who, tool: Ware.Hammer); if (hand <= 0) return 0;
         int n = Math.Min(Math.Min(who.Has(Ware.Plank), (int)Math.Floor(st.Worn)), Math.Max(1, (int)Math.Round(Carpentry.PlanksPerDay * hand))); who.Spend(Ware.Plank, n); st.Worn = Math.Max(0, st.Worn - n); who.Touch(); return n;
     }
 
@@ -100,7 +100,7 @@ public sealed partial class Realm
         foreach (var p in Able(s))
         {
             var f = Families[p.Family]; if (p.Taken == Day || p.Calling == Job.Guard || Shuns(f, who) || KeepsFor(p.Id) || Marches(p.Id)) continue;
-            double pace = Carpentry.PlanksPerDay * Math.Max(0.45, p.SkillAt(Job.Builder)) * (f.Stock[(int)Ware.Tool] >= 0.05 ? 1 : 0.6), each = Asks(p) / pace; if (each >= least) continue;
+            double pace = Carpentry.PlanksPerDay * Math.Max(0.45, p.SkillAt(Job.Builder)) * Tooled(f, Job.Builder), each = Asks(p) / pace; if (each >= least) continue;
             int n = Math.Min(most, (int)pace); if (n < 1) continue; least = each; best = (p.Id, n, Math.Max(1, (long)Math.Ceiling(each * n)));
         }
         return best;
@@ -109,7 +109,7 @@ public sealed partial class Realm
     public int HavePatched(Settler who, Point at)
     {
         if (PatchOffer(who, at) is not { } o || who.Coins < o.Price || SteadOf(who) is not { } st) return 0; var p = Souls[o.Who]; var f = Families[p.Family];
-        who.Pay(-o.Price); f.Coins += o.Price; f.Took += o.Price; p.Hire += 0.02 * o.Price; p.Taken = Day; p.For = -1; p.Doing = Doing.Build; p.Acting = Job.Builder; p.At = at; p.AtHome = false; WearTool(f); Learn(p, Job.Builder); Know(who, f.Id);
+        who.Pay(-o.Price); f.Coins += o.Price; f.Took += o.Price; p.Hire += 0.02 * o.Price; p.Taken = Day; p.For = -1; p.Doing = Doing.Build; p.Acting = Job.Builder; p.At = at; p.AtHome = false; WearTool(f, Job.Builder); Learn(p, Job.Builder); Know(who, f.Id);
         int left = o.Planks - Math.Min(o.Planks, who.Has(Ware.Plank)); who.Spend(Ware.Plank, o.Planks - left);
         foreach (var c in _chests) { if (left == 0) break; if (c.Keeper != who || Map.Distance(c.At, at) >= LogsWithin) continue; int n = Math.Min(left, c.Has(Ware.Plank)); c.Books.Stock[(int)Ware.Plank] -= n; left -= n; }
         st.Worn = Math.Max(0, st.Worn - o.Planks); who.Touch(); return o.Planks;

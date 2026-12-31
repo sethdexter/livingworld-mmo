@@ -38,7 +38,7 @@ sealed partial class Dealings
     /// <summary>What they could do, seen from where they are. It is some work to find out, so it is not asked for at every step.</summary>
     public Aims Aims()
     {
-        var jobs = Mine().Take(20).Select(t => { int left = t.Due - _realm.Day; return new InHand("way:" + Name(t.Job), InKind(t.Job.Text.TrimEnd('.')), InKind($"{t.Job.Pay:N0} coins") + $", {(left <= 0 ? "due today" : left == 1 ? "1 day left" : $"{left} days left")}. {(Ready(t) ? "Go and " + What(t.Job) : $"You need {t.Job.Count - t.Did} {Realm.Named(t.Job.What)}")}.", _heading == t); }).ToArray();
+        var jobs = Mine().Take(20).Select(t => { int left = t.Due - _realm.Day; return new InHand("way:" + Name(t.Job), InKind(t.Job.Text.TrimEnd('.')), InKind(Realm.Wage(t.Job)) + $", {(left <= 0 ? "due today" : left == 1 ? "1 day left" : $"{left} days left")}. {(Ready(t) ? "Go and " + What(t.Job) : $"You need {t.Job.Count - t.Did} {Realm.Named(t.Job.What)}")}.", _heading == t); }).ToArray();
         // The days belong to everybody here, so nobody can let them go by.
         var far = _realm.Ambitions(Me, At).Select(a => a.Id != "land" ? a : a with { Rungs = a.Rungs.Select(r => r with { How = r.How.Replace(" When it wants nothing, F there lets the days go by.", "") }).ToArray() }).ToArray();
         _couldHave = Seeks ? _realm.LandFor(Me, At)?.Edge : null; Longs = far.Select(a => a.Id).ToHashSet(); return new(jobs, _realm.Prospects(Me, At, Now.Hour).Select(p => p with { What = InKind(p.What), Why = InKind(p.Why) }).ToArray(), far.Select(a => a with { Why = InKind(a.Why), Rungs = a.Rungs.Select(r => r with { What = InKind(r.What), How = InKind(r.How) }).ToArray() }).ToArray(), Me.HeartOn);

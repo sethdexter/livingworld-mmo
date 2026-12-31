@@ -22,6 +22,7 @@ uniform vec4 eyes = vec4(0.0);                                 // where somebody
 uniform float surface = 0.0;                                   // 1 where water has a surface of its own over the bed (water.gdshader)
 uniform float dots = 2.0;         // how far apart the net's dots are close by
 global uniform float snow_lies;
+global uniform float ice_bears;
 uniform vec3 sky_on = vec3(0.0);                                // how wet the ground is, how white with frost, and how burnt by a dry summer
 varying vec3 world;
 varying float deep;
@@ -140,6 +141,7 @@ void fragment() {
 	if (water > 0.0) {
 		bool sea = !inside || rise_box.w > 0.0 && shore < 0.5; float far = distance(world, CAMERA_POSITION_WORLD), bed = surface * (sea ? 1.0 : smoothstep(320.0, 240.0, far));
 		vec3 wave = water_paint(p, sea ? smoothstep(0.0, 13.0, inside ? -deep : 30.0) : smoothstep(0.27, 0.85, wet), clamp(-slope * 9.0, vec2(-1.6), vec2(1.6)) + vec2(0.28, 0.12), 0.0, 0.0, smoothstep(240.0, 60.0, far) * (1.0 - bed));
+		if (!sea) wave = mix(wave, vec3(0.40, 0.49, 0.55) * (0.9 + 0.2 * grain(p * 0.25)), ice_bears);
 		// Under the water lies its bed: mud and pebbles, or sand.
 		vec3 floor_ = (sea ? vec3(0.27, 0.245, 0.175) : vec3(0.150, 0.135, 0.095)) * (0.70 + 0.60 * grain(p * 0.9)); if (!sea) floor_ = mix(floor_, vec3(0.165, 0.16, 0.14), 0.6 * smoothstep(0.66, 0.74, noise(p * 5.0)) * smoothstep(60.0, 20.0, far));
 		col = mix(col, mix(wave, floor_, bed), water); NORMAL = normalize((VIEW_MATRIX * vec4(mix(vec4(-shown.x, 1.0, shown.y, 0.0), vec4(0.0, 1.0, 0.0, 0.0), water * (1.0 - bed)))).xyz);

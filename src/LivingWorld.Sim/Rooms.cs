@@ -24,6 +24,8 @@ public sealed class Rooms
     public Stand[]? Flight;
     /// <summary>At the hearth with the pot, and at the bench of whatever trade is carried on here.</summary>
     public Stand? Cook, Work;
+    /// <summary>Where the chest of the place stands if this is its town hall: its back to a wall, looking into the room. That much floor is kept clear in every plan with room for it.</summary>
+    public Stand? Coffer;
     /// <summary>Where a guest stands at the bar, facing whoever serves; and the free floor as places for small groups of two or three who stand turned to one another, group after group.</summary>
     public Stand[] Bar = Array.Empty<Stand>(); Stand[]? _company;
     Stand[] Company
@@ -140,12 +142,28 @@ public sealed class Rooms
     /// <summary>The rooms of something built to one of the kit's plans, set where the view stands it; null for a plan nobody goes into.</summary>
     public static Rooms? OfPlan(string plan) => Known.GetOrAdd(plan, name =>
     {
-        if (!Plans.TryGetValue(name, out var p)) return null; var rooms = Of(p.Pieces, p.Shell); if (!Shift.TryGetValue(name, out var by)) return rooms;
+        if (!Plans.TryGetValue(name, out var p)) return null; var rooms = Of(p.Pieces, p.Shell); if (name != "jail") rooms.MakesRoom(); if (!Shift.TryGetValue(name, out var by)) return rooms;
         Stand Move(Stand s) => s with { X = s.X + by.X, Z = s.Z + by.Z };
         rooms.Beds = rooms.Beds.Select(Move).ToArray(); rooms.Seats = rooms.Seats.Select(Move).ToArray(); rooms.Floor = rooms.Floor.Select(Move).ToArray(); rooms.Bar = rooms.Bar.Select(Move).ToArray(); rooms.Cells = rooms.Cells.Select(c => (c.X + by.X, c.Z + by.Z)).ToArray();
         rooms.Stops = rooms.Stops.Select(s => (Move(s.At), s.Pose)).ToArray(); rooms._walk = rooms._walk.Select(c => (c.X + by.X, c.Z + by.Z)).ToArray(); rooms._inner = rooms._inner.Select(c => (c.X + by.X, c.Z + by.Z, c.Along)).ToArray();
-        if (rooms.Door is { } d) rooms.Door = Move(d); rooms.Flight = rooms.Flight?.Select(Move).ToArray(); if (rooms.Cook is { } c) rooms.Cook = Move(c); if (rooms.Work is { } w) rooms.Work = Move(w); return rooms;
+        if (rooms.Door is { } d) rooms.Door = Move(d); rooms.Flight = rooms.Flight?.Select(Move).ToArray(); if (rooms.Cook is { } c) rooms.Cook = Move(c); if (rooms.Work is { } w) rooms.Work = Move(w); if (rooms.Coffer is { } k) rooms.Coffer = Move(k); return rooms;
     });
+    /// <summary>Finds the chest its place, as far from the door as may be, where somebody can come in and stand before it.</summary>
+    void MakesRoom()
+    {
+        if (Floor.Length == 0) return; var door = Door ?? new Stand(0, 0, Cells.Max(q => q.Z) + 0.75f, 0); /* a hall open below is walked into from the front */ var (walk, floor) = (_walk, Floor); var used = Seats.Concat(Stops.Select(s => s.At)).Concat(new[] { Cook, Work }.OfType<Stand>()).Where(s => s.Y < 1).ToList();
+        foreach (var f in floor.OrderByDescending(f => Off(f.X, f.Z, door.X, door.Z)))
+            for (int face = 0; face < 360; face += 90)
+            {
+                float s = MathF.Round(MathF.Sin(face * MathF.PI / 180)), c = MathF.Round(MathF.Cos(face * MathF.PI / 180)); if (Array.Exists(Cells, q => Math.Abs(f.X - 0.5f * s - q.X) < 1 && Math.Abs(f.Z - 0.5f * c - q.Z) < 1)) continue;
+                float x = f.X + 0.2f * s, z = f.Z + 0.2f * c; bool Under(float px, float pz) => Math.Abs((px - x) * c - (pz - z) * s) < 0.75f && Math.Abs((px - x) * s + (pz - z) * c) < 0.6f; bool Free(float px, float pz) => Array.Exists(walk, w => Math.Abs(w.X - px) < 0.3f && Math.Abs(w.Z - pz) < 0.3f) && !Walled(x, z, px, pz);
+                var before = new Stand(x + 1.1f * s, 0, z + 1.1f * c, face + 180); if (!Free(x + 0.5f * c, z - 0.5f * s) || !Free(x - 0.5f * c, z + 0.5f * s) || !Free(before.X, before.Z) || used.Exists(u => Under(u.X, u.Z) || Off(u.X, u.Z, before.X, before.Z) < 0.5)) continue;
+                _walk = Array.FindAll(walk, w => !Under(w.X, w.Z)); _next = null; int a = Nearest(door.X, door.Z), b = Nearest(before.X, before.Z); var bare = _bare; _bare = null; bool reached = a >= 0 && b >= 0 && Across(door, before) != null && !used.Exists(u => Across(door, u) == null && Reached(u)); _bare = bare;
+                if (!reached) { _walk = walk; _next = null; continue; }
+                Floor = Array.FindAll(floor, w => !Under(w.X, w.Z) && Off(w.X, w.Z, before.X, before.Z) > 0.5); Coffer = new(x, 0, z, face); return;
+                bool Reached(Stand u) { var (now, next) = (_walk, _next); _walk = walk; _next = null; bool could = Across(door, u) != null; (_walk, _next) = (now, next); return could; }
+            }
+    }
 
     /// <summary>Under canvas there is only the ground: side by side, feet to the mouth of the tent, and where there are many, a second row between the first.</summary>
     public static readonly Rooms Tent = new() { Cells = new[] { (0f, 0.7f) }, Floor = new[] { 0f, -0.5f, 0.5f, -0.95f, 0.95f }.Select(x => new Stand(x, 0, 0.4f, 0)).Concat(new[] { -0.25f, 0.25f, -0.75f, 0.75f }.Select(x => new Stand(x, 0, 1.05f, 0))).ToArray() };

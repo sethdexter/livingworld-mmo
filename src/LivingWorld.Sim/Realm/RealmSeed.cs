@@ -73,6 +73,7 @@ public sealed partial class Realm
             if (giver == null) break;
             double n = Math.Min(most, needs - got); giver.Stock[(int)Ware.Grain] -= (float)n; f.Stock[(int)Ware.Grain] += (float)n; got += n; SeedLent += n;
             if (_seedDebts.Find(d => d.Who == f.Id && d.To == giver.Id && d.Day >= spring) is { } has) { has.Worth += n * price; has.Grain += n; } else { _seedDebts.Add(new SeedDebt { Who = f.Id, To = giver.Id, Worth = n * price, Grain = n, Day = Day }); Deed(f, giver, 0.1); }
+            CallsOn(Head(f), giver, "Goes to ask for corn on trust", 9);
         }
         return got;
     }

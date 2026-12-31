@@ -4,7 +4,7 @@ namespace LivingWorld.Sim;
 public sealed class Swap
 {
     /// <summary>What they give and what they get, by <see cref="Ware"/>.</summary>
-    public readonly int[] Gives = new int[(int)Ware.Building], Gets = new int[(int)Ware.Building];
+    public readonly int[] Gives = new int[Callings.Wares], Gets = new int[Callings.Wares];
     /// <summary>Coins they put down. Less than nothing is what they would be given.</summary>
     public long Coins;
     /// <summary>What else is agreed to with it, by <see cref="Term.Id"/>: a job, a bed, something made to order.</summary>
@@ -39,11 +39,11 @@ public sealed partial class Realm
     /// <summary>The same, with what else it deals in already known.</summary>
     public Weighed Weigh(Settler who, int family, Swap swap, List<Term> terms)
     {
-        var f = Families[family]; var wanted = Wanted(terms, swap, who, out string? no); long held = wanted.Sum(t => t.Job?.Pay ?? 0), passes = wanted.Sum(t => Math.Max(0, t.Passes));
+        var f = Families[family]; var wanted = Wanted(terms, swap, who, out string? no); long held = wanted.Sum(t => t.Job is { Measure: 0 } owed ? owed.Pay : 0), passes = wanted.Sum(t => Math.Max(0, t.Passes));
         var made = Weigh(who, Trading(who, family), Math.Max(0, f.Coins - held + wanted.Sum(t => Math.Max(0, -t.Passes))), swap); no = made.No ?? no;
         if (passes > 0 && f.Coins - held + Math.Max(0, swap.Coins) < passes) no ??= "They would have to find coins for that themselves. Give them coins for it.";
         if (who.Coins - Math.Max(0, swap.Coins) < 1 && wanted.Exists(t => t.About == Talk.Beds)) no ??= "You would have nothing left to pay for the bed.";
-        foreach (var t in wanted) if (t.Arm != Arm.None) { var (_, iron, wood, _) = Forged.First(q => q.Arm == t.Arm); if (f.Stock[(int)Ware.Tool] - swap.Gets[(int)Ware.Tool] < iron || f.Stock[(int)Ware.Log] - swap.Gets[(int)Ware.Log] < wood) no ??= "Their smith needs what you are taking to make that."; }
+        foreach (var t in wanted) if (t.Arm != Arm.None) { var (_, iron, wood, _) = Forged.First(q => q.Arm == t.Arm); if (f.Stock[(int)Ware.Iron] - swap.Gets[(int)Ware.Iron] < iron || f.Stock[(int)Ware.Log] - swap.Gets[(int)Ware.Log] < wood) no ??= "Their smith needs what you are taking to make that."; }
         double load = who.Weight; for (int w = 0; w < swap.Gives.Length; w++) load += (swap.Gets[w] - swap.Gives[w]) * Settler.Heft((Ware)w); if (load > who.Limit - (wanted.Exists(t => t.Id.StartsWith("sellhorse")) ? who.BySaddle : 0) + 0.01 && load > who.Weight || swap.Gets.Any(n => n > 0) && !who.Bagged(swap.Gives, swap.Gets)) no ??= "You cannot carry all that.";
         return new(made.Asked + wanted.Sum(t => Math.Max(0, t.Price)), made.Given + wanted.Sum(t => Math.Max(0, -t.Price)), no);
     }
@@ -116,7 +116,7 @@ public sealed partial class Realm
         foreach (var b in prices)
         {
             int k = (int)b.What, n = b.Sells ? swap.Gets[k] : Math.Min(swap.Gives[k], b.Count); if (n <= 0) continue;
-            if (b.Sells) goods += (long)n * b.Price; else back += (long)n * b.Price; s.Market.SoldToday[k] += n; s.Market.PaidToday[k] += (long)n * b.Price;
+            if (b.Sells) Sold(f, b.What); if (b.Sells) goods += (long)n * b.Price; else back += (long)n * b.Price; s.Market.SoldToday[k] += n; s.Market.PaidToday[k] += (long)n * b.Price;
         }
         long pays = Math.Max(0, swap.Coins), gets = Math.Max(0, -swap.Coins), dueOn = Math.Min(pays, goods), due = Math.Min(gets, back); who.Pay(-pays); f.Coins -= gets;
         long got = pays - dueOn + (dueOn > 0 ? Levy(s, dueOn) : 0); f.Coins += got; f.Took += dueOn > 0 ? got : 0; who.Pay(gets - due + (due > 0 ? Levy(s, due) : 0));

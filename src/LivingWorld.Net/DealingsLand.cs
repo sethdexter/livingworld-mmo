@@ -7,13 +7,14 @@ sealed partial class Dealings
     void LandPage(List<Line> rows, out string title, out string note)
     {
         var me = Me; var at = At; var h = _realm.HoldingOf(me); var g = _realm.GroundAt(me, at); title = "Land and beasts";
-        double left = me.DayLeft(_realm.Day); note = $"{(left < 0.01 ? "You have done a day's work." : $"You could do {(left > 0.9 ? "a whole day's" : left > 0.6 ? "most of a day's" : left > 0.3 ? "half a day's" : "a little more")} work today.")}{(me.Has(Ware.Tool) == 0 ? " Without a tool it goes slowly." : "")}";
+        double left = me.DayLeft(_realm.Day) / Settler.ADay; note = $"{(left < 0.01 ? "You have done a day's work." : $"You could do {(left > 0.9 ? "a whole day's" : left > 0.6 ? "most of a day's" : left > 0.3 ? "half a day's" : "a little more")} work today.")}{(me.HasTool(_realm.LandTool) ? "" : $" Without {Realm.ToolNamed(_realm.LandTool)} it goes slowly.")}";
         if (g.What is Footing.Free or Footing.Beside or Footing.New)
         {
             string what = g.What switch { Footing.Free => "This strip is nobody's.", Footing.Beside => "There is room for one more strip at the side of this field.", _ => "Nobody has ploughed here. You could break new ground, but you would plough alone." };
             rows.Add(new(g.No != null ? $"{what}\n[color=#998c75]{g.No}[/color]" : g.Price > 0 ? $"{what} The {_realm.NameOf(_realm.Families[g.PaidTo])} family had an eye on it, and want [color=#e3a857]{g.Price:N0}[/color] to let it go." : what, (g.Price > 0 ? "strip" : "ground", g.Price > 0 ? "Speak to them" : "Take it", g.No == null)));
         }
         else if (g.No != null) rows.Add(new($"[color=#998c75]{g.No}[/color]"));
+        rows.Add(new("Set out a field of your own: you choose where it lies, which way and how big.", new Knob("layfield", "Lay out a field", true)));
         if (h != null)
         {
             var s = _realm.Places[h.Place]; if (h.Word != "") rows.Add(new(h.Word));
@@ -65,7 +66,7 @@ sealed partial class Dealings
         }
         if (_realm.ShedOf(me) is not { Done: true }) rows.Add(new(_realm.ShedOf(me) is { } shed ? $"Your shed is going up. It wants {Math.Ceiling(shed.NeedPlanks - shed.Planks):0} more planks." : "A shed by your land keeps four beasts under a roof: they come through hard weather twice as well. It takes 78 planks, brought as you can carry them.", ("shed", "Put your planks into a shed", me.Has(Ware.Plank) > 0)));
         else rows.Add(new("[color=#998c75]Your shed stands by your land.[/color]"));
-        if (!me.HasCart) rows.Add(new($"A cart carries {Settler.ByHandOnTheCart} kg more pulled by hand, slowly, and {Settler.OnTheCart} kg behind an ox or a horse. It takes {Realm.PlanksForACart} planks and wears a tool.", ("cart", "Make a cart", me.Has(Ware.Plank) >= Realm.PlanksForACart && me.Has(Ware.Tool) > 0)));
+        if (!me.HasCart) rows.Add(new($"A cart carries {Settler.ByHandOnTheCart} kg more pulled by hand, slowly, and {Settler.OnTheCart} kg behind an ox or a horse. It takes {Realm.PlanksForACart} planks and wears a hammer.", ("cart", "Make a cart", me.Has(Ware.Plank) >= Realm.PlanksForACart && me.HasTool(Ware.Hammer))));
         else rows.Add(me.Hitched ? new(me.ByHand ? "You have your cart by the shafts. It is slow going." : me.ByHorse ? "Your horse is before your cart. It eats as on a day you ride." : "Your ox and cart are with you.", ("unhitch", me.ByHand ? "Set the cart down" : me.ByHorse ? "Take the horse out" : "Take the ox out", true))
             : new(_realm.CartOf(me) is { } stands && Map.Distance(stands.At, at) > Chest.Near ? $"Your cart stands {Map.Distance(stands.At, at):N0} m from here. Go to it to take it along." : "You have a cart.", ("shafts", "Pull it yourself", _realm.WhyNoShafts(me, at) == null), ("hitch", "Put an ox before it", _realm.WhyNoOx(me, at) == null), ("hitchhorse", "Put your horse before it", _realm.WhyNoHorse(me, at) == null)));
         WagonRows(rows);

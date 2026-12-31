@@ -29,7 +29,7 @@ public partial class Built : Node3D
     /// <summary>Asks the land whether a spot is free to build on: a sentence saying why not, or null. Asked once for each spot the hand moves to.</summary>
     public Func<Point, string?>? Ground;
     /// <summary>Online: how a door in what has been built is to whoever plays. Null where every door opens.</summary>
-    public Func<Lot, Laid, LivingWorld.Net.DoorIs>? DoorIs;
+    public Func<Lot, Laid, LivingWorld.Net.DoorIs>? DoorIs; public Func<Lot, Laid, bool>? DoorLocked; KitBatch? _locks;
     (int X, int Z) _askedAt = (int.MinValue, 0); string? _askedSaid;
     /// <summary>For a guest of a server: what stands in the yard in hand, and all that stands in others'. A house that has only changed keeps the height it was drawn at.</summary>
     public void Bring(IEnumerable<Lot> mine, IEnumerable<Lot> others)
@@ -287,7 +287,7 @@ public partial class Built : Node3D
                 Batch(id).Put(xf, seed, BendSize, cut, LightsAt, at, turn + (_kit.Pieces[id].Spins ? Kit.Spinning : 0));
                 var door = Yields(lot, p); if (door == LivingWorld.Net.DoorIs.Broken) continue;       // the leaf is gone
                 float turned = Mathf.DegToRad(shown != null && shown.Swung.TryGetValue(p, out float open) ? open * Houses.Wide : 35);
-                if (LeafOf(p, at, turn) is { } leaf) Batch(_doorLeaf).Put(xf, seed, BendSize, cut, LightsAt, leaf.At, turn - turned);
+                if (LeafOf(p, at, turn) is { } leaf) { Batch(_doorLeaf).Put(xf, seed, BendSize, cut, LightsAt, leaf.At, turn - turned); if (DoorLocked?.Invoke(lot, p) == true) (_locks ??= new KitBatch(this, _kit.Lock, DrawnWithin)).Put(xf, seed, BendSize, cut, LightsAt, leaf.At, turn - turned); }
                 else if (_barnLeaf >= 0 && p.Piece.StartsWith("wall_") && p.Piece.EndsWith("_door_wide"))
                 {
                     // A wide doorway has two leaves, each standing open on its own side, as the kit's barn has them.
@@ -297,7 +297,7 @@ public partial class Built : Node3D
                 }
             }
         }
-        foreach (var batch in _batches) batch?.Upload();
+        foreach (var batch in _batches) batch?.Upload(); _locks?.Upload();
     }
 
     KitBatch Batch(int piece) => _batches[piece] ??= new KitBatch(this, _kit.Pieces[piece].Mesh, DrawnWithin);

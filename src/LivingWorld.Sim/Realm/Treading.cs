@@ -28,6 +28,19 @@ public sealed class Treading
     public float At(Point p) => Find(p, out int t, out int c) && _patches.TryGetValue(t, out var patch) ? patch.Worn[c] : 0;
     public float Broad(int landCell) => _broad[landCell];
 
+    /// <summary>How much faster anybody goes on bare earth than on grass. Ground less worn gives that much less.</summary>
+    public const double MostQuicker = 0.15;
+    public static double Quickens(double worn) => 1 + MostQuicker * worn;
+    public double Quickens(Point p) => Quickens(At(p));
+    /// <summary>The same over a whole way, looked at every 8 m.</summary>
+    public double Quickens(List<Point> path)
+    {
+        double sum = 0; int n = 0;
+        for (int i = 1; i < path.Count; i++)
+            for (double d = Map.Distance(path[i - 1], path[i]), at = 0; at < d; at += 8, n++) sum += At(Map.Between(path[i - 1], path[i], at / d));
+        return n == 0 ? 1 : Quickens(sum / n);
+    }
+
     public void Clear(Point p) { if (Find(p, out int t, out int c) && _patches.TryGetValue(t, out var patch)) { patch.Worn[c] = 0; patch.Version++; } }
 
     /// <summary>Where a walk that is told of bit by bit has got to, so that no spot counts again with every bit.</summary>
@@ -93,6 +106,8 @@ public sealed class Overland
 
     public Overland(Land land, Treading tread) { _land = land; _tread = tread; Weigh(); }
     public bool Bridged(int cell) => _bridged.Contains(cell);
+    /// <summary>The rivers bear: crossing one costs what open ground does.</summary>
+    public bool Iced;
     public void Bridge(IEnumerable<int> cells) { foreach (int c in cells) _bridged.Add(c); Weigh(); }
 
     /// <summary>Looks over the land afresh. Everybody thinks again about the ways they know.</summary>
@@ -101,7 +116,7 @@ public sealed class Overland
         for (int c = 0; c < _field.Cost.Length; c++)
         {
             if (_bridged.Contains(c)) { _field.Cost[c] = 60; continue; }
-            int cost = _land.Kind[c] switch { Terrain.Sea => 0, Terrain.River => Wading, Terrain.Brook => 260, Terrain.Meadow => 100, Terrain.Heath => 112, Terrain.Forest => 165, Terrain.Marsh => 230, _ => 215 };
+            int cost = _land.Kind[c] switch { Terrain.Sea => 0, Terrain.River => Iced ? 100 : Wading, Terrain.Brook => 260, Terrain.Meadow => 100, Terrain.Heath => 112, Terrain.Forest => 165, Terrain.Marsh => 230, _ => 215 };
             _field.Cost[c] = (ushort)(_land.Kind[c] <= Terrain.Brook ? cost : cost * (1 - 0.62 * _tread.Broad(c)));
         }
         _known.Clear();

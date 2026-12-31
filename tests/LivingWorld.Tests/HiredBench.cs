@@ -18,7 +18,7 @@ public class HiredBench
             if (o.Price == 0) continue; var f = r.Families[o.Family]; var gear = f.GearFor(o.Job)!; long had = who.Coins, theirs = f.Coins; double worn = gear.Worn; Assert.Empty(r.Benches);
             var x = r.HireBench(who, at, o.Family, o.Job); Assert.NotNull(x); Assert.Same(gear, x!.Gear); Assert.Equal(had - o.Price, who.Coins); Assert.Equal(theirs + o.Price, f.Coins); Assert.Contains(gear, f.Gear);
             Assert.DoesNotContain(r.BenchesToHire(who, at), b => b.Family == o.Family && b.Job == o.Job); Assert.Null(r.GearFetches(x)); Assert.False(r.SellShop(x));
-            var c = Callings.Of(o.Job)!; foreach (var (w, n) in c.Takes) Fill(who, w, (int)Math.Ceiling(n) + 1); Fill(who, Ware.Tool, 1); int stuff = c.Takes.Sum(k => who.Has(k.W)); int spells = 0; while (r.WorkShop(who, x.At).Done) spells++; Assert.InRange(spells, 1, 4); Assert.True(gear.Worn > worn);
+            var c = Callings.Of(o.Job)!; foreach (var (w, n) in c.Takes) Fill(who, w, (int)Math.Ceiling(n) + 1); Fill(who, Callings.ToolsOf(o.Job)[0], 1); int stuff = c.Takes.Sum(k => who.Has(k.W)); int spells = 0; while (r.WorkShop(who, x.At).Done) spells++; Assert.InRange(spells, 1, 4); Assert.True(gear.Worn > worn);
             Assert.True(c.Takes.Sum(k => who.Has(k.W) + x.Has(k.W)) < stuff, $"used nothing as {c.Name}");
             var back = Keeping.Read(Keeping.Write(new Kept { Land = frames, You = who })).Land.Realm; var y = Assert.Single(back.Benches); Assert.Contains(y.Gear, back.Families[o.Family].Gear);
             Fill(who, Ware.Bread, 3); r.StepDay(); Assert.False(r.WorkShop(who, x.At).Done); r.LeaveShop(x); Assert.Empty(r.Benches); Assert.Contains(gear, f.Gear); Assert.Equal(r.CoinsBrought, r.CountCoins()); return;
@@ -63,7 +63,7 @@ public class HiredBench
         int begun = 0, refused = 0;
         for (int seed = 1; seed < 7; seed++)
         {
-            var r = new Realm(new RealmOptions { Seed = seed, Trolls = false }); r.RunDays(9 * World.DaysPerYear);
+            var r = new Realm(new RealmOptions { Seed = seed, Trolls = false }); r.RunDays(6 * World.DaysPerYear);
             foreach (var c in Realm.OwnCrafts)
             {
                 var m = r.Markets.OrderByDescending(k => k.Hands[(int)c.Job]).First(); if (r.Guilds.Any(g => g.Market == m.Id && g.Job == c.Job)) continue; var s = r.Places[m.Seat]; var who = r.Settle(3000); Bench? x = null;

@@ -54,7 +54,7 @@ public partial class Player : CharacterBody3D
     /// <summary>What is in the hand.</summary>
     public Tool Held;
     /// <summary>Hurt badly enough to limp: slower, and no running. And moving with care behind a raised shield.</summary>
-    public bool Wounded, Slow;
+    public bool Wounded, Slow, Drunk;
     /// <summary>Their health, from 0 to 1: a limp eases as it comes back.</summary>
     public float Health = 1;
     /// <summary>They have a cart by the shafts and lean into it; with any cart they do not run.</summary>
@@ -68,7 +68,7 @@ public partial class Player : CharacterBody3D
     /// <summary>Whether they hold up a lit torch.</summary>
     public bool Lit;
     /// <summary>In the saddle: how much faster than on foot, as a part of it, and how high the body sits. Both are nought on foot.</summary>
-    public float Swifter, Seat;
+    public float Swifter, Seat, Road = 1;
     /// <summary>Where the body is drawn, off from where they stand: on the bed they have lain down in.</summary>
     public Vector3 Aside;
     /// <summary>How fast time goes for them, as a part of what the clock says: less in the moment a blow lands.</summary>
@@ -358,9 +358,10 @@ public partial class Player : CharacterBody3D
     {
         if (_hold > 0) { _hold--; _pace = Vector3.Zero; Animate(0, Clip.Idle, 0); return; }
         _clock += delta;
+        if (Drunk && wish.LengthSquared() > 0.001f) wish = wish.Rotated(Vector3.Up, 0.4f * Mathf.Sin((float)_clock * 2.3f));      // drunk: they cannot hold a line
         delta = Mathf.Min(delta, 0.25f);        // after a long hitch, walk on from here rather than leap
         run &= !Wounded && !Slow && !Carts;
-        float speed = (Seat > 0 || Carts ? run ? RideRun : RideWalk : run ? RunSpeed : WalkSpeed) * (1 + Swifter);
+        float speed = (Seat > 0 || Carts ? run ? RideRun : RideWalk : run ? RunSpeed : WalkSpeed) * (1 + Swifter) * Road;
         if (Wounded) speed *= Mathf.Lerp(WoundedPace, 1, Mathf.Clamp((Health * 100 - Sim.Combat.WakesWith) / (Sim.Combat.Limps - Sim.Combat.WakesWith), 0, 1));
         if (Slow) speed = Mathf.Min(speed, GuardSpeed);
         var sent = wish.LengthSquared() > 0.001f ? null : Goal;
@@ -422,7 +423,7 @@ public partial class Player : CharacterBody3D
         if (went < 0.3f * _pace.Length() * delta && wish.LengthSquared() > 0.01f) _pace *= Mathf.Exp(-40 * delta);       // against a wall there is no way to keep; by the clock, or at many frames a second nobody would ever set off
         if (aim is { } faces) _facing = Mathf.LerpAngle(_facing, faces, 1 - Mathf.Exp(-18 * delta));
         else if (going && wish.LengthSquared() > 0.01f) _facing = Mathf.LerpAngle(_facing, Mathf.Atan2(-wish.Z, wish.X), 1 - Mathf.Exp(-14 * delta));
-        Animate(delta, Seat > 0 ? going && run ? Clip.RideTrot : Clip.Ride : going ? run ? Clip.Run : Pulls ? Clip.Push : Wounded ? Clip.Limp : Burdened ? Clip.Carry : Clip.Walk : Clip.Idle, went);
+        Animate(delta, Seat > 0 ? going && run ? Clip.RideTrot : Clip.Ride : going ? run ? Clip.Run : Pulls ? Clip.Push : Wounded || Drunk ? Clip.Limp : Burdened ? Clip.Carry : Clip.Walk : Clip.Idle, went);
     }
 
     /// <summary>Carries the body's movement on by one frame: the work in hand if there is any, or else standing, walking or running.</summary>

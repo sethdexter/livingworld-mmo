@@ -24,6 +24,7 @@ public sealed partial class Land
     public const double LogsInACell = 40;
     /// <summary>Goes up when trees are felled or grow.</summary>
     public int TreesVersion { get; internal set; }
+    public int Seed { get; internal set; }
 
     /// <summary>A place where something is dug, and how much of it is left.</summary>
     public sealed class Seam { public Point At; public bool Ore; public double Left; }
@@ -37,7 +38,7 @@ public sealed partial class Land
     /// <param name="island">One large island with sea all round and a climate of its own in each part. Without it, a coast on one side, as lands were made before.</param>
     public Land(int seed, bool island = false)
     {
-        Island = island;
+        Island = island; Seed = seed;
         // Hills of several sizes, higher toward one side, so that there is a coast and the rivers have somewhere to go.
         double lean = 2 * Math.PI * World.Own(seed, 1, 71), lx = Math.Cos(lean), ly = Math.Sin(lean);
         var high = new double[Side * Side];

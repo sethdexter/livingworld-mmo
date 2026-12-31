@@ -22,7 +22,7 @@ public class Chests
     static (Realm R, Settler Who, Settlement Place, Point At, Chest C) WithChest(int seed, bool walled, long coins = 5000, int years = 2, bool rented = false)
     {
         var r = Grown(seed, years); var who = r.Settle(coins); var place = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var patch = Nine(r, who, place, rented); var mid = patch[4];
-        r.SetBuilt(who, walled ? patch : new[] { mid }); who.Take(Ware.Plank, Realm.PlanksForAChest); if (who.Has(Ware.Tool) < 1) who.Take(Ware.Tool, 1); var c = r.MakeChest(who, mid); Assert.NotNull(c); return (r, who, place, mid, c!);
+        r.SetBuilt(who, walled ? patch : new[] { mid }); who.Take(Ware.Plank, Realm.PlanksForAChest); if (who.Has(Ware.Hammer) < 1) who.Take(Ware.Hammer, 1); who.Take(Ware.Crowbar, 1); var c = r.MakeChest(who, mid); Assert.NotNull(c); return (r, who, place, mid, c!);
     }
 
     [Fact]
@@ -30,7 +30,7 @@ public class Chests
     {
         var r = Grown(1, 2); var who = r.Settle(5000); var place = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var patch = Nine(r, who, place); var mid = patch[4];
         // No floor, no chest. Then a tool, then planks, and they are used up.
-        who.Take(Ware.Plank, Realm.PlanksForAChest); if (who.Has(Ware.Tool) < 1) who.Take(Ware.Tool, 1); Assert.Contains("floor of your own", r.WhyNoChest(who, mid)); Assert.Null(r.MakeChest(who, mid)); r.SetBuilt(who, patch);
+        who.Take(Ware.Plank, Realm.PlanksForAChest); if (who.Has(Ware.Hammer) < 1) who.Take(Ware.Hammer, 1); Assert.Contains("floor of your own", r.WhyNoChest(who, mid)); Assert.Null(r.MakeChest(who, mid)); r.SetBuilt(who, patch);
         who.Spend(Ware.Plank, 1); Assert.Contains("planks", r.WhyNoChest(who, mid)); who.Take(Ware.Plank, 1); Assert.Null(r.WhyNoChest(who, mid)); long all = r.CountCoins(); double day = who.DayLeft(r.Day);
         var c = r.MakeChest(who, mid); Assert.NotNull(c); Assert.Equal(0, who.Has(Ware.Plank)); Assert.True(who.DayLeft(r.Day) < day); Assert.Same(c, r.ChestOf(who, mid)); Assert.Contains("already", r.WhyNoChest(who, mid)); Assert.Equal(1, r.Within(c!));
         // In and out, only from beside it, and no coin made or lost by it.
@@ -52,7 +52,7 @@ public class Chests
     public void AChestIsSavedWithTheLand()
     {
         var frames = new RealmFrames(new Realm(new RealmOptions { Seed = 2 })); var r = frames.Realm; var you = r.Settle(4000); frames.Skip(24 * 200 + 9); var place = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var patch = Nine(r, you, place);
-        r.SetBuilt(you, patch); you.Take(Ware.Plank, Realm.PlanksForAChest); if (you.Has(Ware.Tool) < 1) you.Take(Ware.Tool, 1); you.Take(Ware.Cheese, 7); var c = r.MakeChest(you, patch[4]); Assert.NotNull(c); r.PutIn(you, patch[4], Ware.Cheese, 7); r.MoveCoins(you, patch[4], 1234);
+        r.SetBuilt(you, patch); you.Take(Ware.Plank, Realm.PlanksForAChest); if (you.Has(Ware.Hammer) < 1) you.Take(Ware.Hammer, 1); you.Take(Ware.Cheese, 7); var c = r.MakeChest(you, patch[4]); Assert.NotNull(c); r.PutIn(you, patch[4], Ware.Cheese, 7); r.MoveCoins(you, patch[4], 1234);
         var land = new Kept { Land = frames, Shown = frames.Next(), Seed = 2, You = you, At = patch[4], Afoot = true }; var again = Keeping.Read(Keeping.Write(land)); var back = Assert.Single(again.Land.Realm.Chests);
         Assert.Same(again.You, back.Keeper); Assert.Equal(1234, back.Coins); Assert.Equal(7, back.Has(Ware.Cheese)); Assert.Equal(c!.At, back.At); Assert.Equal(1, again.Land.Realm.Within(back)); Assert.Equal(r.CountCoins(), again.Land.Realm.CountCoins());
         Assert.Equal(3, again.Land.Realm.TakeOut(again.You!, patch[4], Ware.Cheese, 3));
@@ -81,9 +81,9 @@ public class Chests
         {
             var (r, who, place, at, c) = WithChest(seed, walled: false, years: 4); if (r.LockOffer(who, at) is not { } o) continue;
             long all = r.CountCoins(), mine = who.Coins; double open = r.Hard(c); Assert.True(r.FitLock(who, at)); Assert.True(c.Locked); Assert.Equal(mine - o.Price, who.Coins); Assert.Equal(all, r.CountCoins()); Assert.True(r.Hard(c) > open); Assert.Null(r.LockOffer(who, at));
-            r.MoveCoins(who, at, 800); var thief = r.Settle(0); thief.Spend(Ware.Tool, thief.Has(Ware.Tool));
+            r.MoveCoins(who, at, 800); var thief = r.Settle(0); thief.Spend(Ware.Crowbar, thief.Has(Ware.Crowbar));
             var none = r.Rifle(thief, at); Assert.Equal("", none.What); Assert.Same(who, none.Of); Assert.True(c.Locked); Assert.Equal(800, c.Coins);
-            thief.Take(Ware.Tool, 1); double day = thief.DayLeft(r.Day); var got = r.Rifle(thief, at); Assert.Equal(800, got.Value); Assert.False(c.Locked); Assert.True(thief.DayLeft(r.Day) < day); Assert.Equal(800, thief.Coins);
+            thief.Take(Ware.Crowbar, 1); double day = thief.DayLeft(r.Day); var got = r.Rifle(thief, at); Assert.Equal(800, got.Value); Assert.False(c.Locked); Assert.True(thief.DayLeft(r.Day) < day); Assert.Equal(800, thief.Coins);
             return;
         }
         Assert.Fail("no smith in eight lands had iron for a lock");
@@ -102,7 +102,7 @@ public class Chests
         // years. No coin is made or lost by any of it, the walled one is the harder to get at, and somebody does come for the open one.
         // How often each is come for is not compared: who knows of a chest and who is caught at it turn on a dozen nights in ten years.
         var (r, who, place, at, shut) = WithChest(seed, true, coins: 200_000); var other = r.Settle(200_000); var free = Nine(r, other, place)[4];
-        r.SetBuilt(other, new[] { free }); other.Take(Ware.Plank, Realm.PlanksForAChest); if (other.Has(Ware.Tool) < 1) other.Take(Ware.Tool, 1); var open = r.MakeChest(other, free); Assert.NotNull(open);
+        r.SetBuilt(other, new[] { free }); other.Take(Ware.Plank, Realm.PlanksForAChest); if (other.Has(Ware.Hammer) < 1) other.Take(Ware.Hammer, 1); var open = r.MakeChest(other, free); Assert.NotNull(open);
         Assert.True(r.Hard(shut) > r.Hard(open!), "walls make a chest no harder to get at"); int toOpen = 0, toShut = 0;
         void Fill(Settler k, Point p, Chest c) { if (c.Has(Ware.Bread) < 30) { k.Take(Ware.Bread, 30); r.PutIn(k, p, Ware.Bread, 30); k.Spend(Ware.Bread, k.Has(Ware.Bread)); } }
         for (int day = 0; day < 10 * World.DaysPerYear; day++)
@@ -129,7 +129,7 @@ public class Chests
     public void AForgedThingKeepsItsMakerItsFaultAndItsOwner()
     {
         var (r, who, _, at, _) = WithChest(3, false, 50000);
-        foreach (var f in r.Families.Where(f => !f.Gone)) { f.Stock[(int)Ware.Tool] += 5; f.Stock[(int)Ware.Log] += 5; }
+        foreach (var f in r.Families.Where(f => !f.Gone)) { f.Stock[(int)Ware.Lock] += 5; f.Stock[(int)Ware.Log] += 5; }
         var made = r.Families.SelectMany(f => r.Forges(who, f.Id).Select(x => (f.Id, x))).First(x => x.x.Arm == Arm.Spear);
         Assert.True(r.Forge(who, made.Id, Arm.Spear)); var m = who.MarkOf(Arm.Spear)!; Assert.Same(who, m.Owner); Assert.NotEqual("", m.Maker); Assert.InRange(m.Flaw, 0, 1);
         Assert.Contains(m.Maker, r.LooksOver(who, Arm.Spear)); Assert.Contains("you cannot tell", r.LooksOver(who, Arm.Spear)); Assert.Contains("Nobody remembers", r.LooksOver(who, Arm.Axe));
@@ -147,7 +147,7 @@ public class Chests
         for (int seed = 1; seed <= 8; seed++)
         {
             var (r, who, _, at, c) = WithChest(seed, walled: false, coins: 50000, years: 4); if (r.LockOffer(who, at) is null) continue; Assert.True(r.FitLock(who, at)); who.Take(Ware.Log, 2); r.PutIn(who, at, Ware.Log, 2);
-            var thief = r.Settle(0); thief.Take(Ware.Bread, 30); thief.Take(Ware.Tool, 1); r.Drink(thief, at); int tries = 0; string got = "";
+            var thief = r.Settle(0); thief.Take(Ware.Awl, 1); thief.Take(Ware.Bread, 30); r.Drink(thief, at); int tries = 0; string got = "";
             // The first tries mostly slip. Each one teaches the hand, and in the end the lock gives with no harm done to it.
             for (int day = 0; day < 40 && got == ""; day++) { got = r.Rifle(thief, at, quiet: true).What; tries++; if (got == "") { Assert.True(c.Locked); r.StepDay(); r.Drink(thief, at); } }
             Assert.NotEqual("", got); Assert.False(c.Locked); Assert.Equal(tries, thief.Pickings); Assert.Equal(0, c.Harm); Assert.Null(c.HarmedBy); return;
@@ -168,10 +168,10 @@ public class Chests
             var by = new Point(at.X + 0.9, at.Y); var basket = r.MakeChest(who, by, Vessel.Basket); Assert.NotNull(basket); foreach (int k in who.Keys.ToArray()) Assert.True(r.LayKey(basket, who, k));
             Assert.False(who.HasKey(key)); Assert.Equal(0, r.PutIn(who, at, Ware.Log, 1)); Assert.Equal(0, r.TakeOut(who, at, Ware.Log, 1));
             // Whoever lifts the key out of the basket walks into the chest with it, tool or no tool, and the lock is whole after.
-            r.MoveCoins(basket, who, 0); var thief = r.Settle(0); Assert.Contains("key", r.Rifle(thief, by).What); Assert.True(thief.HasKey(key)); Assert.Equal(0, thief.Has(Ware.Tool));
+            r.MoveCoins(basket, who, 0); var thief = r.Settle(0); Assert.Contains("key", r.Rifle(thief, by).What); Assert.True(thief.HasKey(key)); Assert.Equal(0, thief.Has(Ware.Crowbar));
             Assert.Contains("logs", r.Rifle(thief, at).What); Assert.True(c.Locked);
             // The keeper breaks their own lock, and the chest is theirs to use again.
-            if (who.Has(Ware.Tool) < 1) who.Take(Ware.Tool, 1); Assert.Null(r.WhyNotBreakLock(who, at)); Assert.True(r.BreakLock(who, at)); Assert.False(c.Locked); Assert.Equal(1, r.PutIn(who, at, Ware.Log, 1));
+            Assert.Null(r.WhyNotBreakLock(who, at)); Assert.True(r.BreakLock(who, at)); Assert.False(c.Locked); Assert.Equal(1, r.PutIn(who, at, Ware.Log, 1));
             return;
         }
         throw new Xunit.Sdk.XunitException("no smith with iron for a lock in eight lands");

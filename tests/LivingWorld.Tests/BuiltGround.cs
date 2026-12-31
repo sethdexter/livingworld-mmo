@@ -43,7 +43,7 @@ public class BuiltGround
     public void ABlockIsStoneAToolAndSomebodysTime()
     {
         var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(200); var s = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var who = r.Settle(5000);
-        Assert.False(r.DressStone(who).Done); who.Take(Ware.Stone, 30); int rough = who.Has(Stuff.Stone); Assert.False(r.DressStone(who).Done); who.Take(Ware.Tool, 1);
+        Assert.False(r.DressStone(who).Done); who.Take(Ware.Stone, 30); int rough = who.Has(Stuff.Stone); Assert.False(r.DressStone(who).Done); who.Take(Ware.Hammer, 1);
         int spells = 0; while (r.DressStone(who).Done) spells++; Assert.Equal(4, spells); int made = who.Has(Stuff.Block); Assert.InRange(made, 7, 10); Assert.Equal(rough - made, who.Has(Stuff.Stone));
         var offer = r.DressingOffer(who, s.Centre); Assert.NotNull(offer); long had = who.Coins; var p = r.Souls[offer!.Value.Who]; long theirs = r.Families[p.Family].Coins; int got = r.HaveDressed(who, s.Centre);
         Assert.Equal(offer.Value.Blocks, got); Assert.InRange(got, 3, 14); Assert.Equal(made + got, who.Has(Stuff.Block)); Assert.Equal(had - offer.Value.Price, who.Coins); Assert.Equal(theirs + offer.Value.Price, r.Families[p.Family].Coins);
@@ -53,7 +53,7 @@ public class BuiltGround
     [Fact]
     public void WhatIsBuiltIsStillTakenWhenTheLandIsOpenedAgain()
     {
-        var frames = new RealmFrames(new Realm(new RealmOptions { Seed = 3, Trolls = false })); frames.Skip(24 * 60); var r = frames.Realm; var s = r.Places.First(p => p.Living); var who = r.Settle(100); who.Take(Ware.Stone, 3); who.Take(Ware.Tool, 1); r.DressStone(who);
+        var frames = new RealmFrames(new Realm(new RealmOptions { Seed = 3, Trolls = false })); frames.Skip(24 * 60); var r = frames.Realm; var s = r.Places.First(p => p.Living); var who = r.Settle(100); who.Take(Ware.Stone, 3); who.Take(Ware.Hammer, 1); r.DressStone(who);
         Point at = default; for (int i = 0; i < 300; i++) { at = new Point(s.Centre.X + (25 + i) * Math.Cos(i * 2.4), s.Centre.Y + (25 + i) * Math.Sin(i * 2.4)); if (Square(at, 3).All(c => r.WhyNotBuild(who, c) == null)) break; }
         var cells = Square(at, 3).ToArray(); r.SetBuilt(who, cells); var back = Keeping.Read(Keeping.Write(new Kept { Land = frames, You = who })).Land.Realm;
         Assert.Equal(cells.Length, Assert.Single(back.Steads).Cells.Count); Assert.False(back.Places[s.Id].Streets.Open(cells[0])); Assert.NotNull(back.BuiltBy(cells[4])); back.RunDays(30);

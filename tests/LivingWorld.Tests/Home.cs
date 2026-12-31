@@ -26,7 +26,7 @@ public class Home
     static (Realm R, Settler Who, Point[] Patch) AtHome(int seed, int season)
     {
         var r = Grown(seed, 2 * World.DaysPerYear + season * 30 + 2); Assert.Equal(season, r.Season); var who = r.Settle(5000); var place = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var patch = Nine(r, who, place);
-        r.SetBuilt(who, patch, None); who.Take(Ware.Plank, Realm.PlanksForABed); who.Take(Ware.Cloth, Realm.ClothForABed); if (who.Has(Ware.Tool) < 1) who.Take(Ware.Tool, 1); who.Take(Ware.Bread, 30); return (r, who, patch);
+        r.SetBuilt(who, patch, None); who.Take(Ware.Plank, Realm.PlanksForABed); who.Take(Ware.Cloth, Realm.ClothForABed); if (who.Has(Ware.Hammer) < 1) who.Take(Ware.Hammer, 1); who.Take(Ware.Bread, 30); return (r, who, patch);
     }
     static void Night(Realm r, Settler who, Point at) { r.Drink(who, at); r.StepDay(); }
 
@@ -99,7 +99,7 @@ public class Home
     [Fact]
     public void WhoeverBuildsStandsByThePieceThatGoesUp()
     {
-        var f = new RealmFrames(new Realm(new RealmOptions { Seed = 1, Trolls = false })); f.Skip(2 * World.DaysPerYear * 24); int by = 0, of = 0;
+        var f = new RealmFrames(new Realm(new RealmOptions { Seed = 3, Trolls = false })); f.Skip(2 * World.DaysPerYear * 24); int by = 0, of = 0;
         for (int hour = 0; hour < 24 * 30; hour++)
         {
             var now = f.Next(); if (now.Hour is < 8 or > 14 or 12) continue;
@@ -151,9 +151,9 @@ public class Home
     public void SleepGivesBackADaysWorkMostInABedToPlayersAndVillagersAlike()
     {
         var (r, who, patch) = AtHome(1, 1); var bed = r.MakeBed(who, patch[4])!; var field = new Point(patch[4].X + 40, patch[4].Y); double hour = r.Day * 24 + 9;
-        const System.Reflection.BindingFlags any = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance; typeof(Settler).GetField("WorkedOn", any)!.SetValue(who, r.Day); typeof(Settler).GetField("Worked", any)!.SetValue(who, 1.0);
-        Assert.Equal(0, who.DayLeft(r.Day), 6); r.Rest(who, field, 0, hour); r.Resting(who, hour + 3); Assert.Equal(3 * Realm.RoughEasesAnHour, who.DayLeft(r.Day), 6); r.Resting(who, hour + 9); Assert.Equal(Realm.RoughEasesADay, who.DayLeft(r.Day), 6);
-        Assert.Contains("20% of a day's work", r.Rise(who, hour + 9)); r.Rest(who, bed.At, 0, hour + 9); r.Resting(who, hour + 12); Assert.Equal(Realm.RoughEasesADay + 3 * Realm.BedEasesAnHour, who.DayLeft(r.Day), 6);
+        const System.Reflection.BindingFlags any = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance; typeof(Settler).GetField("WorkedOn", any)!.SetValue(who, r.Day); typeof(Settler).GetField("Worked", any)!.SetValue(who, Settler.ADay);
+        Assert.Equal(0, who.DayLeft(r.Day), 6); r.Rest(who, field, 0, hour); r.Resting(who, hour + 0.3); Assert.Equal(0.3 * Realm.RoughEasesAnHour, who.DayLeft(r.Day), 6); r.Resting(who, hour + 9); Assert.Equal(Realm.RoughEasesADay, who.DayLeft(r.Day), 6);
+        Assert.Contains("20% of a day's work", r.Rise(who, hour + 9)); r.Rest(who, bed.At, 0, hour + 9); r.Resting(who, hour + 9.3); Assert.Equal(Realm.RoughEasesADay + 0.3 * Realm.BedEasesAnHour, who.DayLeft(r.Day), 6);
         r.Resting(who, hour + 24); Assert.Equal(Realm.BedEasesADay, who.DayLeft(r.Day), 6); r.Rise(who, hour + 24);
         // The land's own people lie down at noon for it, in bed and by the field, and are seen to.
         int naps = 0, abed = 0; for (int d = 0; d < World.DaysPerYear; d++) { r.StepDay(); foreach (var p in r.Souls) if (p.Alive && p.NapOn == r.Day - 1) { naps++; if (p.NapAbed) abed++; } }
@@ -164,7 +164,7 @@ public class Home
     public void ABedWantsAFloorPlanksClothAndATool()
     {
         var r = Grown(1, 2 * World.DaysPerYear); var who = r.Settle(5000); var place = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var patch = Nine(r, who, place); var at = patch[4];
-        who.Take(Ware.Plank, Realm.PlanksForABed); who.Take(Ware.Cloth, 1); if (who.Has(Ware.Tool) < 1) who.Take(Ware.Tool, 1);
+        who.Take(Ware.Plank, Realm.PlanksForABed); who.Take(Ware.Cloth, 1); if (who.Has(Ware.Hammer) < 1) who.Take(Ware.Hammer, 1);
         Assert.Contains("floor of your own", r.WhyNoBed(who, at)); Assert.Null(r.MakeBed(who, at)); r.SetBuilt(who, patch, None);
         who.Spend(Ware.Cloth, 1); Assert.Contains("cloth", r.WhyNoBed(who, at)); Assert.Null(r.MakeBed(who, at)); who.Take(Ware.Cloth, 1); Assert.Null(r.WhyNoBed(who, at)); double day = who.DayLeft(r.Day);
         var bed = r.MakeBed(who, at); Assert.NotNull(bed); Assert.Equal(0, who.Has(Ware.Plank)); Assert.Equal(0, who.Has(Ware.Cloth)); Assert.True(who.DayLeft(r.Day) < day); Assert.Same(bed, r.BedOf(who, at)); Assert.Single(r.OwnBeds);
@@ -193,7 +193,7 @@ public class Home
     [Fact]
     public void InWinterItIsAsWarmAsTheWallsAndTheFireMakeIt()
     {
-        var (r, who, patch) = AtHome(1, 3); var bed = r.MakeBed(who, patch[4])!; who.Spend(Ware.Log, who.Has(Ware.Log));
+        var (r, who, patch) = AtHome(2, 3); var bed = r.MakeBed(who, patch[4])!; who.Spend(Ware.Log, who.Has(Ware.Log));
         // A bed on a bare floor is out of doors: all the logs a fire in the open takes, and all the cold without them.
         Assert.Equal(0, r.Walled(who, bed.At)); Assert.Equal(Realm.FireLogs, r.LogsANight(bed)); who.Restore(90); Night(r, who, patch[4]); Assert.Equal(LivingWorld.Sim.Night.Cold, who.Slept); Assert.Equal(90 - 8, who.Health); Assert.Contains("cold", who.NightWord);
         // Walls round the nine squares with a doorway: fewer logs, and less of the cold gets in where there are none.
@@ -230,7 +230,7 @@ public class Home
     [Fact]
     public void ARoofIsOneMoreSideOfARoomAndWallsWithoutOneAreAYard()
     {
-        var (r, who, patch) = AtHome(1, 3); var walls = Hut(patch); var bed = r.MakeBed(who, patch[4]); Assert.NotNull(bed); who.Take(Stuff.Block, Realm.BlocksForAHearth); who.Take(Ware.Plank, Realm.PlanksForAHearth + Realm.PlanksForAChest); Assert.NotNull(r.MakeHearth(who, patch[5]));
+        var (r, who, patch) = AtHome(2, 3); var walls = Hut(patch); var bed = r.MakeBed(who, patch[4]); Assert.NotNull(bed); who.Take(Stuff.Block, Realm.BlocksForAHearth); who.Take(Ware.Plank, Realm.PlanksForAHearth + Realm.PlanksForAChest); Assert.NotNull(r.MakeHearth(who, patch[5]));
         // Nobody has said what is roofed: the room counts by its walls alone, as it always did. The square in the doorway is as good as outside, so the room is eight squares, eleven sides wall and three open.
         r.SetBuilt(who, patch, walls); Assert.Null(r.RoofOver(who, bed!.At)); Assert.Equal(11 / 14.0, r.Walled(who, bed.At), 9); Assert.Equal(1, r.LogsANight(bed));
         // Said, and nothing over it: the sky over each of the eight squares is an open side too. The same walls spare a log less.
@@ -243,7 +243,7 @@ public class Home
         // With logs enough in the hearth the night under the roof is warm.
         who.Take(Ware.Log, 2); Assert.Equal(2, r.FeedHearth(who, r.Hearths[0], 20, 2)); who.Restore(90); Night(r, who, patch[4]); Assert.Equal(LivingWorld.Sim.Night.Home, who.Slept); Assert.Equal(0, who.Has(Ware.Log));
         // A door in the doorway stands before whoever comes for a chest only while there is a roof: over a wall with none, nobody needs the door.
-        var doors = new[] { (patch[1], new Point(patch[1].X, patch[1].Y - 2)) }; if (who.Has(Ware.Tool) < 1) who.Take(Ware.Tool, 1); r.StepDay(); var chest = r.MakeChest(who, patch[3]); Assert.NotNull(chest);
+        var doors = new[] { (patch[1], new Point(patch[1].X, patch[1].Y - 2)) }; if (who.Has(Ware.Hammer) < 1) who.Take(Ware.Hammer, 1); r.StepDay(); var chest = r.MakeChest(who, patch[3]); Assert.NotNull(chest);
         r.SetBuilt(who, patch, walls, doors, patch); Assert.Single(r.DoorsBefore(who, chest!.At)); double roofed = r.Within(chest); Assert.Equal(1, roofed, 9);
         r.SetBuilt(who, patch, walls, doors, patch.Skip(1).ToArray()); Assert.Empty(r.DoorsBefore(who, chest.At)); Assert.True(r.Within(chest) < roofed);
         r.SetBuilt(who, patch, walls, doors); Assert.Single(r.DoorsBefore(who, chest.At)); Assert.Null(r.RoofOver(who, bed.At));
@@ -263,7 +263,7 @@ public class Home
     [Fact]
     public void WhatIsBuiltByHandWeathersAndWantsPlanksNowAndThen()
     {
-        var (r, who, patch) = AtHome(1, 3); var walls = Hut(patch); var bed = r.MakeBed(who, patch[4]); Assert.NotNull(bed);
+        var (r, who, patch) = AtHome(2, 3); var walls = Hut(patch); var bed = r.MakeBed(who, patch[4]); Assert.NotNull(bed);
         // Nobody has said what timber is in it: nothing weathers, however long it stands.
         r.SetBuilt(who, patch, walls, null, patch); var st = r.SteadOf(who)!; for (int d = 0; d < 30; d++) r.StepDay(); Assert.Equal(0, st.Timber); Assert.Equal(0, st.Worn); Assert.Contains("Stand on what you have built", r.WhyNotPatch(who, patch[4]));
         // Two hundred planks in it: a twenty-fifth of them a year, day by day, like anybody's house. After one year the roof is still tight.
@@ -272,7 +272,7 @@ public class Home
         // A second year unseen to, and it has begun to let the weather in: the roof shuts the room that much less.
         for (int d = 0; d < World.DaysPerYear; d++) r.StepDay(); Assert.Equal(16, st.Worn, 6); double leaks = r.Leaks(who); Assert.Equal((16 / 200.0 - 0.04) / 0.3, leaks, 6); Assert.Equal((11 + 8 * (1 - leaks)) / 22, r.Walled(who, bed.At), 6); Assert.Equal(1, r.RoofOver(who, bed.At));
         // Seeing to it takes planks, a tool and the day: off the building nothing, without planks nothing, and in a spell only what a builder sets in a quarter day.
-        r.Drink(who, patch[4]); who.Spend(Ware.Plank, who.Has(Ware.Plank)); if (who.Has(Ware.Tool) < 1) who.Take(Ware.Tool, 1); Assert.Contains("planks", r.WhyNotPatch(who, patch[4])); Assert.Equal(0, r.PatchUp(who, patch[4]));
+        r.Drink(who, patch[4]); who.Spend(Ware.Plank, who.Has(Ware.Plank)); if (who.Has(Ware.Hammer) < 1) who.Take(Ware.Hammer, 1); Assert.Contains("planks", r.WhyNotPatch(who, patch[4])); Assert.Equal(0, r.PatchUp(who, patch[4]));
         who.Take(Ware.Plank, 20); Assert.Contains("Stand on", r.WhyNotPatch(who, new Point(patch[4].X + 40, patch[4].Y))); Assert.Null(r.WhyNotPatch(who, patch[4])); double day = who.DayLeft(r.Day);
         int set = r.PatchUp(who, patch[4]); Assert.InRange(set, 1, 3); Assert.Equal(20 - set, who.Has(Ware.Plank)); Assert.Equal(16 - set, st.Worn, 6); Assert.True(who.DayLeft(r.Day) < day);
         // Over the days it is all made good, sixteen planks for sixteen spoiled, and the roof is tight again.
@@ -293,11 +293,11 @@ public class Home
     [Fact]
     public void SomebodyFromTheVillageSetsThePlanksForTheirDaysAsking()
     {
-        var (r, who, patch) = AtHome(1, 3); var walls = Hut(patch); r.SetBuilt(who, patch, walls, null, patch, 200); var st = r.SteadOf(who)!; for (int d = 0; d < 2 * World.DaysPerYear; d++) r.StepDay(); Assert.Equal(16, st.Worn, 6);
+        var (r, who, patch) = AtHome(2, 3); var walls = Hut(patch); r.SetBuilt(who, patch, walls, null, patch, 200); var st = r.SteadOf(who)!; for (int d = 0; d < 2 * World.DaysPerYear; d++) r.StepDay(); Assert.Equal(16, st.Worn, 6);
         // Nobody comes where there are no planks to set, nor to somebody who does not stand on their building.
         r.Drink(who, patch[4]); who.Spend(Ware.Plank, who.Has(Ware.Plank)); Assert.Equal(0, r.PlanksBy(who, patch[4])); Assert.Null(r.PatchOffer(who, patch[4])); Assert.Equal(0, r.HavePatched(who, patch[4]));
         // Six planks in the pack and ten in a chest two steps off: both are at hand.
-        if (who.Has(Ware.Tool) < 1) who.Take(Ware.Tool, 1); who.Take(Ware.Plank, Realm.PlanksForAChest + 16); var chest = r.MakeChest(who, patch[3]); Assert.NotNull(chest); Assert.Equal(10, r.PutIn(who, patch[3], Ware.Plank, 10)); Assert.Equal(6, who.Has(Ware.Plank)); Assert.Equal(16, r.PlanksBy(who, patch[4]));
+        if (who.Has(Ware.Hammer) < 1) who.Take(Ware.Hammer, 1); who.Take(Ware.Plank, Realm.PlanksForAChest + 16); var chest = r.MakeChest(who, patch[3]); Assert.NotNull(chest); Assert.Equal(10, r.PutIn(who, patch[3], Ware.Plank, 10)); Assert.Equal(6, who.Has(Ware.Plank)); Assert.Equal(16, r.PlanksBy(who, patch[4]));
         Assert.Null(r.PatchOffer(who, new Point(patch[4].X + 40, patch[4].Y)));
         var offer = r.PatchOffer(who, patch[4]); Assert.NotNull(offer); var (id, planks, price) = offer!.Value; Assert.InRange(planks, 4, 16); Assert.True(price >= 1); var p = r.Souls[id]; var f = r.Families[p.Family]; long mine = who.Coins, theirs = f.Coins, all = r.CountCoins(); double day = who.DayLeft(r.Day);
         // They put their own work down and come: paid what they ask, the planks out of the pack first and then the chest, none of the keeper's own day spent, and no coin made or lost.

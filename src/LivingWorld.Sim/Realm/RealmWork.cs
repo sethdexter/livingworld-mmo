@@ -67,6 +67,7 @@ public sealed partial class Realm
         bool roofless = !Roofed(f);
         // What was left over on the plot of a house that is done comes indoors.
         if (f.Home is { Complete: true, Planks: > 0 } built) { f.Stock[(int)Ware.Plank] += built.Planks; built.Planks = 0; }
+        var inn = s.Works.Find(w => w.Owner == f.Id && !w.Done && w.Plan == "waystation");
         foreach (int id in f.Members.ToArray())
         {
             var p = Souls[id]; if (p.Taken == Day) { if (Day >= p.ThinkDay) Reconsider(p, f, s); continue; }
@@ -81,6 +82,11 @@ public sealed partial class Realm
             if (fuel) { fuel = false; if (Fell(p, f, s, 5)) continue; }
             // A roof matters more than anything that is not food or fire. One of them keeps earning if there are two.
             if (roofless && (adults == 1 ? (Day + id) % 3 != 0 : building < adults - 1 || p.Calling == Job.None) && Raise(p, f, s)) { building++; continue; }
+            // An inn of their own takes nothing until it is up: one of them works at it each day, with what timber and stone have been bought.
+            if (inn != null && Math.Min(inn.Planks / inn.NeedPlanks, inn.Stone / inn.NeedStone) * inn.NeedDays > inn.Days + 0.1)
+            {
+                inn.Days = Math.Min(inn.NeedDays, inn.Days + 0.6); inn.Version++; p.Doing = Doing.Build; p.Acting = Job.Builder; p.AtHome = false; p.At = inn.Place.At; inn = null; continue;
+            }
             // Water first: a place without a well digs one between them, out of field stones and their own logs.
             if (s.Project is { Plan: "well" } well && Own(id, Day, 82) < 0.25)
             {
@@ -90,7 +96,7 @@ public sealed partial class Realm
             // A well is everybody's, and whoever draws from it and sees a rotten board brings a log.
             if (f.Stock[(int)Ware.Log] > 2 && s.Works.Find(w => w is { Plan: "well", Done: true } && w.Rotten > w.NeedPlanks * 0.15) is { } old && Own(id, Day, 82) < 0.06)
             {
-                f.Stock[(int)Ware.Log] -= 1; old.Rotten = Math.Max(0, old.Rotten - Labour.PlanksPerLog); WearTool(f); p.Doing = Doing.Boon; p.AtHome = false; p.At = old.Place.At; continue;
+                f.Stock[(int)Ware.Log] -= 1; old.Rotten = Math.Max(0, old.Rotten - Labour.PlanksPerLog); WearTool(f, Job.Builder); p.Doing = Doing.Boon; p.AtHome = false; p.At = old.Place.At; continue;
             }
             if (Patches(p, f)) continue;
             if (Toil(p, f, s, p.Calling) || p.Spare != p.Calling && Toil(p, f, s, p.Spare)) continue;
@@ -99,11 +105,20 @@ public sealed partial class Realm
             if (f.Stock[(int)Ware.Log] < 12 && Fell(p, f, s, 6)) continue;
             if (s.Project is { } common) { common.Days = Math.Min(common.NeedDays, common.Days + 0.6); common.Version++; p.Doing = Doing.Boon; p.AtHome = false; p.At = common.Place.At; if (common.Planks < common.NeedPlanks && f.Stock[(int)Ware.Log] > (common.Plan == "wall" ? 3 : 6)) { f.Stock[(int)Ware.Log] -= 2; common.Planks += 4; } }
         }
+        Armful(f, s);
     }
 
-    double Hand(Soul p, Family f, Job job, bool tooled) => p.SkillAt(job) * Math.Clamp(p.Health, 0.2, 1) * (0.85 + 0.3 * p.Nature.Diligent) * (!tooled || f.Stock[(int)Ware.Tool] >= 0.05 ? 1 : 0.6) * (1 - Families[p.Family].Fetching) * (1 - Families[p.Family].GoesRound);
+    /// <summary>A low woodpile: one of them in turn steps out to the woods before the day's work, for as much as a person can carry, unless one of them is cutting all day.</summary>
+    void Armful(Family f, Settlement s)
+    {
+        if (f.Stock[(int)Ware.Log] >= 2 || s.Lie.WoodCell is not (>= 0 and var c) || f.Members.Exists(i => Souls[i].Doing == Doing.CutWood)) return;
+        var able = f.Members.FindAll(i => Souls[i] is { Sick: false, Played: false, Jail: < 0, Doing: not Doing.Travel } p && p.Grown(Day) && p.Years(Day) <= 72 && p.Taken != Day && !Away(p));
+        if (able.Count == 0) return; double got = Land.Fell(c, (int)(Bags.OnFoot / Callings.Weighs[(int)Ware.Log])); if (got <= 0) return;
+        f.Stock[(int)Ware.Log] += (float)got; s.Market.MadeToday[(int)Ware.Log] += got; Souls[able[Day % able.Count]].WoodOn = Day;
+    }
+
+    double Hand(Soul p, Family f, Job job, bool own = true) => p.SkillAt(job) * Math.Clamp(p.Health, 0.2, 1) * (0.85 + 0.3 * p.Nature.Diligent) * (own ? Tooled(f, job) : 1) * (1 - Families[p.Family].Fetching) * (1 - Families[p.Family].GoesRound) * (1 - 0.3 * p.Habit);
     static void Learn(Soul p, Job job) { float s = (float)p.SkillAt(job); p.Skills[job] = s + 0.0035f * Math.Max(0, 1.4f - s); }
-    static bool Tooled(Livelihood c) => c.Site != Haunt.Home || c.Job is Job.Smith or Job.Sawyer or Job.Joiner;
 
     void Forage(Soul p, Family f, Settlement s)
     {
@@ -135,14 +150,13 @@ public sealed partial class Realm
             if ((c = lie.WoodCell) < 0) return false;
             lie.At[(int)Haunt.Woods] = Land.Middle(c); lie.Far[(int)Haunt.Woods] = Map.Distance(Land.Middle(c), s.Centre);
         }
-        double far = s.Lie.Far[(int)Haunt.Woods], fells = most * Hand(p, f, Job.Woodcutter, true), got = Land.Fell(c, fells * Tired(far, Carted(p, f, far, fells * Callings.Weighs[(int)Ware.Log], 5)));
-        f.Stock[(int)Ware.Log] += (float)got; s.Market.MadeToday[(int)Ware.Log] += got; s.Market.WorkedToday++; WearTool(f);
+        double far = s.Lie.Far[(int)Haunt.Woods], fells = most * Hand(p, f, Job.Woodcutter), got = Land.Fell(c, fells * Tired(far, Carted(p, f, far, fells * Callings.Weighs[(int)Ware.Log], 5)));
+        f.Stock[(int)Ware.Log] += (float)got; s.Market.MadeToday[(int)Ware.Log] += got; s.Market.WorkedToday++; WearTool(f, Job.Woodcutter);
         p.Doing = Doing.CutWood; p.Acting = Job.Woodcutter; p.AtHome = false; p.At = Near(Land.Middle(c), 14, p.Seed + Day); Learn(p, Job.Woodcutter);
         return got > 0.2;
     }
-    static void WearTool(Family f) => f.Stock[(int)Ware.Tool] = Math.Max(0, f.Stock[(int)Ware.Tool] - 0.011f);
 
-    bool Toil(Soul p, Family f, Settlement s, Job job)
+    bool Toil(Soul p, Family f, Settlement s, Job job, double rest = 1)
     {
         if (job == Job.Guard)
         {
@@ -153,7 +167,7 @@ public sealed partial class Realm
         }
         if (Callings.Of(job) is not { } c) return false;
         var m = s.Market;
-        foreach (var (w, n) in c.Takes) f.Uses[(int)w] += (float)n;
+        if (rest == 1) foreach (var (w, n) in c.Takes) f.Uses[(int)w] += (float)n;
         if (job == Job.Farmer) return Farm(p, f, s);
         if (job == Job.Merchant) return Peddle(p, f, s);
         if (job == Job.Coachman) return Fits(p, f, c);       // they build their wagon; the days the coach stands are for whatever else they do
@@ -161,13 +175,15 @@ public sealed partial class Realm
         if (job == Job.Gardener) return Tends(p, f, s);
         if (job == Job.Grocer) { p.Doing = Doing.Work; p.Acting = job; p.At = HomeOf(f); Learn(p, job); return true; }
         if (Fits(p, f, c)) return true;
+        // First what is asked for by the piece, and the rest of the day at what the trade always makes.
+        if (rest == 1 && Crafts(p, f, s, c) is > 0 and var spent) { if (spent < 0.9) Toil(p, f, s, job, 1 - spent); return true; }
         var (makes, takes) = AtLanterns(f, m, c) ? (c.Also, c.AlsoTakes) : (c.Makes, c.Takes); var first = makes[0]; bool service = Callings.Service(first.W);
         if (!service && f.Stock[(int)first.W] > first.N * 6) return false;          // the shelves are full
         var (at, far, plenty) = PlaceFor(s, f, c, m.Hands[(int)job]);
         if (far > 6000 || f.GearFor(job)?.UsedOn == Day && !f.Members.Exists(i => i != p.Id && Souls[i].Calling == job)) return false;          // somebody else has the bench today
         var lent = c.Kit.Length > 0 && f.GearFor(job) == null ? BenchFor(f, c, s) : null;
         // What the wilds and the rock give is brought home on the cart, if there is more of it than an armful.
-        double able = Hand(p, f, job, Tooled(c)) * plenty, walks = c.Site is Haunt.Home or Haunt.Round || job == Job.Woodcutter ? c.Loads : Carted(p, f, far, able * c.Makes.Sum(x => x.N * Callings.Weighs[(int)x.W]), c.Loads);
+        double able = rest * Hand(p, f, job) * plenty, walks = c.Site is Haunt.Home or Haunt.Round || job == Job.Woodcutter ? c.Loads : Carted(p, f, far, able * c.Makes.Sum(x => x.N * Callings.Weighs[(int)x.W]), c.Loads);
         double done = able * Tired(far, walks) * (lent is { } l ? l.Gear.Worn < 1 ? 1 : WornOut : Geared(f, c));
         if (job == Job.Miller && !Mill(f)) done *= 0.25;        // by hand, between two stones
         if (job == Job.Sawyer && Works.Any(w => w.Owner == f.Id && w.Plan == "sawmill" && w.Done)) done *= 1.5;
@@ -185,7 +201,7 @@ public sealed partial class Realm
         foreach (var (w, n) in takes) { if (!service) f.Stock[(int)w] -= (float)(n * done); m.UsedToday[(int)w] += n * done; }
         m.WorkedToday++;
         foreach (var (w, n) in makes) { double made = n * done; if (w == Ware.Lodging) made = Math.Max(0, Math.Min(n * hand, BedsToLet(f) - f.Stock[(int)w])); f.Stock[(int)w] += (float)made; m.MadeToday[(int)w] += made; }       // no more beds for the night than stand empty
-        if (Tooled(c)) WearTool(f); if ((lent?.Gear ?? f.GearFor(job)) is { } gear) { gear.Worn += 1 / GearLasts; gear.UsedOn = Day; }
+        WearTool(f, job); if ((lent?.Gear ?? f.GearFor(job)) is { } gear) { gear.Worn += 1 / GearLasts; gear.UsedOn = Day; }
         p.Doing = Doing.Work; p.Acting = job; p.AtHome = far < 1; Learn(p, job); if (f.Guild is { } guild && guild.Job == job && p.SkillAt(job) < guild.Best) Learn(p, job);          // the others show them how
         p.At = far < 1 ? at : Near(at, c.Site == Haunt.Pasture ? 120 : c.Site == Haunt.Woods ? 60 : 16, p.Seed + Day / 3);
         if (lent is { } with) { long fee = Math.Min(f.Coins, (long)Math.Ceiling(with.Price)); f.Coins -= fee; with.Of.Coins += fee; with.Of.Took += fee; BenchesLent++; if (far < 1) { p.AtHome = false; p.At = with.Of.Home?.Pitch.Door ?? with.Of.Tent.At; } }
@@ -208,14 +224,14 @@ public sealed partial class Realm
         foreach (var x in f.Fields) { double days = x.Size * (Season == 0 ? x.Tired ? 0 : (1 - x.Sown) * Croft.SowDays / PloughPace(Strong(f)) : x.Sown > 0 ? (1 - x.Reaped) * Croft.ReapDays : 0); if (days > 0) { wants += days; on ??= x; } }
         if (on == null || wants <= hand) return 0;
         bool tent = InATent(f), abed = (Roofed(f) || tent) && Map.Distance(on.At, HomeOf(f)) < 0.06 * Walk && !WithoutABed(f).Contains(p.Id); if (!abed && Sky.At(Options.Seed, on.At, Day * 24.0 + 13).Rain > 0.1) return 0;      // nobody lies down in the rain
-        p.NapOn = Day; p.NapAbed = abed; return NapHours * (!abed ? RoughEasesAnHour : tent ? TentEasesAnHour : BedEasesAnHour);
+        p.NapOn = Day; p.NapAbed = abed; return Math.Min(NapHours * (!abed ? RoughEasesAnHour : tent ? TentEasesAnHour : BedEasesAnHour), !abed ? RoughEasesADay : tent ? TentEasesADay : BedEasesADay) / Settler.ADay;
     }
 
     /// <summary>What a sheaf weighs beside the corn in it, and what somebody carts out onto the fields in a winter's day, in kilograms.</summary>
     const double StrawAndAll = 2.2, DungADay = 400;
     bool Farm(Soul p, Family f, Settlement s)
     {
-        double left = Hand(p, f, Job.Farmer, true) * (1 - Stormed(s.Centre)); left *= 1 + Nap(p, f, left); double whole = left; Croft? last = null; bool pinched = Larder(f) < Eats(f) * 40;
+        double left = Hand(p, f, Job.Farmer) * (1 - Stormed(s.Centre)); left *= 1 + Nap(p, f, left); double whole = left; Croft? last = null; bool pinched = Larder(f) < Eats(f) * 40;
         // Strips are small, and a day's work may run over two or three of them.
         for (int n = 0; n < 4 && left > whole * 0.1; n++)
         {
@@ -238,7 +254,7 @@ public sealed partial class Realm
                 {
                     if (f.Fields.Find(x => x.Rough > 0) is { } wood) { left = Grub(wood, left, f); last = wood; }
                     // Nothing to do on the land until harvest, and the hay stands ready.
-                    else if (f.Fields.Count > 0 && Mow(s, left)) { s.Market.WorkedToday++; WearTool(f); p.Doing = Doing.Work; p.Acting = Job.Farmer; p.AtHome = false; p.At = Near(s.Lie.At[(int)Haunt.Pasture], 120, p.Seed + Day); return true; }
+                    else if (f.Fields.Count > 0 && Mow(s, left)) { s.Market.WorkedToday++; WearTool(f, Job.Farmer); p.Doing = Doing.Work; p.Acting = Job.Farmer; p.AtHome = false; p.At = Near(s.Lie.At[(int)Haunt.Pasture], 120, p.Seed + Day); return true; }
                     break;
                 }
                 double part = Math.Min(1.5, left / on.Size); on.Tended += part; left -= part * on.Size;
@@ -260,7 +276,7 @@ public sealed partial class Realm
             last = on;
         }
         if (last == null) return false;
-        s.Market.WorkedToday++; WearTool(f); Learn(p, Job.Farmer);
+        s.Market.WorkedToday++; WearTool(f, Job.Farmer); Learn(p, Job.Farmer);
         p.Doing = Doing.Work; p.Acting = Job.Farmer; p.AtHome = false; p.At = On(last, p.Id + Day);
         return true;
     }
@@ -297,10 +313,10 @@ public sealed partial class Realm
         if (h.Stage < House.Finished && GivesUpBuilding(f, s, h)) return false;
         double rate = Math.Max(0.45, p.SkillAt(Job.Builder)) * Math.Clamp(p.Health, 0.3, 1);
         TakePlanks(f, 60); p.AtHome = false; p.At = h.Pitch.On(3 * (Own(p.Id, Day, 4) - 0.5), Pitch.Front + 1); p.Doing = Doing.Build; p.Acting = Job.Builder;
-        if ((h.Planks > 0 || h.TakesDownNext) && h.Build(rate, Roofed(f), Day) > 0.15) { Learn(p, Job.Builder); WearTool(f); return true; }
-        if (Salvage(p, f, s, rate, h.PlanksWanted(6)) is > 0 and var old) { h.Planks += old; WearTool(f); return true; }      // old timber out of a ruin
+        if ((h.Planks > 0 || h.TakesDownNext) && h.Build(rate * Nailed(h), Roofed(f), Day) > 0.15) { Learn(p, Job.Builder); WearTool(f, Job.Builder); return true; }
+        if (Salvage(p, f, s, rate, h.PlanksWanted(6)) is > 0 and var old) { h.Planks += old; WearTool(f, Job.Builder); return true; }      // old timber out of a ruin
         int logs = (int)Math.Min(5, f.Stock[(int)Ware.Log] - 1);
-        if (logs >= 2) { f.Stock[(int)Ware.Log] -= logs; h.Planks += logs * Labour.PlanksPerLog; WearTool(f); return true; }     // hewn on the plot
+        if (logs >= 2) { f.Stock[(int)Ware.Log] -= logs; h.Planks += logs * Labour.PlanksPerLog; WearTool(f, Job.Builder); return true; }     // hewn on the plot
         return Fell(p, f, s, 7);
     }
     /// <summary>The houses of parents who live in the village, for those who would live near them.</summary>

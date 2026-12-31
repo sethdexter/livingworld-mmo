@@ -18,8 +18,8 @@ public class OwnShop
     public void ALoomIsMadeOfPlanksAndDaysAndThenWeavesWool()
     {
         var (r, who, at, _) = Begin(); Assert.NotNull(r.NoShop(who, new(at.X + 5000, at.Y))); var x = r.BeginShop(who, at, Job.Weaver)!; Assert.NotEmpty(Realm.Lacks(x)); Assert.False(r.WorkShop(who, at).Done);
-        Fill(who, Ware.Plank, 10); Fill(who, Ware.Tool, 2); int days = 0; while (!x.Gear.Ready && days < 20) { if (!r.WorkShop(who, at).Done) { Fill(who, Ware.Bread, 2); r.StepDay(); days++; } }
-        Assert.True(x.Gear.Ready); Assert.InRange(days, 3, 12); Assert.Equal(0, who.Has(Ware.Plank)); Assert.Equal(1, who.Has(Ware.Tool));
+        Fill(who, Ware.Plank, 10); Fill(who, Ware.Iron, 1); Fill(who, Ware.Hammer, 1); int days = 0; while (!x.Gear.Ready && days < 20) { if (!r.WorkShop(who, at).Done) { Fill(who, Ware.Bread, 2); r.StepDay(); days++; } }
+        Assert.True(x.Gear.Ready); Assert.InRange(days, 3, 12); Assert.Equal(0, who.Has(Ware.Plank)); Assert.Equal(1, who.Has(Ware.Hammer));
         Assert.False(r.WorkShop(who, at).Done); Fill(who, Ware.Wool, 12); int had = who.Has(Ware.Wool); for (int d = 0; d < 4; d++) { while (r.WorkShop(who, at).Done) { } Fill(who, Ware.Bread, 2); r.StepDay(); }
         int cloth = who.Has(Ware.Cloth) + x.Has(Ware.Cloth), used = had - who.Has(Ware.Wool); Assert.InRange(cloth, 4, 9); Assert.InRange(used, cloth, cloth + 2); Assert.True(x.Gear.Worn > 0 && who.CraftSkill(Job.Weaver) > 0.6); Assert.Equal(r.CoinsBrought, r.CountCoins());
     }
@@ -42,7 +42,7 @@ public class OwnShop
     {
         var frames = new RealmFrames(new Realm(new RealmOptions { Seed = 3, Trolls = false })); frames.Skip(24 * 100); var r = frames.Realm; var s = r.Places.First(p => p.Living); var who = r.Settle(100); Bench? x = null;
         for (int i = 0; i < 400 && x == null; i++) x = r.BeginShop(who, new(s.Centre.X + (8 + i * 0.2) * Math.Cos(i * 2.4), s.Centre.Y + (8 + i * 0.2) * Math.Sin(i * 2.4)), Job.Weaver);
-        Fill(who, Ware.Plank, 10); Fill(who, Ware.Tool, 2); Assert.True(r.WorkShop(who, x!.At).Done);
+        Fill(who, Ware.Plank, 10); Fill(who, Ware.Iron, 1); Fill(who, Ware.Hammer, 1); Assert.True(r.WorkShop(who, x!.At).Done);
         var back = Keeping.Read(Keeping.Write(new Kept { Land = frames, You = who })); var y = Assert.Single(back.Land.Realm.Benches); Assert.Same(back.You, y.Keeper); Assert.Equal(x.At, y.At); Assert.Equal(x.Gear.Built, y.Gear.Built); Assert.Equal(x.Gear.In, y.Gear.In); Assert.True(back.Land.Realm.WorkShop(back.You!, y.At).Done);
     }
 }

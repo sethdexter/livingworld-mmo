@@ -8,7 +8,7 @@ public class StallOfOnesOwn
     static (Realm Land, Settler Me, Settlement Home, Bench? Oven) Baker(bool bench, int market = 0)
     {
         var land = new Realm(new RealmOptions { Seed = 2 }); land.RunDays(World.DaysPerYear * 8);
-        var home = land.Places.Where(p => p.Living && p.Market.Seat == p.Id).OrderByDescending(p => p.People).ElementAt(market); var me = land.Settle(2000); land.SetHeart(me, "stall"); me.Take(Ware.Tool, 2); me.Take(Ware.Grain, 40);
+        var home = land.Places.Where(p => p.Living && p.Market.Seat == p.Id).OrderByDescending(p => p.People).ElementAt(market); var me = land.Settle(2000); land.SetHeart(me, "stall"); me.Take(Ware.Hammer, 2); me.Take(Ware.Grain, 40);
         Bench? oven = null;
         if (bench)
         {
@@ -45,7 +45,7 @@ public class StallOfOnesOwn
     [Fact]
     public void They_keep_a_tool_and_something_to_eat()
     {
-        var land = new Realm(new RealmOptions { Seed = 2 }); land.RunDays(30); var me = land.Settle(100); me.Take(Ware.Tool, 2); me.Take(Ware.Grain, 20); me.Take(Ware.Bread, 10);
-        Assert.Equal(1, land.ToSpare(me, Ware.Tool)); Assert.InRange(land.ToSpare(me, Ware.Grain), 1, 19); Assert.Equal(10, land.ToSpare(me, Ware.Bread));
+        var land = new Realm(new RealmOptions { Seed = 2 }); land.RunDays(30); var me = land.Settle(100); me.Take(Ware.Hammer, 2); me.Take(Ware.Grain, 20); me.Take(Ware.Bread, 10);
+        Assert.Equal(1, land.ToSpare(me, Ware.Hammer)); Assert.InRange(land.ToSpare(me, Ware.Grain), 1, 19); Assert.Equal(10, land.ToSpare(me, Ware.Bread));
     }
 }
