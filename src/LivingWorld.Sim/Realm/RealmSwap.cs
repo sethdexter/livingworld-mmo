@@ -44,7 +44,10 @@ public sealed partial class Realm
         if (passes > 0 && f.Coins - held + Math.Max(0, swap.Coins) < passes) no ??= "They would have to find coins for that themselves. Give them coins for it.";
         if (who.Coins - Math.Max(0, swap.Coins) < 1 && wanted.Exists(t => t.About == Talk.Beds)) no ??= "You would have nothing left to pay for the bed.";
         foreach (var t in wanted) if (t.Arm != Arm.None) { var (_, iron, wood, _) = Forged.First(q => q.Arm == t.Arm); if (f.Stock[(int)Ware.Iron] - swap.Gets[(int)Ware.Iron] < iron || f.Stock[(int)Ware.Log] - swap.Gets[(int)Ware.Log] < wood) no ??= "Their smith needs what you are taking to make that."; }
-        double load = who.Weight; for (int w = 0; w < swap.Gives.Length; w++) load += (swap.Gets[w] - swap.Gives[w]) * Settler.Heft((Ware)w); if (load > who.Limit - (wanted.Exists(t => t.Id.StartsWith("sellhorse")) ? who.BySaddle : 0) + 0.01 && load > who.Weight || swap.Gets.Any(n => n > 0) && !who.Bagged(swap.Gives, swap.Gets)) no ??= "You cannot carry all that.";
+        bool losesHorse = wanted.Exists(t => t.Id.StartsWith("sellhorse"));
+        double load = who.Weight; for (int w = 0; w < swap.Gives.Length; w++) load += (swap.Gets[w] - swap.Gives[w]) * Settler.Heft((Ware)w);
+        double limit = who.Limit - (losesHorse ? who.BySaddle : 0) + 0.01;
+        if (swap.Gets.Any(n => n > 0) ? load > limit || !who.Bagged(swap.Gives, swap.Gets, losesHorse) : load > limit && load > who.Weight || losesHorse && !who.Bagged(swap.Gives, swap.Gets, true)) no ??= "You cannot carry all that.";
         return new(made.Asked + wanted.Sum(t => Math.Max(0, t.Price)), made.Given + wanted.Sum(t => Math.Max(0, -t.Price)), no);
     }
     /// <summary>What a stall of somebody else's makes of it. It takes in no more than its till is good for.</summary>
@@ -67,14 +70,20 @@ public sealed partial class Realm
         if (!_settlers.Contains(who) || family < 0 || family >= Families.Count || Families[family] is not { Gone: false } f || Shuns(f, who)) return "They want nothing to do with you.";
         if (swap.Empty) return "Nothing has been put down."; var terms = swap.Terms.Count == 0 ? new() : Terms(who, family, at); var made = Weigh(who, family, swap, terms); if (!made.Fair) return made.No ?? "They would be the loser by it.";
         if (swap.Coins > 0 && Bites(who, f, swap.Coins) is { } bad) return bad;
-        var prices = Trading(who, family); if (!Fits(who, swap)) return "You cannot carry all that."; string? not = null; long short_ = 0;
+        var prices = Trading(who, family); bool losesHorse = terms.Any(t => swap.Terms.Contains(t.Id) && t.Id.StartsWith("sellhorse")); if (!Fits(who, swap, losesHorse)) return "You cannot carry all that."; string? not = null; long short_ = 0;
         // Each of these is paid for by its own rule, dues and all, with coins that are lent for it. What was agreed for the whole is settled after.
         foreach (var t in terms.Where(t => swap.Terms.Contains(t.Id)).OrderBy(t => t.Job != null))
         {
             long loan = Math.Max(0, t.Price), had = who.Coins; who.Pay(loan); if (!t.Do()) { not = "Not all of it could be done after all. You have kept what that was to cost."; short_ += t.Price; }
             long paid = had + loan - who.Coins; who.Pay(paid - loan); f.Coins -= paid;
         }
-        if (Pass(who, f, swap) is { } no) not = no;
+        if (Pass(who, f, swap) is { } no)
+        {
+            if (swap.Terms.Count == 0) return no;
+            long termsAsked = terms.Where(t => swap.Terms.Contains(t.Id)).Sum(t => t.Price) - short_;
+            long pay = Math.Clamp(termsAsked, -f.Coins, who.Coins);
+            who.Pay(-pay); f.Coins += pay; return no;
+        }
         // What they had put by to use or to put on is used at once.
         for (int w = 0; w < swap.Gives.Length; w++) if (swap.Gives[w] > 0 && f.Due[w] >= 1) { float used = Math.Min(swap.Gives[w], (float)f.Due[w]); f.Due[w] -= used; f.Stock[w] -= used; }
         Reckon(who, f, Places[Places[f.Place].Market.Seat], swap, prices); who.Pay(short_); f.Coins -= short_;
@@ -91,16 +100,18 @@ public sealed partial class Realm
         Reckon(who, stall.Books, s, swap, prices); if (stall.Clerk >= 0) Know(who, Souls[stall.Clerk].Family); stall.Keeper.Touch(); return null;
     }
 
-    static bool Fits(Settler who, Swap swap)
+    static bool Fits(Settler who, Swap swap, bool losesHorse = false)
     {
+        if (losesHorse && !who.Bagged(swap.Gives, swap.Gets, true)) return false;
         double load = who.Weight; bool more = false; for (int w = 0; w < swap.Gives.Length; w++) { load += (swap.Gets[w] - swap.Gives[w]) * Settler.Heft((Ware)w); if (swap.Gets[w] == 0) continue; more = true; if (Callings.Service((Ware)w)) return false; }
-        return !more || load <= who.Limit && who.Bagged(swap.Gives, swap.Gets) && who.Has(Ware.Beast) - swap.Gives[(int)Ware.Beast] + swap.Gets[(int)Ware.Beast] <= Settler.OnTheRope;
+        return !more || load <= who.Limit - (losesHorse ? who.BySaddle : 0) && who.Bagged(swap.Gives, swap.Gets, losesHorse) && who.Has(Ware.Beast) - swap.Gives[(int)Ware.Beast] + swap.Gets[(int)Ware.Beast] <= Settler.OnTheRope;
     }
 
     /// <summary>The goods go from hand to hand, all of them or none.</summary>
     static string? Pass(Settler who, Family f, Swap swap)
     {
-        int n = swap.Gives.Length; for (int w = 0; w < n; w++) if (swap.Gives[w] > 0) who.Spend((Ware)w, swap.Gives[w]);
+        int n = swap.Gives.Length; for (int w = 0; w < n; w++) if (swap.Gives[w] > who.Has((Ware)w)) return $"You do not have so much {Named((Ware)w)}.";
+        for (int w = 0; w < n; w++) if (swap.Gives[w] > 0) who.Spend((Ware)w, swap.Gives[w]);
         for (int w = 0; w < n; w++)
         {
             if (swap.Gets[w] == 0) continue; int took = who.Take((Ware)w, swap.Gets[w]); if (took == swap.Gets[w]) continue;

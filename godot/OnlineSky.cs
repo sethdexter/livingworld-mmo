@@ -10,11 +10,11 @@ namespace LivingWorld.View;
 // The weather where the player stands. Nothing about it is sent: this game works it out from the land's seed and the hour as the server does.
 public partial class OnlineMain
 {
-    float _wet, _flash; bool _flashHeld; double _snowedAt = -1e9; float _snow; Point _snowedOn; double _boltAt = -1, _thunderAt = -1; int _parchedOf = -2; double? _poseSky; Point? _poseAt;
+    float _wet, _flash; bool _flashHeld; double _snowedAt = -1e9; float _snow; Point _snowedOn; double _boltAt = -1, _thunderAt = -1; int _parchedOf = -2; double? _poseSky;
 
     void Skies(float hour, float delta)
     {
-        int seed = _visit.Seed; var here = _poseAt ?? MyPoint; double now = _poseSky ?? _frame!.Day * 24.0 + hour; var s = Sky.At(seed, here, now); float rain = (float)s.Rain, storm = (float)s.Storm;
+        int seed = _visit.Seed; var here = MyPoint; double now = _poseSky ?? _frame!.Day * 24.0 + hour; var s = Sky.At(seed, here, now); float rain = (float)s.Rain, storm = (float)s.Storm;
         // Snow is reckoned again every hour, or when the player has gone far.
         if (Math.Abs(now - _snowedAt) >= 1 || Map.Distance(here, _snowedOn) > 300) { _snowedAt = now; _snowedOn = here; _snow = (float)Sky.Snow(seed, here, now); RenderingServer.GlobalShaderParameterSet("snow_lies", _snow); }
         bool iced = Sky.Iced(seed, (int)(now / 24)); if (iced != Rise.Iced) { Rise.Iced = iced; RenderingServer.GlobalShaderParameterSet("ice_bears", iced ? 1f : 0f); }

@@ -11,7 +11,7 @@ public class StruckAtRest
     public void WhoeverSitsOrLiesDownCanBeHurt()
     {
         using var host = SharedLand.Land(years: 4); using var a = new Visit("127.0.0.1", host.Port); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b }; var r = host.Realm;
-        Assert.True(SharedLand.Until(host, both, () => a.Now != null && b.Now != null && a.Stands.Purse != "", 60), a.Gone); a.Do("arm"); Assert.True(SharedLand.Until(host, both, () => a.Stands.Arm == Arm.Axe));
+        Assert.True(SharedLand.Until(host, both, () => a.Now != null && b.Now != null && a.Stands.Purse != "", 60), a.Gone); r.Settlers[a.Who].GiveArm(); a.Do("arm"); Assert.True(SharedLand.Until(host, both, () => a.Stands.Arm == Arm.Axe));
         var frames = Of<RealmFrames>(host, "_frames"); var now = Of<Frame>(host, "_now"); var walls = Of<HouseWalls>(host, "_houses"); walls.Take(now.Homes);
         float storey = 0.16f; void Stand(Visit v, Point at, Point look) { SharedFights.Place(host, v, at, look); var g = SharedFights.Guest(host, v); g.GetType().GetField("Up")!.SetValue(g, storey); }
         static float To(Point p, Point q) => (float)Math.Atan2(q.Y - p.Y, q.X - p.X);
@@ -32,14 +32,14 @@ public class StruckAtRest
         }
         Assert.Equal(2, hit); Assert.True(spared > 0);
 
-        storey = 0.16f;
+        storey = 0.16f; now = Of<Frame>(host, "_now");
         // A player is where the bench is, and no longer where they stood before they sat down on it.
+        for (int i = 0; i < now.Count; i++) now.Walkers[i].Nooks = null;      // nobody else in the inn to be in the way of it
         var inn = r.Works.First(w => w is { Done: true, Plan: "inn" or "waystation", Owner: >= 0 }); var (bench, from, there) = frames.Perches(inn.Place.At).Where(p => p.Kind == Rests.Seat && p.Up < 1 && !frames.IsTaken(p, now, 0))
-            .SelectMany(p => Round(p.At, 0.9, false).Select(f => (p, f, new Point(2 * p.At.X - f.X, 2 * p.At.Y - f.Y)))).First(x => !walls.Between(x.Item3, x.p.At, 0.16));
+            .SelectMany(p => Round(p.At, 0.9, false).Where(f => frames.Perches(p.At).Where(q => q.Kind == Rests.Bar).All(q => Map.Distance(q.At, f) > 0.95)).Select(f => (p, f, new Point(2 * p.At.X - f.X, 2 * p.At.Y - f.Y)))).First(x => !walls.Between(x.Item3, x.p.At, 0.16));
         Stand(a, new(there.X + 60, there.Y), bench.At); Stand(b, from, bench.At); Assert.True(SharedLand.Until(host, both, () => b.Stands.Prompt.Contains("sit down")), b.Stands.Prompt); b.Do("use"); Assert.True(SharedLand.Until(host, both, () => b.Stands.Doing == Busy.Sit)); bool struck = false; b.Felt += f => struck |= f == Blow.Struck;
         var sits = b.Stands.Lies; double far = Combat.Of(Arm.Axe).Reach - 0.1; double t = Math.Atan2(sits.Y - from.Y, sits.X - from.X); var opposite = new Point(sits.X + far * Math.Cos(t), sits.Y + far * Math.Sin(t)); if (walls.Between(opposite, sits, 0.16)) opposite = there;
         // Winded by the blows before, they strike as soon as they have the breath.
-        for (int i = 0; i < now.Count; i++) now.Walkers[i].Nooks = null;      // nobody else in the inn to be in the way of it
         Stand(a, opposite, sits); Assert.True(SharedLand.Until(host, both, () => { a.Strike(To(opposite, sits)); return struck; }, 10), $"the seated player is not hurt from {Map.Distance(opposite, sits):0.0} m");
     }
 }

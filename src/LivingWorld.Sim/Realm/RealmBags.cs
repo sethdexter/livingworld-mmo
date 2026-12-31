@@ -96,7 +96,7 @@ public sealed partial class Settler
         return 0;
     }
     /// <summary>Whether what they would have after a trade goes into their bags.</summary>
-    internal bool Bagged(int[] gives, int[] gets) { if (!Squares) return true; Bags.Lay(k => (int)k < gives.Length ? Has(k) - gives[(int)k] + gets[(int)k] : InBag(k), On, out int over); return over == 0; }
+    internal bool Bagged(int[] gives, int[] gets, bool losesHorse = false) { if (!Squares) return true; Bags.Lay(k => (int)k < gives.Length ? Has(k) - gives[(int)k] + gets[(int)k] : InBag(k), losesHorse ? On & ~Slings.Saddlebags : On, out int over); return over == 0; }
     /// <summary>The weapons they have on them.</summary>
     public IEnumerable<Arm> Bears => _arms.Where(a => a != Arm.None);
     public bool RoomForArm => !Measured || _arms.Count < Bags.ArmsAtMost;

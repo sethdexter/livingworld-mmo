@@ -188,7 +188,7 @@ public sealed partial class Host
     /// <summary>Whether a door opens to somebody from outside: to those who may build there, and to whom the land says, its keeper, a guest who has paid, or anybody while the house serves.</summary>
     bool Lets((Door Door, Settler Keeper) x, int who) => _yards.Find(Realm.Settlers.ToList().IndexOf(x.Keeper)) is { } yard && yard.Lets(who) || Realm.OpensTo(x.Door, Realm.Settlers[who]);
     /// <summary>Whether a door is shut, to whoever it is: it has to be opened first.</summary>
-    bool Bars(BuiltWall w, Point from, int who) => DoorAt(w) is { Door: { Broken: false, Open: false } };
+    bool Bars(BuiltWall w, Point from, int who) { lock (_gate) return DoorAt(w) is { Door: { Broken: false, Open: false } }; }
     /// <summary>Whether a door cannot be opened by somebody who comes from a spot. From within it opens to anybody, so that nobody is locked in.</summary>
     bool LockedTo(BuiltWall w, Point from, int who) => DoorAt(w) is { Door: { Locked: true, Broken: false, Open: false } } x && (who < 0 || !Lets(x, who) && (w.Beside || !Within(w, x, from)));
     /// <summary>Whether a player can open a door where they stand.</summary>
@@ -230,26 +230,31 @@ public sealed partial class Host
     /// <summary>Tells each player of what stands near them and has changed since they were last told.</summary>
     void ShowBuilt()
     {
-        if (_time < _yardsAt) return; _yardsAt = _time + 1; ShowDoors(); var stands = new HashSet<Lot>();
-        foreach (var y in _yards.All) stands.UnionWith(y.Lots.All);
-        foreach (var g in _guests.Values)
+        if (_time < _yardsAt || !Monitor.TryEnter(_gate)) return;
+        try
         {
-            List<(Yard? Yard, Lot Lot, int Of, bool May)>? fresh = null;
-            foreach (var y in _yards.All)
+            _yardsAt = _time + 1; ShowDoors(); var stands = new HashSet<Lot>();
+            foreach (var y in _yards.All) stands.UnionWith(y.Lots.All);
+            foreach (var g in _guests.Values)
             {
-                bool may = y.Lets(g.Who), doors = Realm.SteadOf(Realm.Settlers[y.Keeper])?.Doors.Exists(d => d.Locked || d.Broken || d.Open) == true;
-                foreach (var lot in y.Lots.All)
+                List<(Yard? Yard, Lot Lot, int Of, bool May)>? fresh = null;
+                foreach (var y in _yards.All)
                 {
-                    if (Map.Distance(new(lot.X, -lot.Z), g.At) >= SeesBuilt) continue; var now = (y.Keeper, lot.Version, may, doors ? Doors(lot, g) : 0); if (g.Shows.TryGetValue(lot, out var had) && had == now) continue;
-                    g.Shows[lot] = now; (fresh ??= new()).Add((y, lot, y.Keeper, may));
+                    bool may = y.Lets(g.Who), doors = Realm.SteadOf(Realm.Settlers[y.Keeper])?.Doors.Exists(d => d.Locked || d.Broken || d.Open) == true;
+                    foreach (var lot in y.Lots.All)
+                    {
+                        if (Map.Distance(new(lot.X, -lot.Z), g.At) >= SeesBuilt) continue; var now = (y.Keeper, lot.Version, may, doors ? Doors(lot, g) : 0); if (g.Shows.TryGetValue(lot, out var had) && had == now) continue;
+                        g.Shows[lot] = now; (fresh ??= new()).Add((y, lot, y.Keeper, may));
+                    }
                 }
+                foreach (var (lot, had) in g.Shows) if (!stands.Contains(lot)) (fresh ??= new()).Insert(0, (null, lot, had.Keeper, false)); if (fresh == null) continue;
+                foreach (var x in fresh) if (x.Yard == null) g.Shows.Remove(x.Lot);
+                var bytes = new MemoryStream(); bytes.WriteByte((byte)Tells.Built);
+                using (var zip = new BrotliStream(bytes, CompressionLevel.Fastest, true)) using (var to = new BinaryWriter(new BufferedStream(zip, 1 << 14))) { to.Write(fresh.Count); foreach (var x in fresh) Yards.Write(to, x.Of, x.May, x.Lot, x.Yard == null, p => _yards.DoorsOf(x.Lot).FirstOrDefault(d => d.Piece == p).Wall is { } w ? Shown(w, g) : DoorIs.Opens); }
+                Send(g, bytes.ToArray());
             }
-            foreach (var (lot, had) in g.Shows) if (!stands.Contains(lot)) (fresh ??= new()).Insert(0, (null, lot, had.Keeper, false)); if (fresh == null) continue;
-            foreach (var x in fresh) if (x.Yard == null) g.Shows.Remove(x.Lot);
-            var bytes = new MemoryStream(); bytes.WriteByte((byte)Tells.Built);
-            using (var zip = new BrotliStream(bytes, CompressionLevel.Fastest, true)) using (var to = new BinaryWriter(new BufferedStream(zip, 1 << 14))) { to.Write(fresh.Count); foreach (var x in fresh) Yards.Write(to, x.Of, x.May, x.Lot, x.Yard == null, p => _yards.DoorsOf(x.Lot).FirstOrDefault(d => d.Piece == p).Wall is { } w ? Shown(w, g) : DoorIs.Opens); }
-            Send(g, bytes.ToArray());
         }
+        finally { Monitor.Exit(_gate); }
     }
 
     /// <summary>How far off a door of the land's is told of, and whether it was a barring hour when last looked at.</summary>

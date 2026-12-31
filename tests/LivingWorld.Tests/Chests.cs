@@ -71,7 +71,7 @@ public class Chests
         Assert.Contains("paper", r.Rifle(thief, at).What); Assert.Single(thief.Papers); Assert.True(r.LayPaper(null, thief, will) == false);
         // From a keeper who is away a thief takes all there is, as from anybody.
         typeof(Settler).GetMethod("Pay", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)!.Invoke(who, new object[] { 1000L }); r.MoveCoins(who, at, 1000); typeof(Settler).GetProperty("LiesAt")!.SetValue(who, (Point?)at); long had = c.Coins;
-        Assert.Equal(had, r.Rifle(thief, at).Value); Assert.Equal(0, c.Coins); Assert.False(r.PickedOver(c));
+        Assert.Equal(had, r.Rifle(thief, at).Value); Assert.Equal(0, c.Coins);
     }
 
     [Fact]
@@ -128,7 +128,7 @@ public class Chests
     [Fact]
     public void AForgedThingKeepsItsMakerItsFaultAndItsOwner()
     {
-        var (r, who, _, at, _) = WithChest(3, false, 50000);
+        var (r, who, _, at, _) = WithChest(3, false, 50000); who.GiveArm(Arm.Axe);
         foreach (var f in r.Families.Where(f => !f.Gone)) { f.Stock[(int)Ware.Lock] += 5; f.Stock[(int)Ware.Log] += 5; }
         var made = r.Families.SelectMany(f => r.Forges(who, f.Id).Select(x => (f.Id, x))).First(x => x.x.Arm == Arm.Spear);
         Assert.True(r.Forge(who, made.Id, Arm.Spear)); var m = who.MarkOf(Arm.Spear)!; Assert.Same(who, m.Owner); Assert.NotEqual("", m.Maker); Assert.InRange(m.Flaw, 0, 1);

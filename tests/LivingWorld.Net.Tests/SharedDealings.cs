@@ -324,7 +324,7 @@ public class SharedDealings
     [Fact]
     public void ATreeTakesAWhileAndWalkingOffLeavesItStanding()
     {
-        var t = new Two(); var land = t.Realm.Land; int c = Enumerable.Range(0, t.A.Now.Trees.Length).First(i => t.A.Now.Trees[i] > 60 && Clear(i)); t.A.At = Sim_(c);
+        var t = new Two(); t.A.Me.GiveArm(); var land = t.Realm.Land; int c = Enumerable.Range(0, t.A.Now.Trees.Length).First(i => t.A.Now.Trees[i] > 60 && Clear(i)); t.A.At = Sim_(c);
         var tree = new Point(t.A.At.X + 1.5, t.A.At.Y); string ask = FormattableString.Invariant($"tree:1.5:{tree.X}:{tree.Y}"); int logs = Realm.LogsOf(1.5f); Assert.Contains("fell a tree", t.A.Stands().Prompt);
         // Not one a long way off, nor one larger than trees are.
         foreach (string odd in new[] { FormattableString.Invariant($"tree:1.5:{tree.X + 9}:{tree.Y}"), FormattableString.Invariant($"tree:9:{tree.X}:{tree.Y}"), "tree:NaN:0:0", "tree:1.5", "tree:::", "cut:1", "cut:7" }) { t.Do(t.A, odd); Assert.Equal(Busy.None, t.A.Doing); }

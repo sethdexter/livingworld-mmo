@@ -360,6 +360,7 @@ public class PlayedInTheRealm
     public void AStallSellsWithoutItsKeeper()
     {
         var (f, r, who) = Start(8000); var town = r.Places.Where(s => s.Market.Seat == s.Id && s.Living).OrderByDescending(s => s.People).First();
+        if (r.WhyNoStall(who, town.Id) != null) r.BuyPermit(who, Enumerable.Range(0, r.Souls.Count).First(i => r.PermitAsked(who, i) != null && r.Families[r.Souls[i].Family].Place == town.Id));
         Assert.Null(r.OpenBooth(who, town.Id)); who.Take(Ware.Plank, Realm.StallPlanks); var b = r.OpenBooth(who, town.Id)!; Assert.NotNull(b); Assert.Equal(0, who.Has(Ware.Plank)); Assert.Null(r.OpenBooth(who, town.Id)); Assert.True(r.HireClerk(b)); r.MoveCoins(b, 2000);
         // Far too dear, nobody buys. Cheaper than any other food, it goes.
         who.Take(Ware.Grain, 60); r.Shelve(b, Ware.Grain, 60); r.SetAsk(b, Ware.Grain, 900); f.Skip(48); Assert.InRange(b.Has(Ware.Grain), 59, 60); r.SetAsk(b, Ware.Grain, 2); bool seen = false;

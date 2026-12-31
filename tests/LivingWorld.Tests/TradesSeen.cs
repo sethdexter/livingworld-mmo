@@ -32,8 +32,10 @@ public class TradesPlayed
     public void A_player_breaks_stone_and_burns_charcoal()
     {
         var r = new Realm(new RealmOptions { Seed = 3 }); var who = r.Settle();
-        var rock = r.Land.Seams.First(s => !s.Ore && s.Left > 2); double had = rock.Left; r.Quarries(who, rock.At, new());
-        Assert.Equal(2, who.Has(Ware.Stone)); Assert.Equal(had - 2, rock.Left);
+        var rock = r.Land.Seams.First(s => !s.Ore && s.Left > 3); double had = rock.Left; r.Quarries(who, rock.At, new());
+        Assert.Equal(1, who.Has(Ware.Stone)); Assert.Equal(had - 1, rock.Left);
+        who.Take(Ware.Pick, 1); r.Quarries(who, rock.At, new());
+        Assert.Equal(3, who.Has(Ware.Stone)); Assert.Equal(had - 3, rock.Left);
         who.Take(Ware.Log, 1); r.BurnsCharcoal(who); Assert.Equal(0, who.Has(Ware.Log)); Assert.Equal(2, who.Has(Ware.Charcoal));
     }
 }

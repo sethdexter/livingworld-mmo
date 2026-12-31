@@ -152,34 +152,39 @@ public sealed partial class Host
     /// <summary>Tells each player of everybody within sight: those near by ten times a second, the others less often, and at once who has gone.</summary>
     void TellOfFolk()
     {
-        if (_time < _folkAt + 0.1) return; _folkAt = _time; if (_guests.Count == 0) return; _tick++; LookAbout(); var fresh = new List<(ushort Id, Glimpse Is)>();
-        foreach (var g in _guests.Values)
+        if (_time < _folkAt + 0.1 || _guests.Count == 0 || !Monitor.TryEnter(_gate)) return;
+        try
         {
-            fresh.Clear(); int reach = (int)Math.Ceiling(Protocol.SeesPeople / Cell), cx = (int)Math.Floor(g.At.X / Cell), cy = (int)Math.Floor(g.At.Y / Cell);
-            for (int x = cx - reach; x <= cx + reach; x++) for (int y = cy - reach; y <= cy + reach; y++)
+            _folkAt = _time; _tick++; LookAbout(); var fresh = new List<(ushort Id, Glimpse Is)>();
+            foreach (var g in _guests.Values)
             {
-                if (!_about.TryGetValue((x, y), out var some)) continue;
-                foreach (var (key, now, at, indoors) in some)
+                fresh.Clear(); int reach = (int)Math.Ceiling(Protocol.SeesPeople / Cell), cx = (int)Math.Floor(g.At.X / Cell), cy = (int)Math.Floor(g.At.Y / Cell);
+                for (int x = cx - reach; x <= cx + reach; x++) for (int y = cy - reach; y <= cy + reach; y++)
                 {
-                    // Somebody under a roof is told of up to the storey the player stands on: the house they are in is opened above that.
-                    double far = Map.Distance(at, g.At); if (key == g.Face || g.Deals.Drives is { } own && key == WagonKey(own) || far > (indoors ? Protocol.SeesIndoors : Protocol.SeesPeople) || indoors && now.Up > (g.Up + 2) * 100) continue;
-                    if (!g.Sees.TryGetValue(key, out var k)) { ushort id; do id = (ushort)_dice.Next(1, 65536); while (!g.Taken.Add(id)); g.Sees[key] = k = new Beheld { Id = id }; }
-                    if (k.SeenAt == _tick) continue; k.SeenAt = _tick;      // somebody who fell is in the hour twice as it turns
-                    int every = Folk.Every(far); bool due = k.SaidAt < 0 || (_tick + k.Id) % every == 0; if (!due || now == k.Last && _tick - k.SaidAt < Folk.Again) continue;
-                    k.Last = now; k.SaidAt = _tick; fresh.Add((k.Id, now));
+                    if (!_about.TryGetValue((x, y), out var some)) continue;
+                    foreach (var (key, now, at, indoors) in some)
+                    {
+                        // Somebody under a roof is told of up to the storey the player stands on: the house they are in is opened above that.
+                        double far = Map.Distance(at, g.At); if (key == g.Face || g.Deals.Drives is { } own && key == WagonKey(own) || far > (indoors ? Protocol.SeesIndoors : Protocol.SeesPeople) || indoors && now.Up > (g.Up + 2) * 100) continue;
+                        if (!g.Sees.TryGetValue(key, out var k)) { ushort id; do id = (ushort)_dice.Next(1, 65536); while (!g.Taken.Add(id)); g.Sees[key] = k = new Beheld { Id = id }; }
+                        if (k.SeenAt == _tick) continue; k.SeenAt = _tick;      // somebody who fell is in the hour twice as it turns
+                        int every = Folk.Every(far); bool due = k.SaidAt < 0 || (_tick + k.Id) % every == 0; if (!due || now == k.Last && _tick - k.SaidAt < Folk.Again) continue;
+                        k.Last = now; k.SaidAt = _tick; fresh.Add((k.Id, now));
+                    }
                 }
+                foreach (var (key, k) in g.Sees) if (k.SeenAt != _tick) { g.Sees.Remove(key); g.Lost.Add((k.Id, _tick)); }
+                // Said again for a while, since any one word may be lost. Only then may somebody else go by that number.
+                g.Lost.RemoveAll(l => { if (_tick - l.At < 60) return false; g.Taken.Remove(l.Id); return true; });
+                // By number, which is chance, so that not even the order says anything.
+                fresh.Sort((a, b) => a.Id.CompareTo(b.Id)); var gone = g.Lost.Where(l => _tick - l.At < 6).Take(150).ToList(); int bx = Glimpse.Whole(g.At.X), by = Glimpse.Whole(g.At.Y), next = 0, room = g.Peer.GetMaxSinglePacketSize(DeliveryMethod.Sequenced) - Sealed.Tag - 8; bool first = true;
+                do
+                {
+                    var w = new NetDataWriter(); w.Put((byte)Tells.Folk); w.Put(Protocol.HourOf(_now)); w.Put((float)_part); w.Put(bx); w.Put(by); w.Put((byte)(first ? gone.Count : 0)); if (first) foreach (var l in gone) w.Put(l.Id); first = false;
+                    while (next < fresh.Count && w.Length + Glimpse.Most <= room) { fresh[next].Is.Write(w, fresh[next].Id, bx, by); next++; } Send(g, w, DeliveryMethod.Sequenced);
+                } while (next < fresh.Count);
             }
-            foreach (var (key, k) in g.Sees) if (k.SeenAt != _tick) { g.Sees.Remove(key); g.Lost.Add((k.Id, _tick)); }
-            // Said again for a while, since any one word may be lost. Only then may somebody else go by that number.
-            g.Lost.RemoveAll(l => { if (_tick - l.At < 60) return false; g.Taken.Remove(l.Id); return true; });
-            // By number, which is chance, so that not even the order says anything.
-            fresh.Sort((a, b) => a.Id.CompareTo(b.Id)); var gone = g.Lost.Where(l => _tick - l.At < 6).Take(150).ToList(); int bx = Glimpse.Whole(g.At.X), by = Glimpse.Whole(g.At.Y), next = 0, room = g.Peer.GetMaxSinglePacketSize(DeliveryMethod.Sequenced) - Sealed.Tag - 8; bool first = true;
-            do
-            {
-                var w = new NetDataWriter(); w.Put((byte)Tells.Folk); w.Put(Protocol.HourOf(_now)); w.Put((float)_part); w.Put(bx); w.Put(by); w.Put((byte)(first ? gone.Count : 0)); if (first) foreach (var l in gone) w.Put(l.Id); first = false;
-                while (next < fresh.Count && w.Length + Glimpse.Most <= room) { fresh[next].Is.Write(w, fresh[next].Id, bx, by); next++; } Send(g, w, DeliveryMethod.Sequenced);
-            } while (next < fresh.Count);
         }
+        finally { Monitor.Exit(_gate); }
     }
     /// <summary>They are somewhere else all at once, which no villager ever is. So whoever sees them there sees somebody new.</summary>
     void NewFace(Guest g) => g.Face = ++_faces;
