@@ -4,6 +4,9 @@ Newest first. Every build sent to `game-build` adds its entry here. Times are UK
 
 ## Next build
 
+**Roads**
+- Inns now go up out on the long roads between villages, kept by households who move out there to run them. They appear over the first few years of a land.
+
 **Villages**
 - Building on a village's ground needs its leader's leave where the leader asks a price. Without it you are warned once, then fined, and what you built can be pulled down.
 - Villagers steal from houses, stalls and purses. You can see it happen, and see them chased, caught and walked to jail.

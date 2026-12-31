@@ -126,9 +126,42 @@ public sealed partial class Realm
                 if (gain > most) { most = gain; f = x; }
             }
             if (f == null) continue;
-            var from = Places[f.Place]; var s = Deserted(at, 2000) ?? Found(site, Places.Where(o => o.Living && o.Market.Seat == o.Id).OrderBy(o => Map.Distance(o.Centre, site)).First());
-            Move(f, from, s); var stands = s.Works.Find(w => w.Plan == "waystation" && w.Landlord == null); if (stands != null) stands.Owner = f.Id; if (stands != null || Build(s, "waystation", f.Id, null)) { var host = Head(f)!; host.Calling = host.Spare = Job.Innkeeper; host.SinceDay = Day; host.ThinkDay = Day + 400; }
-            Tell("inn", $"{Head(f)!.Name} means to keep an inn on the road at {s.Name}, where travellers have been sleeping under their carts."); _camps.RemoveAt(i);
+            OpenOnTheRoad(f, at, site, "where travellers have been sleeping under their carts"); _camps.RemoveAt(i);
+        }
+    }
+
+    /// <summary>A household leaves its village to keep a house on the road: it takes on one that stands empty there, or builds.</summary>
+    bool OpenOnTheRoad(Family f, Point at, Point site, string why)
+    {
+        var from = Places[f.Place]; var s = Deserted(at, 2000) ?? Found(site, Places.Where(o => o.Living && o.Market.Seat == o.Id).OrderBy(o => Map.Distance(o.Centre, site)).First());
+        Move(f, from, s); var stands = s.Works.Find(w => w.Plan == "waystation" && w.Landlord == null); if (stands != null) stands.Owner = f.Id;
+        bool keeps = stands != null || Build(s, "waystation", f.Id, null); if (keeps) { var host = Head(f)!; from.Market.Hands[(int)host.Calling]--; s.Market.Hands[(int)Job.Innkeeper]++; host.Calling = host.Spare = Job.Innkeeper; host.SinceDay = Day; host.ThinkDay = Day + 400; }
+        Tell("inn", $"{Head(f)!.Name} means to keep an inn on the road at {s.Name}, {why}."); return keeps;
+    }
+
+    /// <summary>How far a road inn stands from the middle of any village, and from any other inn. Claude's numbers.</summary>
+    public const int OutOnTheRoad = 650, InnsApart = 2500;
+    /// <summary>
+    /// A road that people travel, long enough that its middle is out in open country with no inn: a household of one of its two ends,
+    /// with the coin to build and no trade to give up, goes out to keep one there. The busiest such road first, and one a month.
+    /// </summary>
+    void RoadInns()
+    {
+        foreach (var (road, _) in _passes.OrderByDescending(k => k.Value).ThenBy(k => k.Key).ToList())
+        {
+            var (a, b) = (Places[road.Item1], Places[road.Item2]); if (!a.Living || !b.Living) continue;
+            var way = Road(a, b); if (way.Path == null) continue;
+            bool Open(Point p) => !Places.Any(o => o.Living && Map.Distance(o.Centre, p) < OutOnTheRoad) && !Works.Any(w => w.Plan is "inn" or "waystation" && Map.Distance(w.Place.At, p) < InnsApart && Places[w.Settlement].Living);
+            // The stretch of it nearest the middle that is far enough from everywhere: a long road holds several in the end.
+            Point? site = null;
+            for (double off = 0; off < way.Metres / 2 && site == null; off += 500)
+                foreach (double along in new[] { way.Metres / 2 - off, way.Metres / 2 + off })
+                    if (TownPlan.Along(way.Path, along) is var spot && Open(spot) && SiteNear(spot, Haunt.Round) is { } found && Open(found)) { site = found; break; }
+            if (site is not { } at) continue;
+            var f = new[] { a, b }.SelectMany(v => v.Families).Select(i => Families[i])
+                .Where(x => !x.Gone && Roofed(x) && x.Trip == null && Head(x)!.Calling != Job.Innkeeper && x.Coins >= CostOf("waystation", Places[x.Place].Market) * 0.45 && !Works.Any(w => w.Owner == x.Id && !Structure.IsByre(w.Plan)))
+                .OrderByDescending(x => Head(x)!.Nature.Restless + Head(x)!.Nature.Sociable).FirstOrDefault();
+            if (f != null && OpenOnTheRoad(f, at, at, "a long way from anywhere else to stop")) return;
         }
     }
 
@@ -224,7 +257,7 @@ public sealed partial class Realm
             Tread.Grow(10); Trample(); foreach (int c in _waded.Keys.ToArray()) if ((_waded[c] *= 0.95) < 0.2) _waded.Remove(c);
             foreach (var w in Works) if (w.Plan == "bridge" && w.Done && !Over.Bridged(Land.At(w.Place.At))) { Over.Bridge(Land.Round(w.Place.At, 45).Where(c => Land.Kind[c] is Terrain.River or Terrain.Brook && Math.Abs((Land.Middle(c).X - w.Place.At.X) * -Math.Sin(w.Place.Facing) + (Land.Middle(c).Y - w.Place.At.Y) * Math.Cos(w.Place.Facing)) < 16).ToList()); }
         }
-        if (Day % 30 == 29) { Over.Weigh(); WaysideInns(); VillageInns(); Enterprise(); Regrow(); WildStock.Carry(Fields); }
+        if (Day % 30 == 29) { Over.Weigh(); WaysideInns(); RoadInns(); VillageInns(); Enterprise(); Regrow(); WildStock.Carry(Fields); }
     }
 
     /// <summary>The way a cart takes from the square of one place to the square of another: out by the lanes, over the land, and in by the lanes.</summary>

@@ -32,6 +32,16 @@ public class Inns
         Assert.True(let > 0, "no innkeeper has a bed to let");
     }
 
+    /// <summary>Households go out from their villages and keep inns in open country on the roads, and get them built.</summary>
+    [Fact]
+    public void InnsGoUpOutOnTheRoads()
+    {
+        var r = new Realm(new RealmOptions { Seed = 3 }); r.RunDays(5 * World.DaysPerYear);
+        // Out on the road: a place of a household or two that is nothing but its inn.
+        var out_ = r.Works.Where(w => w.Plan == "waystation" && w.Done && w.Owner >= 0 && r.Places[w.Settlement] is { Living: true } s && s.Families.Count <= 2).ToList();
+        Assert.True(out_.Count >= 2, $"{out_.Count} inns out on the roads");
+    }
+
     /// <summary>The households of a market that keep an inn, and whether any of them kept the house today: somebody of them at the innkeeper's work.</summary>
     static (List<Family> Keep, bool Kept, int Beds) InnsOf(Realm r, Market m)
     {

@@ -67,6 +67,7 @@ public sealed partial class Realm
         bool roofless = !Roofed(f);
         // What was left over on the plot of a house that is done comes indoors.
         if (f.Home is { Complete: true, Planks: > 0 } built) { f.Stock[(int)Ware.Plank] += built.Planks; built.Planks = 0; }
+        var inn = s.Works.Find(w => w.Owner == f.Id && !w.Done && w.Plan == "waystation");
         foreach (int id in f.Members.ToArray())
         {
             var p = Souls[id]; if (p.Taken == Day) { if (Day >= p.ThinkDay) Reconsider(p, f, s); continue; }
@@ -81,6 +82,11 @@ public sealed partial class Realm
             if (fuel) { fuel = false; if (Fell(p, f, s, 5)) continue; }
             // A roof matters more than anything that is not food or fire. One of them keeps earning if there are two.
             if (roofless && (adults == 1 ? (Day + id) % 3 != 0 : building < adults - 1 || p.Calling == Job.None) && Raise(p, f, s)) { building++; continue; }
+            // An inn of their own takes nothing until it is up: one of them works at it each day, with what timber and stone have been bought.
+            if (inn != null && Math.Min(inn.Planks / inn.NeedPlanks, inn.Stone / inn.NeedStone) * inn.NeedDays > inn.Days + 0.1)
+            {
+                inn.Days = Math.Min(inn.NeedDays, inn.Days + 0.6); inn.Version++; p.Doing = Doing.Build; p.Acting = Job.Builder; p.AtHome = false; p.At = inn.Place.At; inn = null; continue;
+            }
             // Water first: a place without a well digs one between them, out of field stones and their own logs.
             if (s.Project is { Plan: "well" } well && Own(id, Day, 82) < 0.25)
             {
