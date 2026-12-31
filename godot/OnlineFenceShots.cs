@@ -24,7 +24,7 @@ public partial class OnlineMain
             GD.PrintErr($"fences: {Stands() - had} of {row.Length} up, told '{_told.LastOrDefault()}'"); if (Stands() - had >= 4) { yard = new Vector3((float)cx + 7, 0, (float)-z); break; }
         }
         if (yard is { } at) { await Shows(at, "1-yard-fences", 13, 20, summer, 0); await Shows(at + new Vector3(-3, -0.6f, 0), "2-yard-fences-close", 6.5f, 14, summer, 0.3f); await Shows(at, "3-from-behind", 13, 20, summer, Mathf.Pi); }
-        if (rest) if (_frame.Gates.OrderBy(g => Map.Distance(g.At, here)).Select(g => (Gate?)g).FirstOrDefault() is { } gate)
+        if (rest) if (_frame.Gates.OrderByDescending(g => g.Stone).ThenBy(g => Map.Distance(g.At, here)).Select(g => (Gate?)g).FirstOrDefault() is { } gate)
         {
             var g = Main.V(gate.At); float yaw = (float)gate.Facing + Mathf.Pi / 2; await Shows(g, "4-gateway", 17, 16, summer, yaw + 0.5f); await Shows(g, "5-gateway-other-side", 17, 16, summer, yaw + Mathf.Pi + 0.4f); await Shows(g, "6-wall-from-above", 75, 40, summer, yaw + 0.5f); await Shows(g, "7-wall-in-snow", 26, 24, winter, yaw + 0.5f);
         }

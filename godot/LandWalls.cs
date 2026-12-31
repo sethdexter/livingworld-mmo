@@ -11,55 +11,32 @@ public partial class Land
     /// <summary>How far off a stake is still drawn whole, and the length of a stretch that is drawn or left out together.</summary>
     const float StakesWhole = 130, Stretch = 60;
 
-    /// <summary>Stone walls, their towers and keeps, block by block: each course is laid before the next is begun. Built on flat ground: the shader lifts it.</summary>
-    void Masonry()
+    /// <summary>Stone walls, their towers and gatehouses, of the kit's castle parts. A wall still going up stands as deep in the ground as it lacks.</summary>
+    void Masonry(float size)
     {
-        const float Course = 0.45f;
-        var cells = new Dictionary<(int X, int Z), MeshBuilder>();
-        MeshBuilder At(Vector3 foot, Basis turn)
-        {
-            var key = (Mathf.FloorToInt(foot.X / Stretch), Mathf.FloorToInt(foot.Z / Stretch));
-            if (!cells.TryGetValue(key, out var b)) cells[key] = b = new();
-            b.Xf = new Transform3D(turn, foot);
-            return b;
-        }
-        Color Shade(int n) => Pal.Stone.Mul(0.82f + 0.36f * Pal.Unit(Mix(n, 3)));
-        void Tower(Vector3 foot, float high, int n)
-        {
-            var b = At(foot, Basis.Identity);
-            for (int c = 0; c * Course < high; c++) b.Lathe(new Vector3(0, c * Course, 0), 8, Shade(n + c), (1.5f, 0), (1.5f, Course));
-            b.Lathe(new Vector3(0, high, 0), 8, Pal.Slate, (1.8f, 0), (0, 2.2f));
-        }
+        void Part(string of, Vector3 foot, float turn, float wide, float sunk) { if (_kit.Has(of)) Prop(of).Put(new Transform3D(new Basis(Vector3.Up, turn) * Basis.FromScale(new Vector3(wide, 1, 1)), foot + Vector3.Down * sunk), 0, size, Kit.AllBuilt, 2); }
         for (int r = 0; r < _wallShown.Length; r++)
         {
             var run = _wallShown[r]; if (run.Kind == 0) continue; float length = (float)Map.Distance(run.A, run.B); if (length < 0.05f) continue;
-            Vector3 from = Main.V(run.A, 0), along = Main.V(run.B, 0) - from; var turn = new Basis(Vector3.Up, Mathf.Atan2(-along.Z, along.X));
-            int courses = run.Kind == 2 ? 20 : 8, blocks = Mathf.Max(1, Mathf.RoundToInt(length / 1.5f)), laid = Mathf.CeilToInt(courses * blocks * run.Raised);
-            for (int k = 0; k < laid; k++)
-            {
-                int c = k / blocks, i = k % blocks;
-                var b = At(from + along * ((i + 0.5f) / blocks), turn);
-                b.Box(new Vector3(0, c * Course, 0), new Vector3(length / blocks * 0.97f, Course * 0.95f, 0.9f), Shade(r * 997 + k));
-            }
-            if (run.Raised < 1) continue;
-            for (int i = 0; i < blocks; i += 2) At(from + along * ((i + 0.5f) / blocks), turn).Box(new Vector3(0, courses * Course, 0), new Vector3(length / blocks, 0.6f, 0.9f), Shade(r + i));
-            if (run.Kind == 2 || r % 4 == 0) Tower(from, courses * Course + 1.6f, r * 31);
+            Vector3 from = Main.V(run.A, 0), along = Main.V(run.B, 0) - from; float turn = Mathf.Atan2(-along.Z, along.X); bool keep = run.Kind == 2;
+            int parts = Math.Max(1, Mathf.RoundToInt(length / 2)); float sunk = (1 - run.Raised) * (keep ? 9.6f : 4.2f);
+            for (int k = 0; k < parts; k++) Part(keep ? "castle_wall_high" : "castle_wall", from + along * ((k + 0.5f) / parts), turn, length / parts / 2, sunk);
+            if (run.Raised >= 1 && (keep || r % 4 == 0)
+                && !Array.Exists(_gatesShown, gate => gate.Stone && from.DistanceSquaredTo(Main.V(gate.At, 0)) < 8 * 8))
+                Part(keep ? "castle_keep_tower" : "castle_tower", from, 0, 1, 0);
         }
-        // A tower each side of a stone gate, once its wall is begun.
+        // A gatehouse across the road, with a tower each side of it.
         foreach (var gate in _gatesShown) if (gate.Stone)
         {
-            var side = new Vector3(-Mathf.Sin((float)gate.Facing), 0, -Mathf.Cos((float)gate.Facing)) * ((float)Rampart.Wide / 2 + 1);
-            Tower(Main.V(gate.At, 0) + side, 5.2f, 1); Tower(Main.V(gate.At, 0) - side, 5.2f, 2);
+            var at = Main.V(gate.At, 0); float turn = (float)gate.Facing + Mathf.Pi / 2; var side = new Vector3(Mathf.Cos(turn), 0, -Mathf.Sin(turn)) * 4.2f;
+            Part("castle_gate", at, turn, 1, 0); Part("castle_tower", at + side, 0, 1, 0); Part("castle_tower", at - side, 0, 1, 0);
         }
-        foreach (var stone in cells.Values)
-            _wall.AddChild(new MeshInstance3D { Mesh = stone.Build(), MaterialOverride = _solid, ExtraCullMargin = Rise.Most });
     }
 
     void Palisades()
     {
         foreach (var old in _wall.GetChildren()) old.QueueFree();
         if (_wallShown.Length + _gatesShown.Length == 0) return;
-        Masonry();
         var all = new Dictionary<(int X, int Z, string Of), List<Transform3D>>();
         void Put(string of, Vector3 near, Transform3D at) => Land.Put(all, of, near, at);
         for (int r = 0; r < _wallShown.Length; r++)

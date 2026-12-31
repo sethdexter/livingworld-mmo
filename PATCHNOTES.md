@@ -2,8 +2,9 @@
 
 Newest first. Every build sent to `game-build` adds its entry here. Times are UK.
 
-## Version 82, third build: 31 December 2026
-- Lower graphics card use: the game is capped at 60 frames a second, edge smoothing and shadows are a step lighter, and stone walls are only drawn where you can see them (with slightly longer blocks).
+## Version 82, third build: 31 December 2026, 17:44
+- Stone walls, towers and gatehouses have new castle models. A wall still going up rises out of the ground.
+- Lower graphics card use: the game is capped at 60 frames a second, edge smoothing and shadows are a step lighter.
 
 ## Version 82, second build: 31 December 2026, 17:13
 - Fixed: stone walls and towers floated above the ground, seeming to cross houses.
