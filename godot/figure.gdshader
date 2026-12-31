@@ -40,6 +40,14 @@ vec4 pose(float column, float clip, float moment) {
 	return textureLod(clips, vec2((column + 0.5) / size.x, (clip * ROWS + 0.5 + clamp(moment, 0.0, 1.0) * (ROWS - 1.0)) / size.y), 0.0);
 }
 
+// The movements lower the hips by a grown body's metres. A child (short_legs below 1) comes down as far as their own legs are
+// long on the ground, but a seat is as high for them as for anyone, so on one they drop only as far as brings their hips to it.
+uniform float short_legs = 1.0;
+vec3 lowered(vec3 s) {
+	if (short_legs < 1.0) s.y = s.y < -0.25 && s.y > -0.5 ? min(0.0, s.y + 0.85 * (1.0 - short_legs)) : s.y * short_legs;
+	return s;
+}
+
 // Part of the way from one turn to another, by the shorter way round.
 vec4 between(vec4 a, vec4 b, float part) {
 	return mix(a, b * (dot(a, b) < 0.0 ? -1.0 : 1.0), part);
@@ -70,13 +78,13 @@ void vertex() {
 	float column = float(upper) + 2.0, below = float(part) + 2.0;
 	vec4 limb = pose(column, clip, move.y), body = pose(2.0, clip, move.y), whole = pose(0.0, clip, move.y);
 	vec4 bend = hangs ? pose(below, clip, move.y) : vec4(0.0, 0.0, 0.0, 1.0);
-	vec3 shift = pose(1.0, clip, move.y).xyz;
+	vec3 shift = lowered(pose(1.0, clip, move.y).xyz);
 	if (mixed > 0.0) {
 		limb = between(limb, pose(column, other, move.w), mixed);
 		if (hangs) bend = between(bend, pose(below, other, move.w), mixed);
 		body = between(body, pose(2.0, other, move.w), mixed);
 		whole = between(whole, pose(0.0, other, move.w), mixed);
-		shift = mix(shift, pose(1.0, other, move.w).xyz, mixed);
+		shift = mix(shift, lowered(pose(1.0, other, move.w).xyz), mixed);
 	}
 
 	// The left arm holds the torch up before the shoulder, and only sways with whatever the rest of the body does.

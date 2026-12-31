@@ -111,7 +111,7 @@ public sealed partial class RealmFrames
     /// <summary>Mugs of ale to a cask in an inn's store. Claude's number: an inn pours about 18 on a full day.</summary>
     public const double CaskHolds = 12;
     // shortcut: the places are written here, not in the kit; move them into the plan's furnish list when a third plan keeps ale.
-    static readonly Dictionary<string, (float X, float Z)[]> CaskSpots = new() { ["inn"] = new[] { (-2.45f, 3.55f), (-2.45f, 2.95f), (-3.05f, 3.55f) }, ["waystation"] = new[] { (0.0f, -1.6f), (-0.6f, -1.6f), (-1.2f, -1.6f) } };
+    static readonly Dictionary<string, (float X, float Z)[]> CaskSpots = new() { ["inn"] = new[] { (-2.5f, 3.5f), (-2.5f, 2.72f), (-3.28f, 3.5f) }, ["waystation"] = new[] { (0.0f, -1.6f), (-0.78f, -1.6f), (-1.56f, -1.6f) } };
     /// <summary>The casks standing in every inn's store: as many as the ale its keepers really have fills, the last one part full.</summary>
     public List<Point> Casks()
     {
