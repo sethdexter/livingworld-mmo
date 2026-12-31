@@ -9,7 +9,7 @@ public sealed class Garden
     /// <summary>How far on the plants are, from just sown to bearing, and how much strength the ground has. Greens take it out, and dung puts it back.</summary>
     public double Grown, Heart = 0.8;
     /// <summary>What stands ready to be picked, and the last day anybody worked there.</summary>
-    public double Ripe; public int Worked;
+    public double Ripe; public int Worked, Watered = -10;
     /// <summary>The most one garden ever is, and how far apart the middles of two must lie for that.</summary>
     public const double Most = 700, Apart = 27;
 }
@@ -92,8 +92,13 @@ public sealed partial class Realm
             f.Dung = Math.Min(HeapHolds(f), f.Dung + Mucks(f) + 0.05 * (Yard(f) + 1.5 * (f.Trip == null ? f.Oxen : 0)) + 0.012 * f.Members.Count); if (f.Garden is not { } g) continue; var s = Places[f.Place];
             if (Day - g.Worked > World.DaysPerYear || Day % 20 == f.Id % 20 && (!Diggable(s, g.At, g) || Map.Distance(HomeOf(f), g.At) > 260)) { LeaveGarden(f); continue; }
             if (DayOfYear == 0) g.Sown *= 0.25;          // what comes up again by itself
+            Grows(g);
+        }
+        foreach (var x in _benches) if (x.Plot is { } own) { if (DayOfYear == 0) own.Sown *= 0.25; Grows(own); }
+        void Grows(Garden g)
+        {
             g.Grown = Math.Min(1, g.Grown + 1 / 22.0); double kept = Day - g.Worked <= 6 ? 1 : 0.4;
-            double bears = g.Sown * Bears(Season) * g.Grown * SoilAt(g.At) * g.Heart * kept * (0.6 + 0.4 * Sky.Kind(Options.Seed, g.At, Year)); g.Ripe = g.Ripe * 0.96 + bears; if (g.Size > 0) g.Heart = Math.Clamp(g.Heart - bears * GreensTake / g.Size + 0.0004, 0.3, 1.2);
+            double bears = g.Sown * Bears(Season) * g.Grown * SoilAt(g.At) * g.Heart * kept * (Day - g.Watered <= 2 ? 1.2 : 1) * (0.6 + 0.4 * Sky.Kind(Options.Seed, g.At, Year)); g.Ripe = g.Ripe * 0.96 + bears; if (g.Size > 0) g.Heart = Math.Clamp(g.Heart - bears * GreensTake / g.Size + 0.0004, 0.3, 1.2);
         }
     }
 }

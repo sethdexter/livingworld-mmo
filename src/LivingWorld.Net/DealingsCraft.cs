@@ -39,6 +39,11 @@ sealed partial class Dealings
                 rows.Add(new($"Your herb rack. With it you are a healer: with herbs on you, speak to the sick, or go up to a hurt player. {(skill < 0.7 ? "You are a beginner." : skill < 0.95 ? "You are getting the hang of it." : "You are good at it.")}"));
                 rows.Add(new("", ("leaveshop", "Leave it for good", true))); return;
             }
+            if (x.Plot is { } plot && x.Gear.Ready)
+            {
+                rows.Add(new($"Your plot: {plot.Size:0} square metres dug, {plot.Sown:0} planted, {Math.Floor(plot.Ripe):0} greens ready to pick. Each spell you pick, plant, water and weed, or dig more, as it wants. Greens to plant with are saved or bought.", ("atwork", "Work the plot", left >= 0.01)));
+                rows.Add(new("", ("leaveshop", "Leave it for good", true))); return;
+            }
             if (x.Job == Job.Scribe && x.Gear.Ready) { double hand = me.CraftSkill(Job.Scribe); rows.Add(new($"Your writing desk. With it you are a scribe: speak to people to write their letters and books. {(hand < 0.7 ? "You are a beginner." : hand < 0.95 ? "You are getting the hang of it." : "You write a good hand.")}")); rows.Add(new(_realm.WhyNoRecords(me, at) ?? "The village's records are due.", ("records", "Write up the records", _realm.WhyNoRecords(me, at) == null), ("leaveshop", "Leave it for good", true))); return; }
             if (x.Job == Job.Priest && x.Gear.Ready) { rows.Add(new("Your candle table.", ("leaveshop", "Leave it for good", true))); return; }
             if (!x.Gear.Ready) { var lacks = Realm.Lacks(x); rows.Add(new(lacks.Count > 0 ? $"For {c.KitName} you still need {string.Join(", ", lacks.Select(k => $"{Realm.Counted(k.N, k.W)}"))}." : $"Everything for {c.KitName} is here. It takes some days to put together.", ("atwork", "Work on it", left >= 0.01))); }
@@ -73,6 +78,7 @@ sealed partial class Dealings
         foreach (var y in _realm.Benches.Where(b => b.Keeper == me)) rows.Add(new($"You have {(y.Lent >= 0 ? "the use of " : y.Gear.Ready ? "" : "the beginnings of ")}{Realm.BenchOf(y.Job).KitName} in {_realm.Places[y.Place].Name}, {Map.Distance(y.At, at):N0} m from here."));
         string? no = _realm.NoShop(me, at); if (no != null) { rows.Add(new($"[color=#998c75]{no}[/color]")); return; }
         rows.Add(new("There is room for a workshop here. You can build your own gear."));
+        rows.Add(new($"Market gardener: a plot of your own takes {Stuffs(Realm.BenchOf(Job.Gardener).Kit)}, on good soil.", ($"beginshop:{(int)Job.Gardener}", "Begin here", true)));
         rows.Add(new($"Healer: an herb rack takes {Stuffs(Realm.BenchOf(Job.Healer).Kit)}.", ($"beginshop:{(int)Job.Healer}", "Begin here", true)));
         rows.Add(new($"Priest: a candle table takes {Stuffs(Realm.BenchOf(Job.Priest).Kit)}.", ($"beginshop:{(int)Job.Priest}", "Begin here", true)));
         rows.Add(new($"Scribe: a writing desk takes {Stuffs(Realm.BenchOf(Job.Scribe).Kit)}.", ($"beginshop:{(int)Job.Scribe}", "Begin here", true)));
