@@ -326,7 +326,7 @@ public class PlayedInTheRealm
                 double Got() => j.Kind == TaskKind.Craft ? home.Stock[(int)j.What] : r.Commons.SelectMany(c => c.Strips).Where(x => x.Family == home.Id).Sum(x => x.Sown + x.Tended + x.Reaped - x.Rough); double before = Got(); JobStep step;
                 Assert.False(r.Work(t, new(j.At.X + 400, j.At.Y)).Moved);
                 do { step = r.Work(t, t.Job.At); Assert.True(step.Moved, step.Say); Whole(r); } while (!step.Finished);
-                Assert.True(Got() > before); Assert.Equal(had + step.Paid, who.Coins); Assert.InRange(step.Paid, 1, j.Pay); if (t.Did == j.Count) { Assert.Equal(j.Pay, step.Paid); Assert.True(who.DayLeft(r.Day) < 0.01); done.Add(j.Kind); }
+                Assert.True(Got() > before); Assert.Equal(had + step.Paid, who.Coins); Assert.InRange(step.Paid, 1, j.Pay); if (t.Did == j.Count) { Assert.Equal(j.Pay, step.Paid); Assert.Equal(Settler.ADay - 1, who.DayLeft(r.Day), 6); done.Add(j.Kind); }
             }
             f.Skip(24);
         }

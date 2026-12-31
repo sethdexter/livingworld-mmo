@@ -208,7 +208,7 @@ public sealed partial class Realm
         foreach (var x in f.Fields) { double days = x.Size * (Season == 0 ? x.Tired ? 0 : (1 - x.Sown) * Croft.SowDays / PloughPace(Strong(f)) : x.Sown > 0 ? (1 - x.Reaped) * Croft.ReapDays : 0); if (days > 0) { wants += days; on ??= x; } }
         if (on == null || wants <= hand) return 0;
         bool tent = InATent(f), abed = (Roofed(f) || tent) && Map.Distance(on.At, HomeOf(f)) < 0.06 * Walk && !WithoutABed(f).Contains(p.Id); if (!abed && Sky.At(Options.Seed, on.At, Day * 24.0 + 13).Rain > 0.1) return 0;      // nobody lies down in the rain
-        p.NapOn = Day; p.NapAbed = abed; return NapHours * (!abed ? RoughEasesAnHour : tent ? TentEasesAnHour : BedEasesAnHour);
+        p.NapOn = Day; p.NapAbed = abed; return Math.Min(NapHours * (!abed ? RoughEasesAnHour : tent ? TentEasesAnHour : BedEasesAnHour), !abed ? RoughEasesADay : tent ? TentEasesADay : BedEasesADay) / Settler.ADay;
     }
 
     /// <summary>What a sheaf weighs beside the corn in it, and what somebody carts out onto the fields in a winter's day, in kilograms.</summary>

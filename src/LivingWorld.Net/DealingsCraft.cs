@@ -8,7 +8,7 @@ sealed partial class Dealings
 
     void ShopPage(List<Line> rows, out string title, out string note)
     {
-        var me = Me; var at = At; title = "Your workshop"; double left = me.DayLeft(_realm.Day);
+        var me = Me; var at = At; title = "Your workshop"; double left = me.DayLeft(_realm.Day) / Settler.ADay;
         note = left < 0.01 ? "You have done a day's work." : $"You could do {(left > 0.9 ? "a whole day's" : left > 0.6 ? "most of a day's" : left > 0.3 ? "half a day's" : "a little more")} work today.";
         if (_realm.ShopAt(me, at) is { } x)
         {

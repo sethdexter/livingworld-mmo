@@ -43,7 +43,7 @@ public class ByHand
     public void A_day_splits_so_many_logs_and_no_more()
     {
         var land = new Realm(new RealmOptions { Seed = 1 }); var me = land.Settle(0); me.Take(Ware.Log, 20); int planks = 0; while (land.Cleave(me).Done) planks++;
-        Assert.Equal(Realm.CleavesADay, planks); Assert.Equal(planks, me.Has(Ware.Plank)); Assert.Equal(20 - planks, me.Has(Ware.Log)); Assert.NotNull(land.WhyNotCleave(me)); land.StepDay(); Assert.True(land.Cleave(me).Done);
+        Assert.Equal(Realm.CleavesADay * (int)Settler.ADay, planks); Assert.Equal(planks, me.Has(Ware.Plank)); Assert.Equal(20 - planks, me.Has(Ware.Log)); Assert.NotNull(land.WhyNotCleave(me)); land.StepDay(); Assert.True(land.Cleave(me).Done);
     }
 
     [Fact]
