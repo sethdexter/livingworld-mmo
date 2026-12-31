@@ -876,7 +876,7 @@ public sealed partial class RealmFrames
         if (walls != _wallAt)
         {
             _wallAt = walls; var up = r.Places.Where(s => s.Wall != null).Select(s => s.Wall!).ToList(); _gates = up.SelectMany(w => w.Gates).ToArray();
-            _wall = up.SelectMany(w => w.Runs.Select((run, i) => new WallRun(run.A, run.B, (float)Math.Clamp(w.Works.Share * w.Runs.Count - i, 0, 1)))).ToArray();
+            _wall = up.SelectMany(w => w.Runs.Concat(w.Keep).Select((run, i) => new WallRun(run.A, run.B, (float)Math.Clamp(w.Works.Share * (w.Runs.Count + w.Keep.Count) - i, 0, 1), (byte)(i >= w.Runs.Count ? 2 : w.Stone ? 1 : 0)))).ToArray();
         }
         _still.Wall = _wall; _still.Gates = _gates;
         _still.Camps = r.Clans.Where(c => c.Living).Select(c => new Camp(c.Id, c.Name, c.Camp, c.Members.Count, c.Huts.ToArray(), c.Folk, Hoard(c))).ToArray(); _still.Gallows = r.Places.Where(s => s.Living && s.GallowsDay > 0).Select(s => new Plot(s.GallowsAt, s.GallowsFacing, 0)).ToArray(); _still.TaxChests = r.Places.Where(s => s.Living && s.ChestDay > 0).Select(s => new Plot(s.ChestAt, s.ChestFacing, 0)).ToArray();

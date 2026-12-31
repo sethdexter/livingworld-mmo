@@ -5,7 +5,7 @@ public enum Walling : byte { Timber, Stone, Brick }
 public enum Behind : byte { Nothing, LeanTo, Wing }
 
 /// <summary>What a household wants of a house, and what it can spend.</summary>
-public readonly record struct Needs(int Seed, int People, Job Trade, long Purse);
+public readonly record struct Needs(int Seed, int People, Job Trade, long Purse, bool Stony = false);
 
 /// <summary>
 /// What a house is meant to be, in a few numbers. Every piece follows from it, so two houses with the same numbers are
@@ -110,7 +110,7 @@ public static class Architect
     {
         double R(int n) => World.Own(who.Seed, n, 0);
         var d = new Design(who.Seed, on.Left + (int)(R(1) * (on.Wide - wide + 1)), wide, storeys, behind, 0,
-            comfort == 0 || R(2) < 0.35 ? Walling.Timber : R(3) < 0.7 ? Walling.Stone : Walling.Brick, comfort > 0 && R(4) < 0.2 + 0.3 * comfort, R(5) < 0.2, comfort, who.Trade, 1);
+            comfort == 0 || R(2) < (who.Stony ? 0.1 : 0.7) ? Walling.Timber : who.Stony ? Walling.Stone : Walling.Brick, comfort > 0 && R(4) < 0.2 + 0.3 * comfort, R(5) < 0.2, comfort, who.Trade, 1);
         return d with { BackWide = behind == Behind.LeanTo ? BackFor(d) : behind == Behind.Wing ? 2 : 0 };
     }
 

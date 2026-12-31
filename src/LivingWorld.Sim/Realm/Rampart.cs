@@ -1,18 +1,19 @@
 namespace LivingWorld.Sim;
 
-/// <summary>A stretch of wall. Raised runs from 0, staked out, to 1, whole.</summary>
-public readonly record struct WallRun(Point A, Point B, float Raised);
+/// <summary>A stretch of wall. Raised runs from 0, staked out, to 1, whole. Kind is 0 for a palisade, 1 for a stone wall, 2 for a side of a keep.</summary>
+public readonly record struct WallRun(Point A, Point B, float Raised, byte Kind);
 /// <summary>A way through a wall, 5 m wide, facing out.</summary>
-public readonly record struct Gate(Point At, double Facing);
+public readonly record struct Gate(Point At, double Facing, bool Stone);
 
-/// <summary>A palisade round what stood when it was begun. Its line follows the houses, and its gates are where people were walking.</summary>
+/// <summary>A wall, of stone where there is rock to quarry and of stakes where not, round what stood when it was begun. Its line follows the houses, and its gates are where people were walking.</summary>
 public sealed class Rampart
 {
     public const double Wide = 5;
     public readonly List<Point> Line = new(); public readonly List<(Point A, Point B)> Runs = new(); public readonly List<Gate> Gates = new();
     public Structure Works = null!; public int Inside;
+    public bool Stone; public readonly List<(Point A, Point B)> Keep = new();   // a great stone wall has a keep, which makes it a castle
     public bool Whole => Works.Done;
-    public double Metres => Runs.Sum(r => Map.Distance(r.A, r.B));
+    public double Metres => Runs.Concat(Keep).Sum(r => Map.Distance(r.A, r.B));
     public bool Within(Point p)
     {
         bool odd = false; for (int i = 0, k = Line.Count - 1; i < Line.Count; k = i++) { var (a, b) = (Line[i], Line[k]); if (a.Y > p.Y != b.Y > p.Y && p.X < (b.X - a.X) * (p.Y - a.Y) / (b.Y - a.Y) + a.X) odd = !odd; }
@@ -21,7 +22,7 @@ public sealed class Rampart
 
     internal static Rampart? Around(Settlement s, Land land, Treading tread)
     {
-        var w = new Rampart(); var corners = new List<Point>(); Point c = s.Centre;
+        var w = new Rampart { Stone = s.Lie.Rock != null }; var corners = new List<Point>(); Point c = s.Centre;
         foreach (var p in s.Streets.Built) foreach (var (x, z) in new[] { (p.X0, p.Z0), (p.X1, p.Z0), (p.X0, p.Z1), (p.X1, p.Z1) }) corners.Add(p.On(x, z));
         for (int i = 0; i < 12; i++) { double a = i * Math.PI / 6, r = s.Streets.SquareAt(a) + 4; corners.Add(new(c.X + r * Math.Cos(a), c.Y + r * Math.Sin(a))); }
         foreach (var p in s.Streets.Hand) if (Map.Distance(p, c) < s.Streets.Reach + 25) corners.Add(p);          // what somebody has built at the edge is taken in too
@@ -57,11 +58,18 @@ public sealed class Rampart
             {
                 double to = Math.Min(len, g - Wide / 2);
                 if (to - from > 0.5) { int parts = Math.Max(1, (int)Math.Round((to - from) / 4)); for (int k = 0; k < parts; k++) { Point u = Map.Between(p, q, (from + (to - from) * k / parts) / len), v = Map.Between(p, q, (from + (to - from) * (k + 1) / parts) / len); if (!land.Wet(Map.Between(u, v, 0.5))) w.Runs.Add((u, v)); } }
-                if (g < len) { var at = Map.Between(p, q, g / len); double f = Math.Atan2(q.Y - p.Y, q.X - p.X) - Math.PI / 2; if ((at.X - c.X) * Math.Cos(f) + (at.Y - c.Y) * Math.Sin(f) < 0) f += Math.PI; w.Gates.Add(new Gate(at, f)); }
+                if (g < len) { var at = Map.Between(p, q, g / len); double f = Math.Atan2(q.Y - p.Y, q.X - p.X) - Math.PI / 2; if ((at.X - c.X) * Math.Cos(f) + (at.Y - c.Y) * Math.Sin(f) < 0) f += Math.PI; w.Gates.Add(new Gate(at, f, w.Stone)); }
                 from = g + Wide / 2;
             }
             done += len;
         }
-        w.Inside = s.Streets.Built.Count; return w;
+        w.Inside = s.Streets.Built.Count;
+        if (w.Stone && w.Inside >= 30)
+        {
+            // Just inside the line where it is farthest from the gates: the line keeps 8 m off every house, so there is room.
+            var at = w.Line.Select(p => Map.Between(p, c, 5.5 / Map.Distance(p, c))).Where(p => !land.Wet(p)).OrderByDescending(p => w.Gates.Min(g => Map.Distance(g.At, p))).Cast<Point?>().FirstOrDefault();
+            if (at is { } k) { var four = new[] { new Point(k.X - 4, k.Y - 4), new Point(k.X + 4, k.Y - 4), new Point(k.X + 4, k.Y + 4), new Point(k.X - 4, k.Y + 4) }; for (int i = 0; i < 4; i++) w.Keep.Add((four[i], four[(i + 1) % 4])); }
+        }
+        return w;
     }
 }

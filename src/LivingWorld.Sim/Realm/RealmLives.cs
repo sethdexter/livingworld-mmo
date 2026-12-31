@@ -383,14 +383,14 @@ public sealed partial class Realm
         if (s.Streets.Look(ref _rng, Nature.Middling, Array.Empty<Point>(), null, Math.Max(2, wide), d, owner < 0, cares) is not { } pitch || owner >= 0 && !GetsLeave(Families[owner], s)) return false;
         TakeGround(pitch, s); Start(s, plan, owner, new Plot(pitch.Middle, pitch.Place.Facing, 0)); return true;
     }
-    /// <summary>A palisade, begun with stakes and string. Everybody brings logs and lends a hand, and the chest pays for the rest.</summary>
+    /// <summary>A palisade or a stone wall, begun with stakes and string. Everybody brings logs or stone and lends a hand, and the chest pays for the rest.</summary>
     bool Enclose(Settlement s)
     {
         if (Rampart.Around(s, Land, Tread) is not { } wall) return false;
-        var old = s.Wall; double metres = wall.Metres; wall.Works = Start(s, "wall", -1, new Plot(s.Centre, 0, 0)); var w = wall.Works; w.NeedPlanks = metres * 1.4; w.NeedDays = metres / 5; w.Pieces = wall.Runs.Count;
+        var old = s.Wall; double metres = wall.Metres; wall.Works = Start(s, "wall", -1, new Plot(s.Centre, 0, 0)); var w = wall.Works; w.NeedPlanks = metres * (wall.Stone ? 0.2 : 1.4); w.NeedStone = wall.Stone ? metres * 1.6 : 0; w.NeedDays = metres / (wall.Stone ? 3 : 5); w.Pieces = wall.Runs.Count + wall.Keep.Count;
         if (old != null) { w.Planks = Math.Min(w.NeedPlanks * 0.5, old.Works.NeedPlanks * 0.6); s.Works.Remove(old.Works); Works.Remove(old.Works); }
         foreach (var run in wall.Runs) for (double d = 0, all = Map.Distance(run.A, run.B); d < all; d += 2) MakeWay(s, Map.Between(run.A, run.B, d / all), 3);
-        s.Wall = wall; s.Streets.Enclose(wall.Runs);
+        s.Wall = wall; s.Streets.Enclose(wall.Runs.Concat(wall.Keep).ToList());
         Tell("wall", old == null ? $"{s.Name} begins a wall, for fear of trolls." : $"{s.Name} has outgrown its wall and begins another."); return true;
     }
     int _works;
