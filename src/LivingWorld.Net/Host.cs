@@ -24,6 +24,8 @@ public sealed class HostOptions
     public Falls Falls = Falls.Everything;
     /// <summary>True if building by hand takes nothing from the pack. For trying things out.</summary>
     public bool FreeBuilding;
+    /// <summary>For trying things out: somebody new has 100,000 in their purse.</summary>
+    public bool Rich;
     /// <summary>Whether there are wolves and boar in the woods. A land that had none has them from the day it is opened with this.</summary>
     public bool Wolves, Travel, Dark;
     /// <summary>Somebody new begins as a grown son in a household of the land, with what it spares them, and not as a grown stranger with a purse.</summary>

@@ -2,6 +2,10 @@
 
 Newest first. Every build sent to `game-build` adds its entry here. Times are UK.
 
+## Next build
+
+- For testing: `Start a rich test land.cmd` opens a brand new land where your new character has 100,000 to spend. Where a village has no coin yet, the purse reads it as worth of goods.
+
 ## Version 73: 31 December 2026, 09:11
 Not yet tried on Windows.
 

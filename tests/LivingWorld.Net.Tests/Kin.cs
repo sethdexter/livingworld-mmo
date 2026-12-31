@@ -25,6 +25,13 @@ public class Kin
         var now = (Frame)typeof(Host).GetField("_now", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!; Assert.True(now.Count > 50); Assert.DoesNotContain(now.Walkers, w => w.Id == p.Id); Assert.True(p.Alive);
     }
 
+    [Fact]
+    public void ARichTestCharacterHasMoney()
+    {
+        using var host = new Host(new HostOptions { Port = 0, Years = 3, Kin = true, Rich = true }); using var a = new Visit("127.0.0.1", host.Port); Assert.True(Until(host, new[] { a }, () => a.Now != null && a.Stands.Purse != "", 60), a.Gone);
+        Assert.InRange(Assert.Single(host.Realm.Settlers).Coins, 100_000, 100_020);
+    }
+
     /// <summary>Nobody strikes somebody under fourteen, and they strike nobody. The day they are fourteen that is over.</summary>
     [Fact]
     public void NobodyUnderFourteenIsStruckOrStrikes()
