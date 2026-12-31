@@ -4,8 +4,8 @@ public sealed partial class Settler
 {
     [PerWare] readonly int[] _goods = new int[Callings.Wares];
     int GoodsWeight { get { double sum = 0; for (int w = 0; w < _goods.Length; w++) if (w != (int)Ware.Beast) sum += _goods[w] * Callings.Weighs[w]; return (int)Math.Ceiling(sum + PurseWeighs + Packed.Weight); } }
-    static Stuff? StuffOf(Ware w) => w switch { Ware.Log => Stuff.Log, Ware.Plank => Stuff.Plank, Ware.Stone => Stuff.Stone, Ware.Ore => Stuff.Ore, Ware.Grain => Stuff.Grain, Ware.Bread => Stuff.Bread, Ware.Tool => Stuff.Tool, Ware.Cloth => Stuff.Cloth, _ => null };
-    static Ware? WareOf(Stuff s) => s switch { Stuff.Log => Ware.Log, Stuff.Plank => Ware.Plank, Stuff.Stone => Ware.Stone, Stuff.Ore => Ware.Ore, Stuff.Grain => Ware.Grain, Stuff.Bread => Ware.Bread, Stuff.Tool => Ware.Tool, Stuff.Cloth => Ware.Cloth, _ => null };
+    static Stuff? StuffOf(Ware w) => w switch { Ware.Log => Stuff.Log, Ware.Plank => Stuff.Plank, Ware.Stone => Stuff.Stone, Ware.Ore => Stuff.Ore, Ware.Grain => Stuff.Grain, Ware.Bread => Stuff.Bread, Ware.Iron => Stuff.Tool, Ware.Cloth => Stuff.Cloth, _ => null };
+    static Ware? WareOf(Stuff s) => s switch { Stuff.Log => Ware.Log, Stuff.Plank => Ware.Plank, Stuff.Stone => Ware.Stone, Stuff.Ore => Ware.Ore, Stuff.Grain => Ware.Grain, Stuff.Bread => Ware.Bread, Stuff.Tool => Ware.Iron, Stuff.Cloth => Ware.Cloth, _ => null };
     /// <summary>What one of a ware weighs on somebody who carries it. What is gathered and built with weighs as in <see cref="Carries"/>, and a beast walks by itself.</summary>
     public static double Heft(Ware w) => w == Ware.Beast || Callings.Service(w) ? 0 : StuffOf(w) is { } s ? Labour.Weight[(int)s] : Callings.Weighs[(int)w];
     /// <summary>How many of a ware they carry. What can be gathered or built with is the same thing as in <see cref="Carries"/>.</summary>
@@ -186,15 +186,15 @@ public sealed partial class Realm
                     { double far = Map.Distance(s.Centre, Places[g.Place].Centre); Add(new(TaskKind.Letter, Profession.Communication, s.Id, f.Id, Ware.Writing, 1, (long)Math.Ceiling(ask * (0.1 + 2 * far / (Walk * WorkHours))), Roofed(g) ? g.Home!.Pitch.Door : HomeOf(g), g.Id, 6, $"A letter from {p.Name} to {q.Name} in {Places[g.Place].Name}, {far / 1000:0.0} km."), f.Coins); break; }
             }
         }
-        foreach (var clan in Clans) if (clan.Lurk is { } lair && Places[Nearest(lair.At).Market.Seat] == s) Add(new(TaskKind.Clear, Profession.Infrastructure, s.Id, -1, Ware.Tool, lair.Members.Count, (long)Math.Min(s.Treasury, Bounty(s, lair)), lair.At, clan.Id, 12, $"{lair.Members.Count} {They(clan)} hold the road {Map.Distance(lair.At, s.Centre) / 1000:0.0} km out. Drive them off."), s.Treasury);
+        foreach (var clan in Clans) if (clan.Lurk is { } lair && Places[Nearest(lair.At).Market.Seat] == s) Add(new(TaskKind.Clear, Profession.Infrastructure, s.Id, -1, Ware.Iron, lair.Members.Count, (long)Math.Min(s.Treasury, Bounty(s, lair)), lair.At, clan.Id, 12, $"{lair.Members.Count} {They(clan)} hold the road {Map.Distance(lair.At, s.Centre) / 1000:0.0} km out. Drive them off."), s.Treasury);
         return all;
 
         // A sick person who has had their visit is not offered again while it is remembered, cured or not.
         void Add(RealmJob j, long purse) { if (j.Pay > 0 && purse >= j.Pay + 100 && !(j.Kind == TaskKind.Bring && all.Exists(o => o.Kind == j.Kind && o.Client == j.Client && o.Target == j.Target && o.What == j.What)) && !_tasks.Exists(t => (t.State == JobState.Open || t.State == JobState.Done && j.Kind == TaskKind.Tend) && t.Job.Kind == j.Kind && t.Job.Place == j.Place && t.Job.Client == j.Client && t.Job.Target == j.Target && t.Job.What == j.What)) all.Add(j); }
     }
-    public static string Named(Ware w) => w switch { Ware.Log => "logs", Ware.Plank => "planks", Ware.Stone => "stones", Ware.Beast => "beasts", Ware.Hide => "hides", Ware.Pot => "pots", Ware.Tool => "tools", Ware.Herb => "bundles of herbs", Ware.Candle => "candles", Ware.Lantern => "lanterns", _ => w.ToString().ToLowerInvariant() };
+    public static string Named(Ware w) => w switch { Ware.Log => "logs", Ware.Plank => "planks", Ware.Stone => "stones", Ware.Beast => "beasts", Ware.Hide => "hides", Ware.Pot => "pots", Ware.Herb => "bundles of herbs", Ware.Candle => "candles", Ware.Lantern => "lanterns", Ware.Iron => "bars of iron", Ware.Knife => "knives", Ware.Rod => "fishing rods", Ware.Pestle => "pestles and mortars", Ware.Shears => "shears", Ware.Tongs => "tongs", >= Ware.Axe => w.ToString().ToLowerInvariant() + "s", _ => w.ToString().ToLowerInvariant() };
     /// <summary>So many of a ware, in words: one log, two logs.</summary>
-    public static string Counted(double n, Ware w) => $"{n:0} {(n != 1 ? Named(w) : w switch { Ware.Herb => "bundle of herbs", Ware.Shoes => "pair of shoes", Ware.Clothes => "set of clothes", Ware.Log or Ware.Plank or Ware.Stone or Ware.Beast or Ware.Hide or Ware.Pot or Ware.Tool or Ware.Candle or Ware.Lantern => Named(w)[..^1], _ => Named(w) })}";
+    public static string Counted(double n, Ware w) => $"{n:0} {(n != 1 ? Named(w) : w switch { Ware.Herb => "bundle of herbs", Ware.Shoes => "pair of shoes", Ware.Clothes => "set of clothes", Ware.Iron => "bar of iron", Ware.Knife => "knife", Ware.Pestle => "pestle and mortar", Ware.Shears or Ware.Tongs => "pair of " + Named(w), Ware.Log or Ware.Plank or Ware.Stone or Ware.Beast or Ware.Hide or Ware.Pot or Ware.Candle or >= Ware.Lantern => Named(w)[..^1], _ => Named(w) })}";
 
     public bool TakeUp(Settler who, Profession p) { if (!_settlers.Contains(who) || !who.Career.TakeUp(p, Day)) return false; who.Touch(); return true; }
     /// <summary>Why a settler cannot have a job, or null if they can. Say <paramref name="listed"/> for one read off the <see cref="Board"/> this moment, which saves reading it again.</summary>

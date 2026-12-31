@@ -104,7 +104,7 @@ public sealed partial class Realm
         {
             void Lock(string id, string on, (int Who, long Price)? offer, Func<bool> fit)
             {
-                if (offer is { } o && Theirs(Souls[o.Who].Family)) all.Add(new($"{id}.{o.Who}.{o.Price}", Talk.Crafts, $"A lock on {on}", $"{Souls[o.Who].Name} the smith would fit it for {o.Price:N0}, out of a tool's worth of iron", false, o.Price, "The smith fits a hasp and a lock.", Dues(o.Price)) { Do = fit });
+                if (offer is { } o && Theirs(Souls[o.Who].Family)) all.Add(new($"{id}.{o.Who}.{o.Price}", Talk.Crafts, $"A lock on {on}", $"{Souls[o.Who].Name} the smith would fit it for {o.Price:N0}, out of their own iron", false, o.Price, "The smith fits a hasp and a lock.", Dues(o.Price)) { Do = fit });
             }
             Lock("chestlock", "your chest", LockOffer(who, at), () => FitLock(who, at)); Lock("doorlock", "your door", DoorLockOffer(who, at), () => FitDoorLock(who, at));
             if (PatchOffer(who, at) is { } p && Theirs(Souls[p.Who].Family)) all.Add(new($"patch.{p.Who}.{p.Planks}.{p.Price}", Talk.Crafts, $"{(p.Planks == 1 ? "One plank" : $"{p.Planks} planks")} set in what you have built", $"{Souls[p.Who].Name} would do it today for {p.Price:N0}, with planks of yours", false, p.Price, $"{Souls[p.Who].Name} comes over with their tools and sets {(p.Planks == 1 ? "one plank" : $"{p.Planks} planks")}.") { Do = () => PatchOffer(who, at) == p && HavePatched(who, at) > 0 });

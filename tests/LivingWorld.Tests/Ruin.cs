@@ -26,12 +26,12 @@ public class Ruin
         var gone = r.Settle(5000); var left = Nine(r, gone, place); var wallsLeft = left.SelectMany(p => Round(p).Where(q => !left.Contains(q)).Select(q => (p, q))).ToArray(); r.SetBuilt(gone, left, wallsLeft, null, left, 200);
         var stays = r.Settle(5000); var kept = Nine(r, stays, place); var wallsKept = kept.SelectMany(p => Round(p).Where(q => !kept.Contains(q)).Select(q => (p, q))).ToArray(); r.SetBuilt(stays, kept, wallsKept, null, kept, 200);
         // In the one nobody will see to stand a bed, a hearth and a chest with coins and bread in it.
-        gone.Take(Ware.Tool, 1); gone.Take(Ware.Plank, Realm.PlanksForABed + Realm.PlanksForAHearth + Realm.PlanksForAChest); gone.Take(Ware.Cloth, Realm.ClothForABed); gone.Take(Stuff.Block, Realm.BlocksForAHearth); gone.Take(Ware.Bread, 6);
+        gone.Take(Ware.Hammer, 1); gone.Take(Ware.Plank, Realm.PlanksForABed + Realm.PlanksForAHearth + Realm.PlanksForAChest); gone.Take(Ware.Cloth, Realm.ClothForABed); gone.Take(Stuff.Block, Realm.BlocksForAHearth); gone.Take(Ware.Bread, 6);
         Assert.NotNull(r.MakeBed(gone, left[1])); Assert.NotNull(r.MakeHearth(gone, left[2])); var chest = r.MakeChest(gone, left[3]); Assert.NotNull(chest); Assert.Equal(300L, r.MoveCoins(gone, left[3], 300)); Assert.Equal(6, r.PutIn(gone, left[3], Ware.Bread, 6));
         Assert.Equal(0, gone.Has(Ware.Plank)); Assert.True(r.Hard(chest!) > 0.3);
         // New, each has seven and a half years before it: three tenths of the timber at a twenty-fifth a year.
         Assert.Equal(7.5 * World.DaysPerYear, r.DaysToFallIn(gone)!.Value, 6); Assert.Null(r.DaysToFallIn(r.Settle(0))); int years = 0; gone.Lodges = true; stays.Lodges = true;       // both are away, as the server has it for whoever is not playing; one comes by once a year
-        void Year() { for (int d = 0; d < World.DaysPerYear; d++) r.StepDay(); years++; if (stays.Has(Ware.Tool) < 1) stays.Take(Ware.Tool, 1); stays.Take(Ware.Plank, 12 - stays.Has(Ware.Plank)); while (r.PatchUp(stays, kept[4]) > 0) { } }
+        void Year() { for (int d = 0; d < World.DaysPerYear; d++) r.StepDay(); years++; if (stays.Has(Ware.Hammer) < 1) stays.Take(Ware.Hammer, 1); stays.Take(Ware.Plank, 12 - stays.Has(Ware.Plank)); while (r.PatchUp(stays, kept[4]) > 0) { } }
         // Seven years: one is seen to each year and stays tight; the other only weathers, and its roof is nearly none.
         for (int y = 0; y < 7; y++) Year(); var st = r.SteadOf(gone)!; Assert.Equal(56, st.Worn, 6); Assert.Equal(9, st.Cells.Count); Assert.False(r.FellIn(gone)); Assert.Equal(60, r.DaysToFallIn(gone)!.Value, 4); Assert.True(r.Leaks(gone) > 0.75);
         Assert.True(r.SteadOf(stays)!.Worn < 3, $"{r.SteadOf(stays)!.Worn:0.##} planks still spoiled in the house that is seen to"); Assert.Equal(0, r.Leaks(stays)); Assert.True(r.DaysToFallIn(stays) > 7 * World.DaysPerYear);

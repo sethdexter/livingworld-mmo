@@ -147,7 +147,7 @@ public sealed partial class Realm
     internal void Widen()
     {
         if (_waresKnown == 0) { _waresKnown = 32; foreach (var p in _settlers.SelectMany(s => s.Papers).Concat(_chests.SelectMany(c => c.Papers))) if (p.Releases == 32) p.Releases = CoinSlip; }       // a slip for coins went by the first number above the wares
-        for (int w = _waresKnown; w < Callings.Wares; w++) foreach (var m in Markets) m.Price[w] = m.Worth[w] = Callings.Remembered[w]; _waresKnown = Callings.Wares;
+        for (int w = _waresKnown; w < Callings.Wares; w++) foreach (var m in Markets) m.Price[w] = m.Worth[w] = Callings.Remembered[w]; if (_waresKnown <= (int)Ware.Axe) SortTools(); _waresKnown = Callings.Wares;
         int n = Enum.GetValues<Job>().Length; foreach (var m in Markets) if (m.Hands.Length < n) Array.Resize(ref m.Hands, n);
     }
     void Keepers()
@@ -458,8 +458,8 @@ public sealed partial class Realm
         double heals = 0; if (p.Sick && m.OnSale[(int)Ware.Healing] < 0.5 && o.OnSale[(int)Ware.Healing] >= 1) heals = Math.Min(f.Coins * 0.4, 5 * m.DaysPay * (1.2 - p.Health));
         return heals >= Math.Max(kin, trade) ? (heals, Reason.Healer, o.Seat, -1) : kin >= trade ? (kin + 0.5 * trade, Reason.Kin, to, host) : (trade, Reason.Trade, o.Seat, -1);
     }
-    static readonly Ware[] Needful = { Ware.Clothes, Ware.Shoes, Ware.Pot, Ware.Tool, Ware.Candle, Ware.Furniture };
-    static double Lacks(Family f, Ware w) => w == Ware.Tool ? f.Stock[(int)w] < 0.2 ? 1 : 0 : Math.Max(0, Math.Floor(f.Due[(int)w]) - Math.Floor(f.Stock[(int)w]));
+    static readonly Ware[] Needful = { Ware.Clothes, Ware.Shoes, Ware.Pot, Ware.Axe, Ware.Pan, Ware.Candle, Ware.Furniture };
+    static double Lacks(Family f, Ware w) => w == Ware.Axe ? f.Stock[(int)w] < 0.2 ? 1 : 0 : Math.Max(0, Math.Floor(f.Due[(int)w]) - Math.Floor(f.Stock[(int)w]));
     /// <summary>What a bundle of their own making would fetch there beyond what it does here. With somewhere to put it, it is taken out of the house.</summary>
     double Bundles(Family f, Market m, Market o, float[]? into)
     {

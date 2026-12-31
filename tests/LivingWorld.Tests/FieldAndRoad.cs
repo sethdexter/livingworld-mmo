@@ -37,7 +37,7 @@ public class FieldAndRoad
         var frames = new RealmFrames(new Realm(new RealmOptions { Seed = 3, Trolls = false })); var r = frames.Realm; frames.Skip(24 * 4 * World.DaysPerYear + 24 + 8); var s = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var who = r.Settle(100_000); Croft? x = null;
         for (int i = 0; i < 400 && x == null; i++) { double a = i * 2.4, q = 80 + i * 3; x = r.TakeGround(who, new(s.Centre.X + q * Math.Cos(a), s.Centre.Y + q * Math.Sin(a))); }
         Assert.NotNull(x); for (int i = 0; i < 80 && x!.Rough > 0; i++) if (!r.TillHere(who, x.At).Done) { who.Take(Ware.Bread, 3); frames.Skip(24); }
-        frames.Skip(24); Assert.True(x!.Rough <= 0); Assert.Equal(0, r.Season); var before = frames.Next(); Assert.Contains(before.Commons, c => c.Strips.Any(q => q.Family == -2 && q.State is 0 or 4)); who.Take(Ware.Grain, 60); who.Take(Ware.Tool, 1);
+        frames.Skip(24); Assert.True(x!.Rough <= 0); Assert.Equal(0, r.Season); var before = frames.Next(); Assert.Contains(before.Commons, c => c.Strips.Any(q => q.Family == -2 && q.State is 0 or 4)); who.Take(Ware.Grain, 60); who.Take(Ware.Hoe, 1);
         Assert.True(r.TillHere(who, x.At).Done); Assert.True(x.Sown > 0); var after = frames.Next(); Assert.Equal(before.Day, after.Day); Assert.Contains(after.Commons, c => c.Strips.Any(q => q.Family == -2 && q.State == 1)); Assert.Same(after.Commons, frames.Next().Commons);
     }
 
@@ -45,7 +45,7 @@ public class FieldAndRoad
     public void AHorseGoesBeforeTheCartAndEatsForIt()
     {
         var r = new Realm(new RealmOptions { Seed = 3 }); r.RunDays(2 * World.DaysPerYear); var s = r.Places.First(p => p.Living); var f = r.Families[s.Families.First(i => r.Families[i].Trip == null)]; f.Horses = 1; var who = r.Settle(500_000);
-        Assert.True(r.BuyHorse(who, s.Centre, r.HorsesFor(who, s.Centre).First(x => x.Family == f.Id).Family)); Assert.False(r.HitchHorse(who)); who.Take(Ware.Plank, Realm.PlanksForACart); who.Take(Ware.Tool, 1); Assert.True(r.MakeCart(who));
+        Assert.True(r.BuyHorse(who, s.Centre, r.HorsesFor(who, s.Centre).First(x => x.Family == f.Id).Family)); Assert.False(r.HitchHorse(who)); who.Take(Ware.Plank, Realm.PlanksForACart); who.Take(Ware.Hammer, 1); Assert.True(r.MakeCart(who));
         int limit = who.Limit; Assert.True(r.HitchHorse(who)); Assert.Equal(limit + Settler.OnTheCart, who.Limit); Assert.False(r.Mount(who, true)); Assert.False(r.SellHorse(who, s.Centre)); who.Take(Ware.Bread, 5); who.Take(Ware.Grain, 100); int had = who.Has(Ware.Grain); r.StepDay(); Assert.Equal(had - 3, who.Has(Ware.Grain));
         Assert.True(r.Unhitch(who, new(0, 0)) || who.Weight > who.Limit - Settler.OnTheCart); Assert.True(who.HasHorse);
     }

@@ -348,7 +348,7 @@ public class SharedDealings
     public void WhateverIsPressedNothingBreaksAndNoCoinIsLost()
     {
         var t = new Two(); var dice = new Random(4); var pressed = new HashSet<string>(); var places = t.Realm.Places.Where(p => p.Living).ToList();
-        foreach (var d in new[] { t.A, t.B }) { d.Me.Take(Ware.Plank, 20); d.Me.Take(Ware.Tool, 3); d.Me.Take(Ware.Grain, 20); d.Me.Take(Ware.Stone, 5); }
+        foreach (var d in new[] { t.A, t.B }) { d.Me.Take(Ware.Plank, 20); d.Me.Take(Ware.Hammer, 3); d.Me.Take(Ware.Grain, 20); d.Me.Take(Ware.Stone, 5); }
         for (int hour = 0; hour < 24 * 30; hour++)
         {
             long all = Whole(); var p = places[hour / 72 % places.Count]; var spots = p.Families.Select(i => t.Realm.Families[i]).Where(f => !f.Gone && Realm.Roofed(f)).Select(f => f.Home!.Pitch.Door).Concat(t.Realm.Fields.Select(x => x.At).Where(a => Map.Distance(a, p.Centre) < 700)).Concat(p.Works.Select(w => w.Place.At)).Append(p.Centre).ToList();
@@ -425,7 +425,7 @@ public class SharedDealings
         var said = new List<string>(); for (int nth = 5; nth >= 0; nth--)      // two lands, three markets in each: a stall does not pay everywhere, and some places want a permit first
         {
             var t = new Two(8, nth < 3 ? 2 : 3); var r = t.Realm; var d = t.A; var me = d.Me; me.Lodges = true; var home = r.Places.Where(p => p.Living && p.Market.Seat == p.Id).OrderByDescending(p => p.People).ElementAt(nth % 3); d.At = home.Centre; d.Aims();
-            t.Do(d, "heart:stall"); r.Bring(me, 1500); me.Take(Ware.Tool, 2); me.Take(Ware.Grain, 20); Bench? oven = null;
+            t.Do(d, "heart:stall"); r.Bring(me, 1500); me.Take(Ware.Hammer, 2); me.Take(Ware.Grain, 20); Bench? oven = null;
             for (int i = 0; i < 900 && oven == null; i++) { double q = 6 + i * .3; oven = r.BeginShop(me, new Point(home.Centre.X + q * Math.Cos(i * 2.4), home.Centre.Y + q * Math.Sin(i * 2.4)), Job.Baker); }
             if (oven == null) continue; foreach (var (w, n) in Callings.Of(Job.Baker)!.Kit) me.Take(w, (int)Math.Ceiling(n));
             for (int day = 0; day < 12 && !oven.Gear.Ready; day++) { while (r.WorkShop(me, oven.At).Done) { } Tomorrow(); }
@@ -481,10 +481,10 @@ public class SharedDealings
                     else if (p.What.StartsWith("Work as") || p.What.StartsWith("Put ")) { t.Do(d, "use"); Assert.Equal(Busy.Craft, d.Stands().Doing); double left = me.DayLeft(r.Day); int n = 0; while (d.Stands().Doing == Busy.Craft && n++ < 40) t.Wait(d, 10); spells += n; if (left > 0.5 && p.What.StartsWith("Work as") && me.DayLeft(r.Day) < 0.01) Assert.True(n > 1, "one press goes on until the day is done"); }
                     else if (p.What.StartsWith("Buy"))
                     {
-                        Knocks(family); foreach (var b in r.Dealing(me, family).Where(b => b.Sells && (p.Id == "tool" ? b.What == Ware.Tool : p.What.Contains($"{Realm.Named(b.What)}") || p.What.Contains(Realm.Counted(1, b.What)))).Take(1)) t.Do(d, $"lift:{(int)b.What}:{(int.TryParse(p.What.Split(' ')[1], out int n) ? n : 1)}"); Even(); if (State() != was) bought++;
+                        Knocks(family); foreach (var b in r.Dealing(me, family).Where(b => b.Sells && (p.Id == "tool" ? Callings.Tool(b.What) && p.What.Contains(Realm.Counted(1, b.What)[2..]) : p.What.Contains($"{Realm.Named(b.What)}") || p.What.Contains(Realm.Counted(1, b.What)))).Take(1)) t.Do(d, $"lift:{(int)b.What}:{(int.TryParse(p.What.Split(' ')[1], out int n) ? n : 1)}"); Even(); if (State() != was) bought++;
                     }
                     else if (p.What.StartsWith("Set up as")) { t.Do(d, "shop"); var page = d.Write()!; Assert.Contains("A day at it would leave you about", string.Join(" ", page.Lines.Select(l => l.Text))); var craft = Realm.OwnCrafts.First(c => p.What.EndsWith(" " + c.Name)); t.Do(d, $"beginshop:{(int)craft.Job}"); }
-                    else if (p.What.StartsWith("Sell")) { long had = me.Coins; Knocks(family); foreach (var b in r.Dealing(me, family).Where(b => !b.Sells && me.Has(b.What) > 0 && b.What != Ware.Tool)) t.Do(d, $"put:{(int)b.What}:{Math.Min(b.Count, me.Has(b.What))}"); Even(); if (me.Coins > had) sold++; }
+                    else if (p.What.StartsWith("Sell")) { long had = me.Coins; Knocks(family); foreach (var b in r.Dealing(me, family).Where(b => !b.Sells && me.Has(b.What) > 0 && !Callings.Tool(b.What))) t.Do(d, $"put:{(int)b.What}:{Math.Min(b.Count, me.Has(b.What))}"); Even(); if (me.Coins > had) sold++; }
                     stuck = State() == was ? stuck + 1 : 0;
                 }
                 if (sold == 0) { do t.Turn(); while (t.A.Now.Hour != 9); d.Now = t.A.Now; }
@@ -583,7 +583,7 @@ public class SharedDealings
     public void AVillagerHelpsAtAPlayersBenchForWages()
     {
         var t = new Two(); var r = t.Realm; var c = r.Places.OrderByDescending(p => p.People).First().Centre; Point? spot = null; for (int i = 0; i < 600 && spot == null; i++) { var p = new Point(c.X + (9 + i * 0.25) * Math.Cos(i * 2.4), c.Y + (9 + i * 0.25) * Math.Sin(i * 2.4)); if (r.NoShop(t.A.Me, p) == null) spot = p; } t.A.At = spot!.Value;
-        t.A.Me.Take(Ware.Plank, 10); t.A.Me.Take(Ware.Tool, 2); t.Do(t.A, "shop"); t.Do(t.A, $"beginshop:{(int)Job.Weaver}"); var x = r.ShopAt(t.A.Me, t.A.At)!; for (int d = 0; d < 20 && !x.Gear.Ready; d++) { while (r.WorkShop(t.A.Me, t.A.At).Done && !x.Gear.Ready) { } for (int h = 0; h < 24; h++) t.Turn(); } Assert.True(x.Gear.Ready);
+        t.A.Me.Take(Ware.Plank, 10); t.A.Me.Take(Ware.Iron, 1); t.A.Me.Take(Ware.Hammer, 1); t.Do(t.A, "shop"); t.Do(t.A, $"beginshop:{(int)Job.Weaver}"); var x = r.ShopAt(t.A.Me, t.A.At)!; for (int d = 0; d < 20 && !x.Gear.Ready; d++) { while (r.WorkShop(t.A.Me, t.A.At).Done && !x.Gear.Ready) { } for (int h = 0; h < 24; h++) t.Turn(); } Assert.True(x.Gear.Ready);
         t.A.Me.Take(Ware.Wool, 12); long all = r.CountCoins() - r.CoinsBrought; if (Find(t.A.Write(), _ => true) == null) t.Do(t.A, "shop"); t.A.Write(); t.Do(t.A, "layby"); t.Do(t.A, "benchtill:1000"); Assert.Equal(1000, x.Till); Assert.True(x.Has(Ware.Wool) >= 12);
         for (int i = 0; i < 6; i++) if (Find(t.A.Write(), k => (k.Id == "hands" || k.Id.StartsWith("seekhand:")) && !k.Id.EndsWith(":0") && k.Label != "Offer less") is { } more) { t.Do(t.A, more.Id); if (more.Id != "hands") continue; long till = x.Till; t.Agree(t.A, t.A.Write()!.Box!.Pledges.First(p => p.Id.StartsWith("benchhand.")).Id); Assert.True(x.Most > 0 && x.Till == till + x.Most); t.Do(t.A, "shop"); t.Do(t.A, "benchtillout"); t.Do(t.A, "benchtill:1000"); } Assert.True(x.Most > 0);
         t.Do(t.A, "benchtill:-500"); Assert.Equal(1000, x.Till);       // not a button of the page

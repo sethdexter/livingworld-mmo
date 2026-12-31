@@ -24,7 +24,7 @@ public class LeftChest
         var chests = new List<Chest>();
         foreach (var p in spots)
         {
-            r.SetBuilt(who, new[] { p }); if (who.Has(Ware.Tool) < 1) who.Take(Ware.Tool, 1); who.Take(Ware.Plank, Realm.PlanksForAChest + 5); who.Take(Ware.Cloth, 2);
+            r.SetBuilt(who, new[] { p }); if (who.Has(Ware.Hammer) < 1) who.Take(Ware.Hammer, 1); who.Take(Ware.Plank, Realm.PlanksForAChest + 5); who.Take(Ware.Cloth, 2);
             var c = r.MakeChest(who, p); if (c == null) { r.StepDay(); c = r.MakeChest(who, p); } Assert.True(c != null, r.WhyNoChest(who, p)); Assert.Equal(5, r.PutIn(who, p, Ware.Plank, 5)); Assert.Equal(2, r.PutIn(who, p, Ware.Cloth, 2)); chests.Add(c!);
             Assert.Null(r.DaysToClear(c!)); r.SetBuilt(who, Array.Empty<Point>());
         }

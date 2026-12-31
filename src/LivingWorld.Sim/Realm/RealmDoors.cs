@@ -98,16 +98,22 @@ public sealed partial class Realm
     public bool FitDoorLock(Settler who, Point at)
     {
         if (DoorLockOffer(who, at) is not { } o || who.Coins < o.Price || DoorOf(who, at) is not { } d) return false; var f = Families[Souls[o.Who].Family];
-        f.Stock[(int)Ware.Tool] -= 1; who.Pay(-o.Price); long got = Levy(Places[Places[f.Place].Market.Seat], o.Price); f.Coins += got; f.Took += got; d.Locked = true; d.Key = NewKey(who); Know(who, f.Id); who.Touch(); return true;
+        SpendsALock(f); who.Pay(-o.Price); long got = Levy(Places[Places[f.Place].Market.Seat], o.Price); f.Coins += got; f.Took += got; d.Locked = true; d.Key = NewKey(who); Know(who, f.Id); who.Touch(); return true;
+    }
+    /// <summary>Puts a lock they carry on the door or the chest they stand at, both of them their own.</summary>
+    public bool FitOwnLock(Settler who, Point at, bool door)
+    {
+        var d = door && DoorOf(who, at) is { Locked: false, Broken: false } x ? x : null; var c = !door && ChestOf(who, at) is { Locked: false, Shuts: true } y ? y : null; if (d == null && c == null || !who.Spend(Ware.Lock, 1)) return false;
+        if (d != null) { d.Locked = true; d.Key = NewKey(who); } else { c!.Locked = true; c.Key = NewKey(who); } who.Touch(); return true;
     }
     /// <summary>Why they cannot mend the door they stand at, or null if they can.</summary>
     public string? WhyNotMend(Settler who, Point at)
     {
         if (DoorOf(who, at) is not { } d) return "There is no door of yours here."; if (!d.Broken) return "It is whole.";
-        if (who.Has(Ware.Tool) < 1) return "You need a tool to mend it."; if (who.Has(Ware.Plank) < PlanksToMendADoor) return "Mending it takes a plank.";
+        if (!who.HasTool(Ware.Hammer)) return "You need a hammer to mend it."; if (who.Has(Ware.Plank) < PlanksToMendADoor) return "Mending it takes a plank.";
         if (who.DayLeft(Day) < ChestTakes - 0.01) return "There is not enough of the day left to mend it."; return null;
     }
-    /// <summary>Mends their broken door: a plank, a tool and a quarter of the day. The lock, if it had one, is gone.</summary>
+    /// <summary>Mends their broken door: a plank, a hammer and a quarter of the day. The lock, if it had one, is gone.</summary>
     public bool MendDoor(Settler who, Point at)
     {
         if (WhyNotMend(who, at) != null || DoorOf(who, at) is not { } d || SteadOf(who) is not { } st || Strength(who, ChestTakes) <= 0 || !who.Spend(Ware.Plank, PlanksToMendADoor)) return false;
@@ -120,22 +126,22 @@ public sealed partial class Realm
         foreach (var st in _steads) foreach (var d in st.Doors) if (Map.Distance(d.Middle, at) is var far && far < near) { near = far; best = (d, st.Keeper); }
         return best;
     }
-    /// <summary>Breaks in the door they stand at, their own or another's: a tool and a quarter of the day, as forcing a lock takes. True if it is broken now.</summary>
+    /// <summary>Breaks in the door they stand at, their own or another's: a crowbar and a quarter of the day, as forcing a lock takes. True if it is broken now.</summary>
     public bool BreakDoor(Settler who, Point at)
     {
-        if (!_settlers.Contains(who) || DoorAt(at) is not { Door.Broken: false } x || who.Has(Ware.Tool) < 1 || who.DayLeft(Day) < LockTakes - 0.01 || Strength(who, LockTakes) <= 0) return false;
+        if (!_settlers.Contains(who) || DoorAt(at) is not { Door.Broken: false } x || !who.HasTool(Ware.Crowbar) || who.DayLeft(Day) < LockTakes - 0.01 || Strength(who, LockTakes) <= 0) return false;
         if (x.Keeper != who) Harms(x.Door, who, MendWorth(at) + (x.Door.Locked ? LockWorth(at) : 0));
-        Blunts(who, 0.3); BreakIn(SteadOf(x.Keeper)!, x.Door, x.Keeper == who ? "You broke your door in." : "Somebody broke your door in."); who.Touch(); return true;
+        Blunts(who, 0.3, Ware.Crowbar); BreakIn(SteadOf(x.Keeper)!, x.Door, x.Keeper == who ? "You broke your door in." : "Somebody broke your door in."); who.Touch(); return true;
     }
     /// <summary>Opens a door that is shut, or shuts one that is open. Whoever calls it has seen to it that they may.</summary>
     public void Swing(Door d) { if (d.Broken) return; d.Open = !d.Open; KeeperOf(d)?.Touch(); }
     /// <summary>Why they cannot force a barred door now, or null if they can.</summary>
-    public string? WhyNotForce(Settler who) => who.Has(Ware.Tool) < 1 ? "You have no tool." : who.DayLeft(Day) < LockTakes - 0.01 ? "There is not enough of the day left." : null;
-    /// <summary>Forces the door of a household of the land that has barred it: a tool and a quarter of the day, as with a lock, and a wrong done to them. Null if it cannot be done.</summary>
+    public string? WhyNotForce(Settler who) => !who.HasTool(Ware.Crowbar) ? "You have no crowbar." : who.DayLeft(Day) < LockTakes - 0.01 ? "There is not enough of the day left." : null;
+    /// <summary>Forces the door of a household of the land that has barred it: a crowbar and a quarter of the day, as with a lock, and a wrong done to them. Null if it cannot be done.</summary>
     public Deed? ForceIn(Settler who, int family, Point at, List<int> saw)
     {
         if (!_settlers.Contains(who) || family < 0 || family >= Families.Count || WhyNotForce(who) != null || Families[family].Members.FindIndex(i => Souls[i] is { Alive: true } p && p.Grown(Day)) is not (>= 0 and var k) || Strength(who, LockTakes) <= 0) return null;
-        Blunts(who, 0.3); return Wronged(CrimeKind.BreakingIn, who, Families[family].Members[k], MendWorth(at), 0, 0, saw);
+        Blunts(who, 0.3, Ware.Crowbar); return Wronged(CrimeKind.BreakingIn, who, Families[family].Members[k], MendWorth(at), 0, 0, saw);
     }
     // ---- who a locked door opens to ----
 
@@ -165,8 +171,8 @@ public sealed partial class Realm
 
     // ---- breaking in as a wrong ----
 
-    /// <summary>What a lock costs to have again where that is: a tool's worth of iron and the smith's part of a day.</summary>
-    public long LockWorth(Point at) { var m = Nearest(at).Market; return (long)Math.Ceiling(m.Price[(int)Ware.Tool] + LockTakes * m.DaysPay); }
+    /// <summary>What a lock costs to have again where that is: the lock and the smith's part of a day.</summary>
+    public long LockWorth(Point at) { var m = Nearest(at).Market; return (long)Math.Ceiling(m.Price[(int)Ware.Lock] + LockTakes * m.DaysPay); }
     /// <summary>What mending a door broken in costs there: the plank and the part of a day.</summary>
     public long MendWorth(Point at) { var m = Nearest(at).Market; return (long)Math.Ceiling(PlanksToMendADoor * m.Price[(int)Ware.Plank] + ChestTakes * m.DaysPay); }
     static void Harms(Door d, Settler who, long cost) { if (d.HarmedBy != who) { d.HarmedBy = who; d.Harm = 0; } d.Harm += cost; }

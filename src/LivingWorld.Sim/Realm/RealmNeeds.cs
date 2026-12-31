@@ -143,7 +143,7 @@ public sealed partial class Realm
     {
         if (s.Market.Seat == s.Id || Day % 30 != s.Id % 30) return;
         var m = s.Market; double had = 0, all = 1; var here = s.Families.SelectMany(i => Families[i].Members).Select(i => Souls[i]).Where(p => p.Grown(Day)).Select(p => p.Calling).ToHashSet();
-        for (int w = 0; w < Callings.Wares; w++) { double worth = (m.Sold[w] + m.Unmet[w]) * m.Price[w]; all += worth; if (Callings.Makers[w].Any(c => here.Contains(c.Job))) had += worth; }
+        for (int w = 0; w < Callings.Wares; w++) { double worth = (m.Sold[w] + m.Unmet[w]) * m.Price[w]; all += worth; if (Callings.Makers[w].Any(c => here.Contains(c.Job)) || Callings.Making((Ware)w) is { } made && here.Contains(made.By)) had += worth; }
         // Every fourth day somebody loses the time it takes to walk there and back with a load.
         double walk = 2 * (1 / Tired(Map.Distance(s.Centre, Places[m.Seat].Centre), 1) - 1); if (1 - had / all > walk * 0.6) return;
         var own = new Market { Id = Markets.Count, Seat = s.Id, DaysPay = m.DaysPay }; Markets.Add(own); Array.Copy(m.Price, own.Price, m.Price.Length); Array.Copy(m.Worth, own.Worth, m.Worth.Length); s.Market = own;

@@ -6,7 +6,7 @@ public class Bagged
 {
     [Fact] public void GoodsTakeSquaresAndNeverLieOverOneAnother()
     {
-        var has = new Dictionary<Ware, int> { [Ware.Pot] = 3, [Ware.Cloth] = 3, [Ware.Bread] = 5, [Ware.Tool] = 1, [Ware.Log] = 9 };
+        var has = new Dictionary<Ware, int> { [Ware.Pot] = 3, [Ware.Cloth] = 3, [Ware.Bread] = 5, [Ware.Hammer] = 1, [Ware.Log] = 9 };
         var laid = Bags.Lay(w => has.GetValueOrDefault(w), Slings.Usual, out int over); Assert.Equal(0, over); Assert.DoesNotContain(laid, p => p.What == Ware.Log);
         foreach (var w in has.Keys.Where(w => w != Ware.Log)) Assert.Equal(has[w], laid.Where(p => p.What == w).Sum(p => p.Count));
         var squares = laid.SelectMany(p => from x in Enumerable.Range(p.X, p.W) from y in Enumerable.Range(p.Y, p.H) select (p.Bag, x, y)).ToList(); Assert.Equal(squares.Count, squares.Distinct().Count());

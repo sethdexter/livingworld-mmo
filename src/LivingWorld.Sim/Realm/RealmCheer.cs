@@ -86,7 +86,7 @@ public sealed partial class Realm
         if (InDoorway(who, turn == null ? on : at, "bar_counter", turn) is { } why) return why;
         if (turn == null && Furnished(on)) return "Something stands here already.";
         if (PlaceAt(on) is not { } s || s.Market.Seat != s.Id) return "People go for an evening's cheer where the market is held. Nobody would come out here for it.";
-        if (!brought && who.Has(Ware.Tool) < 1) return "You need a tool to build one.";
+        if (!brought && !who.HasTool(Ware.Hammer)) return "You need a hammer to build one.";
         if (!brought && (who.Has(Ware.Plank) < PlanksForABar || who.Has(Ware.Pot) < PotsForABar)) return $"A bar takes {PlanksForABar} planks, and {PotsForABar} pots to drink from.";
         if (who.DayLeft(Day) < 0.05) return "The day is done.";
         return null;
@@ -95,10 +95,10 @@ public sealed partial class Realm
     public Bar? MakeBar(Settler who, Point at, bool brought = false, int? turn = null)
     {
         if (WhyNoBar(who, at, brought, turn) != null || OwnSquare(who, at) is not { } on || !brought && !who.Spend(Ware.Plank, PlanksForABar)) return null; if (!brought) who.Spend(Ware.Pot, PotsForABar);
-        var b = new Bar { Id = _homeIds++, Keeper = who, At = turn == null ? on : at, Turn = turn ?? 0 }; _bars.Add(b); b.Done = Math.Min(BarDays, Strength(who, 1)); who.Touch(); return b;
+        var b = new Bar { Id = _homeIds++, Keeper = who, At = turn == null ? on : at, Turn = turn ?? 0 }; _bars.Add(b); b.Done = Math.Min(BarDays, Strength(who, 1, Ware.Hammer)); who.Touch(); return b;
     }
     /// <summary>Puts what is left of their day into the bar they stand at. Returns the days of work it still wants.</summary>
-    public double WorkOnBar(Settler who, Point at) { if (BarOf(who, at) is not { } b) return 0; if (!b.Ready) b.Done = Math.Min(BarDays, b.Done + Strength(who, 1)); who.Touch(); return Math.Max(0, BarDays - b.Done); }
+    public double WorkOnBar(Settler who, Point at) { if (BarOf(who, at) is not { } b) return 0; if (!b.Ready) b.Done = Math.Min(BarDays, b.Done + Strength(who, 1, Ware.Hammer)); who.Touch(); return Math.Max(0, BarDays - b.Done); }
     /// <summary>Takes their bar down. The pots come away whole; two planks are lost to the sawing.</summary>
     public bool BreakUpBar(Settler who, Point at) { if (BarOf(who, at) is not { } b) return false; _bars.Remove(b); b.Serves = false; Give(who, at, Ware.Plank, PlanksForABar - 2); Give(who, at, Ware.Pot, PotsForABar); who.Touch(); return true; }
 

@@ -66,12 +66,12 @@ public sealed partial class Realm
     public string? WhyNoMending(Settler who, Point at)
     {
         if (who.Armour == Armour.None) return "You wear no armour."; if (who.ArmourLeft >= Takes(who.Armour)) return "It is whole."; var (job, ware) = who.Armour == Armour.Padded ? (Job.Tailor, Ware.Cloth) : (Job.Smith, Ware.Ore);
-        if (ShopAt(who, at) is not { } x || x.Job != job || !x.Gear.Ready) return $"That wants {Callings.Of(job)!.KitName} of your own, and you at it."; if (who.Has(Ware.Tool) < 1) return "You need a tool.";
+        if (ShopAt(who, at) is not { } x || x.Job != job || !x.Gear.Ready) return $"That wants {Callings.Of(job)!.KitName} of your own, and you at it."; if (!who.HasTool(Callings.ToolsOf(job)[0])) return $"You need {ToolNamed(Callings.ToolsOf(job)[0])}.";
         int blows = Takes(who.Armour) - who.ArmourLeft; return who.Has(ware) < blows ? $"It took {blows} {(blows == 1 ? "blow" : "blows")}, and wants {Counted(blows, ware)}." : null;
     }
     public string MendArmour(Settler who, Point at)
     {
-        if (WhyNoMending(who, at) is { } no) return no; int blows = Takes(who.Armour) - who.ArmourLeft; who.Spend(who.Armour == Armour.Padded ? Ware.Cloth : Ware.Ore, blows); who.ArmourLeft = Takes(who.Armour); Blunts(who, 0.3 * blows);
+        if (WhyNoMending(who, at) is { } no) return no; int blows = Takes(who.Armour) - who.ArmourLeft; who.Spend(who.Armour == Armour.Padded ? Ware.Cloth : Ware.Ore, blows); who.ArmourLeft = Takes(who.Armour); Blunts(who, 0.3 * blows, Callings.ToolsOf(who.Armour == Armour.Padded ? Job.Tailor : Job.Smith)[0]);
         who.Practise(who.Armour == Armour.Padded ? Job.Tailor : Job.Smith, Mastery.PerFind * blows); who.Touch(); return $"You mend {Named(who.Armour)}. It will take {who.ArmourLeft} {(who.ArmourLeft == 1 ? "blow" : "blows")} again.";
     }
     /// <summary>What put them down leaves its own wound. A cut bleeds until it is bound; a break lasts longer and wants a splint.</summary>

@@ -5,7 +5,7 @@ using var h=new Host(new HostOptions{Port=int.Parse(args[0]),Years=8,Seed=int.Pa
 IEnumerable<object> Guests()=>((IEnumerable)Of(h,"_guests").GetType().GetProperty("Values")!.GetValue(Of(h,"_guests"))!).Cast<object>(); void Go(object g,Point p)=>typeof(Host).GetMethod("Move",F)!.Invoke(h,new object[]{g,p}); bool Solid(Point p)=>(bool)typeof(Host).GetMethod("Solid",F)!.Invoke(h,new object[]{p})!;
 var clock=System.Diagnostics.Stopwatch.StartNew(); int stage=0; string was=""; double next=0, filled=0;
 while(clock.Elapsed.TotalSeconds<320){ h.Step(); Thread.Sleep(5); double now=clock.Elapsed.TotalSeconds; if(Guests().FirstOrDefault() is not {} g||now<next) continue; next=now+0.5; var me=r.Settlers[(int)Of(g,"Who")];
-  if(stage==0){ stage=1; r.Bring(me,1500); me.Lodges=true; me.Take(Ware.Tool,2); me.Take(Ware.Grain,20); Settlement? home=null;
+  if(stage==0){ stage=1; r.Bring(me,1500); me.Lodges=true; me.Take(Ware.Hammer,2); me.Take(Ware.Grain,20); Settlement? home=null;
     foreach(var s in r.Places.Where(p=>p.Living&&p.Market.Seat==p.Id).OrderByDescending(p=>p.Market.Sold[(int)Ware.Bread]).Take(5)){ Bench? oven=null; for(int i=0;i<900&&oven==null;i++){ double q=6+i*.3; oven=r.BeginShop(me,new Point(s.Centre.X+q*Math.Cos(i*2.4),s.Centre.Y+q*Math.Sin(i*2.4)),Job.Baker); } if(oven==null) continue;
       foreach(var (w,n) in Callings.Of(Job.Baker)!.Kit) me.Take(w,(int)Math.Ceiling(n)); for(int d=0;d<12&&!oven.Gear.Ready;d++){ while(r.WorkShop(me,oven.At).Done){} Days(1); } me.Take(Ware.Bread,40); if(r.StallFor(me)!=null){ home=s; break; } }
     if(home==null){ Console.WriteLine("no village where a stall would pay"); break; } me.Take(Ware.Plank,Realm.StallPlanks); Go(g,home.Centre); Console.WriteLine($"{now:0}: a bakery in {home.Name}"); continue; }

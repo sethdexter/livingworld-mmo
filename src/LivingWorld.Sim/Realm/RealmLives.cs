@@ -174,7 +174,7 @@ public sealed partial class Realm
         void Join(Soul who, Family from, Family to)
         {
             double share = 0.8 / (from.Members.Count + 1); long coins = (long)(Math.Max(0, from.Coins) * share); from.Coins -= coins; to.Coins += coins; double head = from.Herd * share; from.Herd -= head; to.Herd += head; int yoked = from.Oxen / 2; from.Oxen -= yoked; to.Oxen += yoked; if (from.Horses > 1) { from.Horses--; to.Horses++; }
-            foreach (var w in new[] { Ware.Grain, Ware.Tool, Ware.Log, Ware.Cheese }) { float part = (float)(from.Stock[(int)w] * share); from.Stock[(int)w] -= part; to.Stock[(int)w] += part; }
+            foreach (int g in Callings.Goods) if ((Ware)g is var w and (Ware.Grain or Ware.Log or Ware.Cheese or Ware.Iron) || Callings.Tool(w = (Ware)g)) { float part = (float)(from.Stock[(int)w] * share); from.Stock[(int)w] -= part; to.Stock[(int)w] += part; }
             if (from.Fields.Count > 1 && who.Calling == Job.Farmer) { var x = from.Fields[^1]; from.Fields.Remove(x); to.Fields.Add(x); x.Family = to.Id; }
             from.Members.Remove(who.Id); if (!Follows(from, who.Calling) && from.GearFor(who.Calling) is { } own) { from.Gear.Remove(own); to.Gear.Add(own); } to.Members.Add(who.Id); who.Family = to.Id;
         }
@@ -225,7 +225,13 @@ public sealed partial class Realm
             if (Callings.Food(w) && w is not Ware.Bread and not Ware.Flour) sells = Math.Max(sells, (m.FoodWant * 1.15 - FoodSoon(m)) / Callings.Feeds[(int)w] / out_ * 0.8);
             sells = Math.Clamp(sells, 0, 1); busy = Math.Max(busy, sells); make += out_ * m.Price[(int)w] * sells;
         }
-        return Math.Max(0, make - take * hand * Math.Min(1, make / Math.Max(1, c.Makes.Sum(x => x.N * hand * m.Price[(int)x.W])))) * there - kit / GearAhead;
+        // What is asked for by the piece fills as much of the day, at what each of them brings beyond its stuff.
+        double pieces = 0, days = 0; foreach (var x in Callings.Crafted) if (x.By == c.Job)
+        {
+            double each = Custom(m, x.What) / hands, gain = m.Price[(int)x.What]; foreach (var (w, n) in x.Of) gain -= n * m.Price[(int)w]; if (gain > 0) { pieces += each * gain; days += each * x.Days / hand; }
+        }
+        if (days > 1) { pieces /= days; days = 1; } busy = Math.Max(busy, days);
+        return pieces + (1 - days) * Math.Max(0, make - take * hand * Math.Min(1, make / Math.Max(1, c.Makes.Sum(x => x.N * hand * m.Price[(int)x.W])))) * there - kit / GearAhead;
     }
 
     static string A(string what) => ("aeiou".Contains(what[0]) ? "an " : "a ") + what;

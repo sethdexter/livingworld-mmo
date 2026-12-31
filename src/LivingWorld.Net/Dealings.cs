@@ -697,7 +697,7 @@ sealed partial class Dealings
     bool _drinks; int _cheered = int.MinValue;
     public Does Handling => Eating && _busy == Busy.Sit && _perch?.Kind != Rests.Bar ? Perched ? Does.Dine : Does.Eat : Perched && _perch!.Value.Kind == Rests.Bar ? Does.Talk : _busy == Busy.Sit && _drinks ? Does.Drink : Perched ? Does.Seated : _busy == Busy.Craft ? AtTrade is not Job.None and var trade ? Folk.AtBench(trade) : Does.Knead : _busy == Busy.None && Environment.TickCount64 < _handsUntil && Map.Distance(At, _handsAt) < 0.5 ? _hands : Does.Stand;
     /// <summary>The tool or the mug in their hand, for all to see.</summary>
-    public LivingWorld.Net.Hold Holds(Arm arm, int seed) => Shows != Palm.Nothing ? LivingWorld.Net.Hold.None : Eating ? Tools.Food(Me.Mouthful) : Tools.For(_busy, _drinks ? Does.Drink : Handling, AtTrade, arm, seed);
+    public LivingWorld.Net.Hold Holds(Arm arm, int seed) => Shows != Palm.Nothing ? LivingWorld.Net.Hold.None : Eating ? Tools.Food(Me.Mouthful) : Tools.For(_busy, _drinks ? Does.Drink : Handling, AtTrade, arm, seed, Me, _realm.LandTool);
     /// <summary>They stand over somebody with their weapon raised, for all to see, for so long.</summary>
     public void Stands(int ms) => Bend(Does.Chop, ms);
     void Bend(Does work, int ms = 1600) { _hands = work; _handsAt = At; _handsUntil = Environment.TickCount64 + ms; }

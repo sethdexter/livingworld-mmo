@@ -31,8 +31,8 @@ sealed partial class Dealings
     }
     bool InsideOf(int key) => key >= 0 && Houses?.Inside(key, At, Now) == true;
     /// <summary>Whether a home is barred against them: by night, with somebody in, to all but their own kin and whoever has a bed there. From within it opens to anybody.</summary>
-    bool Barred(int key, int household) => household >= 0 && Houses?.Open.Contains(key) == false && BarredHours(Now.Hour) && !InsideOf(key) && _realm.KinOf(Me)?.Id != household && Me.Bed != household && !LetIn(household) && _frames.AtHome(_realm.Families[household], Part, Now) >= 0;
-    string DoorwayPrompt((int Key, Point At, int Household) d) => (Houses!.Open.Contains(d.Key) ? "F  shut the door" : Barred(d.Key, d.Household) ? "F  try the door, which is barred for the night" : "F  open the door") + (d.Household >= 0 && !InsideOf(d.Key) ? $"  ·  N  knock at the {_realm.NameOf(_realm.Families[d.Household])} family's door" : "");
+    bool Barred(int key, int household) => household >= 0 && Houses?.Open.Contains(key) == false && !InsideOf(key) && _realm.KinOf(Me)?.Id != household && Me.Bed != household && !LetIn(household) && (_frames.AtHome(_realm.Families[household], Part, Now) >= 0 ? BarredHours(Now.Hour) : key < _realm.Houses.Count && _realm.Houses[key].Locked);
+    string DoorwayPrompt((int Key, Point At, int Household) d) => (Houses!.Open.Contains(d.Key) ? "F  shut the door" : Barred(d.Key, d.Household) ? (_frames.AtHome(_realm.Families[d.Household], Part, Now) >= 0 ? "F  try the door, which is barred for the night" : "F  try the door, which is locked") : "F  open the door") + (d.Household >= 0 && !InsideOf(d.Key) ? $"  ·  N  knock at the {_realm.NameOf(_realm.Families[d.Household])} family's door" : "");
     void SwingDoorway(int key)
     {
         if (Doorway() is not { } d || d.Key != key) return; if (Barred(key, d.Household)) { Open("barred:" + key); return; }
@@ -59,12 +59,12 @@ sealed partial class Dealings
     Sheet? BarredPage(int key)
     {
         if (Doorway() is not { Household: >= 0 } d || d.Key != key || !Barred(key, d.Household)) return null; string? no = _realm.WhyNotForce(Me);
-        return new($"The {_realm.NameOf(_realm.Families[d.Household])} family's door", "It is barred from within for the night.", new Line[] { new("They may still answer a knock.", new Knob("knock", "Knock", true)),
-            new($"To force it takes a quarter of the day, and the edge off a tool.{(no != null ? "\n" + Faint(no) : "")}\n{Faint("Forcing it is a crime, if anybody sees it.")}", new Knob($"forcedoor:{key}", "Force the door", no == null)) });
+        return new($"The {_realm.NameOf(_realm.Families[d.Household])} family's door", _frames.AtHome(_realm.Families[d.Household], Part, Now) >= 0 ? "It is barred from within for the night." : "It is locked. They are all out.", new Line[] { new("Somebody may answer a knock.", new Knob("knock", "Knock", true)),
+            new($"To force it takes a quarter of the day, and the edge off a crowbar.{(no != null ? "\n" + Faint(no) : "")}\n{Faint("Forcing it is a crime, if anybody sees it.")}", new Knob($"forcedoor:{key}", "Force the door", no == null)) });
     }
     void ForceDoorway(int key)
     {
         if (Doorway() is not { Household: >= 0 } d || d.Key != key || !Barred(key, d.Household)) { _word = "That has changed."; return; }
-        var saw = Saw(); if (_realm.ForceIn(Me, d.Household, At, saw) is not { } deed) { _word = "You cannot force it now."; return; } Houses!.Open.Add(key); Swung(); Barged(d.Household); Open(""); _word = $"The bar gives, and the door stands open. {deed.Say}";
+        var saw = Saw(); if (_realm.ForceIn(Me, d.Household, At, saw) is not { } deed) { _word = "You cannot force it now."; return; } Houses!.Open.Add(key); Swung(); Barged(d.Household); Open(""); _word = $"It gives, and the door stands open. {deed.Say}";
     }
 }

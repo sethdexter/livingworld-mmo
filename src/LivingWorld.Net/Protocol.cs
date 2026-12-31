@@ -52,7 +52,7 @@ public static class Protocol
     {
         nameof(Frame.Places), nameof(Frame.Wear), nameof(Frame.Trees), nameof(Frame.Tents), nameof(Frame.Crossings), nameof(Frame.Works), nameof(Frame.Fields), nameof(Frame.Commons),
         nameof(Frame.Counters), nameof(Frame.Wall), nameof(Frame.Gates), nameof(Frame.Camps), nameof(Frame.Gallows), nameof(Frame.TaxChests), nameof(Frame.Herds), nameof(Frame.Beds), nameof(Frame.Homes), nameof(Frame.HouseStages),
-        nameof(Frame.HouseWork), nameof(Frame.HouseLived),
+        nameof(Frame.HouseWork), nameof(Frame.HouseLived), nameof(Frame.HouseLocked),
     }.Select(n => typeof(Frame).GetField(n) ?? throw new MissingFieldException(nameof(Frame), n)).ToArray();
 
     /// <summary>What a game shows at the door. A server lets in only its own kind.</summary>

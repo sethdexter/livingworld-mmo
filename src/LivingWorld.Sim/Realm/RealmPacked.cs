@@ -11,7 +11,7 @@ public static partial class Bags
     public static Arm ArmOf(Ware w) => (int)w is > Arms and < Suits ? (Arm)((int)w - Arms) : Arm.None;
     public static Armour ArmourOf(Ware w) => (int)w > Suits ? (Armour)((int)w - Suits) : Armour.None;
     /// <summary>What the like of it weighs in a bag. On the body it is worn, and weighs nothing here.</summary>
-    public static double GearWeighs(Ware w) => ArmOf(w) != Arm.None ? Callings.Weighs[(int)Ware.Tool] : ArmourOf(w) switch { Armour.Padded => 4, Armour.Mail => 10, Armour.Plate => 15, _ => 0 };
+    public static double GearWeighs(Ware w) => ArmOf(w) != Arm.None ? Callings.Weighs[(int)Ware.Iron] : ArmourOf(w) switch { Armour.Padded => 4, Armour.Mail => 10, Armour.Plate => 15, _ => 0 };
     static Ware[]? _allGear; static Ware[] AllGear => _allGear ??= Enum.GetValues<Arm>().Where(a => a != Arm.None).Select(As).Concat(Enum.GetValues<Armour>().Where(a => a != Armour.None).Select(As)).ToArray();      // made when first asked for: which file of a class is set up first is not said
 }
 

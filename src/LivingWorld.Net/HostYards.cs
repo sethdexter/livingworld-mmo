@@ -76,7 +76,7 @@ public sealed partial class Host
         {
             if (aim.Floor > 0) return "That stands on the ground floor."; if (own == Own.Tent && plan.Refusal(aim) is { } pitch) return pitch; if (own == Own.Tent || part.Planks + part.Blocks + part.Many == 0 || me.CanPutUp(part) || own == Own.Bed && me.Has(Stuff.Plank) >= part.Planks && me.Has(Ware.Hide) >= part.Many) return g.Deals.Furnish(own, own == Own.Tent ? new(w.X, -w.Z) : at, aim.Turn);
             // Nobody has to have all of it at once. It is marked out on the very spot.
-            if ((WhyNot(own, Realm.Settlers[yard.Keeper], at, aim.Turn) ?? plan.Refusal(aim)) is { } no) return no; if (own != Own.Hearth && part.Planks > 0 && me.Has(Ware.Tool) < 1) return "You need a tool to make one.";
+            if ((WhyNot(own, Realm.Settlers[yard.Keeper], at, aim.Turn) ?? plan.Refusal(aim)) is { } no) return no; if (own != Own.Hearth && part.Planks > 0 && !me.HasTool(Ware.Hammer)) return "You need a hammer to make one.";
             var laid = Mark(g, yard, aim); return Bring(g, yard, laid.Lot, laid.Piece) ?? $"Marked out. {Still(yard, laid.Lot, laid.Piece)} Anybody may bring some.";
         }
         if ((plan.Refusal(aim) ?? Realm.InTheWay(aim)) is { } refusal) return refusal;
@@ -199,13 +199,15 @@ public sealed partial class Host
         var (inner, outer) = w.Side(from) * w.Side(x.Door.A) > 0 ? (x.Door.A, x.Door.B) : (x.Door.B, x.Door.A); return Realm.DoorsRound(x.Keeper, inner).Contains(x.Door) && Realm.DoorsRound(x.Keeper, outer).Count == 0;
     }
     /// <summary>How a door is to a player where they stand, for their game to show and to stop them at.</summary>
+    /// <summary>With the lock that hangs on it, if one does.</summary>
+    DoorIs Shown(BuiltWall w, Guest g) => Seems(w, g) | (DoorAt(w) is { Door: { Locked: true, Broken: false } } ? DoorIs.HasLock : 0);
     DoorIs Seems(BuiltWall w, Guest g)
     {
         if (DoorAt(w) is not { } x) return DoorIs.Opens; if (x.Door.Broken) return DoorIs.Broken; if (x.Door.Open) return DoorIs.Open; if (!x.Door.Locked) return DoorIs.Opens;
         double far = Map.Distance(x.Door.Middle, g.At); if (far > 60) return DoorIs.Barred; if (Lets(x, g.Who)) return DoorIs.Opens; return far < 30 && (far < 1.2 || Realm.DoorsRound(x.Keeper, g.At).Contains(x.Door)) && Within(w, x, g.At) ? DoorIs.Opens : DoorIs.Barred;
     }
     /// <summary>All the doors of a house as they are to a player, in one number. Nought if every one of them is shut and opens.</summary>
-    int Doors(Lot lot, Guest g) { int all = 0; foreach (var (_, w) in _yards.DoorsOf(lot)) all = unchecked(all * 4 + (int)Seems(w, g)); return all; }
+    int Doors(Lot lot, Guest g) { int all = 0; foreach (var (_, w) in _yards.DoorsOf(lot)) all = unchecked(all * 8 + (int)Shown(w, g)); return all; }
 
     /// <summary>What people have pulled down because it stood in their way comes off, on every floor. The planks and blocks lie where it stood, and are still the builder's. The gate is held.</summary>
     void PulledApart()
@@ -245,7 +247,7 @@ public sealed partial class Host
             foreach (var (lot, had) in g.Shows) if (!stands.Contains(lot)) (fresh ??= new()).Insert(0, (null, lot, had.Keeper, false)); if (fresh == null) continue;
             foreach (var x in fresh) if (x.Yard == null) g.Shows.Remove(x.Lot);
             var bytes = new MemoryStream(); bytes.WriteByte((byte)Tells.Built);
-            using (var zip = new BrotliStream(bytes, CompressionLevel.Fastest, true)) using (var to = new BinaryWriter(new BufferedStream(zip, 1 << 14))) { to.Write(fresh.Count); foreach (var x in fresh) Yards.Write(to, x.Of, x.May, x.Lot, x.Yard == null, p => _yards.DoorsOf(x.Lot).FirstOrDefault(d => d.Piece == p).Wall is { } w ? Seems(w, g) : DoorIs.Opens); }
+            using (var zip = new BrotliStream(bytes, CompressionLevel.Fastest, true)) using (var to = new BinaryWriter(new BufferedStream(zip, 1 << 14))) { to.Write(fresh.Count); foreach (var x in fresh) Yards.Write(to, x.Of, x.May, x.Lot, x.Yard == null, p => _yards.DoorsOf(x.Lot).FirstOrDefault(d => d.Piece == p).Wall is { } w ? Shown(w, g) : DoorIs.Opens); }
             Send(g, bytes.ToArray());
         }
     }

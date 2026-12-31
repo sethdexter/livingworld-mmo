@@ -72,17 +72,17 @@ public sealed partial class Realm
         if (!x.Gear.Ready)
         {
             Bring(x); if (Lacks(x) is { Count: > 0 } lacks) return new(false, $"For {c.KitName} you still need {string.Join(", ", lacks.Select(k => $"{k.N} {Named(k.W)}"))}.");
-            x.Gear.Built += Strength(who) * 0.7; if (x.Gear.Built < c.KitDays) return new(true, $"It takes shape. About {Math.Max(0.3, (c.KitDays - x.Gear.Built) / 0.7):0.#} days more."); x.Gear.Ready = true; GearMade++; return new(true, $"You have {c.KitName}.");
+            x.Gear.Built += Strength(who, tool: Ware.Hammer) * 0.7; if (x.Gear.Built < c.KitDays) return new(true, $"It takes shape. About {Math.Max(0.3, (c.KitDays - x.Gear.Built) / 0.7):0.#} days more."); x.Gear.Ready = true; GearMade++; return new(true, $"You have {c.KitName}.");
         }
         // What goes in comes out of the pack, as far as a spell needs it.
-        double hand = who.CraftSkill(x.Job) * (x.Gear.Worn < 1 ? 1 : WornOut) * (c.Job == Job.Miller ? 0.25 : 1), most = Math.Min(ASpell, left) * Able(who) * hand; Spot? ground = null;
+        double hand = who.CraftSkill(x.Job) * (x.Gear.Worn < 1 ? 1 : WornOut) * (c.Job == Job.Miller ? 0.25 : 1), most = Math.Min(ASpell, left) * Able(who, Callings.ToolsOf(x.Job)[0]) * hand; Spot? ground = null;
         if (WildOf(c) is { } wild) { ground = GroundFor(s, wild, Day + _benches.IndexOf(x)); if (ground is not { } g) return new(false, "There is nothing to dig near here for it."); most *= WildStock.Finds(wild, g.Stretch) * Tired(g.Far, c.Loads); }
         double can = most; foreach (var (w, n) in c.Takes)
         {
             int want = (int)Math.Ceiling(n * most - x.Stock[(int)w] - 1e-4), brought = Math.Min(want, who.Has(w)); if (brought > 0 && who.Spend(w, brought)) x.Stock[(int)w] += brought; can = Math.Min(can, x.Stock[(int)w] / n);
         }
         if (can < most * 0.05) return new(false, $"You need {string.Join(" and ", c.Takes.Select(t => Named(t.W)))} for that.");
-        double part = Math.Min(ASpell, left) * Math.Min(1, can / most), done = Math.Min(can, Strength(who, part) * (most / (Math.Min(ASpell, left) * Able(who))));
+        double part = Math.Min(ASpell, left) * Math.Min(1, can / most), done = Math.Min(can, Strength(who, part, Callings.ToolsOf(x.Job)[0]) * (most / (Math.Min(ASpell, left) * Able(who, Callings.ToolsOf(x.Job)[0]))));
         if (ground is { } dug) done = WildStock.Take(WildOf(c)!.Value, dug.Stretch, done * Uses(c)) / Uses(c);
         foreach (var (w, n) in c.Takes) { x.Stock[(int)w] = (float)Math.Max(0, x.Stock[(int)w] - n * done); m.UsedToday[(int)w] += n * done; }
         x.Gear.Worn += part / GearLasts; x.Gear.UsedOn = Day; double skill = who.CraftSkill(x.Job); who.Crafts[x.Job] = skill + 0.0035 * (GuildOf(who) is { } guild && guild.Job == x.Job && skill < guild.Best ? 2 : 1) * part * Math.Max(0, 1.4 - skill); var got = new List<string>();

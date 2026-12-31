@@ -103,7 +103,7 @@ public sealed partial class RealmFrames
             Day = day, Hour = _hour, Season = day % World.DaysPerYear / 30, Population = r.People, DiaryOf = following,
             Places = _still.Places, Wear = _still.Wear, Trees = _still.Trees, Tents = _still.Tents, Crossings = _still.Crossings, Works = _still.Works, Fields = _still.Fields, Commons = _still.Commons,
             Wall = _still.Wall, Gates = _still.Gates, Camps = _still.Camps, Gallows = _still.Gallows, TaxChests = _still.TaxChests, Herds = _still.Herds, Beds = _still.Beds, Trolls = _trolls, Fights = _fights.Where(x => x.Hour == _hour && !x.CalledOff).ToArray(),
-            Fires = Burning(_hour), Smoke = Smoking(_hour), Homes = _still.Homes, HouseStages = _still.HouseStages, HouseWork = _still.HouseWork, HouseLived = _still.HouseLived, Prices = _still.Prices, WarePrices = _still.WarePrices,
+            Fires = Burning(_hour), Smoke = Smoking(_hour), Homes = _still.Homes, HouseStages = _still.HouseStages, HouseWork = _still.HouseWork, HouseLived = _still.HouseLived, HouseLocked = _still.HouseLocked, Prices = _still.Prices, WarePrices = _still.WarePrices,
         };
         CartsStand(); Rouse(); if (_stirred) { _stirred = false; Apart(_hour); }
         var walkers = new Walker[_beings.Count]; int n = 0;
@@ -857,9 +857,9 @@ public sealed partial class RealmFrames
         _still.Crossings = r.Works.Where(w => w.Plan == "bridge" && w.Done).Select(Span).ToArray();
         Sown(day);
         KnowHomes();
-        _still.HouseStages = r.Houses.Select(h => (byte)h.Stage).ToArray(); _still.HouseWork = r.Houses.Select(h => (byte)Math.Clamp(h.Work / House.StageWork * 255, 0, 255)).ToArray(); _still.HouseLived = r.Houses.Select(h => h.Household >= 0).ToArray();
+        _still.HouseStages = r.Houses.Select(h => (byte)h.Stage).ToArray(); _still.HouseWork = r.Houses.Select(h => (byte)Math.Clamp(h.Work / House.StageWork * 255, 0, 255)).ToArray(); _still.HouseLived = r.Houses.Select(h => h.Household >= 0).ToArray(); _still.HouseLocked = r.Houses.Select(h => h.Locked).ToArray();
         var big = r.Markets.OrderByDescending(m => r.Places[m.Seat].People).First(); _still.WarePrices = big.Price.ToArray();
-        foreach (var (good, ware) in new[] { (Good.Grain, Ware.Grain), (Good.Bread, Ware.Bread), (Good.Wood, Ware.Log), (Good.Ore, Ware.Ore), (Good.Tool, Ware.Tool), (Good.Cloth, Ware.Cloth) }) _still.Prices[(int)good] = big.Price[(int)ware];
+        foreach (var (good, ware) in new[] { (Good.Grain, Ware.Grain), (Good.Bread, Ware.Bread), (Good.Wood, Ware.Log), (Good.Ore, Ware.Ore), (Good.Tool, Ware.Iron), (Good.Cloth, Ware.Cloth) }) _still.Prices[(int)good] = big.Price[(int)ware];
     }
 
     /// <summary>A bridge from the last dry ground on one side to the first on the other.</summary>

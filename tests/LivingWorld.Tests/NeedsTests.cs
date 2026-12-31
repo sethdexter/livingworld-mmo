@@ -72,7 +72,7 @@ public class WhatPeopleNeed
         if (clan.Living) { who.Take(Ware.Fish, 10); clan.Food = 0; long coins = who.Coins; who.Restore(1); int foe = clan.Members[0]; var fray = new Fray(who); fray.Join(foe, new(1.5, 0), Math.PI); for (int i = 0; i < 400 && who.Health > 0; i++) fray.Step(0.05, new(0, 0), 0, false); Assert.Equal(0, who.Health); var b = r.Beaten(who, foe, away); Assert.Equal(10, b.Food); Assert.True(clan.Food > 0); Assert.Equal(coins - b.Coins, who.Coins); Assert.Equal(Combat.WakesWith, who.Health); }
         Assert.Equal(r.CoinsBrought, r.CountCoins());
         // A smith makes a spear out of what they have, for what it is worth to them.
-        foreach (var f in r.Families.Where(f => !f.Gone)) f.Stock[(int)Ware.Tool] += 5; var made = r.Families.SelectMany(f => r.Forges(who, f.Id).Select(x => (f.Id, x))).FirstOrDefault(x => x.x.Arm == Arm.Spear);
+        foreach (var f in r.Families.Where(f => !f.Gone)) f.Stock[(int)Ware.Hammer] += 5; var made = r.Families.SelectMany(f => r.Forges(who, f.Id).Select(x => (f.Id, x))).FirstOrDefault(x => x.x.Arm == Arm.Spear);
         if (made.x.Price > 0 && made.x.Price <= who.Coins) { Assert.False(who.Owns(Arm.Spear)); Assert.True(r.Forge(who, made.Id, Arm.Spear)); Assert.True(who.Owns(Arm.Spear)); }
 
         // Coin out of the richest purse, so that none is made.

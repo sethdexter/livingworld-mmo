@@ -173,6 +173,8 @@ public sealed class Frame
     /// <summary>How far each house has got with the stage it is on, from 0 to 255.</summary>
     public byte[] HouseWork = Array.Empty<byte>();
     public bool[] HouseLived = Array.Empty<bool>();
+    /// <summary>Whether a lock hangs on the door.</summary>
+    public bool[] HouseLocked = Array.Empty<bool>();
     public WorldEvent[] News = Array.Empty<WorldEvent>();
     /// <summary>The land's own carts, wherever one stands and nobody has it by the shafts.</summary>
     public CartStands[] Carts = Array.Empty<CartStands>();

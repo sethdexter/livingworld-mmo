@@ -81,9 +81,11 @@ public sealed partial class Realm
             }
             // Whoever has tried a craft and wants to live by one is better off with gear of their own.
             bool heart = WantsTrade(who); var offer = led || left < 0.5 || bench is { Gear.Ready: true } ? default : LivingsHere(who, here, left).FirstOrDefault(x => x.Family >= 0 && x.Gain >= (heart && !who.Done.Contains("craft") ? 1 : 15));
+            // What they lack for the work before them: at their bench, or on their strips.
+            Ware? ToolLacked(Bench? at) { foreach (var t in at != null ? Callings.ToolsOf(at.Job) : HoldingOf(who) is { Strips.Count: > 0 } ? new[] { Season == 2 ? Ware.Scythe : Ware.Hoe } : heart ? new[] { Ware.Hammer } : Array.Empty<Ware>()) if (!who.HasTool(t)) return t; return null; }
             // Bare hands get little more than half as much done, at a bench as on the land.
-            if (who.Has(Ware.Tool) == 0 && (heart || bench != null || HoldingOf(who) is { Strips.Count: > 0 }) && open.SelectMany(f => Dealing(who, f.Id).Where(b => b.Sells && b.What == Ware.Tool && b.Price <= who.Coins * 0.5).Select(b => (f, b))).OrderBy(x => x.b.Price).FirstOrDefault() is { f: not null } t)
-                Put("tool", ProspectKind.Need, $"Buy a tool from the {NameOf(t.f)} family", $"They ask {t.b.Price:N0}. With bare hands you get little more than half as much done in a day, on the land or at a bench.", Door(t.f), 4.8);
+            if (ToolLacked(bench) is { } lacked && open.SelectMany(f => Dealing(who, f.Id).Where(b => b.Sells && b.What == lacked && b.Price <= who.Coins * 0.5).Select(b => (f, b))).OrderBy(x => x.b.Price).FirstOrDefault() is { f: not null } t)
+                Put("tool", ProspectKind.Need, $"Buy {ToolNamed(lacked)} from the {NameOf(t.f)} family", $"They ask {t.b.Price:N0}. Without one you get about two thirds as much done in a day.", Door(t.f), 4.8);
             if (!led && heart && (who.Done.Contains("craft") || offer.Share <= 0) && !_benches.Exists(b => b.Keeper == who && b.Lent < 0) && SetsUpAs(who, here) is { } up && Callings.Of(up.Job) is { } own)
             {
                 if (KitFor(who, own, here) is { } k) { led = true; Put(Id, ProspectKind.Need, $"Buy {Counted(k.Count, k.What)} from the {NameOf(Families[k.Family])} family", $"For {own.KitName} of your own. They ask {k.Price:N0} each. With it a {own.Name} makes about {up.Gain + up.Hire:N0} coins a day here.", Door(Families[k.Family]), 4.5); }

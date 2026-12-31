@@ -158,6 +158,7 @@ public sealed partial class Market
                         least = Math.Max(least, 0.5 * left / n * Math.Clamp(Want[w] / Math.Max(0.01, Made[w]), 0, 1));
                     }
                 if (least < double.MaxValue) Worth[w] += 0.3 * (least - Worth[w]);
+                if (Callings.Making((Ware)w) is { } piece) { double cost = DaysPay / 0.85 * piece.Days; foreach (var (t, n) in piece.Of) cost += n * Math.Min(Worth[(int)t], Price[(int)t] * 1.5); Worth[w] += 0.3 * (cost - Worth[w]); }
             }
     }
     /// <summary>How many come in from outside on each day of the week, lately.</summary>

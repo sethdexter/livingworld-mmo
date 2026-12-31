@@ -15,7 +15,7 @@ public sealed partial class Settler
 public sealed partial class Realm
 {
     int _keyIds;
-    /// <summary>What a smith takes for a second key, as a share of what the lock cost, and of a tool's worth of iron.</summary>
+    /// <summary>What a smith takes for a second key, as a share of what the lock cost, and of a bar of iron.</summary>
     public const double AKeyCosts = 0.25;
 
     int NewKey(Settler whom) { int key = ++_keyIds; whom.TakeKey(key); return key; }
@@ -39,7 +39,7 @@ public sealed partial class Realm
     public bool CutKey(Settler who, Point at)
     {
         if (KeyOffer(who, at) is not { } o || who.Coins < o.Price) return false; var f = Families[Souls[o.Who].Family];
-        f.Stock[(int)Ware.Tool] -= (float)AKeyCosts; who.Pay(-o.Price); long got = Levy(Places[Places[f.Place].Market.Seat], o.Price); f.Coins += got; f.Took += got; who.TakeKey(KeyHere(who, at)); Know(who, f.Id); who.Touch(); return true;
+        f.Stock[(int)Ware.Iron] -= (float)AKeyCosts; who.Pay(-o.Price); long got = Levy(Places[Places[f.Place].Market.Seat], o.Price); f.Coins += got; f.Took += got; who.TakeKey(KeyHere(who, at)); Know(who, f.Id); who.Touch(); return true;
     }
 
     /// <summary>Lays a key they carry in a chest they may use, for whoever else may use it, or takes one out.</summary>
@@ -47,9 +47,9 @@ public sealed partial class Realm
     public bool LiftKey(Chest? c, Settler who, int key) { if (!Uses(who, c) || !c.Keys.Remove(key)) return false; who.TakeKey(key); who.Touch(); return true; }
 
     /// <summary>Whoever has lost the key breaks the lock of their own chest: a tool's edge and a quarter of the day, as for anybody.</summary>
-    public string? WhyNotBreakLock(Settler who, Point at) => ChestOf(who, at) is not { Locked: true } ? "There is no lock of yours here." : who.Has(Ware.Tool) < 1 ? "You have no tool." : who.DayLeft(Day) < LockTakes - 0.01 ? "There is not enough of the day left." : null;
+    public string? WhyNotBreakLock(Settler who, Point at) => ChestOf(who, at) is not { Locked: true } ? "There is no lock of yours here." : !who.HasTool(Ware.Crowbar) ? "You have no crowbar." : who.DayLeft(Day) < LockTakes - 0.01 ? "There is not enough of the day left." : null;
     public bool BreakLock(Settler who, Point at)
     {
-        if (WhyNotBreakLock(who, at) != null || Strength(who, LockTakes) <= 0) return false; Blunts(who, 0.3); ChestOf(who, at)!.Locked = false; who.Touch(); return true;
+        if (WhyNotBreakLock(who, at) != null || Strength(who, LockTakes) <= 0) return false; Blunts(who, 0.3, Ware.Crowbar); ChestOf(who, at)!.Locked = false; who.Touch(); return true;
     }
 }

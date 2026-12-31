@@ -17,7 +17,7 @@ public class Longer
         land.SetBuilt(me, new[] { c }, sides[..3], null, Array.Empty<Point>()); Assert.Equal("Four walls and a door", Of(land, me, at, "roof").Next!.Value.What);
         land.SetBuilt(me, new[] { c }, sides[..3], sides[3..], Array.Empty<Point>()); Assert.Equal("A roof over it", Of(land, me, at, "roof").Next!.Value.What);
         land.SetBuilt(me, new[] { c }, sides[..3], sides[3..], new[] { c }); Assert.Equal("A bed in it", Of(land, me, at, "roof").Next!.Value.What);
-        me.Take(Ware.Tool, 1); me.Take(Ware.Cloth, 2); me.Take(Ware.Plank, 6); Assert.Null(land.WhyNoBed(me, c)); Assert.NotNull(land.MakeBed(me, c)); Assert.Equal("A night slept at home", Of(land, me, at, "roof").Next!.Value.What);
+        me.Take(Ware.Hammer, 1); me.Take(Ware.Cloth, 2); me.Take(Ware.Plank, 6); Assert.Null(land.WhyNoBed(me, c)); Assert.NotNull(land.MakeBed(me, c)); Assert.Equal("A night slept at home", Of(land, me, at, "roof").Next!.Value.What);
         // The roof comes off again, and it says so.
         land.SetBuilt(me, new[] { c }, sides[..3], sides[3..], Array.Empty<Point>()); Assert.Equal("A roof over it", Of(land, me, at, "roof").Next!.Value.What);
     }

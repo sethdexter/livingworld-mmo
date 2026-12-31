@@ -146,15 +146,16 @@ public sealed partial class Realm
     /// <summary>Lets a strip go. It lies there for whoever wants it.</summary>
     public bool LeaveGround(Settler who, Croft x) { if (x.Holder?.Keeper != who) return false; GiveUp(x); who.Touch(); return true; }
 
-    /// <summary>How quick somebody is at rough work today, with how they are and with or without a tool.</summary>
-    static double Able(Settler who) => Math.Clamp(who.Health / 100.0, 0.2, 1) * (who.DaysHungry > 0 ? 0.8 : 1) * (who.DaysDry > 0 ? 0.7 : 1) * (who.Has(Ware.Tool) > 0 ? 1 : 0.6) * Heart(who);
+    /// <summary>How quick somebody is at rough work today, with how they are and with or without the tool for it.</summary>
+    static double Able(Settler who, Ware? tool = null) => Math.Clamp(who.Health / 100.0, 0.2, 1) * (who.DaysHungry > 0 ? 0.8 : 1) * (who.DaysDry > 0 ? 0.7 : 1) * (tool is not { } with || who.HasTool(with) ? 1 : BareHands) * Heart(who);
     /// <summary>A spell of work goes out of the day. Nought when the day is done.</summary>
-    double Strength(Settler who, double part = ASpell)
+    double Strength(Settler who, double part = ASpell, Ware? tool = null)
     {
         if (who.WorkedOn != Day) { who.WorkedOn = Day; who.Worked = 0; }
-        part = Math.Min(part, 1 - who.Worked); if (part < 0.01) return 0; double hand = part * Able(who); who.Worked += part; Blunts(who, 0.011 * part); who.Touch(); return hand;
+        part = Math.Min(part, 1 - who.Worked); if (part < 0.01) return 0; double hand = part * Able(who, tool); who.Worked += part; if (tool is { } with) Blunts(who, 0.011 * part, with); who.Touch(); return hand;
     }
-    static void Blunts(Settler who, double by) { if (who.Has(Ware.Tool) == 0) return; who.Blunt += by; if (who.Blunt < 1) return; who.Blunt -= 1; who.Spend(Ware.Tool, 1); }
+    // shortcut: one measure of wear for all they use, so the last tool in the hand is the one that gives out; keep one for each if anybody minds.
+    static void Blunts(Settler who, double by, Ware tool) { if (who.Has(tool) == 0) return; who.Blunt += by; if (who.Blunt < 1) return; who.Blunt -= 1; who.Spend(tool, 1); }
 
     /// <summary>
     /// The oxen those who share a field would lend for a day. Each reckons the wear of the beast and the ploughing of their own it holds up, against what the
@@ -194,22 +195,22 @@ public sealed partial class Realm
     {
         if (StripAt(at) is not { } x || x.Holder is not { } h || h.Keeper != who) return new(false, "This is not your land."); var f = h.Books;
         if (who.DayLeft(Day) < 0.01) return new(false, "You have done a day's work. Your back will have no more of it until you have slept.");
-        if (x.Rough > 0) { Grub(x, Strength(who), f); return new(true, x.Rough > 0 ? $"Trees and stumps come out. {Days(x.Rough)} more." : "The last stump is out. The wood lies on your heap."); }
+        if (x.Rough > 0) { Grub(x, Strength(who, tool: Ware.Axe), f); return new(true, x.Rough > 0 ? $"Trees and stumps come out. {Days(x.Rough)} more." : "The last stump is out. The wood lies on your heap."); }
         if (Season == 0)
         {
             if (x.Sown >= 1) return new(false, "It is ploughed and sown. Now it has to grow."); var (seed, _) = Grows(x); int lacks = Math.Min(who.Has(Ware.Grain), seed - h.Has(Ware.Grain)); if (lacks > 0 && who.Spend(Ware.Grain, lacks)) f.Stock[(int)Ware.Grain] += lacks;
             if (f.Stock[(int)Ware.Grain] < 0.5) return new(false, $"You have no grain to sow. This strip takes {seed} more.");
-            double pace = PloughPace(TeamOf(h)) / (Croft.SowDays * x.Size), part = Seeds(f, x, Math.Min(1 - x.Sown, Strength(who) * pace)); x.Sown = Math.Min(1, x.Sown + part + 1e-9);
+            double pace = PloughPace(TeamOf(h)) / (Croft.SowDays * x.Size), part = Seeds(f, x, Math.Min(1 - x.Sown, Strength(who, tool: Ware.Hoe) * pace)); x.Sown = Math.Min(1, x.Sown + part + 1e-9);
             return new(true, x.Sown >= 1 ? "The strip is ploughed and sown." : $"Ploughed and sown: {x.Sown * 100:0} of a hundred. {Days(DaysOn(h, x))} more, {TeamSays(TeamOf(h))}.");
         }
         if (x.Sown <= 0) return new(false, Season == 3 ? "The ground is hard. It is ploughed and sown in spring." : "Nothing was sown here. Ploughing is for spring.");
         if (Season == 1)
         {
-            if (x.Tended >= Math.Min(3, DayOfYear * 0.1 - 2.9)) return new(false, "There is nothing to weed yet. Come back in some days."); x.Tended += Strength(who) / x.Size; return new(true, "You pull weeds and see the crows off.");
+            if (x.Tended >= Math.Min(3, DayOfYear * 0.1 - 2.9)) return new(false, "There is nothing to weed yet. Come back in some days."); x.Tended += Strength(who, tool: Ware.Hoe) / x.Size; return new(true, "You pull weeds and see the crows off.");
         }
         if (Season == 2)
         {
-            if (x.Reaped >= 1) return new(false, "It is all in."); double part = Math.Min(1 - x.Reaped, Strength(who) / (Croft.ReapDays * x.Size)), grain = part * YieldOf(x); x.Reaped = Math.Min(1, x.Reaped + part + 1e-9); f.Stock[(int)Ware.Grain] += (float)grain; Places[h.Place].Market.MadeToday[(int)Ware.Grain] += grain;
+            if (x.Reaped >= 1) return new(false, "It is all in."); double part = Math.Min(1 - x.Reaped, Strength(who, tool: Ware.Scythe) / (Croft.ReapDays * x.Size)), grain = part * YieldOf(x); x.Reaped = Math.Min(1, x.Reaped + part + 1e-9); f.Stock[(int)Ware.Grain] += (float)grain; Places[h.Place].Market.MadeToday[(int)Ware.Grain] += grain;
             return new(true, x.Reaped >= 1 ? $"The last sheaf is on your heap. {h.Has(Ware.Grain)} grain lie there." : $"{grain:0} grain cut and carried to your heap. {Days(DaysOn(h, x))} more.");
         }
         return new(false, "The land is asleep. Nothing to do here until spring.");
@@ -253,7 +254,7 @@ public sealed partial class Realm
     public Spell Mind(Settler who, Point at)
     {
         if (HoldingOf(who) is not { } h || Pasture(h.Place) is not { } grass || Map.Distance(grass, at) > 150) return new(false, "Your beasts are not here."); if (h.Beasts - h.Minded < 1) return new(false, "They have all been seen to today.");
-        double hand = Strength(who); if (hand <= 0) return new(false, "You have done a day's work."); var s = Places[h.Place]; double n = Math.Min(Minds * hand, h.Beasts - h.Minded); h.Minded += n;
+        double hand = Strength(who, tool: Ware.Crook); if (hand <= 0) return new(false, "You have done a day's work."); var s = Places[h.Place]; double n = Math.Min(Minds * hand, h.Beasts - h.Minded); h.Minded += n;
         double wool = n * Fleece(s) / Minds, cheese = n * Milk(s) / Minds * s.Fat * (Season == 3 ? 0.4 : 1.2); h.Books.Stock[(int)Ware.Wool] += (float)wool; h.Books.Stock[(int)Ware.Cheese] += (float)cheese; s.Market.MadeToday[(int)Ware.Wool] += wool; s.Market.MadeToday[(int)Ware.Cheese] += cheese;
         return new(true, $"You keep {n:0} together, and milk and shear what is ready.");
     }

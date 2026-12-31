@@ -196,12 +196,12 @@ public sealed partial class Realm
         return null;
     }
 
-    /// <summary>For pictures too: a smith's forge of their own beside a mint, with silver, charcoal, a tool and cloth in hand. Returns where it stands.</summary>
+    /// <summary>For pictures too: a smith's forge of their own beside a mint, with silver, charcoal, tools and cloth in hand. Returns where it stands.</summary>
     public Point OutfitForge(Settler who, Structure mint)
     {
         Point spot = mint.Place.At;
         for (int i = 0; i < 4000; i++) { double r = 11 + i * 0.02; var at = new Point(spot.X + r * Math.Cos(i * 2.4), spot.Y + r * Math.Sin(i * 2.4)); if (BeginShop(who, at, Job.Smith) is not { } x) continue; for (int k = 0; k < x.Gear.In.Count; k++) x.Gear.In[k] = Callings.Of(x.Job)!.Kit[k].N; x.Gear.Ready = true; spot = new(at.X, at.Y - 1.3); break; }
-        who.Take(Ware.Tool, 1); who.Take(Ware.Charcoal, 6); who.Take(Ware.Cloth, 3); SortPurse(who, spot); who.Pocket(new() { new() { Of = Money.Silver, Count = 600 } }); CoinsBrought += 600; who.Touch(); return spot;
+        who.Take(Ware.Hammer, 1); who.Take(Ware.Shears, 1); who.Take(Ware.Charcoal, 6); who.Take(Ware.Cloth, 3); SortPurse(who, spot); who.Pocket(new() { new() { Of = Money.Silver, Count = 600 } }); CoinsBrought += 600; who.Touch(); return spot;
     }
 
     /// <summary>What people make of each stamp by what comes through their hands. A stamp that has lost their trust is worth its silver and no more, and whoever holds it bears the loss.</summary>
@@ -271,8 +271,8 @@ public sealed partial class Realm
     /// <summary>Shaves a tenth of the silver off every coin of a lot. The coins still say what they said.</summary>
     public string Clip(Settler who, int lot)
     {
-        if (lot < 0 || lot >= who.Purse.Count || who.Purse[lot] is not { Coin: true } l) return "That is no coin."; if (who.Has(Ware.Tool) < 1) return "You need a tool to clip them with."; if (l.Fine < 0.45) return "There is not enough left of them to clip.";
-        double cut = l.Fine * 0.1; long silver = (long)(cut * l.Count); if (silver < 1) return "It is too little to be worth it."; if (Strength(who, 0.1) <= 0) return "There is not enough of the day left."; l.Fine -= cut; who.Purse.Add(new() { Of = Money.Silver, Count = silver }); who.Coins += silver; CoinsBrought += silver; Blunts(who, 0.05); who.Touch(); return $"You shave silver worth {silver:N0} off the edges.";
+        if (lot < 0 || lot >= who.Purse.Count || who.Purse[lot] is not { Coin: true } l) return "That is no coin."; if (!who.HasTool(Ware.Shears)) return "You need shears to clip them with."; if (l.Fine < 0.45) return "There is not enough left of them to clip.";
+        double cut = l.Fine * 0.1; long silver = (long)(cut * l.Count); if (silver < 1) return "It is too little to be worth it."; if (Strength(who, 0.1) <= 0) return "There is not enough of the day left."; l.Fine -= cut; who.Purse.Add(new() { Of = Money.Silver, Count = silver }); who.Coins += silver; CoinsBrought += silver; Blunts(who, 0.05, Ware.Shears); who.Touch(); return $"You shave silver worth {silver:N0} off the edges.";
     }
     /// <summary>Strikes what silver they hold into coin at their own forge: under their own stamp, or under somebody else's if they have one of theirs to copy.</summary>
     public string StrikeCoin(Settler who, Point at, double fine, Mint? copying)

@@ -27,11 +27,11 @@ sealed partial class Dealings
         if (AtHand() is not { } c || c.Id != id) return null; var lines = new List<Line>();
         if (c.Keeper == Me) { ChestRows(lines, c); return new($"Your {c.Name}", $"{Me.Coins:N0} coins on you.", lines.ToArray()); }
         if (Shares(c)) { ChestRows(lines, c); return new($"A friend's {c.Name}", $"They share it with you. {Me.Coins:N0} coins on you.", lines.ToArray()); }
-        bool shut = _realm.LockedOut(Me, c.Keeper, c.At), tool = Me.Has(Ware.Tool) >= 1, day = Me.DayLeft(_realm.Day) >= Realm.LockTakes - 0.01;
+        bool shut = _realm.LockedOut(Me, c.Keeper, c.At), tool = Me.HasTool(Ware.Crowbar), day = Me.DayLeft(_realm.Day) >= Realm.LockTakes - 0.01;
         if (c.Locked && !shut && _realm.HoldsKey(Me, c)) lines.Add(new("There is a lock on it, and you carry its key.", new Knob("chestrob:" + id, "Unlock it and take what is in it", true)));
-        else lines.Add(c.Locked || shut ? new($"{(c.Locked ? "There is a lock on it" : "The door here is locked, and what is behind it does not go out by itself")}. To break it takes a quarter of the day, and the edge off a tool.{(!tool ? "\n" + Faint("You have no tool.") : !day ? "\n" + Faint("There is not enough of the day left.") : "")}", new Knob("chestrob:" + id, "Break it open and take what is in it", tool && day))
+        else lines.Add(c.Locked || shut ? new($"{(c.Locked ? "There is a lock on it" : "The door here is locked, and what is behind it does not go out by itself")}. To break it takes a quarter of the day, and the edge off a crowbar.{(!tool ? "\n" + Faint("You have no crowbar.") : !day ? "\n" + Faint("There is not enough of the day left.") : "")}", new Knob("chestrob:" + id, "Break it open and take what is in it", tool && day))
             : new("There is no lock on it.", new Knob("chestrob:" + id, "Take what is in it", true)));
-        if ((c.Locked || shut) && !(c.Locked && !shut && _realm.HoldsKey(Me, c))) lines.Add(new("Or work the lock open quietly with a tool. It takes as long, it may not give, and it breaks nothing.", new Knob("chestpick:" + id, "Work the lock open", tool && day)));
+        if ((c.Locked || shut) && !(c.Locked && !shut && _realm.HoldsKey(Me, c))) lines.Add(new("Or work the lock open quietly with an awl. It takes as long, it may not give, and it breaks nothing.", new Knob("chestpick:" + id, "Work the lock open", Me.HasTool(Ware.Awl) && day)));
         if (c.Kind > Vessel.Cart && !shut) lines.Add(Wears(c, "Take it, with all that is in it"));
         lines.Add(new(Faint(c.Locked || shut ? "It is breaking in and theft, if anybody sees it." : "It is theft, if anybody sees it.")));
         return new($"A {c.Name}", "It is not yours.", lines.ToArray());
@@ -47,7 +47,7 @@ sealed partial class Dealings
         if (more.Count > 0) rows.Add(new("Other things hold goods too, each a quarter of the day to make. A barrel takes food and drink only. Only a chest or a trunk shuts, for coins, weapons and a lock.", more.Select(x => new Knob($"holdmake:{x.Kind}", $"{Large(x.Is.Name)}: {x.Is.Costs}, holds {x.Is.Holds:0} kg", x.Why == null)).ToArray()));
         if (here != null) return;
         string? why = _realm.WhyNoChest(Me, At); bool floor = why == null || !why.StartsWith("A chest wants") && !why.StartsWith("A chest stands") && !why.StartsWith("Something stands");
-        if (floor) rows.Add(new($"A chest on this floor would keep what you put in it off your back: {Realm.PlanksForAChest} planks, a tool and a quarter of the day.{(why != null ? "\n" + Faint(why) : "")}", new Knob("chestmake", "Make a chest", why == null)));
+        if (floor) rows.Add(new($"A chest on this floor would keep what you put in it off your back: {Realm.PlanksForAChest} planks, a hammer and a quarter of the day.{(why != null ? "\n" + Faint(why) : "")}", new Knob("chestmake", "Make a chest", why == null)));
         foreach (var far in _realm.Chests.Where(x => x.Keeper == Me)) rows.Add(new($"You have a {far.Name} {Map.Distance(far.At, At):N0} m from here{(_realm.PlaceAt(far.At, 400) is { } s ? $", at {s.Name}" : "")}.{News(far)}"));
     }
     /// <summary>How something of theirs stands, in words: how far it is shut in, and how much of the room has a roof, if that is known.</summary>
@@ -68,7 +68,7 @@ sealed partial class Dealings
         if (c.Kind > Vessel.Cart) rows.Add(Wears(c, "Put it on"));
         if (!mine) return;
         if (c.Shared || Yards.Find(Who)?.Helpers.Count > 0) rows.Add(new(c.Shared ? "Those you let build with you use this chest as their own. If it is locked, each needs a key to it. You hear what they take." : "You could share this chest with those you let build with you. They could take anything in it.", new Knob($"chestshare:{(c.Shared ? 0 : 1)}", c.Shared ? "Share it no more" : "Share it", true)));
-        if (!c.Locked && c.Shuts) rows.Add(_realm.LockOffer(Me, At) is { } o ? new($"{_realm.Souls[o.Who].Name} the smith would put a lock on it for {Coin(o.Price)}, out of a tool's worth of iron. Without a tool of their own nobody gets through a lock.", new Knob("crafts", "Speak to them", true)) : new(Faint("No smith near here has the iron to spare for a lock.")));
+        if (!c.Locked && c.Shuts && Me.Has(Ware.Lock) > 0) rows.Add(new("You carry a lock.", new Knob("ownlock:0", "Put it on", true))); else if (!c.Locked && c.Shuts) rows.Add(_realm.LockOffer(Me, At) is { } o ? new($"{_realm.Souls[o.Who].Name} the smith would put a lock on it for {Coin(o.Price)}, out of their own iron. Without a crowbar nobody gets through a lock.", new Knob("crafts", "Speak to them", true)) : new(Faint("No smith near here has the iron to spare for a lock.")));
         KeyRows(rows, c, mine);
         if (c.Coins == 0 && inside.Count == 0 && stowed.Count == 0 && !c.Armours.Any() && c.Keys.Count == 0 && c.Papers.Count == 0 && c.Kind < Vessel.Pouch) rows.Add(new("It is empty.", new Knob("chestbreak", "Take it apart", true)));
     }
@@ -90,7 +90,7 @@ sealed partial class Dealings
         if (c.Locked && c.Key > 0)
         {
             if (Me.HasKey(c.Key)) rows.Add(_realm.KeyOffer(Me, At) is { } o ? new($"The lock opens to its key, which you carry, and to nobody without one. {_realm.Souls[o.Who].Name} the smith would cut a second from yours for {Coin(o.Price)}.", new Knob("keycut", "Have one cut", Me.Coins >= o.Price)) : new("The lock opens to its key, which you carry, and to nobody without one."));
-            else if (mine) { string? why = _realm.WhyNotBreakLock(Me, At); rows.Add(new($"[color=#d08770]It is locked, and you do not carry its key.[/color] Nothing goes in or out until you have the key again, or break the lock: a quarter of the day, and the edge off a tool.{(why != null ? "\n" + Faint(why) : "")}", new Knob("lockbreak", "Break the lock", why == null))); }
+            else if (mine) { string? why = _realm.WhyNotBreakLock(Me, At); rows.Add(new($"[color=#d08770]It is locked, and you do not carry its key.[/color] Nothing goes in or out until you have the key again, or break the lock: a quarter of the day, and the edge off a crowbar.{(why != null ? "\n" + Faint(why) : "")}", new Knob("lockbreak", "Break the lock", why == null))); }
         }
         bool holds = c.Shuts || c.Kind == Vessel.Basket;
         if (c.Keys.Count > 0) rows.Add(new("Keys in it", c.Keys.Distinct().Select(k => new Knob("keytake:" + k, "Take the key to " + _realm.KeyTo(Me, k), true)).ToArray()));

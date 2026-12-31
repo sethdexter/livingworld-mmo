@@ -82,7 +82,7 @@ public sealed partial class Realm
         if (OwnSquare(who, at) is not { } on) return "A bed wants a floor of your own under it. Build something here first (B).";
         if (InDoorway(who, turn == null ? on : at, "bed", turn) is { } why) return why;
         if (turn == null && Furnished(on)) return "Something stands here already.";
-        if (!brought && who.Has(Ware.Tool) < 1) return "You need a tool to make one.";
+        if (!brought && !who.HasTool(Ware.Hammer)) return "You need a hammer to make one.";
         if (!brought && (who.Has(Ware.Plank) < PlanksForABed || who.Has(Ware.Cloth) < ClothForABed && who.Has(Ware.Hide) < ClothForABed)) return $"A bed takes {PlanksForABed} planks, and a length of cloth for the tick, or a hide to lie on.";
         if (who.DayLeft(Day) < ChestTakes - 0.01) return "There is not enough of the day left to make one.";
         return null;
@@ -90,7 +90,7 @@ public sealed partial class Realm
     public Berth? MakeBed(Settler who, Point at, Ware? brought = null, int? turn = null)
     {
         if (WhyNoBed(who, at, brought != null, turn) != null || OwnSquare(who, at) is not { } on || Strength(who, ChestTakes) <= 0 || brought == null && !who.Spend(Ware.Plank, PlanksForABed)) return null; bool hide = brought is { } on1 ? on1 == Ware.Hide : !who.Spend(Ware.Cloth, ClothForABed) && who.Spend(Ware.Hide, ClothForABed);
-        if (brought == null) Blunts(who, 0.1); var b = new Berth { Id = _homeIds++, Keeper = who, At = turn == null ? on : at, Turn = turn ?? 0, Hide = hide }; _berths.Add(b); who.Touch(); return b;
+        if (brought == null) Blunts(who, 0.1, Ware.Hammer); var b = new Berth { Id = _homeIds++, Keeper = who, At = turn == null ? on : at, Turn = turn ?? 0, Hide = hide }; _berths.Add(b); who.Touch(); return b;
     }
     /// <summary>Takes their bed apart. The tick comes away whole; one plank is lost to the sawing.</summary>
     public bool BreakUpBed(Settler who, Point at) { if (BedOf(who, at) is not { } b || !GivesBack(b)) return false; _berths.Remove(b); b.Let = false; Give(who, at, Ware.Plank, PlanksForABed - 1); Give(who, at, b.On, ClothForABed); who.Touch(); return true; }
