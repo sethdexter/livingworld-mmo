@@ -15,7 +15,7 @@ sealed partial class Dealings
     internal const double InTheWay = 0.6;
 
     bool Opens(Door d) => DoorOpens?.Invoke(d) ?? _realm.OpensTo(d, Me);
-    string DoorPrompt(Door d, bool mine) => (d.Broken ? mine ? "F  see to your broken door" : "F  look at the broken door" : d.Open ? "F  shut the door" : Opens(d) ? d.Locked ? "F  unlock and open the door" : "F  open the door" : "F  look at the door, which is locked") + (mine && !d.Broken ? "  ·  J  its lock and keys" : "");
+    string DoorPrompt(Door d, bool mine) => (d.Broken ? mine ? "F  see to your broken door" : "F  look at the broken door" : d.Open ? "F  shut the door" : Opens(d) ? d.Locked ? "F  unlock and open the door" : "F  open the door" : "F  look at the door, which is locked") + (mine && !d.Broken ? "  ·  N  its lock and repairs" : "");
     /// <summary>Opens or shuts the player's door at hand. One that is broken, or locked against them, has its page opened.</summary>
     void SwingDoor()
     {
@@ -42,6 +42,7 @@ sealed partial class Dealings
     void Knock(double now)
     {
         if (_busy != Busy.None) return;
+        if (_realm.DoorOf(Me, At) != null) { if (_page == "door") Open(""); else Open("door"); return; }
         if (Knocks != null)
         {
             int key = Doorway() is { Household: >= 0 } way ? way.Key : _realm.Houses.FindIndex(h => h is { Household: >= 0, Stage: House.Finished } && AtDoor(h)); if (key < 0) { _word = "There is no door here to knock at."; return; } if (InsideOf(key)) { _word = "You are inside."; return; }

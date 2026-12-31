@@ -6,7 +6,7 @@ sealed partial class Dealings
 {
     Sheet? DoorPage()
     {
-        var lines = new List<Line>(); DoorRows(lines, false); if (lines.Count == 0) return null; bool mine = _realm.DoorOf(Me, At) != null; return new(mine ? "Your door" : "A door", mine ? $"{Me.Coins:N0} coins on you." : "It is not yours.", lines.ToArray());
+        var lines = new List<Line>(); bool mine = _realm.DoorOf(Me, At) != null; if (mine) WearRows(lines, true); DoorRows(lines, mine); if (mine) WearRows(lines, false); if (lines.Count == 0) return null; return new(mine ? "Your door" : "A door", mine ? $"{Me.Coins:N0} coins on you." : "It is not yours.", lines.ToArray());
     }
 
     /// <summary>The door they stand at, their own or another's.</summary>
