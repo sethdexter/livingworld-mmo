@@ -19,7 +19,7 @@ public class WalkedIn
             {
                 if (!last.At(t, out var at, out _, out bool moving)) { Assert.True(last.Inside(t, 1, out _, out _), $"nowhere at {f.Hour + t:0.00}: {last.Nooks?.Count} nooks, hidden {last.HiddenBefore} {last.HiddenAfter}, starts {last.Start}"); continue; }
                 if (was is { } q) jumps = Math.Max(jumps, Map.Distance(q, at)); was = at; if (!moving) continue; looks++;
-                if (all.Any(o => o.Id != id && o.At(t, out var by, out _, out bool goes) && goes && Map.Distance(by, at) < 3.5)) nears++;
+                if (all.Any(o => o.Id != id && o.At(t, out var by, out _, out bool goes) && goes && Map.Distance(by, at) < 2)) nears++;
             }
         }
         Assert.True(looks > 0 && nears > 0.8 * looks, $"the guard is by them at {nears} of {looks} looks, jail {jail}"); Assert.True(jumps < 45, $"jumps {jumps:0} m");

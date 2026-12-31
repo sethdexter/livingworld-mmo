@@ -55,6 +55,7 @@ public sealed partial class RealmFrames
         public double Leaves; public Point To; public bool Inside, Works, Cart, Fixed; public byte Coach; public Point? Faces; public string Says = ""; public Pose Pose; public double Pace;       // Pace: metres an hour from here on, or 0 to go on as they went
         public Team By; public int Kg; public bool Fetches, Home;      // with the household's cart; to where it stands; to its place by the house: RealmFramesCarts.cs
         public List<Point>? Path; public double From, Until;       // for a stretch of a longer road
+        public bool File;       // down the middle of the way, one behind another: somebody led, and whoever leads them
     }
     sealed class Being
     {
@@ -154,6 +155,7 @@ public sealed partial class RealmFrames
     {
         w.From = b.At; w.HiddenBefore = b.Hidden; if (seen && b.Hidden && Place(w.Id, b, hour) is { } first) (w.Nooks = new()).Add(first); w.Works = b.Works; w.Facing = b.Facing; w.PoseBefore = b.Going == null ? b.Pose : Pose.None; w.WorksBefore = b.Going == null && b.Works;
         double t = hour, end = hour + 1; List<Point>? path = null; double walked = 0, pace = Math.Max(500, b.Pace * Drags(b.Going)), took = 0; bool begun = false; List<(double From, double Until, Errand With, bool Sets, bool Stops)>? hauls = null;
+        bool file = b.Going?.File == true;
         if (b.Going != null) { path = b.Path; w.Metres0 = b.Gone; begun = true; }
         while (true)
         {
@@ -177,7 +179,7 @@ public sealed partial class RealmFrames
                     var steps = new List<Nook>(); double needs = Crosses(door.Roof, steps, 0, sat[^1].At, sat[^1].Up, new Nook(0, door.Sill, Perch.Floor, 0, Pose.None, false));
                     leaves = Math.Min(Math.Max(leaves, hour + sat[^1].From + (sat.Count > 1 ? Map.Distance(sat[^2].At, sat[^1].At) * PerMetre : 0) + needs), end - 0.01); foreach (var s in steps) sat.Add(s with { From = (float)Math.Max(sat[0].From, leaves - hour - needs + s.From) });
                 }
-                if (b.Pose != Pose.None || b.Works) (w.Stances ??= new()).Add(new Stance((float)(leaves - hour), Pose.None)); b.Going = next; took = walked; b.Pose = Pose.None; b.Works = false; b.Path = way; b.Gone = next.Path != null ? next.From : 0; b.Until = next.Path != null ? next.Until : TownPlan.Length(way); b.Hidden = false; b.Cart = next.Cart;
+                if (b.Pose != Pose.None || b.Works) (w.Stances ??= new()).Add(new Stance((float)(leaves - hour), Pose.None)); b.Going = next; took = walked; b.Pose = Pose.None; b.Works = false; b.Path = way; b.Gone = next.Path != null ? next.From : 0; b.Until = next.Path != null ? next.Until : TownPlan.Length(way); b.Hidden = false; b.Cart = next.Cart; file |= next.File;
                 if (!begun) { path = way; w.Metres0 = b.Gone; w.Start = (float)(leaves - hour); begun = true; }
                 else
                 {
@@ -197,7 +199,7 @@ public sealed partial class RealmFrames
         if (b.Coach > 0) { w.Coach = b.Coach; if (b.Coach == 1) { w.Look = Look.Carter; w.ByHorse = true; } }
         w.Rides = b.Rides && !(b.Hidden && path == null);
         w.To = b.At; w.HiddenAfter = b.Hidden; w.Indoors = b.Hidden; w.Pose = b.Going == null ? b.Pose : Pose.None; if (path == null) { w.Works = b.Works; w.Facing = b.Facing; if (b.Going == null) b.Cart = false; return w; }
-        w.Path = path; w.Across = (float)Realm.Room(path, w.Across); w.Metres1 = w.Metres0 + walked; w.Stop = (float)Math.Clamp(t - hour, w.Start + 0.001, 1); w.Works = b.Works && b.Going == null; w.Facing = b.Facing;
+        w.Path = path; w.Across = file ? 0 : (float)Realm.Room(path, w.Across); w.Metres1 = w.Metres0 + walked; w.Stop = (float)Math.Clamp(t - hour, w.Start + 0.001, 1); w.Works = b.Works && b.Going == null; w.Facing = b.Facing;
         if (hauls != null) Hauled(ref w, hauls);
         return w;
 
