@@ -290,7 +290,7 @@ public sealed partial class Realm
         return $"You strike {face:N0} coins out of silver worth {silver:N0}, {(copying == null ? "under your own stamp" : $"with the stamp of {copying.Name}")}." + told;
     }
     /// <summary>A quarter of a day in a mine near by: iron, and what silver comes with it.</summary>
-    public Land.Seam? SeamAt(Point at) => Land.Seams.Where(s => s.Ore && s.Left > 0 && Map.Distance(s.At, at) < 25).OrderBy(s => Map.Distance(s.At, at)).FirstOrDefault();
+    public Land.Seam? SeamAt(Point at) => Land.Seams.Where(s => s.Ore && s.Left > 0 && Map.Distance(s.At, at) < 6).OrderBy(s => Map.Distance(s.At, at)).FirstOrDefault();
     public string Mines(Settler who, Point at, List<int> saw)
     {
         if (SeamAt(at) is not { } seam) return "There is no ore here."; if (Strength(who, 0.25, Ware.Pick) <= 0) return "You are too exhausted."; double dug = Math.Min(who.HasTool(Ware.Pick) ? 2 : 1, seam.Left); seam.Left -= dug; int ore = who.Take(Ware.Ore, (int)Math.Ceiling(dug)); long silver = Math.Max(1, SilverIn(dug, seam)); who.Pocket(new() { new() { Of = Money.Silver, Count = silver } }); CoinsBrought += silver; who.Touch(); return $"You bring up {Counted(ore, Ware.Ore)}, and silver worth {silver:N0}." + Poached(who, at, Right.Ore, saw);

@@ -39,7 +39,7 @@ public partial class OnlineMain
 
         // One's own work, horse and purse. The axe in a tree, the raising of a house and the splitting of logs are heard where they are done.
         var stands = _visit.Stands;
-        if (_busySince >= 0 && stands.Doing is not (Busy.None or Busy.Fell or Busy.Raise or Busy.Split)) { var does = stands.Doing is Busy.Craft or Busy.Sit && stands.Hands is not Does.Stand and var hands ? hands : Folk.At(stands.Doing); var (clip, phase) = WorkAt(does, _time - _busySince); Stroke(does, clip, _ownPhase, phase, 0, stands.Doing != Busy.Knock, stands.Doing == Busy.Fish); _ownPhase = phase; }
+        if (_busySince >= 0 && stands.Doing is not (Busy.None or Busy.Mine or Busy.Fell or Busy.Raise or Busy.Split)) { var does = stands.Doing is Busy.Craft or Busy.Sit && stands.Hands is not Does.Stand and var hands ? hands : Folk.At(stands.Doing); var (clip, phase) = WorkAt(does, _time - _busySince); Stroke(does, clip, _ownPhase, phase, 0, stands.Doing != Busy.Knock, stands.Doing == Busy.Fish); _ownPhase = phase; }
         if (_hoofAt.DistanceTo(_me.Feet) > 1.5f) { if (stands.Along.Riding || stands.Along.Horse) _sounds.Play(Noise.Hoof, 0.7f); _hoofAt = _me.Feet; }
         if (stands.Purse != _purseWas) { if (_purseWas != "" && stands.Purse != "") _sounds.Play(Noise.Coin, 0.7f); _purseWas = stands.Purse; }
 

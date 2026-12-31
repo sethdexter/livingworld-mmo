@@ -155,7 +155,7 @@ public partial class OnlineMain : Node3D
         var doing = _visit.Stands.Doing; if (doing != Busy.Drive || !_drove) _me.Aside = Vector3.Zero;
         // Asleep, the eyes are shut: the screen goes dim, and only the words at the bottom say how to get up.
         if (_dark.Visible != (doing == Busy.Lie)) { _dark.Color = new Color(0.035f, 0.032f, 0.028f, 0.6f); _dark.Visible = doing == Busy.Lie; }
-        if (_tree != null) return;
+        if (_tree != null || doing == Busy.Mine) return;
         // In a wagon they sit on its bench and go where it goes. A step gets them down. Where that is, is seen to once the wagon is drawn (Seated).
         if (doing == Busy.Ride)
         {

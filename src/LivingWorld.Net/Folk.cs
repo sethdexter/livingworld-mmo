@@ -115,5 +115,5 @@ public static class Folk
     };
     /// <summary>What somebody at a bench of this trade is seen to do, whoever they are.</summary>
     internal static Does AtBench(Job job) => WorkOf(Of(Look.Commoner, job, 0), job) is not Does.Stand and var work ? work : Does.Knead;
-    public static Does At(Busy what) => what switch { Busy.Fell or Busy.Clear or Busy.Split => Does.Chop, Busy.Raise or Busy.Knock => Does.Hammer, Busy.Gather or Busy.Till => Does.Fork, Busy.Mind or Busy.Craft => Does.Knead, Busy.Fish or Busy.Hunt => Does.Stab, Busy.Sit => Does.Sit, Busy.Ride => Does.Seated, Busy.Lie => Does.Sleep, _ => Does.Stand };
+    public static Does At(Busy what) => what switch { Busy.Mine => Does.Mine, Busy.Fell or Busy.Clear or Busy.Split => Does.Chop, Busy.Raise or Busy.Knock => Does.Hammer, Busy.Gather or Busy.Till => Does.Fork, Busy.Mind or Busy.Craft => Does.Knead, Busy.Fish or Busy.Hunt => Does.Stab, Busy.Sit => Does.Sit, Busy.Ride => Does.Seated, Busy.Lie => Does.Sleep, _ => Does.Stand };
 }

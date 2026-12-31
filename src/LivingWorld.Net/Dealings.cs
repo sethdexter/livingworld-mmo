@@ -7,7 +7,7 @@ public readonly record struct Knob(string Id, string Label, bool Can) { public s
 /// <summary>A page as the server has written it. The game shows it and sends back which button was pressed; it knows nothing of the rules.</summary>
 public sealed record Sheet(string Title, string Note, Line[] Lines, Box? Box = null);
 /// <summary>What a player is in the middle of. It takes a while, and walking off gives it up.</summary>
-public enum Busy : byte { None, Fell, Fish, Hunt, Gather, Till, Clear, Mind, Craft, Raise, Split, Sit, Lie, Ride, Drive, Knock }
+public enum Busy : byte { None, Fell, Fish, Hunt, Gather, Till, Clear, Mind, Craft, Raise, Split, Sit, Lie, Ride, Drive, Knock, Mine }
 /// <summary>What goes along with somebody on the road, for everybody to see: beasts on a rope, a horse led or ridden, a cart and what draws it.</summary>
 public readonly record struct Along(byte Led, bool Horse, bool Riding, bool Cart, bool ByHorse, bool ByHand = false, byte Load = 0, bool Bare = false)
 {
@@ -163,7 +163,8 @@ sealed partial class Dealings
         if (OnGround() is { } on) return (on.Works ? Hand.Ground : Hand.Nothing, 0, null, on.Prompt);
         if (_realm.HearthOf(Me, At) is { } own && Faces(own.At)) return (Hand.Home, 0, null, "F  see to your hearth");
         if (_realm.TentFor(Me, At) != null) return _realm.TentOfTheirOwn(Me) != null ? (Hand.Tent, 0, null, "Z  lie down in your tent  ·  F  see to it") : (Hand.Nothing, 0, null, "Z  lie down in your family's tent");
-        if (_realm.RockAt(At) != null) return (Hand.Rock, 0, null, "F  break stone for a quarter of the day");
+        if (_realm.SeamAt(At) != null) return (Hand.Rock, 1, null, "F  mine ore");
+        if (_realm.RockAt(At) != null) return (Hand.Rock, 0, null, "F  break stone");
         if (AtWater()) return (Hand.Water, 0, null, "F  fish  ·  P  pick what grows");
         if (WoodBy()) return (Hand.Tree, 0, null, "H  hunt  ·  P  pick what grows" + (Me.Has(Ware.Log) > 0 ? "  ·  U  split logs into planks" : ""));
         return (Hand.Nothing, 0, null, "");
@@ -213,7 +214,7 @@ sealed partial class Dealings
     // ---- what takes a while ----
 
     /// <summary>How much of their stamina what they are at takes in a second: heavy work empties them in forty seconds. Out of breath, the work waits until some of it is back.</summary>
-    public double Effort => _busy switch { Busy.Fell or Busy.Till or Busy.Clear or Busy.Raise or Busy.Split => 1 / 40.0, Busy.Craft => 1 / 60.0, Busy.Fish or Busy.Hunt or Busy.Gather or Busy.Mind => 1 / 120.0, _ => 0 };
+    public double Effort => _busy switch { Busy.Mine or Busy.Fell or Busy.Till or Busy.Clear or Busy.Raise or Busy.Split => 1 / 40.0, Busy.Craft => 1 / 60.0, Busy.Fish or Busy.Hunt or Busy.Gather or Busy.Mind => 1 / 120.0, _ => 0 };
     public bool Puffed;
     void Begin(Busy what, double now, double takes) { if (_busy != Busy.None) return; _beside = null; _page = ""; _busy = what; _busyUntil = now + takes; _busyAt = At; _word = what switch { Busy.Fish => "You wait over the water." + _realm.WarnRight(Me, At, Right.Fish), Busy.Hunt => "You go quietly, and look for tracks." + _realm.WarnRight(Me, At, Right.Game), Busy.Gather => "You look through what grows here.", Busy.Split => "You split your logs into planks. Walk off to stop.", _ => "" }; }
     public void Goes(double now)
@@ -230,7 +231,7 @@ sealed partial class Dealings
         if (_busy == Busy.None) return; if (Map.Distance(At, _busyAt) > Strays) { _busy = Busy.None; return; } if (now < _busyUntil) return;
         var what = _busy; _busy = Busy.None; if (_beside is { } job) { _beside = null; Work(job); if (job.State == JobState.Open && AtJob(job.Job) && Me.DayLeft(_realm.Day) >= Realm.ASpell - 0.01) AtTheirs(job, now, _word); return; }
         if (what == Busy.Raise) OnePiece(now); else if (what == Busy.Split) OnePlank(now);
-        else if (what == Busy.Fell) return;       // they have stopped cutting
+        else if (what is Busy.Fell or Busy.Mine) return;       // they have stopped cutting
         else if (what == Busy.Knock) Knocks?.Invoke(_knocksAt.Key, _knocksAt.Household, _knocksAt.At);
         else if (what is Busy.Till or Busy.Clear) OneSpell(now); else if (what == Busy.Mind) _word = _realm.Mind(Me, At).Say; else if (what == Busy.Craft) OneTurn(now);
         else
@@ -765,7 +766,7 @@ sealed partial class Dealings
             case Hand.Herd: Begin(Busy.Mind, now, SpellSeconds); break;
             case Hand.Ground: Till(now); break;
             case Hand.Water: Begin(Busy.Fish, now, SeekSeconds); break;
-            case Hand.Rock: _word = Bent(Does.Mine, () => _realm.Quarries(Me, At, Saw())); break;
+            case Hand.Rock: BeginMining(id == 1, now); break;
             case Hand.Tree: _word = "There is nothing left here worth felling."; break;     // a tree is asked for by itself: see TreeDo
         }
     }

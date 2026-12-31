@@ -36,12 +36,28 @@ public partial class OnlineMain
         if (!_visit.Stands.Prompt.StartsWith(FellPrompt) || _visit.Page != null || Rooted) return false; if (TreeBefore is not { } tree) return !Prompted(_visit.Stands.Prompt).Contains("F  ");
         _treeSide = SideOf(tree, _me.Feet, _rig.Yaw); (_tree, _walksUntil, _atTree, _cut, _needs) = (tree, _time + 9, false, 0, Realm.StrokesFor(tree.Size)); _me.Goal = null; _me.Held = Tool.Axe; return true;
     }
-    void LeaveTree() { if (_tree == null) return; _tree = null; _hud.Stroke(-1, 0, 0, 0); _me.Rest(); if (_visit.Stands.Doing != Busy.Fell) _me.Held = Tool.None; }
+    bool _mining;
+    Busy StrokeJob => _mining ? Busy.Mine : Busy.Fell;
+    void LeaveTree() { if (_tree == null) return; _tree = null; _mining = false; _hud.Stroke(-1, 0, 0, 0); _me.Rest(); if (_visit.Stands.Doing != StrokeJob) _me.Held = Tool.None; }
 
     /// <summary>Every frame, once it is known where the keys point: on to the tree, and then stroke after stroke.</summary>
     void Felling(float delta, ref Vector3 wish, ref bool run)
     {
-        _land.Fall(delta); Cutters(); if (_tree is not { } tree) return; if (wish != Vector3.Zero || _me.Goal != null || Rooted || Springing || _visit.Gone != null) { LeaveTree(); return; }
+        _land.Fall(delta); Cutters();
+        if (_tree == null && _visit.Stands.Doing == Busy.Mine && _visit.Land.Seams.MinBy(s => Map.Distance(s.At, MyPoint)) is { } seam)
+        {
+            _mining = _atTree = true;
+            _asked = -_time;
+            _strokeAt = _cut = 0;
+            _needs = Protocol.MiningStrokes;
+            _bitten = _pressed = _clean = false;
+            _me.Goal = null;
+            _me.Held = Tool.Pick;
+            var face = Main.V(seam.At);
+            _me.Face(face);
+            _tree = new StandingTree(-1, 0, _me.Feet.MoveToward(face, ArmsLength), 1, 0, false);
+        }
+        if (_tree is not { } tree) return; if (wish != Vector3.Zero || _me.Goal != null || Rooted || Springing || _visit.Gone != null) { LeaveTree(); return; }
         if (!_atTree)
         {
             var to = _treeSide - _me.Feet; to.Y = 0; float far = to.Length(); if (far > 0.25f && _time < _walksUntil) { wish = to.Normalized() * Mathf.Min(1, far * 2.5f); run = far > 5; return; }
@@ -50,14 +66,14 @@ public partial class OnlineMain
         }
         // The server hears where they stand a moment after they do, so it is asked once they have stood still.
         if (_asked > 0) { if (_time < _asked + 0.25) return; _asked = -_time; _visit.Do(string.Create(CultureInfo.InvariantCulture, $"tree:{tree.Size:0.000}:{tree.At.X:0.00}:{-tree.At.Z:0.00}")); return; }
-        if (_visit.Stands.Doing != Busy.Fell) { if (_cut > 0 || _time > -_asked + 2) LeaveTree(); return; }
+        if (_visit.Stands.Doing != StrokeJob) { if (_cut > 0 || _time > -_asked + 2) LeaveTree(); return; }
         if (Spent()) { _me.Rest(); return; }       // the axe waits until they have their breath back
-        _strokeAt += delta * _visit.Stands.Pace / (Labour.StrokeSeconds * Realm.FellingEase); float part = (float)_strokeAt; _me.Work(Clip.Chop, Mathf.Min(part, 0.999f)); _hud.Stroke(part, Bites, Close, Mathf.Min(1, _cut / _needs));
+        _strokeAt += delta * _visit.Stands.Pace / (Labour.StrokeSeconds * Realm.FellingEase); float part = (float)_strokeAt; _me.Work(_mining ? Clip.Mine : Clip.Chop, Mathf.Min(part, 0.999f)); _hud.Stroke(part, Bites, Close, Mathf.Min(1, _cut / _needs));
         if (!_bitten && part >= Bites + (_pressed ? 0 : Close * 0.9f)) Bite(tree); if (part >= 1) { _strokeAt = 0; _bitten = _pressed = _clean = false; }
     }
     double _asked; int _others;
-    void Presses() { if (!_atTree || _pressed || _bitten || _visit.Stands.Doing != Busy.Fell) return; _pressed = true; _clean = Mathf.Abs((float)_strokeAt - Bites) <= Close; if (!_clean) _hud.Mistimed(); else if (_strokeAt >= Bites && _tree is { } tree) Bite(tree); }
-    void Bite(StandingTree tree) { _bitten = true; _cut += _clean ? 2 : 1; _visit.Do(_clean ? "cut:1" : "cut:0"); _sounds.Play(_clean ? Noise.CleanChop : Noise.Chop, 0.9f); Shake(_clean ? 0.1f : 0.04f); if (_clean) _hud.Clean(); _puffs.Chips(tree, _me.Feet, _clean); }
+    void Presses() { if (!_atTree || _pressed || _bitten || _visit.Stands.Doing != StrokeJob) return; _pressed = true; _clean = Mathf.Abs((float)_strokeAt - Bites) <= Close; if (!_clean) _hud.Mistimed(); else if (_strokeAt >= Bites && _tree is { } tree) Bite(tree); }
+    void Bite(StandingTree tree) { _bitten = true; _cut += _clean ? 2 : 1; _visit.Do(_clean ? "cut:1" : "cut:0"); _sounds.Play(_mining ? Noise.Pick : _clean ? Noise.CleanChop : Noise.Chop, 0.9f); Shake(_clean ? 0.1f : 0.04f); if (_clean) _hud.Clean(); _puffs.Chips(tree, _me.Feet, _clean); }
     /// <summary>The server says that it is down.</summary>
     void TreeDown() { if (_tree is not { } tree) return; _land.Topple(tree, _me.Feet); _sounds.Play(Noise.Creak, 0.9f); LeaveTree(); }
 

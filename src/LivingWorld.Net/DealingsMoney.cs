@@ -31,7 +31,6 @@ sealed partial class Dealings
             lines.Add(new("This is your own forge. Silver can be struck here, a quarter of a day and a measure of charcoal at a time. The less silver in a coin the more of them there are, until people weigh them.", new Knob("strike:95:-1", "Strike full weight", true), new Knob("strike:80:-1", "Four parts silver in five", true), new Knob("strike:60:-1", "Three parts in five", true)));
             foreach (int id in Me.Purse.Concat(Me.Refused).Where(l => l.Coin && !l.False && _realm.Mints[l.Mint].Keeper != Me).Select(l => l.Mint).Distinct()) lines.Add(new(Faint($"You have coin of {_realm.Mints[id].Name} to copy the stamp from. It is against the law, if anybody sees."), new Knob($"strike:50:{id}", "Strike false ones, half silver", true)));
         }
-        if (_realm.SeamAt(At) != null) lines.Add(new("There is ore in the rock here, and a little silver with it.", new Knob("mineore", "Dig for a quarter of the day", true)));
         lines.Add(new("Money is safe in the ground as long as nobody sees where the earth was turned.", new Knob("bury:50", "Bury 50", Me.Coins >= 50), new Knob("bury:200", "Bury 200", Me.Coins >= 200), new Knob("bury:1000000", "Bury all of it", Me.Coins > 0), new Knob("digup", "Dig here", true)));
         foreach (var h in _realm.Hoards.Where(h => h.Of == Me)) lines.Add(new(Faint($"You have {h.Coins:N0} buried {Map.Distance(h.At, At):N0} m from here.")));
         foreach (var l in _realm.Loans.Where(l => l.Who == Me)) lines.Add(new($"You owe the {_realm.NameOf(_realm.Families[l.Family])} family of {_realm.Places[_realm.Families[l.Family].Place].Name} {l.Sum:N0}, {(l.Due >= _realm.Day ? $"within {l.Due - _realm.Day} days" : "today")}.{(l.Count > 0 ? $" They hold {Realm.Counted(l.Count, l.Pledge)} until then." : " They have your word for it.")}"));
@@ -70,7 +69,6 @@ sealed partial class Dealings
             case "melt": return Bent(Does.Hammer, () => N(1) < Me.Purse.Count ? _realm.Melt(Me, at, Me.Purse[N(1)]) : "That has changed.");
             case "meltbad": return Bent(Does.Hammer, () => N(1) < Me.Refused.Count ? _realm.Melt(Me, at, Me.Refused[N(1)]) : "That has changed.");
             case "strike": return Bent(Does.Hammer, () => _realm.StrikeCoin(Me, at, N(1) / 100.0, N(2) >= 0 && N(2) < _realm.Mints.Count ? _realm.Mints[N(2)] : null));
-            case "mineore": return Bent(Does.Mine, () => _realm.Mines(Me, at, Saw()));
             case "bury": return Bent(Does.Fork, () => _realm.Bury(Me, at, N(1)));
             case "digup": return Bent(Does.Fork, () => _realm.DigUp(Me, at));
             case "borrow": return Shown(_realm.Borrow(Me, N(1), N(2) < 0 ? null : (Ware)N(2)));
