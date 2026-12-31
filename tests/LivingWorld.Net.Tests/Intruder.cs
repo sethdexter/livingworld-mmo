@@ -23,14 +23,18 @@ public class Intruder
     void StepsIn(bool asked, bool outside = false)
     {
         using var host = new Host(new HostOptions { Port = 0, Years = 3, SecondsPerHour = 600, Kin = true }); using var a = new Visit("127.0.0.1", host.Port); var one = new[] { a }; Assert.True(Until(host, one, () => a.Now != null && a.Stands.Purse != "", 60), a.Gone);
-        var r = host.Realm; var me = r.Settlers[^1]; var pace = Of<HostOptions>(host, "_o"); (House Home, Point At, int Soul) found = default;
+        var walls = Of<object>(host, "_houses"); var inside = walls.GetType().GetMethod("Inside")!;
+        var r = host.Realm; bool In(House h, Point p) => (bool)inside.Invoke(walls, new object[] { r.Houses.IndexOf(h), p, Of<Frame>(host, "_now") })!;
+        // Ground of a home's plot that is out of doors. Some homes fill theirs and have none.
+        Point? Yard(House h, Point near) => (from x in Enumerable.Range(-20, 41) from z in Enumerable.Range(-20, 41) let p = h.Pitch.On(x * 0.5, z * 0.5) where h.Pitch.Covers(p, -0.3) && !In(h, p) orderby Map.Distance(p, near) select (Point?)p).FirstOrDefault();
+        var me = r.Settlers[^1]; bool wantsYard = outside; var pace = Of<HostOptions>(host, "_o"); (House Home, Point At, int Soul) found = default;
         pace.SecondsPerHour = 0.5; Assert.True(Until(host, one, () =>
         {
             var now = Of<Frame>(host, "_now"); if (now.Hour is < 17 or > 20) return false;
             for (int i = 0; i < now.Count; i++)
             {
                 ref readonly var w = ref now.Walkers[i]; if (w.At(0.1, out _, out _, out _) || !w.Inside(0.1, 0, out var nook, out _) || nook.Pose == Pose.Sleeps || r.Souls[w.Id].Years(r.Day) < 16) continue;
-                if (r.Houses.Find(h => h is { Household: >= 0, Stage: House.Finished } && h.Household != r.KinOf(me)?.Id && h.Pitch.Covers(nook.At)) is { } home) { found = (home, nook.At, w.Id); return true; }
+                if (r.Houses.Find(h => h is { Household: >= 0, Stage: House.Finished } && h.Household != r.KinOf(me)?.Id && h.Pitch.Covers(nook.At)) is { } home && (!wantsYard || Yard(home, nook.At) != null)) { found = (home, nook.At, w.Id); return true; }
             }
             return false;
         }, 60)); pace.SecondsPerHour = 600;
@@ -44,11 +48,9 @@ public class Intruder
         }
         if (outside)
         {
-            var walls = Of<object>(host, "_houses"); var inside = walls.GetType().GetMethod("Inside")!; int i = r.Houses.IndexOf(found.Home);
-            bool In(Point p) => (bool)inside.Invoke(walls, new object[] { i, p, Of<Frame>(host, "_now") })!;
-            Assert.True(In(found.At));
-            var yard = (from x in Enumerable.Range(-20, 41) from z in Enumerable.Range(-20, 41) let p = found.Home.Pitch.On(x * 0.5, z * 0.5) where found.Home.Pitch.Covers(p, -0.3) && !In(p) orderby Map.Distance(p, found.At) select p).First();
-            Place(host, a, yard); Until(host, one, () => false, 8); Assert.False(In(a.At)); Assert.Empty(heard); Assert.Equal(before, Regard()); return;
+            Assert.True(In(found.Home, found.At));
+            var yard = Yard(found.Home, found.At)!.Value;
+            Place(host, a, yard); Until(host, one, () => false, 8); Assert.False(In(found.Home, a.At)); Assert.Empty(heard); Assert.Equal(before, Regard()); return;
         }
         Place(host, a, found.At);
         Assert.True(Until(host, one, () => heard.Count > 0 && Regard() < before, 8), $"{string.Join(" / ", heard)} {before} {Regard()} {r.Souls[found.Soul].Years(r.Day)}");
