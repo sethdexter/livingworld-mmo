@@ -215,7 +215,7 @@ public sealed partial class Realm
     }
 
     /// <summary>Bags from a tanner or shoemaker and a cart from a joiner, out of the household's own leather and planks.</summary>
-    IEnumerable<(string Id, string Name, int Price, Func<bool> Do)> Outfitting(Settler who, int family)
+    IEnumerable<(string Id, string Name, int Price, int Worker, Func<bool> Do)> Outfitting(Settler who, int family)
     {
         if (family < 0 || family >= Families.Count || Families[family] is not { Gone: false } f || Shuns(f, who)) yield break;
         var m = Places[f.Place].Market;
@@ -232,12 +232,12 @@ public sealed partial class Realm
                 int n = Bags.Leather(one);
                 if (who.On.HasFlag(one) || one == Slings.Saddlebags && !who.HasHorse || f.Stock[(int)Ware.Leather] < n) continue;
                 int price = Price(Ware.Leather, n, leather);
-                yield return ($"bag.{(int)one}", one.ToString(), price, () => { if (who.On.HasFlag(one) || !Buys(Ware.Leather, n, price)) return false; who.Wear(one, true); who.Touch(); return true; });
+                yield return ($"bag.{(int)one}", one.ToString(), price, leather.Id, () => { if (who.On.HasFlag(one) || !Buys(Ware.Leather, n, price)) return false; who.Wear(one, true); who.Touch(); return true; });
             }
         if (Maker(Job.Joiner) is { } joiner && !who.HasCart && f.Stock[(int)Ware.Plank] >= PlanksForACart)
         {
             int price = Price(Ware.Plank, PlanksForACart, joiner);
-            yield return ("cart", "Cart", price, () => { if (who.HasCart || !Buys(Ware.Plank, PlanksForACart, price)) return false; who.HasCart = true; StandCart(who, who.Stood ?? Places[f.Place].Centre, 0); who.Touch(); return true; });
+            yield return ("cart", "Cart", price, joiner.Id, () => { if (who.HasCart || !Buys(Ware.Plank, PlanksForACart, price)) return false; who.HasCart = true; StandCart(who, who.Stood ?? Places[f.Place].Centre, 0); who.Touch(); return true; });
         }
     }
 }

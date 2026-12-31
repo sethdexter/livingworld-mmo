@@ -24,11 +24,24 @@ sealed partial class Dealings
     }
     /// <summary>The evening to be had at the bar of somebody else's that they stand at, with no wall in between.</summary>
     CheerToHave? AtBar() => _realm.CheerAt(Me, At) is { Bar: { } bar } o && !Yards.Between(At, bar.At, 0, true) ? o : null;
-    Sheet? EveningPage() => AtBar() is not { } o ? null : new("A bar", $"{Me.Coins:N0} coins on you.", new[] { new Line($"Ale is served here by the mug to anybody who comes in, at {_realm.Places[o.Hostel!.Place].Name}. {Longing()}"), HearRow(o) }, Village(Talk.Cheer));
+    // The keeper must be beside the guest and the counter or bed, even on the final handshake.
+    Sheet? AtHost(Hostel h, Point post, string title, string note, Talk about, int speaker, CheerToHave? cheer = null)
+    {
+        var keeper = Near.FirstOrDefault(n => n.Deals.Me == h.Keeper).Deals;
+        int id = keeper != null && Map.Distance(keeper.At, post) < LivingWorld.Sim.Chest.Near && !Yards.Between(At, keeper.At, 0, true)
+            ? int.MaxValue - Near.First(n => n.Deals == keeper).Id : h.Host >= 0 && AtPost(h.Host, Job.Innkeeper) && _frames.Reach(h.Host, Part, Now) is { } at &&
+                Map.Distance(at, post) < LivingWorld.Sim.Chest.Near && !Yards.Between(At, at, 0, true) ? h.Host : -1;
+        string name = id < 0 ? "" : id == h.Host ? _realm.Souls[id].Name : "The keeper";
+        if (speaker < 0) return new(title, note, id < 0 ? new[] { new Line("Nobody is here to serve you.") }
+            : new[] { new Line(name, new Knob($"{_page}:{id}", "Speak to the keeper", true)) });
+        if (id != speaker) return null;
+        return new(name, note, cheer is { } o ? new[] { HearRow(o) } : Array.Empty<Line>(), Village(about));
+    }
+    Sheet? EveningPage(int speaker) => AtBar() is not { } o ? null : AtHost(o.Hostel!, o.Bar!.At, "A bar", $"A mug costs {Coin(o.Price)}. {Longing()}", Talk.Cheer, speaker, o);
     /// <summary>On the page about themselves: an evening to be had where they stand, or that they feel the want of one.</summary>
     void CheerRows(List<Line> rows)
     {
-        if (_realm.CheerAt(Me, At) is { } o && (o.Bar == null || AtBar() != null)) rows.Add(o.Bar != null ? new($"Ale is served over a bar here to anybody who comes in, at {Coin(o.Price)} coins a mug. {Longing()}", new Knob("evening", "Speak to them", true)) : new($"{(_realm.InnOf(_realm.Families[o.Family]) is { } house ? $"{Realm.HouseName(house)}, kept by the {_realm.NameOf(_realm.Families[o.Family])} family and theirs by the village's book" : $"The {_realm.NameOf(_realm.Families[o.Family])} family keep an inn here")}. It is open to anybody, and a mug of ale is {Coin(o.Price)} coins. {(int)_realm.Families[o.Family].Stock[(int)Ware.Ale]} mugs stand in their casks. Speak to whoever keeps the bar, or knock at their door. {Longing()}"));
+        if (_realm.CheerAt(Me, At) is { } o && (o.Bar == null || AtBar() != null)) rows.Add(o.Bar != null ? new($"Ale is served over a bar here to anybody who comes in, at {Coin(o.Price)} coins a mug. {Longing()}", new Knob("evening", "Look at the bar", true)) : new($"{(_realm.InnOf(_realm.Families[o.Family]) is { } house ? $"{Realm.HouseName(house)}, kept by the {_realm.NameOf(_realm.Families[o.Family])} family and theirs by the village's book" : $"The {_realm.NameOf(_realm.Families[o.Family])} family keep an inn here")}. It is open to anybody, and a mug of ale is {Coin(o.Price)} coins. {(int)_realm.Families[o.Family].Stock[(int)Ware.Ale]} mugs stand in their casks. Speak to the innkeeper at work. {Longing()}"));
         if (_realm.InnAt(At) is { } inn)
         {
             string name = Realm.HouseName(inn);

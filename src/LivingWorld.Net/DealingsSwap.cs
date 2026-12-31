@@ -19,10 +19,19 @@ public readonly record struct Pledge(string Id, string Name, string Worth, bool 
 public sealed record Box(Good[] Yours, Good[] Theirs, long Purse, long Coins, long TheirPurse, long TheirCoins, bool Take, string Says, bool Even, bool Can, bool Shook, bool TheyShook, int Stamp, Pledge[] Pledges, bool Named = false, bool InKind = false)
 {
     /// <summary>The box for a household.</summary>
-    public static Box With(Realm r, Settler me, int family, Swap swap, Point? at = null)
+    public static Box With(Realm r, Settler me, int family, Swap swap, Point? at, int worker = -1, Point? site = null)
     {
         // What is no longer to be had is taken out of it.
-        var terms = r.Terms(me, family, at); swap.Terms.RemoveAll(id => !terms.Exists(t => t.Id == id));
+        var terms = r.Terms(me, family, at, site);
+        terms.RemoveAll(t => t.Worker >= 0 ? t.Worker != worker : t.About switch
+        {
+            Talk.Beds => worker < 0 || r.Families[family].Members.Any(i => r.Souls[i].Calling == Job.Innkeeper) && r.Souls[worker].Calling != Job.Innkeeper,
+            Talk.All when t.Id == "evening" => worker < 0 || r.Souls[worker].Calling != Job.Innkeeper,
+            Talk.Benches => worker < 0 || !t.Id.StartsWith("shop.") && !t.Id.EndsWith($".{(int)r.Souls[worker].Calling}"),
+            Talk.Guilds => worker < 0 || r.Families[family].Guild?.Job != r.Souls[worker].Calling,
+            _ => false
+        });
+        swap.Terms.RemoveAll(id => !terms.Exists(t => t.Id == id));
         return With(me, r.Trading(me, family), r.Families[family].Coins, swap, r.Weigh(me, family, swap, terms), terms);
     }
     /// <summary>The box for a whole village and one matter, as anybody there tells of it: <see cref="Realm.Said"/>.</summary>
@@ -89,9 +98,9 @@ sealed partial class Dealings
         if (Topic(_page) is not Talk.All and var about)
         {
             if (!what.StartsWith("shake:")) { Box.Lay(what, box, _swap); return true; } if (!box.Can) return true; if (what != $"shake:{box.Stamp}") { _word = "That has changed. Look at it once more."; return true; }
-            var all = _realm.Said(Me, Here()!.Id, about, At); var picked = all.Where(t => _swap.Terms.Contains(t.Id)).ToList(); _word = _realm.Trade(Me, all, _swap) ?? Agreed(picked); _swap.Clear(); return true;
+            var all = VillageTerms(Here()!, about); var picked = all.Where(t => _swap.Terms.Contains(t.Id)).ToList(); _word = _realm.Trade(Me, all, _swap) ?? Agreed(picked); _swap.Clear(); return true;
         }
-        var parts = _page.Split(':'); int id = int.Parse(parts[1]); var them = With; var stall = parts[0] == "booth" ? _realm.Booths[id] : null; int family = parts[0] == "person" ? _realm.Souls[id].Family : id;
+        var parts = _page.Split(':'); int id = int.Parse(parts[1]); var site = parts[0] == "person" && id == _orderedFrom ? _site : null; var them = With; var stall = parts[0] == "booth" ? _realm.Booths[id] : null; int family = parts[0] == "person" ? _realm.Souls[id].Family : id;
         if (what.StartsWith("shake:"))
         {
             if (!box.Can) return true; if (what != $"shake:{box.Stamp}") { _word = "That has changed. Look at it once more."; return true; }
@@ -101,12 +110,12 @@ sealed partial class Dealings
                 if (_realm.Trade(Me, _swap, p.Me, p._swap) is { } not) { _word = not; p.Say(not); _shook = p._shook = false; p.Stale = true; return true; }
                 string mine = List(_swap.Gives, _swap.Coins), theirs = List(p._swap.Gives, p._swap.Coins); _word = Told(mine, theirs); p.Say(Told(theirs, mine)); Hold(Gives(_swap)); p.Hold(Gives(p._swap)); p._swap.Clear(); _swap.Clear(); _shook = p._shook = false; p.Stale = true; return true;
             }
-            string gave = List(_swap.Gives, _swap.Coins), got = List(_swap.Gets, -_swap.Coins); var also = _realm.Terms(Me, stall != null ? -1 : family, At).Where(t => _swap.Terms.Contains(t.Id)).ToList(); string? no = stall != null ? _realm.Trade(Me, stall, _swap) : _realm.Trade(Me, family, _swap, At);
-            _word = no ?? string.Join("\n", new[] { gave + got == "" ? "" : Told(gave, got), Agreed(also) }.Where(x => x != "")); if (no == null) { Hold(Gives(_swap)); _swap.Clear(); } return true;
+            string gave = List(_swap.Gives, _swap.Coins), got = List(_swap.Gets, -_swap.Coins); var also = _realm.Terms(Me, stall != null ? -1 : family, At, site).Where(t => _swap.Terms.Contains(t.Id)).ToList(); string? no = stall != null ? _realm.Trade(Me, stall, _swap) : _realm.Trade(Me, family, _swap, At, site);
+            _word = no ?? string.Join("\n", new[] { gave + got == "" ? "" : Told(gave, got), Agreed(also) }.Where(x => x != "")); if (no == null) { if (also.Any(t => t.About == Talk.Crafts)) { _site = null; _orderedFrom = -1; } Hold(Gives(_swap)); _swap.Clear(); } return true;
         }
         if (what == "even")
         {
-            if (them != null) return true; _swap.Coins += (stall != null ? _realm.Weigh(Me, stall, _swap) : _realm.Weigh(Me, family, _swap, At)).Wanting; _swap.Coins = Math.Clamp(_swap.Coins, box.TheirPurse >= 0 ? -box.TheirPurse : _swap.Coins, Me.Coins); return true;
+            if (them != null) return true; _swap.Coins += (stall != null ? _realm.Weigh(Me, stall, _swap) : _realm.Weigh(Me, family, _swap, _realm.Terms(Me, family, At, site))).Wanting; _swap.Coins = Math.Clamp(_swap.Coins, box.TheirPurse >= 0 ? -box.TheirPurse : _swap.Coins, Me.Coins); return true;
         }
         if (!Box.Lay(what, box, _swap)) return true;
         if (them != null) { _shook = false; if (Partner is { } p) { p._shook = false; p.Stale = true; } else if (!_called && !_swap.Empty) { _called = true; them.Say("Somebody holds something out to you. F turns to them."); } }
@@ -120,13 +129,33 @@ sealed partial class Dealings
         return string.Join("\n", terms.Select(t => t.Said).Distinct());
     }
     /// <summary>The matter a page is about, if it is one the whole village is spoken to on.</summary>
-    static Talk Topic(string page) => page switch { "jobs" => Talk.Work, "beds" => Talk.Beds, "horses" => Talk.Horses, "oxen" => Talk.Oxen, "benches" => Talk.Benches, "hands" => Talk.Hands, "guild" => Talk.Guilds, "muster" => Talk.March, "crafts" => Talk.Crafts, "strip" => Talk.Land, "debts" => Talk.Debts, "lodge" => Talk.Lodging, "evening" => Talk.Cheer, _ => Talk.All };
+    static Talk Topic(string page) => page.Split(':')[0] switch { "jobs" => Talk.Work, "beds" => Talk.Beds, "horses" => Talk.Horses, "oxen" => Talk.Oxen, "benches" => Talk.Benches, "hands" => Talk.Hands, "guild" => Talk.Guilds, "muster" => Talk.March, "strip" => Talk.Land, "debts" => Talk.Debts, "lodge" => Talk.Lodging, "evening" => Talk.Cheer, _ => Talk.All };
     /// <summary>The village they are in, or the one by which they stand: whoever fits a lock or ploughs beside somebody comes out that far.</summary>
     Settlement? Here() => _realm.PlaceAt(At) ?? _realm.PlaceAt(At, 400);
     /// <summary>What the village around them has to say on a matter. Null if there is none.</summary>
-    Box? Village(Talk about) => Here() is { } s ? Box.With(_realm, Me, _realm.Said(Me, s.Id, about, At), _swap) : null;
+    Box? Village(Talk about) => Here() is { } s ? Box.With(_realm, Me, VillageTerms(s, about), _swap) : null;
+    List<Term> VillageTerms(Settlement s, Talk about)
+    {
+        var terms = _realm.Said(Me, s.Id, about, At);
+        terms.RemoveAll(t => t.Worker >= 0 || t.About is Talk.Beds or Talk.Benches or Talk.Guilds or Talk.Crafts);
+        return terms;
+    }
     /// <summary>A page that is nothing but that.</summary>
-    Sheet? Asked(Talk about, string title, string note) => Here() is { } s ? new(title + s.Name, note, Array.Empty<Line>(), Village(about)) : null;
+    Sheet? Asked(Talk about, string title, string note)
+    {
+        if (Here() is not { } s) return null;
+        if (about == Talk.Benches)
+            return new(title + s.Name, "Speak to the craft worker at their post.", _realm.BenchesToHire(Me, At)
+                .Concat(_realm.GearHere(Me, At)).Take(16).Select(b => new Line($"{_realm.NameOf(_realm.Families[b.Family])} family, {Callings.Of(b.Job)!.KitName}", new Knob($"seek:{b.Family}", "Find their house", true))).ToArray());
+        if (about == Talk.Hands)
+        {
+            var terms = _realm.Said(Me, s.Id, about, At);
+            var rows = terms.Where(t => t.Worker >= 0).Select(t => new Line($"{t.Name}, {t.Worth}", new Knob($"find:{t.Worker}", "Find them at work", true))).ToArray();
+            terms.RemoveAll(t => t.Worker >= 0);
+            return new(title + s.Name, note, rows, terms.Count == 0 ? null : Box.With(_realm, Me, terms, _swap));
+        }
+        return new(title + s.Name, note, Array.Empty<Line>(), Village(about));
+    }
     /// <summary>What is seen in the hand of whoever has just traded: money, or goods.</summary>
     Palm Gives(Swap s) => s.Coins != 0 ? PaysWith : Palm.Goods;
     static string Told(string gave, string got) => gave == "" ? $"You are given {got}." : got == "" ? $"You hand over {gave}." : $"You give {gave} for {got}.";

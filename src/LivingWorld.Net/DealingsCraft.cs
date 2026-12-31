@@ -234,7 +234,7 @@ sealed partial class Dealings
     {
         var me = Me; GroundRows(rows, me); WayRows(rows, me); int rough = me.Has(Stuff.Stone); if (rough < 1) return; bool tool = me.HasTool(Ware.Hammer); double left = me.DayLeft(_realm.Day);
         rows.Add(new($"You carry {rough} rough stone. Dressed into blocks it builds walls and chimneys. {(tool ? "A whole day dresses about ten." : "[color=#998c75]You need a hammer for that.[/color]")}", ("dress", "Dress stone for a while", tool && left >= 0.01)));
-        if (_realm.DressingOffer(me, At) is { } o) { var p = _realm.Souls[o.Who]; rows.Add(new($"{p.Name} would leave other work today and dress {o.Blocks} of them for [color=#e3a857]{o.Price:N0}[/color].", ("crafts", "Speak to them", true))); }
+        if (_realm.DressingOffer(me, At) is { } o) { var p = _realm.Souls[o.Who]; rows.Add(new($"{p.Name} would leave other work today and dress {o.Blocks} of them for [color=#e3a857]{o.Price:N0}[/color].", ($"find:{o.Who}", "Find the mason", true))); }
     }
     /// <summary>What a button for that does. Null if it is none of these.</summary>
     string? StoneDo(string what, Func<int, int> N, Point at) => what switch

@@ -8,11 +8,8 @@ sealed partial class Dealings
     Own Nearest(bool faced = false) => new (Own Own, Point? At)[] { (Own.Chest, _realm.ChestOf(Me, At)?.At), (Own.Bed, _realm.BedOf(Me, At)?.At), (Own.Bar, _realm.BarOf(Me, At)?.At), (Own.Door, _realm.DoorOf(Me, At) is { } d && Map.Distance(d.Middle, At) < 1.2 ? d.Middle : null) }.Where(x => x.At != null && (!faced || Faces(x.At.Value))).OrderBy(x => Map.Distance(x.At!.Value, At)).Select(x => x.Own).FirstOrDefault();
     /// <summary>A bed somebody else lets by the night, if they can lay a hand on it: within reach, and with no wall in between.</summary>
     BedToHave? ToLet() => _realm.LetBedAt(Me, At) is { } o && !Yards.Between(At, o.Bed.At, 0, true) ? o : null;
-    Sheet? LodgePage() => ToLet() is not { } o ? null : new("A bed to let", $"{Me.Coins:N0} coins on you.", new Line[]
-    {
-        new($"A night here, at {_realm.Places[o.Hostel.Place].Name}, is {Coin(o.Price)} coins, paid now and for tonight only."),
-        new(Faint($"It mends you like any bed, if night finds you within {Realm.HomeWithin:0} m of it or you have left the game."))
-    }, Village(Talk.Lodging));
+    Sheet? LodgePage(int speaker) => ToLet() is not { } o ? null : AtHost(o.Hostel, o.Bed.At, "A bed to let",
+        $"A night here, at {_realm.Places[o.Hostel.Place].Name}, is {Coin(o.Price)} coins, paid now and for tonight only. It mends you like any bed, if night finds you within {Realm.HomeWithin:0} m of it or you have left the game.", Talk.Lodging, speaker);
     /// <summary>The bed a friend lends them that they stand at, with no wall in between.</summary>
     Berth? Lent() => _realm.LentBedAt(Me, At) is { } b && LetIn(b.Keeper) && !Yards.Between(At, b.At, 0, true) ? b : null;
     Sheet? BunkPage()
@@ -71,7 +68,7 @@ sealed partial class Dealings
         string roof = leaks <= 0 ? "The roof is sound." : leaks < 0.3 ? "The roof lets in a little of the weather." : leaks < 0.7 ? "[color=#d08770]The roof lets the weather in, and a winter night there takes more logs.[/color]" : "[color=#d08770]There is little roof left to speak of.[/color]";
         double years = (_realm.DaysToFallIn(Me) ?? 0) / World.DaysPerYear; string falls = wants < 1 ? "" : years < 1 ? " [color=#d08770]Left as it is, it falls in within the year.[/color]" : $" Left as it is, it falls in in about {years:0} {(years < 1.5 ? "year" : "years")}.";
         rows.Add(new($"There are {st.Timber} planks in what you have built, and weather spoils about one in twenty-five a year. {(wants < 1 ? "None wants replacing yet." : wants == 1 ? "One wants replacing." : $"{wants} want replacing.")} {roof}{falls}{(wants >= 1 && why != null ? "\n" + Faint(why) : "")}", wants < 1 ? Array.Empty<Knob>() : new[] { new Knob("patch", "Set new planks", why == null) }));
-        if (_realm.PatchOffer(Me, At) is { } o) rows.Add(new($"{_realm.Souls[o.Who].Name} would leave their own work today and set {(o.Planks == 1 ? "one" : o.Planks)} of your planks for {Coin(o.Price)}.", new Knob("crafts", "Speak to them", true)));
+        if (_realm.PatchOffer(Me, At) is { } o) rows.Add(new($"{_realm.Souls[o.Who].Name} would leave their own work today and set {(o.Planks == 1 ? "one" : o.Planks)} of your planks for {Coin(o.Price)}.", new Knob($"order:{o.Who}", "Find the builder", true)));
         else if (wants >= 1 && there && _realm.PlanksBy(Me, At) < 1) rows.Add(new(Faint("With planks on you, or in a chest of yours a few steps off, somebody of the village might do it for pay.")));
     }
     string Patch(Point at) { string? why = _realm.WhyNotPatch(Me, at); int n = _realm.PatchUp(Me, at); return n > 0 ? $"You take out what is rotten and set {(n == 1 ? "a new plank" : $"{n} new planks")}." : why ?? "You have not the strength for it."; }

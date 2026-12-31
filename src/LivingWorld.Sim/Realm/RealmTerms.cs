@@ -11,6 +11,7 @@ public enum Talk { All, Work, Beds, Horses, Oxen, Benches, Hands, Guilds, March,
 /// <param name="Said">What is said once it is agreed.</param>
 public sealed record Term(string Id, Talk About, string Name, string Worth, bool Yours, long Price, string Said, long Passes = 0, string? No = null, RealmJob? Job = null, Arm Arm = Arm.None)
 {
+    public int Worker { get; init; } = -1;
     internal Func<bool> Do { get; init; } = () => false;
 }
 
@@ -22,8 +23,8 @@ public sealed partial class Realm
 {
     /// <summary>What else a household has to offer somebody, or wants of them, today.</summary>
     /// <param name="at">Where the player stands: an evening is had there, and a horse or a kit is handed over there.</param>
-    public List<Term> Terms(Settler who, int family, Point? at = null)
-        => family < 0 || family >= Families.Count || Families[family] is not { Gone: false } f || Shuns(f, who) ? new() : Terms(who, f.Place, Talk.All, at ?? who.Stood ?? Places[f.Place].Centre, family);
+    public List<Term> Terms(Settler who, int family, Point? at = null, Point? site = null)
+        => family < 0 || family >= Families.Count || Families[family] is not { Gone: false } f || Shuns(f, who) ? new() : Terms(who, f.Place, Talk.All, at ?? who.Stood ?? Places[f.Place].Centre, family, site);
 
     /// <summary>How many jobs are spoken of at once, the best paid first.</summary>
     const int Jobs = 20;
@@ -31,7 +32,7 @@ public sealed partial class Realm
 
     /// <summary>
     /// What a village has to say on a matter to whoever asks about in it, of anybody there. Work that one household wants done is that household's to
-    /// agree, at its own door, where <see cref="Terms(Settler, int, Point?)"/> has it: of that the others only tell (<see cref="Hearsay"/>).
+    /// agree, at its own door, where <see cref="Terms(Settler, int, Point?, Point?)"/> has it: of that the others only tell (<see cref="Hearsay"/>).
     /// </summary>
     public List<Term> Said(Settler who, int place, Talk about, Point at)
     {
@@ -51,7 +52,7 @@ public sealed partial class Realm
     }
 
     /// <summary>What there is to come to terms about in a place: with one household, or with all of it on one matter.</summary>
-    public List<Term> Terms(Settler who, int place, Talk about, Point at, int family = -1)
+    public List<Term> Terms(Settler who, int place, Talk about, Point at, int family = -1, Point? site = null)
     {
         var all = new List<Term>(); if (place < 0 || place >= Places.Count || Places[place] is not { Living: true } s) return all; bool On(Talk t) => about == t || about == Talk.All; bool Theirs(int f) => family < 0 || f == family;
         long Dues(long price) => (long)(price * Places[s.Market.Seat].Dues); string From(int f) => family >= 0 ? "" : $" from the {NameOf(Families[f])} family"; string By(int f) => family >= 0 ? "They" : $"The {NameOf(Families[f])} family";
@@ -67,12 +68,12 @@ public sealed partial class Realm
             {
                 string maker = x.Recipe?.Craft.ToString().ToLowerInvariant() ?? "smith";
                 if (x.Arm != Arm.None)
-                    all.Add(new($"arm.{(int)x.Arm}", Talk.All, Large(x.Recipe?.Name ?? Combat.Of(x.Arm).Name), $"made by their {maker} for {x.Price:N0}. It brings {Combat.Of(x.Arm).Brings}", false, x.Price, $"{Large(x.Recipe?.Name ?? Combat.Of(x.Arm).Name)} is yours. G takes it in hand.", Dues(x.Price), null, null, x.Arm) { Do = () => Forge(who, family, x.Arm) });
+                    all.Add(new($"arm.{(int)x.Arm}", Talk.All, Large(x.Recipe?.Name ?? Combat.Of(x.Arm).Name), $"made by their {maker} for {x.Price:N0}. It brings {Combat.Of(x.Arm).Brings}", false, x.Price, $"{Large(x.Recipe?.Name ?? Combat.Of(x.Arm).Name)} is yours. G takes it in hand.", Dues(x.Price), null, null, x.Arm) { Worker = x.Maker.Id, Do = () => Forge(who, family, x.Arm) });
                 else if (x.Recipe is { } made)
-                    all.Add(new(made.Arrows > 0 ? "arrows" : $"armour.{(int)made.Wears}", Talk.All, Large(made.Name), $"made by their {maker} for {x.Price:N0}", false, x.Price, made.Arrows > 0 ? $"You have {made.Arrows} more arrows." : $"You put on the {made.Name}.", Dues(x.Price)) { Do = () => Commission(who, family, Arm.None, made) });
+                    all.Add(new(made.Arrows > 0 ? "arrows" : $"armour.{(int)made.Wears}", Talk.All, Large(made.Name), $"made by their {maker} for {x.Price:N0}", false, x.Price, made.Arrows > 0 ? $"You have {made.Arrows} more arrows." : $"You put on the {made.Name}.", Dues(x.Price)) { Worker = x.Maker.Id, Do = () => Commission(who, family, Arm.None, made) });
             }
             foreach (var x in Outfitting(who, family))
-                all.Add(new(x.Id, Talk.All, x.Name, $"made by them for {x.Price:N0}", false, x.Price, $"{x.Name}: it is yours.", Dues(x.Price)) { Do = x.Do });
+                all.Add(new(x.Id, Talk.All, x.Name, $"made by them for {x.Price:N0}", false, x.Price, $"{x.Name}: it is yours.", Dues(x.Price)) { Worker = x.Worker, Do = x.Do });
             if (CheerAt(who, at) is { Bar: null } inn && inn.Family == family) all.Add(new("evening", Talk.All, "An evening among people", $"{inn.Price:N0} coins", false, inn.Price, "You sit down among people for the evening. It does you good.", Dues(inn.Price), inn.Price > who.Coins ? null : inn.Why) { Do = () => TakeCheer(who, at, inn.Price) });
         }
         if (On(Talk.Horses))
@@ -98,8 +99,8 @@ public sealed partial class Realm
             var stalls = _booths.Where(b => b.Stands && b.Keeper == who && b.Place == place && b.Clerk < 0).ToList(); var houses = _hostels.Where(x => x.Keeper == who && x.Place == place && x.Host < 0).ToList();
             if (stalls.Count + houses.Count > 0) foreach (var p in WouldMind(s, who).Where(p => Theirs(p.Family)).Take(family < 0 ? 8 : 1))
             {
-                int wage = (int)Math.Ceiling(Asks(p)); foreach (var b in stalls) all.Add(new($"clerk.{b.Id}.{p.Id}", Talk.Hands, $"{p.Name} to mind your stall", $"{wage:N0} a day out of the till", false, 0, $"{p.Name} will mind your stall from tomorrow.", 0, b.Till < wage ? "There is not a day's pay in the till." : null) { Do = () => HireClerk(b, p.Id) });
-                foreach (var x in houses) all.Add(new($"host.{x.Id}.{p.Id}", Talk.Hands, $"{p.Name} to see to your guests", $"{wage:N0} a day out of the box", false, 0, $"{p.Name} opens the door to your guests from now on.", 0, x.Till < wage ? "There is not a day's pay in the box." : null) { Do = () => HireHost(x, p.Id) });
+                int wage = (int)Math.Ceiling(Asks(p)); foreach (var b in stalls) all.Add(new($"clerk.{b.Id}.{p.Id}", Talk.Hands, $"{p.Name} to mind your stall", $"{wage:N0} a day out of the till", false, 0, $"{p.Name} will mind your stall from tomorrow.", 0, b.Till < wage ? "There is not a day's pay in the till." : null) { Worker = p.Id, Do = () => HireClerk(b, p.Id) });
+                foreach (var x in houses) all.Add(new($"host.{x.Id}.{p.Id}", Talk.Hands, $"{p.Name} to see to your guests", $"{wage:N0} a day out of the box", false, 0, $"{p.Name} opens the door to your guests from now on.", 0, x.Till < wage ? "There is not a day's pay in the box." : null) { Worker = p.Id, Do = () => HireHost(x, p.Id) });
             }
         }
         if (On(Talk.Guilds))
@@ -111,13 +112,15 @@ public sealed partial class Realm
         // What somebody puts their own work down for today, to do it where the player stands.
         if (On(Talk.Crafts))
         {
+            Point target = site ?? at;
             void Lock(string id, string on, (int Who, long Price)? offer, Func<bool> fit)
             {
-                if (offer is { } o && Theirs(Souls[o.Who].Family)) all.Add(new($"{id}.{o.Who}.{o.Price}", Talk.Crafts, $"A lock on {on}", $"{Souls[o.Who].Name} the smith would fit it for {o.Price:N0}, out of their own iron", false, o.Price, "The smith fits a hasp and a lock.", Dues(o.Price)) { Do = fit });
+                if (offer is { } o && Theirs(Souls[o.Who].Family)) all.Add(new($"{id}.{o.Who}.{o.Price}", Talk.Crafts, $"A lock on {on}", $"{Souls[o.Who].Name} the smith would fit it for {o.Price:N0}, out of their own iron", false, o.Price, "The smith fits a hasp and a lock.", Dues(o.Price)) { Worker = o.Who, Do = fit });
             }
-            Lock("chestlock", "your chest", LockOffer(who, at), () => FitLock(who, at)); Lock("doorlock", "your door", DoorLockOffer(who, at), () => FitDoorLock(who, at));
-            if (PatchOffer(who, at) is { } p && Theirs(Souls[p.Who].Family)) all.Add(new($"patch.{p.Who}.{p.Planks}.{p.Price}", Talk.Crafts, $"{(p.Planks == 1 ? "One plank" : $"{p.Planks} planks")} set in what you have built", $"{Souls[p.Who].Name} would do it today for {p.Price:N0}, with planks of yours", false, p.Price, $"{Souls[p.Who].Name} comes over with their tools and sets {(p.Planks == 1 ? "one plank" : $"{p.Planks} planks")}.") { Do = () => PatchOffer(who, at) == p && HavePatched(who, at) > 0 });
-            if (DressingOffer(who, at) is { } d && Theirs(Souls[d.Who].Family)) all.Add(new($"dress.{d.Who}.{d.Blocks}.{d.Price}", Talk.Crafts, $"{d.Blocks} of your stones dressed into blocks", $"{Souls[d.Who].Name} would do it today for {d.Price:N0}", false, d.Price, $"{Souls[d.Who].Name} sits down to it. You have {(d.Blocks == 1 ? "a block" : $"{d.Blocks} blocks")} more.") { Do = () => DressingOffer(who, at) == d && HaveDressed(who, at) > 0 });
+            if (KeyOffer(who, target) is { } key && Theirs(Souls[key.Who].Family)) all.Add(new($"key.{key.Who}.{key.Price}", Talk.Crafts, "A second key", $"{key.Price:N0} coins", false, key.Price, "The smith cuts a second key from yours.", Dues(key.Price)) { Worker = key.Who, Do = () => KeyOffer(who, target) == key && CutKey(who, target) });
+            Lock("chestlock", "your chest", LockOffer(who, target), () => FitLock(who, target)); Lock("doorlock", "your door", DoorLockOffer(who, target), () => FitDoorLock(who, target));
+            if (PatchOffer(who, target) is { } p && Theirs(Souls[p.Who].Family)) all.Add(new($"patch.{p.Who}.{p.Planks}.{p.Price}", Talk.Crafts, $"{(p.Planks == 1 ? "One plank" : $"{p.Planks} planks")} set in what you have built", $"{Souls[p.Who].Name} would do it today for {p.Price:N0}, with planks of yours", false, p.Price, $"{Souls[p.Who].Name} comes over with their tools and sets {(p.Planks == 1 ? "one plank" : $"{p.Planks} planks")}.") { Worker = p.Who, Do = () => PatchOffer(who, target) == p && HavePatched(who, target) > 0 });
+            if (DressingOffer(who, at) is { } d && Theirs(Souls[d.Who].Family)) all.Add(new($"dress.{d.Who}.{d.Blocks}.{d.Price}", Talk.Crafts, $"{d.Blocks} of your stones dressed into blocks", $"{Souls[d.Who].Name} would do it today for {d.Price:N0}", false, d.Price, $"{Souls[d.Who].Name} sits down to it. You have {(d.Blocks == 1 ? "a block" : $"{d.Blocks} blocks")} more.") { Worker = d.Who, Do = () => DressingOffer(who, at) == d && HaveDressed(who, at) > 0 });
         }
         if (On(Talk.Land) && GroundAt(who, at) is { No: null, Price: > 0 } turf && Theirs(turf.PaidTo))
             all.Add(new($"ground.{turf.Price}", Talk.Land, "The strip you stand on", $"{By(turf.PaidTo)} had an eye on it, and would let it go for {turf.Price:N0}", false, turf.Price, "It is yours to work.") { Do = () => GroundAt(who, at).Price == turf.Price && TakeGround(who, at) != null });
