@@ -111,7 +111,7 @@ public class SharedLand
     {
         using var host = Land(); using var a = new Visit("127.0.0.1", host.Port); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b }; Assert.True(Until(host, both, () => Met(host, a, b) && a.Stands.Purse != "", 40)); var me = host.Realm.Settlers[a.Me - 1];
         bool Has(string id, bool can) => a.Page?.Lines.SelectMany(l => l.Knobs).Any(k => k.Id == id && k.Can == can) == true;
-        a.Do("mine"); Assert.True(Until(host, both, () => Has("makehood", false) && Has("coat", false))); a.Do("hood"); a.Do("coat"); Until(host, both, () => false, 0.5); Assert.False(me.Hooded);
+        a.Do("carried"); Assert.True(Until(host, both, () => Has("makehood", false) && Has("coat", false))); a.Do("hood"); a.Do("coat"); Until(host, both, () => false, 0.5); Assert.False(me.Hooded);
         me.Take(Ware.Cloth, 1); me.Take(Ware.Clothes, 1); Assert.True(Until(host, both, () => Has("makehood", true) && Has("coat", true))); a.Do("makehood"); Assert.True(Until(host, both, () => Has("hood", true))); Assert.False(Mate(host, b, a)!.Value.Hooded); a.Do("hood"); Assert.True(Until(host, both, () => me.Hooded)); Assert.Equal(0, me.Has(Ware.Cloth));
         Assert.True(Until(host, both, () => a.Stands.Hooded && Mate(host, b, a) is { Hooded: true } m && Enum.IsDefined(m.Figure))); Assert.False(Mate(host, a, b)!.Value.Hooded);
         int seed = Mate(host, b, a)!.Value.Seed; a.Do("coat"); Assert.True(Until(host, both, () => Mate(host, b, a) is { } m && m.Seed != seed)); Assert.Equal(0, me.Has(Ware.Clothes));

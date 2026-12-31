@@ -102,8 +102,8 @@ public partial class RealmHud
         double purse = b.Weight - b.Blocks * Labour.Weight[(int)Stuff.Block] - Enum.GetValues<Ware>().Sum(w => b.Has(w) * Settler.Heft(w)) - b.GearWeighs;      // money that is goods weighs what they weigh
         var money = new List<(string, string, bool)> { ("purse", "Look in it", true) }; bool banks = b.Open is { Shuts: true } && b.Coins > 0; if (banks) { money.Add(($"bag:incoins:{b.Coins}", $"Put all of it in the {Holder.Of(b.Open!.Kind).Name}", true)); if (b.Coins > 1) money.Add(($"bag:incoins:{b.Coins / 2}", $"Put half of it in ({b.Coins / 2:N0})", true)); }
         small.AddChild(Held(new(Pic("coins"), $"Your purse, worth {b.Coins:N0}{(purse >= 1 ? $", {purse:0} kg" : "")}.", 1, new(Slot, Slot), Across: banks ? _ => $"bag:incoins:{b.Coins}" : null), "coins", b.Coins >= 10_000 ? $"{b.Coins / 1000}k" : b.Coins.ToString(), money.ToArray()));
-        if (b.Keys > 0) small.AddChild(Thing("keys", Pic("key"), b.Keys == 1 ? "A key. J says to what." : $"{b.Keys} keys. J says to what.", b.Keys > 1 ? b.Keys.ToString() : "", Slot, Slot));
-        if (b.Papers > 0) small.AddChild(Thing("papers", Pic("paper"), b.Papers == 1 ? "A paper. J reads it." : $"{b.Papers} papers. J reads them.", b.Papers > 1 ? b.Papers.ToString() : "", Slot, Slot));
+        if (b.Keys > 0) small.AddChild(Thing("keys", Pic("key"), b.Keys == 1 ? "A key. Right click says to what." : $"{b.Keys} keys. Right click says to what.", b.Keys > 1 ? b.Keys.ToString() : "", Slot, Slot, new[] { ("carried", "What they open", true) }));
+        if (b.Papers > 0) small.AddChild(Thing("papers", Pic("paper"), b.Papers == 1 ? "A paper. Right click reads it." : $"{b.Papers} papers. Right click reads them.", b.Papers > 1 ? b.Papers.ToString() : "", Slot, Slot, new[] { ("carried", "Read them", true) }));
         if (b.Doses > 0) small.AddChild(Thing("doses", Pic("dose"), b.Doses == 1 ? "A dose of poison." : $"{b.Doses} doses of poison.", b.Doses > 1 ? b.Doses.ToString() : "", Slot, Slot));
         if (b.Torch) small.AddChild(b.Lantern ? Thing("torch", Pic("lantern"), "Your lantern, alight. T puts it out.", "", Slot, Slot) : Thing("torch", Pic("torch"), "A lit torch. T puts it out.", "", Slot, Slot));
 
@@ -201,6 +201,7 @@ public partial class RealmHud
             if (b.Blocks > 0) row.AddChild(Thing("blocks", Pic("block"), $"{Labour.Count(Stuff.Block, b.Blocks)}, {b.Blocks * Labour.Weight[(int)Stuff.Block]} kg.", b.Blocks.ToString(), Slot, Slot, b.Cart == CartIs.Here ? new[] { ("bag:blocks:1", "Put them on the cart", true) } : Array.Empty<(string, string, bool)>()));
         }
 
+        foot.AddChild(FolkButton("carried", "Hood, clothes, keys and papers", true));
         var weight = Bar(b.Weight, b.Limit);
         foot.AddChild(weight); foot.AddChild(Line($"{b.Weight} of {b.Limit} kg{(b.Cart == CartIs.Away ? $". Your cart stands {Map.Distance(at, b.CartAt):N0} m from here, where you left it." : "")}", 14, Dim, 0));
         // The foot keeps its height, so that nothing jumps when something is picked.
