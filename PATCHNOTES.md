@@ -4,6 +4,7 @@ Newest first. Every build sent to `game-build` adds its entry here. Times are UK
 
 ## Next build
 
+- Big towns take a little less work to run, about an eighth.
 - Inns on the roads no longer stop just short of finished, and are not put up in old empty places.
 
 ## Version 71: 31 December 2026, 02:06
