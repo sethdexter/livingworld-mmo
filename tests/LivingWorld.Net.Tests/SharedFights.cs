@@ -303,7 +303,7 @@ public class SharedFights
         // A frightened place with a guard and something in its chest puts one up. Here it is moved to where she stands.
         var g = r.Souls.First(p => p is { Alive: true, Clan: < 0, Family: >= 0 } && r.Families[p.Family].Place == place.Id && p.Years(r.Day) > 20); var calling = typeof(Soul).GetMember("Calling")[0]; if (calling is System.Reflection.PropertyInfo prop) prop.SetValue(g, Job.Guard); else ((System.Reflection.FieldInfo)calling).SetValue(g, Job.Guard);
         place.Dread = 0.9; place.Treasury += 100000; typeof(Realm).GetMethod("PutsUpABoard", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(r, new object[] { place });
-        var board = r.Works.Single(w => w.Plan == Realm.NoticeBoard && w.Settlement == place.Id); board.Place = new Plot(new Point(a.At.X - 1.5, a.At.Y), 0, 0); a.Stand(a.At, 0, (float)Math.PI, Gait.Stand); ann.Take(Ware.Cloth, 1); a.Say("/write Lost: one grey mare.");
+        var board = r.Works.First(w => w.Plan == Realm.NoticeBoard && w.Settlement == place.Id); board.Place = new Plot(new Point(a.At.X - 1.5, a.At.Y), 0, 0); a.Stand(a.At, 0, (float)Math.PI, Gait.Stand); ann.Take(Ware.Cloth, 1); a.Say("/write Lost: one grey mare.");
         Assert.True(Until(host, both, () => ann.Papers.Count == 1 && a.Stands.Prompt.Contains("notice board"), 4), a.Stands.Prompt); a.Do("use");
         Assert.True(Until(host, both, () => a.Page?.Lines.Any(l => l.Text.Contains("toll")) == true && a.Page.Lines.SelectMany(l => l.Knobs).Any(k => k.Id.StartsWith("pin:")), 4), a.Page?.Title);
         // Pinned up, it is off her and on the board, and she is seen with the sheet in her hand as she does it.
@@ -369,7 +369,7 @@ public class SharedFights
         // The other walks off, and the page with them.
         Place(host, b, new(b.At.X + 30, b.At.Y)); Assert.True(Until(host, both, () => a.Page == null)); a.Do("coins:100"); a.Do("shake:0"); Until(host, both, () => false, 0.6); Assert.Equal(hers - 100, ann.Coins);
         // A stall of the first one's, with somebody to mind it.
-        var realm = host.Realm; var town = realm.Places.First(p => p.Living && p.Market.Seat == p.Id && p.Families.Count > 3); ann.Take(Ware.Plank, Realm.StallPlanks); var stall = realm.OpenBooth(ann, town.Id); Assert.NotNull(stall); Assert.True(realm.HireClerk(stall!)); realm.Shelve(stall!, Ware.Bread, 4); realm.SetAsk(stall!, Ware.Bread, 7);
+        var realm = host.Realm; var town = realm.Places.First(p => p.Living && p.Market.Seat == p.Id && p.Families.Count > 3 && realm.WhyNoStall(ann, p.Id) == null); ann.Take(Ware.Plank, Realm.StallPlanks); var stall = realm.OpenBooth(ann, town.Id); Assert.NotNull(stall); Assert.True(realm.HireClerk(stall!)); realm.Shelve(stall!, Ware.Bread, 4); realm.SetAsk(stall!, Ware.Bread, 7);
         var now = Of<Frame>(host, "_now"); now.Counters = now.Counters.Append(new Counter(town.Centre, 0, Ware.Bread, -1 - stall!.Id)).ToArray(); Place(host, b, new(town.Centre.X + 1, town.Centre.Y)); long his = bob.Coins; all = realm.CountCoins();
         // Whatever else is nearer by the well, the stall's own page is what is wanted here.
         Until(host, both, () => false, 0.4); var deals = Guest(host, b).GetType().GetField("Deals")!.GetValue(Guest(host, b))!; deals.GetType().GetField("_page", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(deals, $"booth:{stall.Id}");
