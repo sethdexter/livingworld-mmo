@@ -96,13 +96,13 @@ public sealed partial class Realm
     {
         if (ShopAt(who, at) is not { } x || x.Job != h.Craft || !x.Gear.Ready) return $"That wants {Callings.Of(h.Craft)!.KitName} of your own, and you at it.";
         if (h.Wears != Armour.None && who.Armour != Armour.None) return "You wear armour already."; if (who.Piece != null) return who.Piece.Carried ? "You carry a half-made piece. Work it or finish it first." : "You have a piece on a bench already."; if (h.Makes != Arm.None && who.Owns(h.Makes)) return "You have one already.";
-        if (!h.Oven && !who.HasTool(Callings.ToolsOf(h.Craft)[0])) return $"You need {ToolNamed(Callings.ToolsOf(h.Craft)[0])}."; if (h.Gives != null && who.DayLeft(Day) < 0.01) return "You have done a day's work."; foreach (var (w, n) in h.Takes) if (who.Has(w) < n) return $"It takes {string.Join(" and ", h.Takes.Select(t => Counted(t.N, t.W)))}, and you carry {Counted(who.Has(w), w)}.";
+        if (!h.Oven && !who.HasTool(Callings.ToolsOf(h.Craft)[0])) return $"You need {ToolNamed(Callings.ToolsOf(h.Craft)[0])}."; if (h.Gives != null && who.DayLeft(Day) < 0.01) return "You are exhausted."; foreach (var (w, n) in h.Takes) if (who.Has(w) < n) return $"It takes {string.Join(" and ", h.Takes.Select(t => Counted(t.N, t.W)))}, and you carry {Counted(who.Has(w), w)}.";
         return null;
     }
     /// <summary>Takes the stock for a thing and lays the piece in the fire, cold.</summary>
     public string BeginHandwork(Settler who, Point at, Handwork h, double now)
     {
-        if (WhyNoHandwork(who, at, h) is { } no) return no; foreach (var (w, n) in h.Takes) who.Spend(w, n); if (who.WorkedOn != Day) { who.WorkedOn = Day; who.Worked = 0; } who.Worked += Math.Min(Settler.ADay - who.Worked, DayOf(h));
+        if (WhyNoHandwork(who, at, h) is { } no) return no; foreach (var (w, n) in h.Takes) who.Spend(w, n); if (who.WorkedOn != Day) { who.WorkedOn = Day; who.Worked = 0; } Tires(who, Math.Min(Settler.ADay - who.Worked, DayOf(h)));
         who.Piece = new Workpiece { Of = h, Done = new double[h.Parts.Length], At = now, InFire = h.Hot, Where = at }; who.Touch(); return h.Hot ? "The iron is in the fire. Watch its colour." : "The stock lies on the bench.";
     }
     /// <summary>Whether they stand at a bench of their own that this piece can be worked at. A piece that was carried there lies on it from now on.</summary>

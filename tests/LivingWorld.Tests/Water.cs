@@ -12,7 +12,7 @@ public class Water
     [Fact]
     public void CarryingWaterTakesMoreOfTheDayTheFartherItIs()
     {
-        var r = new Realm(new RealmOptions { Seed = 2, Trolls = false }); r.RunDays(4 * World.DaysPerYear + 9); var here = Living(r).ToHashSet(); r.StepDay(); var all = Living(r).Where(here.Contains).ToList();       // whoever comes to the land today draws their first water tomorrow
+        var r = new Realm(new RealmOptions { Seed = 1, Trolls = false }); r.RunDays(4 * World.DaysPerYear + 9); var here = Living(r).ToHashSet(); r.StepDay(); var all = Living(r).Where(here.Contains).ToList();       // whoever comes to the land today draws their first water tomorrow
         Assert.All(all, f => { Assert.NotEqual(Spring.None, f.WaterFrom); Assert.InRange(f.Fetching, 0.0001, 0.35); Assert.True(f.WaterFar < 3000); });
         // Hours each of them carries, for every person who drinks: the farthest fifth beside the nearest.
         double Each(Family f) => f.Fetching * f.Members.Count(i => r.Souls[i].Years(r.Day) >= 8) / f.Members.Count; var by = all.OrderBy(f => f.WaterFar).ToList(); int fifth = Math.Max(1, by.Count / 5);

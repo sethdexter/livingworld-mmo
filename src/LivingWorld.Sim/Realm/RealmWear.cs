@@ -74,7 +74,7 @@ public sealed partial class Realm
     {
         if (!_settlers.Contains(who) || SteadOf(who) is not { Timber: > 0 } st || OwnSquare(who, at) == null) return "Stand on what you have built to see to it.";
         if (st.Worn < 1) return "Nothing of it wants a plank yet."; if (!who.HasTool(Ware.Hammer)) return "You need a hammer for it."; if (who.Has(Ware.Plank) < 1) return "It wants planks, and you have none with you.";
-        if (who.DayLeft(Day) < 0.01) return "The day is done."; return null;
+        if (who.DayLeft(Day) < 0.01) return "You are exhausted."; return null;
     }
     /// <summary>
     /// A spell on their own building with planks and a tool: spoiled timber comes out and sound planks go in, at a builder's pace, as many

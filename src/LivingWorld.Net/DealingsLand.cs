@@ -7,7 +7,7 @@ sealed partial class Dealings
     void LandPage(List<Line> rows, out string title, out string note)
     {
         var me = Me; var at = At; var h = _realm.HoldingOf(me); var g = _realm.GroundAt(me, at); title = "Land and beasts";
-        double left = me.DayLeft(_realm.Day) / Settler.ADay; note = $"{(left < 0.01 ? "You have done a day's work." : $"You could do {(left > 0.9 ? "a whole day's" : left > 0.6 ? "most of a day's" : left > 0.3 ? "half a day's" : "a little more")} work today.")}{(me.HasTool(_realm.LandTool) ? "" : $" Without {Realm.ToolNamed(_realm.LandTool)} it goes slowly.")}";
+        double left = me.DayLeft(_realm.Day) / Settler.ADay; note = $"{(left < 0.01 ? "You are exhausted." : $"You are {(left > 0.9 ? "fresh" : left > 0.6 ? "a little tired" : left > 0.3 ? "tired" : "nearly exhausted")}.")}{(me.HasTool(_realm.LandTool) ? "" : $" Without {Realm.ToolNamed(_realm.LandTool)} it goes slowly.")}";
         if (g.What is Footing.Free or Footing.Beside or Footing.New)
         {
             string what = g.What switch { Footing.Free => "This strip is nobody's.", Footing.Beside => "There is room for one more strip at the side of this field.", _ => "Nobody has ploughed here. You could break new ground, but you would plough alone." };

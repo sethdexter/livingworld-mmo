@@ -44,7 +44,7 @@ public class HandworkAtTheAnvil
         for (int d = 0; d < 40 && !x!.Gear.Ready; d++) { while (r.WorkShop(who, at).Done) { } Fill(who, Ware.Bread, 2); r.StepDay(); }
         Assert.True(x!.Gear.Ready); Fill(who, Callings.ToolsOf(Job.Joiner)[0], 1); Fill(who, Ware.Plank, 8 - who.Has(Ware.Plank)); var chair = Realm.Handworks.First(h => h.Craft == Job.Joiner); int had = who.Has(Ware.Furniture);
         Assert.Contains("bench", r.BeginHandwork(who, at, chair, 0)); for (int part = 0; part < 3; part++) for (int k = 0; k < chair.Parts[part].Needs; k++) r.StrikePiece(who, at, part, 1, 0);
-        Assert.Contains("made", r.FinishPiece(who, at, 0)); Assert.Equal(had + 1, who.Has(Ware.Furniture)); Assert.Contains("day's work", r.WhyNoHandwork(who, at, chair)); r.StepDay();     // a chair is a day's work
+        Assert.Contains("made", r.FinishPiece(who, at, 0)); Assert.Equal(had + 1, who.Has(Ware.Furniture)); Assert.Contains("exhausted", r.WhyNoHandwork(who, at, chair)); r.StepDay();     // a chair is a day's work
         Assert.Contains("bench", r.BeginHandwork(who, at, chair, 0)); for (int part = 0; part < 3; part++) for (int k = 0; k < 4; k++) r.StrikePiece(who, at, part, 3, 0);
         Assert.Contains("fire", r.FinishPiece(who, at, 0)); Assert.Equal(had + 1, who.Has(Ware.Furniture)); Assert.True(who.Has(Ware.Plank) < 4);
     }

@@ -123,7 +123,7 @@ public sealed partial class Realm
         if (!brought && h.Planks > 0 && !who.HasTool(Ware.Hammer)) return "You need a hammer to make one.";
         if (!brought && who.Has(Ware.Plank) < h.Planks) return $"{a} takes {h.Planks} planks.";
         if (!brought && who.Has(Ware.Cloth) < h.Cloth) return $"{a} takes {h.Cloth} cloth.";
-        if (who.DayLeft(Day) < ChestTakes - 0.01) return "There is not enough of the day left to make one.";
+        if (who.DayLeft(Day) < ChestTakes - 0.01) return "You are too exhausted to make one.";
         return null;
     }
     /// <summary>How near each other two things that hold goods may stand.</summary>

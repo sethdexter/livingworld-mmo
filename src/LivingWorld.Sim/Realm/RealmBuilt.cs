@@ -128,7 +128,7 @@ public sealed partial class Realm
     {
         if (who.Has(Stuff.Stone) < 1) return new(false, "You have no rough stone. Quarrymen sell it.");
         if (!who.HasTool(Ware.Hammer)) return new(false, "You need a hammer to dress stone.");
-        if (who.DayLeft(Day) < 0.01) return new(false, "You have done a day's work. Your back will have no more of it until you have slept.");
+        if (who.DayLeft(Day) < 0.01) return new(false, "You are exhausted. Rest a while, or sleep.");
         who.Dressing += Strength(who, tool: Ware.Hammer) * DressedADay; int n = Math.Min((int)who.Dressing, who.Has(Stuff.Stone)); who.Dressing -= n; for (int i = 0; i < n; i++) who.Dress(); if (who.Has(Stuff.Stone) == 0) who.Dressing = 0;
         who.Touch(); return new(true, n > 0 ? $"You have dressed {n} {(n == 1 ? "block" : "blocks")}." : "The first block is taking shape.");
     }

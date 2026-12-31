@@ -50,7 +50,7 @@ public sealed partial class Realm
         var j = t.Job; var who = t.Who; var f = Families[j.Client]; var s = Places[j.Place]; var c = j.Kind == TaskKind.Craft ? Callings.Of((Job)j.Target)! : null;
         if (c == null ? !OnTheirLand(j, at) : Map.Distance(at, j.At) > HireBoard.Near) return No("Not here.");
         double can = c == null ? 0 : c.Takes.Min(x => f.Stock[(int)x.W] / x.N); if (f.Gone || (c == null ? NextStrip(f) == null : can < 0.05)) return NoMore(t);
-        if (who.DayLeft(Day) < ASpell - 0.01) return No("You have done a day's work. Your back will have no more of it until you have slept.");
+        if (who.DayLeft(Day) < ASpell - 0.01) return No("You are exhausted. Rest a while, or sleep.");
         if (c == null) Tills(who, f, StripAt(at)!); else WorksWith(who, f, s.Market, c, can);
         if (++t.Did >= j.Count) return Finish(t); who.Touch(); string left = $"{t.Did} of {j.Count} parts of the day done.";
         // With one strip done they are shown to the next.

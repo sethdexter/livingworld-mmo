@@ -45,7 +45,7 @@ public class Help
             // About, and with the day to spare, it is their own walk and comes off their own day.
             Fill(who, Ware.Bread, 4); r.Drink(who, h.At); double owed = h.Owes; had = who.Coins; r.StepDay(); Assert.True(h.Led); Assert.Equal(h.Watering, Settler.ADay - who.DayLeft(r.Day - 1), 6);
             // About, but the day is spent: the neighbour again.
-            Fill(who, Ware.Bread, 4); r.Drink(who, h.At); r.BreakIn(who, s.Centre); r.Unyoke(who, s.Centre); r.BreakIn(who, s.Centre); r.Unyoke(who, s.Centre); r.BreakIn(who, s.Centre); r.Unyoke(who, s.Centre); r.BreakIn(who, s.Centre); Assert.True(who.DayLeft(r.Day) < 0.01); r.StepDay(); Assert.False(h.Led);
+            Fill(who, Ware.Bread, 4); r.Drink(who, h.At); r.BreakIn(who, s.Centre); r.Unyoke(who, s.Centre); r.BreakIn(who, s.Centre); r.Unyoke(who, s.Centre); r.BreakIn(who, s.Centre); r.Unyoke(who, s.Centre); r.BreakIn(who, s.Centre); r.Unyoke(who, s.Centre); r.BreakIn(who, s.Centre); r.Unyoke(who, s.Centre); r.BreakIn(who, s.Centre); Assert.True(who.DayLeft(r.Day) < 0.01); r.StepDay(); Assert.False(h.Led);
             Assert.Equal(r.CoinsBrought, r.CountCoins()); seen++;
         }
         Assert.True(seen > 0, "no village took the beasts");

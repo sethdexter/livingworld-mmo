@@ -189,7 +189,7 @@ public sealed partial class Realm
     void Word(Soul p, Family f, Settlement s, Job job, int sign)
     {
         if (Callings.Of(job) is not { } c || job is Job.Farmer or Job.Merchant or Job.Grocer) return; var (_, away, plenty) = PlaceFor(s, f, c, Math.Max(1, s.Market.Hands[(int)job]));
-        double hand = (p.Skills.ContainsKey(job) ? p.SkillAt(job) : 0.62) * plenty * Tired(away, c.Loads); foreach (var (w, n) in c.Makes) s.Market.Coming[(int)w] += sign * n * hand;
+        double hand = Settler.ADay * (p.Skills.ContainsKey(job) ? p.SkillAt(job) : 0.62) * plenty * Tired(away, c.Loads); foreach (var (w, n) in c.Makes) s.Market.Coming[(int)w] += sign * n * hand;
     }
     /// <summary>The food there will be in a day once those who have just turned to making it are at work.</summary>
     static double FoodSoon(Market m) { double all = m.FoodMade; for (int w = 1; w <= (int)Ware.Cheese; w++) if ((Ware)w is not (Ware.Flour or Ware.Bread)) all += m.Coming[w] * Callings.Feeds[w]; return all; }
@@ -218,7 +218,7 @@ public sealed partial class Realm
             return Math.Max(1, m.FieldsPer) * Croft.Yields * 0.9 / World.DaysPerYear * Math.Min(1.1, skill + 0.15) * m.Price[0] * sells * Tired(far, 1) + 0.05 * m.DaysPay;       // and half the year for something else
         }
         var (_, away, plenty) = PlaceFor(s, f, c, hands); if (away > 6000) return 0;
-        double hand = skill * plenty * Tired(away, c.Loads), take = 0, there = 1, make = 0; busy = 0;
+        double hand = Settler.ADay * skill * plenty * Tired(away, c.Loads), take = 0, there = 1, make = 0; busy = 0;
         foreach (var (w, n) in c.Takes) { take += n * m.Price[(int)w]; there = Math.Min(there, 0.25 + (m.Made[(int)w] + 0.1 * m.OnSale[(int)w]) / n); }
         foreach (var (w, n) in c.Makes)
         {

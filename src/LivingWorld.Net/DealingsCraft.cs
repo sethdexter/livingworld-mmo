@@ -9,7 +9,7 @@ sealed partial class Dealings
     void ShopPage(List<Line> rows, out string title, out string note)
     {
         var me = Me; var at = At; title = "Your workshop"; double left = me.DayLeft(_realm.Day) / Settler.ADay;
-        note = left < 0.01 ? "You have done a day's work." : $"You could do {(left > 0.9 ? "a whole day's" : left > 0.6 ? "most of a day's" : left > 0.3 ? "half a day's" : "a little more")} work today.";
+        note = left < 0.01 ? "You are exhausted." : $"You are {(left > 0.9 ? "fresh" : left > 0.6 ? "a little tired" : left > 0.3 ? "tired" : "nearly exhausted")}.";
         if (_realm.ShopAt(me, at) is { } x)
         {
             var c = Callings.Of(x.Job)!; double skill = me.CraftSkill(x.Job); title = $"Your workshop: {c.Name}";
@@ -68,7 +68,7 @@ sealed partial class Dealings
     /// <summary>One spell at the bench, and on with the next, until the day or the stuff is done or they walk off.</summary>
     void OneTurn(double now)
     {
-        var did = _realm.WorkShop(Me, At); _word = did.Say; if (!did.Done || _realm.ShopAt(Me, At) == null) return; if (Me.DayLeft(_realm.Day) < 0.01) { _word += " That is a day's work."; return; }
+        var did = _realm.WorkShop(Me, At); _word = did.Say; if (!did.Done || _realm.ShopAt(Me, At) == null) return; if (Me.DayLeft(_realm.Day) < 0.01) { _word += " That has exhausted you."; return; }
         _busy = Busy.Craft; _busyUntil = now + SpellSeconds;
     }
 

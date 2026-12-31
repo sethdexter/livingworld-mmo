@@ -128,7 +128,7 @@ public sealed partial class Realm
         double part = hours / WorkHours; h.Watering = part; h.Led = false;
         if (part > 0)
         {
-            if (who.Stood is { } stood && who.StoodOn == Day && Map.Distance(stood, h.At) <= WatersWithin && who.DayLeft(Day) >= part) { if (who.WorkedOn != Day) { who.WorkedOn = Day; who.Worked = 0; } who.Worked += part; h.Led = true; }
+            if (who.Stood is { } stood && who.StoodOn == Day && Map.Distance(stood, h.At) <= WatersWithin && who.DayLeft(Day) >= part) { if (who.WorkedOn != Day) { who.WorkedOn = Day; who.Worked = 0; } Tires(who, part); h.Led = true; }
             else { h.Owes += part * s.Market.DaysPay; if (part > 0.05) h.Word = $"{h.Word} Your oxen were led {b.WaterFar:N0} m to water for you. That is owed.".Trim(); }
         }
         b.OxenDry = got < 0.5 ? b.OxenDry + 1 : 0; if (b.OxenDry == 0) return;

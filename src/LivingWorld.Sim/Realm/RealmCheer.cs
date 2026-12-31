@@ -88,7 +88,7 @@ public sealed partial class Realm
         if (PlaceAt(on) is not { } s || s.Market.Seat != s.Id) return "People go for an evening's cheer where the market is held. Nobody would come out here for it.";
         if (!brought && !who.HasTool(Ware.Hammer)) return "You need a hammer to build one.";
         if (!brought && (who.Has(Ware.Plank) < PlanksForABar || who.Has(Ware.Pot) < PotsForABar)) return $"A bar takes {PlanksForABar} planks, and {PotsForABar} pots to drink from.";
-        if (who.DayLeft(Day) < 0.05) return "The day is done.";
+        if (who.DayLeft(Day) < 0.05) return "You are exhausted.";
         return null;
     }
     /// <summary>Lays out a bar where they stand and puts the rest of their day into it. It wants days of work before anything is served over it.</summary>

@@ -31,7 +31,8 @@ public class Cheer
         var (r, who, place, patch) = House(); var at = patch[4]; Assert.Equal(14, Realm.PlanksForABar); Assert.Equal(8, Realm.PotsForABar); Assert.Equal(3, Realm.BarDays);
         // Planks, pots, a tool, a floor of one's own. Then days of work before anything is served over it.
         who.Spend(Ware.Pot, 1); Assert.Contains("pots", r.WhyNoBar(who, at)); Assert.Null(r.MakeBar(who, at)); who.Take(Ware.Pot, 1); Assert.Contains("floor of your own", r.WhyNoBar(who, new Point(at.X + 40, at.Y))); Assert.Null(r.WhyNoBar(who, at));
-        var bar = r.MakeBar(who, at); Assert.NotNull(bar); Assert.Equal(0, who.Has(Ware.Plank)); Assert.Equal(0, who.Has(Ware.Pot)); Assert.False(bar!.Ready); Assert.InRange(bar.Done, 1, Settler.ADay); Assert.True(who.DayLeft(r.Day) < 0.05);
+        const System.Reflection.BindingFlags any = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance; typeof(Settler).GetField("WorkedOn", any)!.SetValue(who, r.Day); typeof(Settler).GetField("Worked", any)!.SetValue(who, Settler.ADay - 1);
+        var bar = r.MakeBar(who, at); Assert.NotNull(bar); Assert.Equal(0, who.Has(Ware.Plank)); Assert.Equal(0, who.Has(Ware.Pot)); Assert.False(bar!.Ready); Assert.InRange(bar.Done, 0.5, 1); Assert.True(who.DayLeft(r.Day) < 0.05);
         Assert.Contains("already", r.WhyNoBar(who, at)); Assert.False(r.ServeCheer(who, at, true)); Assert.Empty(r.Hostels); Assert.Equal(bar.Done, 3 - r.WorkOnBar(who, at), 6);      // no more of today to give
         for (int d = 0; d < 6 && !bar.Ready; d++) { Days(r, who, at, 1); r.WorkOnBar(who, at); } Assert.True(bar.Ready); Assert.Equal(0, r.WorkOnBar(who, at));
         // Served: it asks what an evening's cheer goes for there. With no ale laid by there is nothing to serve.

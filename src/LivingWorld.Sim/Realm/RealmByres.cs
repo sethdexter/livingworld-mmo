@@ -106,9 +106,9 @@ public sealed partial class Realm
     bool RaiseByre(Soul p, Family f, Settlement s)
     {
         if (f.Shed is not { Done: false } w || w.Owner != f.Id) return false;
-        double rate = Math.Max(0.45, p.SkillAt(Job.Builder)) * Math.Clamp(p.Health, 0.3, 1), most = w.NeedPlanks - w.Planks, sawn = Math.Min(most, f.Stock[(int)Ware.Plank]);
+        double rate = Settler.ADay * Math.Max(0.45, p.SkillAt(Job.Builder)) * Math.Clamp(p.Health, 0.3, 1), most = w.NeedPlanks - w.Planks, sawn = Math.Min(most, f.Stock[(int)Ware.Plank]);
         if (sawn >= 1) { f.Stock[(int)Ware.Plank] -= (float)sawn; w.Planks += sawn; most -= sawn; }
-        double ready = w.Planks / w.NeedPlanks * w.NeedDays - w.Days; int logs = (int)Math.Min(12, Math.Min(Math.Ceiling(most / Labour.PlanksPerLog), f.Stock[(int)Ware.Log] - (Season >= 2 ? 3 : 1)));
+        double ready = w.Planks / w.NeedPlanks * w.NeedDays - w.Days; int logs = (int)Math.Min(12 * Settler.ADay, Math.Min(Math.Ceiling(most / Labour.PlanksPerLog), f.Stock[(int)Ware.Log] - (Season >= 2 ? 3 : 1)));
         if (ready > 0.4 || ready > 0.01 && most <= 0) w.Days = Math.Min(w.NeedDays, w.Days + Math.Min(rate, ready));
         else if (logs >= 1) { f.Stock[(int)Ware.Log] -= logs; w.Planks = Math.Min(w.NeedPlanks, w.Planks + logs * Labour.PlanksPerLog); }
         else return Fell(p, f, s, 8);
