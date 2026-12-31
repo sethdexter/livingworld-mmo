@@ -39,7 +39,8 @@ sealed partial class Dealings
 
     void Raise(double now)
     {
-        if (!BySite(SiteReach)) return; var left = Left(); if (left.Count == 0) return; if (Next(left) == null) { _word = Lacks(left); return; } Begin(Busy.Raise, now, PieceSeconds);
+        if (!BySite(SiteReach)) return; var left = Left(); if (left.Count == 0) return; // Carrying nothing for it: the outline's page, where somebody can be paid to bring it.
+        if (Next(left) == null) { if (Marks() != null) Open("mark"); else _word = Lacks(left); return; } Begin(Busy.Raise, now, PieceSeconds);
     }
     /// <summary>
     /// A piece the builder's hand sets on a house of the land that is going up: on the house of a job it goes where the drawing has it

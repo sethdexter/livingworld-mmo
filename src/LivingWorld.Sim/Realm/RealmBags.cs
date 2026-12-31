@@ -79,7 +79,7 @@ public sealed partial class Settler
     /// <summary>Which of the bags that everybody and every horse comes with are not on them any more.</summary>
     internal Slings Off;
     /// <summary>The bags they have on, and on their horse.</summary>
-    public Slings On => (Slings.Usual | (HasPack ? Slings.Pack : 0) | (HasHorse ? Slings.Saddlebags : 0)) & ~Off;
+    public Slings On => (Slings.Usual | (HasPack ? Slings.Pack : 0) | (HorseWith ? Slings.Saddlebags : 0)) & ~Off;
     internal void Wear(Slings one, bool on) { if (one == Slings.Pack) HasPack = on; else Off = on ? Off & ~one : Off | one; Version++; }
     /// <summary>What the saddlebags add to what they can take along, in kilograms.</summary>
     internal int BySaddle => On.HasFlag(Slings.Saddlebags) ? InTheBags : 0;
@@ -127,7 +127,7 @@ public sealed partial class Realm
         if (who.Unmark(arm) is { } mark) s.Marks.Add(mark); s.Arms.Add(who.Lose(arm)); _spills.Add(s); who.Touch(); return true;
     }
     /// <summary>Sews a bag they have not got out of leather.</summary>
-    public bool Sew(Settler who, Slings one) { if (!_settlers.Contains(who) || !Bags.Each.Contains(one) || who.On.HasFlag(one) || one == Slings.Saddlebags && !who.HasHorse || !who.Spend(Ware.Leather, Bags.Leather(one))) return false; who.Wear(one, true); who.Touch(); return true; }
+    public bool Sew(Settler who, Slings one) { if (!_settlers.Contains(who) || !Bags.Each.Contains(one) || who.On.HasFlag(one) || one == Slings.Saddlebags && !who.HorseWith || !who.Spend(Ware.Leather, Bags.Leather(one))) return false; who.Wear(one, true); who.Touch(); return true; }
 
     /// <summary>Takes a bag off with what is in it and lays it down, where it lies as a thing of its own until somebody takes it up.</summary>
     /// <param name="holds">What its owner has in it, by ware, as they laid it out themselves. If they do not say, or it does not add up, it is what the reckoning puts there.</param>
@@ -147,7 +147,7 @@ public sealed partial class Realm
     /// <returns>Null if they have it on, or why not.</returns>
     public string? PutOn(Settler who, Chest c, out long worth)
     {
-        worth = 0; var one = Bags.Of(c.Kind); if (!_settlers.Contains(who) || !_chests.Contains(c) || one == Slings.None) return "It is not there any more."; if (who.On.HasFlag(one)) return one == Slings.Saddlebags ? "Your horse has its saddlebags on." : $"You have a {Bags.Named(one)} on already."; if (one == Slings.Saddlebags && !who.HasHorse) return "You have no horse to put them on.";
+        worth = 0; var one = Bags.Of(c.Kind); if (!_settlers.Contains(who) || !_chests.Contains(c) || one == Slings.None) return "It is not there any more."; if (who.On.HasFlag(one)) return one == Slings.Saddlebags ? "Your horse has its saddlebags on." : $"You have a {Bags.Named(one)} on already."; if (one == Slings.Saddlebags && !who.HorseWith) return "You have no horse to put them on.";
         var price = Nearest(c.At).Market.Price; worth = (long)(Bags.Leather(one) * price[(int)Ware.Leather] + Enum.GetValues<Ware>().Sum(w => c.Has(w) * price[(int)w]) + (c.Arms.Count + 3 * c.Suits.Count) * price[(int)Ware.Iron]);
         _chests.Remove(c); who.Wear(one, true); foreach (var w in Enum.GetValues<Ware>()) if (c.Has(w) is > 0 and var n) Give(who, c.At, w, n);
         foreach (var a in c.Arms) if (who.RoomInBag(Bags.As(a.Arm))) { who.Packed.Arms.Add(a); if (Pull(c.Marks, a.Arm) is { } m) who.Packed.Marks.Add(m); } else { var s = new Spill { Of = who, At = c.At, Day = Day, Free = false }; s.Arms.Add(a); _spills.Add(s); }

@@ -74,7 +74,7 @@ sealed partial class Dealings
     }
 
     /// <summary>The button that puts on a bag that lies there.</summary>
-    Line Wears(Chest c, string label) { var one = Bags.Of(c.Kind); bool can = !Me.On.HasFlag(one) && (one != Slings.Saddlebags || Me.HasHorse); return new(can ? "" : Faint(one == Slings.Saddlebags ? Me.HasHorse ? "Your horse has saddlebags on already." : "You have no horse to put them on." : $"You have a {Bags.Named(one)} on already."), new Knob("chestwear:" + c.Id, one == Slings.Saddlebags && label == "Put it on" ? "Put them on your horse" : label, can)); }
+    Line Wears(Chest c, string label) { var one = Bags.Of(c.Kind); bool can = !Me.On.HasFlag(one) && (one != Slings.Saddlebags || Me.HorseWith); return new(can ? "" : Faint(one == Slings.Saddlebags ? Me.HasHorse ? "Your horse has saddlebags on already." : "You have no horse to put them on." : $"You have a {Bags.Named(one)} on already."), new Knob("chestwear:" + c.Id, one == Slings.Saddlebags && label == "Put it on" ? "Put them on your horse" : label, can)); }
     /// <summary>Puts on the bag before them. If it was somebody else's that is theft, for whoever sees it.</summary>
     string PutsOn(int id)
     {

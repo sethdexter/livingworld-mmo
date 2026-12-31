@@ -24,6 +24,12 @@ public sealed partial class Settler
     internal int RodeOn = -1;
     /// <summary>Whole days it has gone without water, whether it has drunk today, and where it was last seen to be.</summary>
     public int HorseDry { get; internal set; } internal bool HorseDrank; internal Point? HorseAt;
+    /// <summary>Where it was told to wait, and which way it stands there; null while it goes with them.</summary>
+    public Point? HorseStays { get; internal set; } public double HorseTurn { get; internal set; }
+    public bool HorseWith => HasHorse && HorseStays == null;
+    public bool HorseBags => !Off.HasFlag(Slings.Saddlebags);
+    /// <summary>How near it they stand to take it along again.</summary>
+    public const double TakesHorseWithin = 5;
     public const int InTheBags = 60;
     /// <summary>How much faster than on foot they go in the saddle, as a part of it: nought on foot.</summary>
     public double Swifter => Riding ? (0.35 + 0.65 * HorseFed) * Math.Max(0.3, 1 - 0.35 * HorseDry) : !Hitched ? 0 : ByHand ? -(ShaftsSlow + ShaftsLaden * Math.Clamp((Weight - OnFoot) / (double)ByHandOnTheCart, 0, 1)) : ByHorse ? -HorseCartSlow : -OxCartSlow;
@@ -172,7 +178,7 @@ public sealed partial class Realm
     /// <summary>Who would give most for the horse here, or null if nobody has a use for it.</summary>
     public (int Family, long Price)? HorseFetches(Settler who, Point at)
     {
-        if (!who.HasHorse || Village(at) is not { } s) return null; (int, long)? best = null; double rounds = Hurries(s.Market);
+        if (!who.HorseWith || Village(at) is not { } s) return null; (int, long)? best = null; double rounds = Hurries(s.Market);
         foreach (int i in s.Families) if (Families[i] is { Gone: false, Trip: null } f && f.Members.Count > 0 && !Shuns(f, who) && (long)Math.Min(f.Coins * 0.6, Math.Max(Carcass(s.Market) * 0.8, WorthOfAHorse(f, f.Horses + 1, rounds) * 0.9)) is > 0 and var gives && gives > (best?.Item2 ?? 0)) best = (i, gives);
         return best;
     }
@@ -181,12 +187,26 @@ public sealed partial class Realm
         if (who.ByHorse || HorseFetches(who, at) is not { } to || who.Weight > who.Limit - who.BySaddle) return false; var f = Families[to.Family]; f.Coins -= to.Price; who.Pay(to.Price); f.Fed = (f.Fed * f.Horses + who.HorseFed) / (f.Horses + 1); f.Horses++; Know(who, to.Family);
         who.HasHorse = who.Riding = false; who.Touch(); return true;
     }
+    /// <summary>Tells the horse to wait where they stand, saddlebags and all. Null, or why not.</summary>
+    public string? LeaveHorse(Settler who, Point at, double turn)
+    {
+        if (!who.HorseWith || who.ByHorse) return "You have no horse free to leave.";
+        if (who.Weight > who.Limit - who.BySaddle) return "You carry too much without its saddlebags.";
+        who.Riding = false; who.HorseStays = who.HorseAt = at; who.HorseTurn = turn; who.Touch(); return null;
+    }
+    /// <summary>Takes a waiting horse along again. Null, or why not.</summary>
+    public string? TakeHorse(Settler who, Point at)
+    {
+        if (!who.HasHorse || who.HorseStays is not { } stands) return null;
+        if (Map.Distance(stands, at) > Settler.TakesHorseWithin) return $"Your horse waits {Map.Distance(stands, at):N0} m from here.";
+        who.HorseStays = null; who.Touch(); return null;
+    }
     /// <summary>Gets into the saddle, or out of it. Nobody rides with an ox and cart behind them.</summary>
-    public bool Mount(Settler who, bool up) { if (up && (!who.HasHorse || who.Hitched || who.HorseFed < 0.15 || who.HorseDry > 2)) return false; who.Riding = up; if (up) who.RodeOn = Day; who.Touch(); return true; }
+    public bool Mount(Settler who, bool up) { if (up && (!who.HorseWith || who.Hitched || who.HorseFed < 0.15 || who.HorseDry > 2)) return false; who.Riding = up; if (up) who.RodeOn = Day; who.Touch(); return true; }
     /// <summary>Their horse is here now, led or ridden, and drinks if there is water within reach. True if it was thirsty and has drunk.</summary>
     public bool Water(Settler who, Point at)
     {
-        if (!who.HasHorse) return false; who.HorseAt = at; if (who.HorseDrank && who.HorseDry == 0 || !FreshWater(at, DrinksWithin)) return false;
+        if (!who.HorseWith) return false; who.HorseAt = at; if (who.HorseDrank && who.HorseDry == 0 || !FreshWater(at, DrinksWithin)) return false;
         bool dry = who.HorseDry > 0; who.HorseDrank = true; who.HorseDry = 0; if (dry) { who.HorseWord = ""; who.Touch(); } return dry;
     }
     /// <summary>A day of the horse's. At night it goes to whatever water is near. It eats from its rider's pack, and finds its own grass but for the winter.</summary>
@@ -196,7 +216,7 @@ public sealed partial class Realm
         double was = who.HorseFed; who.HorseFed += 0.12 * ((wants > 0 ? has / (double)wants : 1) - who.HorseFed); who.HorseWord = has < wants ? who.HorseFed < 0.4 ? "Your horse is starving. It wants grain." : "There was not grain enough in your pack for your horse." : "";
         bool drank = who.HorseDrank || who.HorseAt is not { } stood || FreshWater(stood, StraysToDrink); who.HorseDrank = false; who.HorseDry = drank ? 0 : who.HorseDry + 1;
         if (who.HorseDry > 0) who.HorseWord = who.HorseDry == 1 ? "Your horse is thirsty. Lead it to a brook, a river or a well." : "Your horse is dying of thirst. It needs a brook, a river or a well today.";
-        if (_rng.Chance(1 / (HorseYears * World.DaysPerYear) + (who.HorseFed < 0.3 ? 0.15 * (0.3 - who.HorseFed) : 0) + (who.HorseDry > 2 ? 0.5 : 0))) { if (who.ByHorse) { if (who.Stood is { } fell) StandCart(who, fell, 0); else who.Hitched = who.ByHorse = false; } if (who.Stood is { } there) TakeOff(who, there, Slings.Saddlebags); who.HasHorse = who.Riding = false; HorsesDied++; who.HorseWord = who.HorseDry > 2 ? "Your horse has died of thirst." : was < 0.35 ? "Your horse has died of want." : "Your horse has died. It was old."; }
+        if (_rng.Chance(1 / (HorseYears * World.DaysPerYear) + (who.HorseFed < 0.3 ? 0.15 * (0.3 - who.HorseFed) : 0) + (who.HorseDry > 2 ? 0.5 : 0))) { if (who.ByHorse) { if (who.Stood is { } fell) StandCart(who, fell, 0); else who.Hitched = who.ByHorse = false; } if (who.Stood is { } there) TakeOff(who, there, Slings.Saddlebags); who.HasHorse = who.Riding = false; who.HorseStays = null; HorsesDied++; who.HorseWord = who.HorseDry > 2 ? "Your horse has died of thirst." : was < 0.35 ? "Your horse has died of want." : "Your horse has died. It was old."; }
         who.Touch();
     }
 }

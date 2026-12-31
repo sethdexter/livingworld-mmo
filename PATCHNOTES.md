@@ -2,6 +2,10 @@
 
 Newest first. Every build sent to `game-build` adds its entry here. Times are UK.
 
+## Not yet in a build
+- You can leave your horse waiting: L, "Leave it here". X beside it takes it along again.
+- F on a house plan of yours, with nothing it wants on you, opens the piece's page, where you can pay a villager to bring planks.
+
 ## Version 82, third build: 31 December 2026, 17:44
 - Stone walls, towers and gatehouses have new castle models. A wall still going up rises out of the ground.
 - Lower graphics card use: the game is capped at 60 frames a second, edge smoothing and shadows are a step lighter.

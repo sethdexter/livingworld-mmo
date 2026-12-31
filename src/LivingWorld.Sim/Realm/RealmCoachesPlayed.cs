@@ -80,7 +80,7 @@ public sealed partial class Realm
 
     public string HorseIn(Settler who, Coach c)
     {
-        if (c.Owner != who || !who.HasHorse || who.Hitched || who.Riding) return "You have no horse free to put to it."; var f = c.Books!; if (f.Horses >= 2) return "Two are as many as it takes."; if (DriverOut(c)) return "It is out.";
+        if (c.Owner != who || !who.HorseWith || who.Hitched || who.Riding) return "You have no horse free to put to it."; var f = c.Books!; if (f.Horses >= 2) return "Two are as many as it takes."; if (DriverOut(c)) return "It is out.";
         if (who.Weight > who.Limit - who.BySaddle) return "You carry too much without its saddlebags."; f.Fed = (f.Fed * f.Horses + who.HorseFed) / (f.Horses + 1); f.Horses++; who.HasHorse = false; who.Touch(); return "It stands to the wagon now, and eats from the wagon's sack.";
     }
     public string HorseOut(Settler who, Coach c, Point at)

@@ -90,7 +90,7 @@ public sealed partial class Realm
     /// <summary>What a played person has with them is counted, and the very animals go between them and their land: the ox put before the cart is the ox that stood there.</summary>
     void Goes(Settler who)
     {
-        int stock = who.Has(Ware.Beast), ox = who.Hitched && !who.ByHand && !who.ByHorse ? 1 : 0, horse = who.HasHorse ? 1 : 0; if (stock + ox + horse == 0 && who.LedOrNull is not { Animals.Count: > 0 }) return;
+        int stock = who.Has(Ware.Beast), ox = who.Hitched && !who.ByHand && !who.ByHorse ? 1 : 0, horse = who.HorseWith ? 1 : 0; if (stock + ox + horse == 0 && who.LedOrNull is not { Animals.Count: > 0 }) return;
         var led = who.Led; led.Herd = stock; led.Oxen = ox; led.Horses = horse; if (HoldingOf(who) is not { } h) return;
         Passes(led, h.Books); Passes(h.Books, led);
     }

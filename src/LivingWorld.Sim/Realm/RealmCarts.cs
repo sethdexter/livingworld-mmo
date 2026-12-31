@@ -60,7 +60,7 @@ public sealed partial class Realm
     /// <summary>Why they cannot take it by the shafts, put an ox to it, or their horse.</summary>
     public string? WhyNoShafts(Settler who, Point? at = null) => WhyNoCart(who, at, Settler.ByHandOnTheCart);
     public string? WhyNoOx(Settler who, Point at) => WhyNoCart(who, at, Settler.OnTheCart) ?? (!InVillage(who, at, out var h) || h.Oxen < 1 ? "You have no ox here." : null);
-    public string? WhyNoHorse(Settler who, Point? at = null) => !who.HasHorse ? "You have no horse." : WhyNoCart(who, at, Settler.OnTheCart) ?? (who.HorseFed < 0.15 || who.HorseDry > 2 ? "Your horse is too weak for that." : null);
+    public string? WhyNoHorse(Settler who, Point? at = null) => !who.HasHorse ? "You have no horse." : !who.HorseWith ? "Your horse is not with you." : WhyNoCart(who, at, Settler.OnTheCart) ?? (who.HorseFed < 0.15 || who.HorseDry > 2 ? "Your horse is too weak for that." : null);
 
     /// <summary>Puts an ox of theirs before the cart.</summary>
     public bool Hitch(Settler who, Point at) { if (WhyNoOx(who, at) != null || !InVillage(who, at, out var h)) return false; h.Books.Oxen--; who.Hitched = true; return Fetched(who); }

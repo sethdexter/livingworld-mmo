@@ -91,7 +91,7 @@ public sealed partial class Realm
         foreach (var x in _steads) if (x.Keeper == from) { x.Keeper = to; n++; }
         foreach (var x in _bars) if (x.Keeper == from) { x.Keeper = to; n++; }
         foreach (var x in _hostels) if (x.Keeper == from) { x.Keeper = to; n++; }
-        if (from.HasHorse && !to.HasHorse) { to.HasHorse = true; to.Wear(Slings.Saddlebags, from.On.HasFlag(Slings.Saddlebags)); to.HorseFed = from.HorseFed; to.HorseAt = from.HorseAt; from.HasHorse = from.Riding = false; n++; }
+        if (from.HasHorse && !to.HasHorse) { to.HasHorse = true; to.Wear(Slings.Saddlebags, from.On.HasFlag(Slings.Saddlebags)); to.HorseFed = from.HorseFed; to.HorseStays = from.HorseStays; to.HorseTurn = from.HorseTurn; to.HorseAt = from.HorseAt; from.HasHorse = from.Riding = false; n++; }
         foreach (var x in OwnTents) if (x.Keeper == from && TentOfTheirOwn(to) == null) { x.Keeper = to; n++; }
         foreach (var x in _coaches) if (x.Owner == from) { x.Owner = to; n++; }
         foreach (var x in Works) if (x.Keeper == from) { x.Keeper = to; n++; }
