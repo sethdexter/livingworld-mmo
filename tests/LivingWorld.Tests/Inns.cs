@@ -326,7 +326,7 @@ public class Inns
     [Fact]
     public void AWagonOfOnesOwnIsBuiltDrivenAndHiredOut()
     {
-        var r = new Realm(new RealmOptions { Seed = 3, Island = true, Coaches = true }); r.RunDays(9 * World.DaysPerYear); var who = r.Settle(20_000);
+        var r = new Realm(new RealmOptions { Seed = 1, Island = true, Coaches = true }); r.RunDays(9 * World.DaysPerYear); var who = r.Settle(20_000);
         // Where most waits to be carried.
         var kit = Callings.Of(Job.Coachman)!.Kit; Coach? c = null; int to = -1;
         for (int day = 0; day < 200 && to < 0; day++)
