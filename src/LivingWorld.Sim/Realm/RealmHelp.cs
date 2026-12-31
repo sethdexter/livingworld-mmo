@@ -29,7 +29,7 @@ public sealed partial class Realm
         who.Pay(-n); x.Till += n; who.Touch(); return n;
     }
     /// <summary>Says what a day's help at this bench is worth to them at most. 0 asks for nobody.</summary>
-    public bool SeekHand(Settler who, Point at, long most) { if (ShopAt(who, at) is not { Lent: < 0 } x || most < 0 || most > 1_000_000) return false; x.Most = most; who.Touch(); return true; }
+    public bool SeekHand(Settler who, Point at, long most) { if (ShopAt(who, at) is not { Lent: < 0, Shop: true } x || most < 0 || most > 1_000_000) return false; x.Most = most; who.Touch(); return true; }
     /// <summary>About what the readiest in the village would want for a day at this craft.</summary>
     public long HandAsks(Bench x) { var s = Places[x.Place]; return (long)Math.Ceiling(Able(s).Where(p => p.Calling != Job.Guard && !Shuns(Families[p.Family], x.Keeper)).Select(Asks).DefaultIfEmpty(s.Market.DaysPay).Min()); }
     /// <summary>How many days of work lie by the bench for a skilled hand, by what the craft takes. A craft that takes nothing always has work.</summary>
@@ -40,7 +40,7 @@ public sealed partial class Realm
     {
         foreach (var x in _benches)
         {
-            if (x.Place != s.Id || x.Lent >= 0) continue; x.Word = ""; if (x.Most <= 0) continue; var c = Callings.Of(x.Job)!;
+            if (x.Place != s.Id || x.Lent >= 0 || !x.Shop) continue; x.Word = ""; if (x.Most <= 0) continue; var c = Callings.Of(x.Job)!;
             if (!x.Gear.Ready) { x.Word = "Nobody can work here before the gear stands."; continue; }
             if (WorkLaidBy(x) < 0.05) { x.Word = $"Nobody came. There is no {string.Join(" or ", c.Takes.Select(t => Named(t.W)))} by the bench to work with."; continue; }
             // Whoever wants least for what they can do at it: skill counts, and so does being known for the craft.

@@ -363,7 +363,9 @@ public sealed partial class Realm
         b.Books.Stock[(int)Ware.Plank] += StallPlanks;
         for (int w = 0; w < Callings.Wares; w++) { var what = (Ware)w; Unshelve(b, what, b.Has(what)); left.Goods[w] = b.Has(what); b.Books.Stock[w] = 0; }
         if (left.Goods.Any(n => n > 0)) _spills.Add(left);
-        b.Stands = b.AtCounter = false; b.Clerk = -1; b.Keeper.Touch();
+        b.Stands = b.AtCounter = false; b.Clerk = -1;
+        foreach (var x in _benches) if (x.ShopBooth == b.Id) { x.Shop = false; x.ShopBooth = -1; x.Most = 0; if (x.Till > 0) { x.Keeper.Pay(x.Till); x.Till = 0; } }
+        b.Keeper.Touch();
     }
 
     // ---- the law ----
