@@ -35,6 +35,8 @@ public sealed partial class Host
             // With nobody to see it, it is simply where it means to be.
             if (far > Protocol.SeesPeople + 40 && !_hunts.ContainsKey(r.Pack)) { r.At = r.Home; r.Pace = 0; r.Bolts = 0; continue; }
             double away = Math.Atan2(r.At.Y - near.At.Y, r.At.X - near.At.X), pace = 1.6; var to = r.Home;
+            // Left to itself it noses about its own ground, a new spot every twelve seconds; a wolf lies up through the day.
+            if (!(r.Wolf && _now.Hour is >= 9 and < 16)) { double spot = r.Id * 2.4 + (int)(_time / 12 + r.Id * 0.618) * 2.4; to = new Point(to.X + 4 * Math.Cos(spot), to.Y + 4 * Math.Sin(spot)); }
             if (r.Wolf && _hunts.TryGetValue(r.Pack, out var prey))
             {
                 // They come on together and spread out, and those there is no room for go round and wait.
