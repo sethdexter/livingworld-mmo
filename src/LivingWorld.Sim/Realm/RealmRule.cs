@@ -19,6 +19,9 @@ public sealed class TaxCall
 
 public sealed partial class Settlement
 {
+    int _clerk, _clerkTo;
+    /// <summary>The played scribe the head has taken as clerk, and which head that was.</summary>
+    internal int Clerk { get => _clerk - 1; set => _clerk = value + 1; } internal int ClerkTo { get => _clerkTo - 1; set => _clerkTo = value + 1; }
     // Kept one up, so that a land from before there were leaders reads as having none.
     int _leader, _ledLast, _collector, _dues;
     /// <summary>The person whom more than half of the households follow, or -1 while they see to things together.</summary>
