@@ -255,7 +255,7 @@ public sealed partial class Host : IDisposable
     void Come(NetPeer peer)
     {
         var g = Enter(peer, ++_ids); NewFace(g); _guests[peer] = g;
-        var w = new NetDataWriter(); w.Put((byte)Tells.Welcome); w.Put(g.Id); w.Put(g.Who); w.Put(_o.Seed); w.Put((float)_o.SecondsPerHour); w.Put((float)g.At.X); w.Put((float)g.At.Y); w.Put(Protocol.HourOf(_now)); w.Put((float)_part); w.Put(Realm.Land.Island);
+        var w = new NetDataWriter(); w.Put((byte)Tells.Welcome); w.Put(g.Id); w.Put(g.Who); w.Put(_o.Seed); w.Put((float)_o.SecondsPerHour); w.Put((float)g.At.X); w.Put((float)g.At.Y); w.Put(Protocol.HourOf(_now)); w.Put((float)_part); w.Put(Realm.Land.Island); w.Put(Realm.Land.Rich);
         Send(g, w); Send(g, Protocol.PackGround(Realm.Land));
         SendHour(g, _now); if (_hasReady) SendHour(g, _ready); Stocks(g);
         _log($"Player {g.Id} has come, near {_now.Places.OrderBy(p => Map.Distance(p.Centre, g.At)).First().Name}. {_guests.Count} here.");

@@ -170,7 +170,7 @@ public sealed class Visit : IDisposable
         {
             case Tells.Welcome:
                 Me = from.GetInt(); Who = from.GetInt(); int seed = from.GetInt(); SecondsPerHour = from.GetFloat(); At = new Point(from.GetFloat(), from.GetFloat()); _hour = from.GetLong(); Part = from.GetFloat();
-                Land = new Land(Seed = seed, from.GetBool());
+                Land = new Land(Seed = seed, island: from.GetBool(), rich: from.GetBool());
                 return;
             case Tells.Ground: Protocol.UnpackGround(Land, from.GetRemainingBytesMemory()); return;
             case Tells.Hour:

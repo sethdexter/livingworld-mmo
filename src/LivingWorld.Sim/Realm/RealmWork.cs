@@ -18,7 +18,7 @@ public sealed partial class Realm
         foreach (int c in Land.Round(at, 2400))
         {
             var p = Land.Middle(c); double d = Map.Distance(p, at); var kind = Land.Kind[c];
-            if (kind is Terrain.Sea or Terrain.River or Terrain.Brook) { See(Haunt.Water, p); Lies(Wild.Fish, c, p, d); if (kind != Terrain.Sea) Lies(Wild.Clay, c, p, d); continue; }
+            if (kind is Terrain.Sea or Terrain.River or Terrain.Brook) { See(Haunt.Water, p); Lies(Wild.Fish, c, p, d); if (!Land.Rich && kind != Terrain.Sea) Lies(Wild.Clay, c, p, d); continue; }
             if (d < clear) continue;
             Lies(Wild.Greens, c, p, d);
             if (Land.Trees[c] > 40) { lie.Woods.Add(c); See(Haunt.Woods, p); Lies(Wild.Game, c, p, d); }
@@ -28,6 +28,12 @@ public sealed partial class Realm
         double Effort(int c) { var p = Land.Middle(c); return Map.Distance(p, at) * (0.5 + 0.8 * Lumpy(p, 210, 23) + 0.3 * Lumpy(p, 75, 24)); }
         var effort = lie.Woods.ToDictionary(c => c, Effort); lie.Woods.Sort((a, b) => effort[a] != effort[b] ? effort[a].CompareTo(effort[b]) : a.CompareTo(b));
         if (lie.Woods.Count > 0) { lie.At[(int)Haunt.Woods] = Land.Middle(lie.Woods[0]); lie.Far[(int)Haunt.Woods] = Map.Distance(Land.Middle(lie.Woods[0]), at); }
+        if (Land.Rich && Land.Pits != null)
+            foreach (var pit in Land.Pits)
+            {
+                double d = Map.Distance(pit, at);
+                if (d <= 2400) Lies(Wild.Clay, Land.At(pit), pit, d);
+            }
         foreach (var seam in Land.Seams)
         {
             if (seam.Left <= 0) continue;

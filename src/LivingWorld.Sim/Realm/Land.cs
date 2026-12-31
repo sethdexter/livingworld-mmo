@@ -29,6 +29,8 @@ public sealed partial class Land
     /// <summary>A place where something is dug, and how much of it is left.</summary>
     public sealed class Seam { public Point At; public bool Ore; public double Left; }
     public readonly List<Seam> Seams = new();
+    public bool Rich;
+    public readonly List<Point> Pits = new();
 
     public static int At(Point p) => p.X < Corner || p.Y < Corner || p.X >= -Corner || p.Y >= -Corner ? -1 : (int)((p.Y - Corner) / Cell) * Side + (int)((p.X - Corner) / Cell);
     public static Point Middle(int c) => new(Corner + (c % Side + 0.5) * Cell, Corner + (c / Side + 0.5) * Cell);
@@ -36,9 +38,9 @@ public sealed partial class Land
     public bool Wet(Point p) => KindAt(p) is Terrain.Sea or Terrain.River or Terrain.Brook;
 
     /// <param name="island">One large island with sea all round and a climate of its own in each part. Without it, a coast on one side, as lands were made before.</param>
-    public Land(int seed, bool island = false)
+    public Land(int seed, bool island = false, bool rich = false)
     {
-        Island = island; Seed = seed;
+        Island = island; Seed = seed; Rich = rich;
         // Hills of several sizes, higher toward one side, so that there is a coast and the rivers have somewhere to go.
         double lean = 2 * Math.PI * World.Own(seed, 1, 71), lx = Math.Cos(lean), ly = Math.Sin(lean);
         var high = new double[Side * Side];
@@ -87,7 +89,7 @@ public sealed partial class Land
         while (queue.TryDequeue(out int c))
             foreach (int n in Beside(c)) if (damp[n] > damp[c] + 1) { damp[n] = damp[c] + 1; queue.Enqueue(n); }
 
-        var wet = new Waves(seed, 7, 60); var woods = new Waves(seed, 8, 38); var copse = new Waves(seed, 9, 11); var stony = new Waves(seed, 10, 24); var rich = new Waves(seed, 11, 45);
+        var wet = new Waves(seed, 7, 60); var woods = new Waves(seed, 8, 38); var copse = new Waves(seed, 9, 11); var stony = new Waves(seed, 10, 24); var fertility = new Waves(seed, 11, 45);
         for (int c = 0; c < high.Length; c++)
         {
             int x = c % Side, y = c / Side; Height[c] = (float)((island ? filled[c] : high[c]) * 160);
@@ -95,7 +97,8 @@ public sealed partial class Land
             double slope = x > 0 && y > 0 && x < Side - 1 && y < Side - 1 ? (Math.Abs(high[c + 1] - high[c - 1]) + Math.Abs(high[c + Side] - high[c - Side])) * 14 : 0;
             double rain = 0.55 * wet.At(x, y) + 0.45 * Math.Max(0, 1 - damp[c] / 45);
             double cold = Cold[c] / 255.0, moist = Moist[c] / 255.0; if (island) rain = Math.Clamp(rain + 0.5 * (moist - 0.5), 0, 1);
-            double soil = Math.Clamp(1.15 * rain + 0.5 * rich.At(x, y) - 0.55 * slope - 0.75 * Math.Max(0, high[c] - 0.45), 0, 1);
+            double soil = Math.Clamp(1.15 * rain + 0.5 * fertility.At(x, y) - 0.55 * slope - 0.75 * Math.Max(0, high[c] - 0.45), 0, 1);
+            if (rich) soil = Math.Clamp(soil * (BiomeOf(c) switch { Biome.Fen => 1.15, Biome.Downs => 0.9, Biome.Pinewood => 0.75, Biome.Fells => 0.55, _ => 1 }), 0, 1);
             double rock = Math.Clamp((high[c] - 0.5) * 1.3 + slope * 0.55 + (stony.At(x, y) - 0.62) * 1.6, 0, 1);
             // On an island woods climb the lower slopes, and rock begins where a side is steep or the ground is very high.
             if (island) rock = Math.Clamp(Math.Min(0, high[c] - 0.5) * 1.3 + Math.Max(0, high[c] - 1.1) * 0.5 + 0.2 * Math.Min(1, slope) + 0.5 * Math.Max(0, slope - 1.8) + (stony.At(x, y) - 0.62) * 1.6, 0, 1);
@@ -109,13 +112,27 @@ public sealed partial class Land
 
         // Rock can be quarried wherever it lies open. Ore shows in fewer places, some rich and most poor.
         var rng = new Rng((ulong)(uint)seed * 7919 + 5);
-        for (int i = 0; i < 60_000 && Seams.Count(s => !s.Ore) < 60; i++) Try(false, 700, 0.55);
-        for (int i = 0; i < 60_000 && Seams.Count(s => s.Ore) < 22; i++) Try(true, 1100, 0.38);
+        int uplandOre = 0, lowlandOre = 0;
+        for (int i = 0; i < 60_000 && Seams.Count < (rich ? 220 : 60); i++) Try(false, rich ? 300 : 700, rich ? 0.45 : 0.55);
+        int rocks = Seams.Count;
+        for (int i = 0; i < 60_000 && Seams.Count - rocks < (rich ? 80 : 22); i++) Try(true, rich ? 500 : 1100, rich ? 0.3 : 0.38);
+        for (int i = 0; rich && i < 60_000 && Pits.Count < 120; i++)
+        {
+            int c = rng.Next(Side * Side);
+            // A damp distance of one means a river or brook is directly beside the cell.
+            if (damp[c] != 1 || Kind[c] <= Terrain.Brook || Kind[c] == Terrain.Rock) continue;
+            var at = Middle(c);
+            if (!Pits.Any(p => Map.Distance(p, at) < 250)) Pits.Add(at);
+        }
         void Try(bool ore, double apart, double least)
         {
             int c = rng.Next(Side * Side);
             if (Rock[c] < 255 * least || Kind[c] <= Terrain.Brook) return;
+            bool lowland = rich && ore && BiomeOf(c) is not (Biome.Fells or Biome.Pinewood);
+            // Allow one lowland seam for every three in the Fells or Pinewood.
+            if (lowland && lowlandOre >= uplandOre / 3) return;
             var at = Middle(c); foreach (var s in Seams) if (s.Ore == ore && Map.Distance(s.At, at) < apart || Map.Distance(s.At, at) < 120) return;
+            if (lowland) lowlandOre++; else if (ore) uplandOre++;
             Seams.Add(new Seam { At = at, Ore = ore, Left = ore ? 6000 + 60_000 * Math.Pow(rng.Unit(), 2) : 8000 + 120_000 * Math.Pow(rng.Unit(), 2) });
         }
     }
