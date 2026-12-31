@@ -44,7 +44,7 @@ public sealed partial class Realm
     /// <summary>Marks out a workshop where they stand. Nothing is there yet but what they bring to it.</summary>
     public Bench? BeginShop(Settler who, Point at, Job job)
     {
-        if (NoShop(who, at) != null || BenchOf(job) is not { } c || job != Job.Healer && !OwnCrafts.Contains(Callings.Of(job)!)) return null;
+        if (NoShop(who, at) != null || BenchOf(job) is not { } c || job is not (Job.Healer or Job.Priest) && !OwnCrafts.Contains(Callings.Of(job)!)) return null;
         var gear = new Workshop { Job = job }; foreach (var _ in c.Kit) gear.In.Add(0); var shop = new Bench { Keeper = who, Place = PlaceAt(at)!.Id, At = at, Job = job, Gear = gear }; _benches.Add(shop); Bring(shop); who.Touch(); return shop;
     }
     /// <summary>Sets that stand idle in this village, whose they are, and what they want for one carried over.</summary>
@@ -75,6 +75,7 @@ public sealed partial class Realm
             x.Gear.Built += Strength(who, tool: Ware.Hammer) * 0.7; if (x.Gear.Built < c.KitDays) return new(true, $"It takes shape. About {Math.Max(0.3, (c.KitDays - x.Gear.Built) / 0.7):0.#} days more."); x.Gear.Ready = true; GearMade++; return new(true, $"You have {c.KitName}.");
         }
         if (x.Job == Job.Healer) return new(false, "Your rack stands ready. See to the sick where they lie.");
+        if (x.Job == Job.Priest) return new(false, "Your table stands ready. Go to the people.");
         // What goes in comes out of the pack, as far as a spell needs it.
         double hand = who.CraftSkill(x.Job) * (x.Gear.Worn < 1 ? 1 : WornOut) * (c.Job == Job.Miller ? 0.25 : 1), most = Math.Min(ASpell, left) * Able(who, Callings.ToolsOf(x.Job)[0]) * hand; Spot? ground = null;
         if (WildOf(c) is { } wild) { ground = GroundFor(s, wild, Day + _benches.IndexOf(x)); if (ground is not { } g) return new(false, "There is nothing to dig near here for it."); most *= WildStock.Finds(wild, g.Stretch) * Tired(g.Far, c.Loads); }
@@ -104,6 +105,6 @@ public sealed partial class Realm
     /// <summary>Walks away from it. Somebody in the village has the gear then.</summary>
     public void LeaveShop(Bench x)
     {
-        if (!_benches.Remove(x)) return; ClearBench(x); x.Keeper.Pay(x.Till); x.Till = 0; if (x.Lent < 0 && x.Gear.Ready && x.Job != Job.Healer && Places[x.Place].Families.Select(i => Families[i]).Where(f => !f.Gone && f.Members.Count > 0).OrderByDescending(f => Follows(f, x.Job)).FirstOrDefault() is { } to) to.Gear.Add(x.Gear); x.Keeper.Touch();
+        if (!_benches.Remove(x)) return; ClearBench(x); x.Keeper.Pay(x.Till); x.Till = 0; if (x.Lent < 0 && x.Gear.Ready && x.Job is not (Job.Healer or Job.Priest) && Places[x.Place].Families.Select(i => Families[i]).Where(f => !f.Gone && f.Members.Count > 0).OrderByDescending(f => Follows(f, x.Job)).FirstOrDefault() is { } to) to.Gear.Add(x.Gear); x.Keeper.Touch();
     }
 }

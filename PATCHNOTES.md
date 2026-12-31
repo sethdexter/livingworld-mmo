@@ -10,6 +10,11 @@ Newest first. Every build sent to `game-build` adds its entry here. Times are UK
 - You can set up an herb rack (K, "Healer", 3 planks) and work as a healer.
 - Sick villagers: read their signs, pick a remedy, give it for a bundle of herbs. The household pays you.
 - Hurt villagers and players: clean and dress their wounds.
+**Priests**
+- You can set up a candle table (K, "Priest", 3 planks) and work as a priest.
+- Every 7th day, hold a service at a chapel: the village walks there and leaves offerings.
+- Speak to people to bless them, marry two who are fond of each other, or bury their dead.
+- Offerings go to the poorest house or to the village chest.
 
 ## Version 77: 31 December 2026, 14:55
 Not yet tried on Windows, and the new things below have not been looked over in a running game.
