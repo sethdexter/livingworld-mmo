@@ -285,6 +285,7 @@ public sealed partial class Realm
     }
 
     /// <summary>Now and then a family asks itself whether it is well where it is: house, room and place.</summary>
+    bool KeepsAnInn(Family f) => Works.Exists(w => w.Owner == f.Id && w.Plan is "inn" or "waystation");
     void Settle(Family f)
     {
         var s = Places[f.Place]; var head = Head(f)!;
@@ -294,7 +295,7 @@ public sealed partial class Realm
         if (f.Trip != null || Harnessed(f)) return;
         if (Day - f.MovedDay < 150) return;
         // Those who walk far to their work think of living beside it.
-        foreach (int i in f.Members)
+        foreach (int i in KeepsAnInn(f) ? new() : f.Members)      // an inn is where it stands: its keepers do not leave it for work elsewhere
             if (Callings.Of(Souls[i].Calling) is { Site: Haunt.Woods or Haunt.Quarry or Haunt.Mine or Haunt.Fields or Haunt.Water or Haunt.Pasture } c && Day - Souls[i].SinceDay > 100)
             {
                 Point at = c.Site == Haunt.Fields ? f.Fields.Count > 0 ? f.Fields[^1].At : s.Centre : s.Lie.At[(int)c.Site]; double far = c.Site == Haunt.Fields && f.Fields.Count > 0 ? f.Fields.Average(x => Map.Distance(x.At, s.Centre)) : c.Site == Haunt.Fields ? 0 : s.Lie.Far[(int)c.Site];
