@@ -79,14 +79,31 @@ public partial class OnlineMain
 
     /// <summary>The land sends a woodcutter to a spot in a wood, and about it every few seconds: only the view knows where the trunks are. So they are drawn walking up to the
     /// nearest one and cutting at it till it is down, for as long as they are about that ground and not carrying anything off.</summary>
-    void AtTheTree(Body b, float delta)
+    void AtTheResource(Body b, float delta)
     {
         var at = b.Shown; bool cutter = b.Is.Figure == LivingWorld.Net.Figure.Woodcutter && !b.Is.Along.Riding;
-        if (b.Tree is { } had && (!cutter || b.Is.Does is not (Does.Chop or Does.Walk or Does.Stand) || b.Is.Slung.Load != Shouldered.Nothing || at.DistanceTo(had.At) > 14 || _land.TreeNear(had.At, 0.1f) == null)) b.Tree = null;
-        if (b.Tree == null && cutter && b.Is.Does == Does.Chop && !_houses.Roofs(at) && _land.TreeNear(at, 10) is { } tree) (b.Tree, b.Stands) = (tree, SideOf(tree, at, _rig.Yaw));
-        var to = b.Tree == null ? Vector3.Zero : b.Stands - at; b.Off = b.Placed ? b.Off.MoveToward(to, delta * 2.5f) : to; b.Shown = at + b.Off;
-        if (b.Tree is not { } held) return; var way = (b.Off == to ? held.At : b.Stands) - b.Shown;
-        b.Facing = Mathf.Atan2(-way.Z, way.X); b.Is = b.Is with { Does = b.Off == to ? Does.Chop : Does.Walk };
+        bool miner = b.Is.Figure == LivingWorld.Net.Figure.Miner && !b.Is.Along.Riding && b.Is.Does == Does.Mine
+            && b.Is.Slung.Load == Shouldered.Nothing && !_houses.Roofs(at);
+        if (miner)
+        {
+            if (b.Target is { } rock && at.DistanceTo(rock.At) > 14) b.Target = null;
+            if (b.Target == null && _visit.Land.Seams.MinBy(s => Main.V(s.At).DistanceSquaredTo(at)) is { } seam
+                && Main.V(seam.At).DistanceTo(at) <= 10)
+            {
+                var face = new StandingTree(-1, 0, Main.V(seam.At), 1, 0, false);
+                (b.Target, b.Stands) = (face, SideOf(face, at, _rig.Yaw));
+            }
+        }
+        else if (b.Target is { } had && (!cutter || b.Is.Does is not (Does.Chop or Does.Walk or Does.Stand) || b.Is.Slung.Load != Shouldered.Nothing || at.DistanceTo(had.At) > 14 || _land.TreeNear(had.At, 0.1f) == null)) b.Target = null;
+        if (b.Target == null && cutter && b.Is.Does == Does.Chop && !_houses.Roofs(at) && _land.TreeNear(at, 10) is { } tree) (b.Target, b.Stands) = (tree, SideOf(tree, at, _rig.Yaw));
+        var to = b.Target == null ? Vector3.Zero : b.Stands - at; b.Off = b.Placed || miner ? b.Off.MoveToward(to, delta * 2.5f) : to; b.Shown = at + b.Off;
+        if (b.Target is not { } held)
+        {
+            if (miner) b.Is = b.Is with { Does = Does.Stand };
+            return;
+        }
+        var way = (b.Off == to ? held.At : b.Stands) - b.Shown;
+        b.Facing = Mathf.Atan2(-way.Z, way.X); b.Is = b.Is with { Does = b.Off == to ? (miner ? Does.Mine : Does.Chop) : Does.Walk };
     }
 
     /// <summary>Those near by who cut at a tree, whoever they are.</summary>

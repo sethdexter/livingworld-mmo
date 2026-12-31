@@ -19,7 +19,7 @@ sealed partial class Dealings
     public bool Bettered { get; set; }
     /// <summary>How fast they cut: strokes for every one of somebody who has only just taken up an axe.</summary>
     bool _ore;
-    float Pace => _busy == Busy.Mine ? (Me.HasTool(Ware.Pick) ? 1f : 0.5f) : _busy == Busy.Fell ? (float)(Mastery.Fells(Me.CraftSkill(Job.Woodcutter)) * (Me.HasTool(Ware.Axe) ? 1 : 0.5)) : 0;     // bare hands can, an axe is twice as fast
+    float Pace => _busy == Busy.Mine ? (float)(Mastery.Fells(Me.CraftSkill(_ore ? Job.Miner : Job.Quarryman)) * (Me.HasTool(Ware.Pick) ? 1 : 0.5)) : _busy == Busy.Fell ? (float)(Mastery.Fells(Me.CraftSkill(Job.Woodcutter)) * (Me.HasTool(Ware.Axe) ? 1 : 0.5)) : 0;     // bare hands can, an axe is twice as fast
 
     const string FellPrompt = "F  fell a tree";
     /// <summary>Whether there is timber within an axe's reach of them, in the piece of land they stand on or the next.</summary>

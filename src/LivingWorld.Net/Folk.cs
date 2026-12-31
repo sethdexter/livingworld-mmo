@@ -89,7 +89,7 @@ public static class Folk
         return look switch { Look.Guard => Figure.Guard, Look.Troll => Figure.Troll, Look.TrollWarrior => Figure.TrollWarrior, Look.Child => woman ? Figure.Girl : Figure.Boy, Look.Carter => Figure.Wagon, _ => Trade() };
         Figure Trade() => job switch
         {
-            Job.Woodcutter => Figure.Woodcutter, Job.Miner => Figure.Miner, Job.Smith => Figure.Smith, Job.Builder => Figure.Builder, Job.Healer => Figure.Healer, Job.Farmer when !woman => Figure.Farmer,
+            Job.Woodcutter => Figure.Woodcutter, Job.Miner or Job.Quarryman => Figure.Miner, Job.Smith => Figure.Smith, Job.Builder => Figure.Builder, Job.Healer => Figure.Healer, Job.Farmer when !woman => Figure.Farmer,
             // Whoever lives off the road has a weapon in hand all day.
             _ when fights || job == Job.Warrior => ((Mixed((uint)seed) >> 11) % 3) switch { 0 => Figure.Militia, 1 => Figure.MilitiaSword, _ => Figure.MilitiaMaul },
             Job.Farmer => Figure.Farmwife, Job.Baker => Figure.Baker, Job.Innkeeper => Figure.Innkeeper, Job.Carter => Figure.Merchant, _ => woman ? Figure.Townswoman : Figure.Townsman,
