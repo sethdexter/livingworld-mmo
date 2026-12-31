@@ -83,6 +83,7 @@ public partial class OnlineMain
             case Does.Walk when Crowd.Carries(worn, b.Is.Seed): clip = Clip.Carry; phase = Step(1.2f); break;
             case Does.Walk when b.Is.Limps && !troll: clip = Clip.Limp; phase = Step(Crowd.WalkStride * 0.8f); break;
             case Does.Walk when b.Is.Slung.Load != Shouldered.Nothing: clip = Clip.Carry; phase = Step((float)Crowd.PorterStride); break;
+            case Does.Stagger: clip = Clip.Limp; phase = Step(Crowd.WalkStride * 0.8f); break;      // drunk: a lurching step, and the whole of them sways (below)
             case Does.Walk: clip = Clip.Walk; phase = Step(troll ? Crowd.StrideOf(b.Is.Seed) * b.Is.Size : Crowd.WalkStride); break;
             case Does.Run: clip = Clip.Run; phase = Step(Crowd.RunStride); break;
             case Does.Climb: clip = Clip.Climb; phase = b.Phase = (b.Phase + Math.Abs(b.Shown.Y - was.Y) / Player.ClimbStride) % 1; break;
@@ -106,13 +107,15 @@ public partial class OnlineMain
             case Does.Down: clip = Clip.Knockdown; phase = (float)Math.Clamp(b.Is.Through + since / Combat.TrollDown, 0, 1); break;
             default: (clip, phase) = WorkAt(b.Is.Does, _time + own * 7); break;
         }
-        if (b.Is.Does is Does.Walk or Does.Run or Does.Creep or Does.Sneak && !b.Is.Along.Riding && worn < Crowd.Wagon) _land.Treads.Goes(ref b.Trail, b.Shown, _me.Feet, b.Is.Does == Does.Run ? Crowd.RunStride / 2 : b.Is.Does is Does.Creep or Does.Sneak ? 0.45f : Crowd.WalkStride / 2, troll ? b.Is.Size * 1.5f : 1); else b.Trail.Begun = false;
+        if (b.Is.Does is Does.Walk or Does.Stagger or Does.Run or Does.Creep or Does.Sneak && !b.Is.Along.Riding && worn < Crowd.Wagon) _land.Treads.Goes(ref b.Trail, b.Shown, _me.Feet, b.Is.Does == Does.Run ? Crowd.RunStride / 2 : b.Is.Does is Does.Creep or Does.Sneak ? 0.45f : Crowd.WalkStride / 2, troll ? b.Is.Size * 1.5f : 1); else b.Trail.Begun = false;
         if (b.Is.Shows != Palm.Nothing && !b.Is.Along.Riding && b.Is.Does < Does.Strike && b.Is.Does != Does.Sleep) (clip, phase) = (Clip.Serve, 0.5f);
         var bow = b.Is.Arm; float drawn = bow is Arm.Bow or Arm.Longbow ? Draws(b.Is.Id, b.Shown, b.Facing, b.Is.Does == Does.Strike, b.Is.Does == Does.Strike ? phase : 0, (float)Combat.Of(bow).Reach) : 0;
         var has = troll || worn >= Crowd.Wagon ? null : Things.Of(b.Is.Hold, bow, b.Is.Slung, b.Is.Shows, b.Is.Does, drawn, b.Is.Lit);
         Saws(b); if (clip != b.Clip) { b.Before = b.Clip; b.BeforePhase = b.LastPhase; b.Since = b.Fresh ? -9 : _time; b.Clip = clip; } b.LastPhase = phase; b.Fresh = false;
         if (worn < Crowd.Wagon) b.Train = Follow(b.Train, delta, b.Shown, was, b.Is.Along, b.Facing); float mixed = b.Is.Does >= Does.Strike ? 0 : 1 - (float)(_time - b.Since) / Gives;
-        _extras.Add(new Crowd.Extra(worn >= Crowd.Wagon ? b.Is.Id : b.Is.Seed, Look.Commoner, Job.None, b.Shown + new Vector3(0, 0.02f + (b.Is.Along.Riding ? Saddle : 0), 0), b.Facing, clip, phase, b.Before, b.BeforePhase, Math.Max(0, mixed), Worn: worn, Size: b.Is.Size, Hooded: b.Is.Hooded, Armour: b.Is.Armour, Limbs: b.Is.Limbs, Lit: b.Is.Lit, Has: has, Bare: worn >= Crowd.Wagon ? b.Is.Does == Does.Seated : b.Is.Hold != Hold.None || b.Is.Shows != Palm.Nothing, Bench: b.Is.Does == Does.Seated ? Folk.BenchTold(b.Is.Up) : -1, Load: b.Is.Along.Load)); if (b.Is.Lit) Lights(b.Shown, b.Facing, b.Is.Id);
+        // Drunk: they weave, off their line and turning with it.
+        float weave = b.Is.Does == Does.Stagger && !b.Is.Along.Riding ? Mathf.Sin((float)(_time * 2.3 + own * 6)) : 0;
+        _extras.Add(new Crowd.Extra(worn >= Crowd.Wagon ? b.Is.Id : b.Is.Seed, Look.Commoner, Job.None, b.Shown + new Vector3(0, 0.02f + (b.Is.Along.Riding ? Saddle : 0), 0) + WayOf(b.Facing + Mathf.Pi / 2) * (0.28f * weave), b.Facing + 0.35f * weave, clip, phase, b.Before, b.BeforePhase, Math.Max(0, mixed), Worn: worn, Size: b.Is.Size, Hooded: b.Is.Hooded, Armour: b.Is.Armour, Limbs: b.Is.Limbs, Lit: b.Is.Lit, Has: has, Bare: worn >= Crowd.Wagon ? b.Is.Does == Does.Seated : b.Is.Hold != Hold.None || b.Is.Shows != Palm.Nothing, Bench: b.Is.Does == Does.Seated ? Folk.BenchTold(b.Is.Up) : -1, Load: b.Is.Along.Load)); if (b.Is.Lit) Lights(b.Shown, b.Facing, b.Is.Id);
     }
 
     /// <summary>How somebody looks so far into a piece of work: mostly still over the water, with a quick stab now and then.</summary>

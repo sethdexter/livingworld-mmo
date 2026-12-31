@@ -101,7 +101,7 @@ public sealed partial class Realm
         }
     }
 
-    double Hand(Soul p, Family f, Job job, bool tooled) => p.SkillAt(job) * Math.Clamp(p.Health, 0.2, 1) * (0.85 + 0.3 * p.Nature.Diligent) * (!tooled || f.Stock[(int)Ware.Tool] >= 0.05 ? 1 : 0.6) * (1 - Families[p.Family].Fetching) * (1 - Families[p.Family].GoesRound);
+    double Hand(Soul p, Family f, Job job, bool tooled) => p.SkillAt(job) * Math.Clamp(p.Health, 0.2, 1) * (0.85 + 0.3 * p.Nature.Diligent) * (!tooled || f.Stock[(int)Ware.Tool] >= 0.05 ? 1 : 0.6) * (1 - Families[p.Family].Fetching) * (1 - Families[p.Family].GoesRound) * (1 - 0.3 * p.Habit);
     static void Learn(Soul p, Job job) { float s = (float)p.SkillAt(job); p.Skills[job] = s + 0.0035f * Math.Max(0, 1.4f - s); }
     static bool Tooled(Livelihood c) => c.Site != Haunt.Home || c.Job is Job.Smith or Job.Sawyer or Job.Joiner;
 

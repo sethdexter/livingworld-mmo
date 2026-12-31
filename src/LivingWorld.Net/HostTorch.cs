@@ -21,5 +21,5 @@ public sealed partial class Host
     /// <summary>Who takes a light: not the trolls or children, nor whoever goes hooded and would not be seen. A wagon has its own lantern.</summary>
     static bool Lights(in Walker w) => w.Look is not (Look.Troll or Look.TrollWarrior or Look.Child or Look.Carter) && !w.Hooded;
     /// <summary>A torch is held up while somebody stands or goes, and laid by while they work, sit or sleep.</summary>
-    static bool HeldUp(Does does) => does is Does.Stand or Does.Walk or Does.Run or Does.Talk or Does.Creep or Does.Sneak or Does.Guard or Does.Strike or Does.Reel or Does.Chop or Does.Mine or Does.Hammer or Does.Fork;
+    static bool HeldUp(Does does) => does is Does.Stand or Does.Walk or Does.Stagger or Does.Run or Does.Talk or Does.Creep or Does.Sneak or Does.Guard or Does.Strike or Does.Reel or Does.Chop or Does.Mine or Does.Hammer or Does.Fork;
 }
