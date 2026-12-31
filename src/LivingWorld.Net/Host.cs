@@ -77,6 +77,7 @@ public sealed partial class Host : IDisposable
     /// <summary>A player who is here now.</summary>
     sealed class Guest
     {
+        public float[]? SeamLeft;
         public required NetPeer Peer; /* How others last saw them, for the body they leave. */ public (Figure Figure, ushort Seed) Worn; public required int Id; public required Sealed Line; public bool Rode;
         /// <summary>Their line is gone, and there is nobody left to tell anything.</summary>
         public bool Gone;

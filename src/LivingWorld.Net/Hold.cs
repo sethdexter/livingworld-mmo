@@ -27,6 +27,7 @@ public static class Tools
     {
         if (figure is Figure.Boy or Figure.Girl or Figure.Guard or Figure.Militia or Figure.MilitiaSword or Figure.MilitiaMaul or >= Figure.Troll) return Hold.None;
         if (does == Does.Dine) return Hold.KnifeTable; if (does == Does.Eat) return Hold.Bread; if (does == Does.Drink) return Hold.Mug; if (does == Does.Cook) return pan ? Hold.Pan : Hold.None;
+        if (does == Does.Mine && figure == Figure.Miner) return Hold.None; // the figure carries the pick
         var mine = One(job, has, seed / 7 + day / 3);
         return works || outdoors && Long(mine) && does is Does.Walk or Does.Stand && outdoors ? mine : Hold.None;
     }

@@ -18,7 +18,8 @@ sealed partial class Dealings
     /// <summary>Set when they have got better at something, until the server has told them.</summary>
     public bool Bettered { get; set; }
     /// <summary>How fast they cut: strokes for every one of somebody who has only just taken up an axe.</summary>
-    float Pace => _busy == Busy.Fell ? (float)Mastery.Fells(Me.CraftSkill(Job.Woodcutter)) : 0;
+    bool _ore;
+    float Pace => _busy == Busy.Mine ? (float)(Mastery.Fells(Me.CraftSkill(_ore ? Job.Miner : Job.Quarryman)) * (Me.HasTool(Ware.Pick) ? 1 : 0.5)) : _busy == Busy.Fell ? (float)(Mastery.Fells(Me.CraftSkill(Job.Woodcutter)) * (Me.HasTool(Ware.Axe) ? 1 : 0.5)) : 0;     // bare hands can, an axe is twice as fast
 
     const string FellPrompt = "F  fell a tree";
     /// <summary>Whether there is timber within an axe's reach of them, in the piece of land they stand on or the next.</summary>
@@ -33,17 +34,30 @@ sealed partial class Dealings
     /// <summary>True if what they ask for had to do with a tree.</summary>
     bool TreeDo(string what, double now)
     {
-        if (what is "cut:0" or "cut:1") { if (_busy == Busy.Fell) Cuts(what == "cut:1", now); return true; }
+        if (what is "cut:0" or "cut:1") { if (_busy is Busy.Fell or Busy.Mine && !Puffed) Cuts(what == "cut:1", now); return true; }
         if (!what.StartsWith("tree:")) return false; var w = what.Split(':'); if (_busy != Busy.None) return true;
         if (w.Length != 4 || !Number(w[1], out double size) || !Number(w[2], out double x) || !Number(w[3], out double y) || size is not (>= 0.3 and <= 2.1)) { _word = "That has changed."; return true; }
         var at = new Point(x, y); int c = Sim.Land.At(at); if (Map.Distance(at, At) > TreeReach || c < 0 || Sim.Land.LogsIn(_realm.Land.Trees[c]) == 0) { Barren = true; _word = "There is nothing left here worth felling."; return true; }
         Begin(Busy.Fell, now, GivesUp); _word = _realm.WarnRight(Me, at, Right.Wood); (_tree, _treeSize, _cut, _needs, _cutSince, _strokes) = (at, (float)size, 0, Realm.StrokesFor((float)size), now, 0); return true;
         static bool Number(string s, out double n) => double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out n) && double.IsFinite(n);
     }
+    void BeginMining(bool ore, double now)
+    {
+        if (_busy != Busy.None) return;
+        Begin(Busy.Mine, now, GivesUp);
+        _word = _realm.WarnRight(Me, At, ore ? Right.Ore : Right.Stone);
+        (_ore, _cut, _needs, _cutSince, _strokes) = (ore, 0, Protocol.MiningStrokes, now, 0);
+    }
     void Cuts(bool clean, double now)
     {
         // Strokes may come in together after the line has stuck, so they are counted from the first and not from the last.
         if (_strokes + 1 > (now - _cutSince) * Pace / StrokeTakes * 1.1 + 1) return; _strokes++; _cut += clean ? 2 : 1; if (_cut < _needs) return;
+        if (_busy == Busy.Mine)
+        {
+            _busy = Busy.None;
+            _word = _ore ? _realm.Mines(Me, At, Saw()) : _realm.Quarries(Me, At, Saw());
+            return;
+        }
         _busy = Busy.None; int had = Me.Has(Ware.Log); var (logs, level) = _realm.BringDown(Me, _tree, Realm.LogsOf(_treeSize)); if (logs == 0) { Barren = true; _word = "There is nothing left here worth felling."; return; }
         Downed = true; Bettered = level > 0; _word = $"The tree comes down. {logs} {(logs == 1 ? "log" : "logs")}." + (Me.Has(Ware.Log) - had is var took && took < logs ? took <= 0 ? " You cannot carry any more. They lie here." : $" You take up {took}. The rest lie here." : "") + (level > 0 ? $" You are getting better with an axe in the woods: {Mastery.InWords(Me.CraftSkill(Job.Woodcutter))} (level {level})." : "") + _realm.Poached(Me, _tree, Right.Wood, Saw());
     }

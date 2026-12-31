@@ -271,7 +271,7 @@ sealed partial class Dealings
     /// <summary>What a button for that does. Null if it is none of these.</summary>
     string? StoneDo(string what, Func<int, int> N, Point at) => what switch
     {
-        "dress" => _realm.DressStone(Me).Say,
+        "dress" => Bent(Does.Hammer, () => _realm.DressStone(Me).Say),
         _ => null
     };
 }

@@ -16,8 +16,8 @@ public partial class OnlineMain
         public readonly List<(double At, Seen Is)> Heard = new(); public Seen Is; public Vector3 Shown; public float Facing, Phase; public double Behind; public Train? Train; public bool Placed, Fresh = true; public Treads.Trail Trail;
         /// <summary>What they do now and since when, and what they did before, which gives way to it.</summary>
         public Clip Clip, Before; public float BeforePhase, LastPhase; public double Since = -9;
-        /// <summary>A woodcutter's tree, where they stand to it, and how far that has them drawn from where the server has them.</summary>
-        public StandingTree? Tree; public Vector3 Stands, Off;
+        /// <summary>A worker's tree or rock, where they stand to it, and how far that has them drawn from where the server has them.</summary>
+        public StandingTree? Target; public Vector3 Stands, Off;
         /// <summary>The saw pit they were last seen sawing at out of doors, and when.</summary>
         public Transform3D Pit; public double Sawed = double.NegativeInfinity;
     }
@@ -120,7 +120,7 @@ public partial class OnlineMain
         var (t0, a) = b.Heard[0]; var was = b.Shown;
         b.Is = a; b.Shown = Spot(a); b.Facing = a.Facing;
         if (b.Heard.Count > 1 && when > t0) { var (t1, c) = b.Heard[1]; float k = (float)((when - t0) / Math.Max(t1 - t0, 0.001)); b.Shown = Spot(a).Lerp(Spot(c), k); b.Facing = Mathf.LerpAngle(a.Facing, c.Facing, k); if (c.Does < Does.Fray) b.Is = c; }
-        AtTheTree(b, delta); if (!b.Placed) { b.Placed = true; was = b.Shown; } int worn = WornBy(b.Is.Figure, b.Is.Seed); bool troll = b.Is.Troll; float went = new Vector2(b.Shown.X - was.X, b.Shown.Z - was.Z).Length();
+        AtTheResource(b, delta); if (!b.Placed) { b.Placed = true; was = b.Shown; } int worn = WornBy(b.Is.Figure, b.Is.Seed); bool troll = b.Is.Troll; float went = new Vector2(b.Shown.X - was.X, b.Shown.Z - was.Z).Length();
         if (b.Is.Beast) { ShowBeast(b, went, Math.Max(0, when - t0)); return; }
         var moves = troll ? _trolls ??= Moves.Of("troll") : _folk ??= Moves.Of("human"); double since = Math.Max(0, when - t0), own = b.Is.Id * 0.618034 % 1; Clip clip; float phase;
         float Loop(Clip c, float rest = 0) => (float)((_time / (moves.Length(c) + rest) + own) % 1);

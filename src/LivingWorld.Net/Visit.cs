@@ -46,6 +46,7 @@ public sealed class Visit : IDisposable
     public event Action<Blow>? Felt;
     /// <summary>Somebody near has brought a tree down: where it stood, and where they stand.</summary>
     public event Action<Point, Point>? TreeFell;
+    public event Action? SeamsChanged;
     /// <summary>How our own body is, as last told.</summary>
     /// <summary>What we could do, as last told: our jobs, what is worth doing near by, and what to work towards. "heart:" and "way:" with an id pick one.</summary>
     public Aims Aims { get; private set; } = Aims.None;
@@ -173,6 +174,10 @@ public sealed class Visit : IDisposable
                 Land = new Land(Seed = seed, island: from.GetBool(), rich: from.GetBool());
                 return;
             case Tells.Ground: Protocol.UnpackGround(Land, from.GetRemainingBytesMemory()); return;
+            case Tells.Seams:
+                while (from.AvailableBytes > 0) Land.Seams[from.GetUShort()].Left = from.GetFloat();
+                SeamsChanged?.Invoke();
+                return;
             case Tells.Hour:
                 _last = Protocol.Unpack(_last, from.GetRemainingBytesMemory()); long hour = Protocol.HourOf(_last); _hours[hour] = _last;
                 // The hour that is now, sent again: something in it was changed by hand.

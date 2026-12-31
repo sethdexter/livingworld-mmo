@@ -93,7 +93,7 @@ public partial class OnlineMain : Node3D
         if (_visit.ServerKey is { } key) _lands.LetIn(key);
         AddChild(_rig = new Rig { Name = "Rig" });
         AddChild(_houses = new Houses { Name = "Houses" });
-        AddChild(_land = new Land { Name = "Land" }); _land.Begin(_visit.Land, _houses.Kit); _land.Blocked = p => _houses.OnPlot(p, 1.5);
+        AddChild(_land = new Land { Name = "Land" }); _land.Begin(_visit.Land, _houses.Kit); _visit.SeamsChanged += _land.Rocks; _land.Blocked = p => _houses.OnPlot(p, 1.5);
         AddChild(_crowd = new Crowd { Name = "Crowd" }); AddChild(_me = new Player { Name = "Player" }); _me.Ladders = _houses.Ladders = new Ladders();
         _houses.Take(_frame!); _land.Take(_frame!); _me.Wet = v => Protocol.Deep(_visit.Land, _frame!, new(v.X, -v.Z)); _me.Teleport(Main.V(_visit.At)); _houses.SetPlayer(_me.Feet); _houses.MakeSolid();
         BeginBuild(); BeginFeel(); _rig.Jump(_me.Feet + new Vector3(0, 1.1f, 0), 24, 0.5f, false); _wait.Visible = _dark.Visible = false; _hud.Visible = true; _begun = true; GuideAtFirst();
@@ -155,7 +155,7 @@ public partial class OnlineMain : Node3D
         var doing = _visit.Stands.Doing; if (doing != Busy.Drive || !_drove) _me.Aside = Vector3.Zero;
         // Asleep, the eyes are shut: the screen goes dim, and only the words at the bottom say how to get up.
         if (_dark.Visible != (doing == Busy.Lie)) { _dark.Color = new Color(0.035f, 0.032f, 0.028f, 0.6f); _dark.Visible = doing == Busy.Lie; }
-        if (_tree != null) return;
+        if (_tree != null || doing == Busy.Mine) return;
         // In a wagon they sit on its bench and go where it goes. A step gets them down. Where that is, is seen to once the wagon is drawn (Seated).
         if (doing == Busy.Ride)
         {

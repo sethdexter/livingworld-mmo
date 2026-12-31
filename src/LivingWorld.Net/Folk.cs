@@ -89,7 +89,7 @@ public static class Folk
         return look switch { Look.Guard => Figure.Guard, Look.Troll => Figure.Troll, Look.TrollWarrior => Figure.TrollWarrior, Look.Child => woman ? Figure.Girl : Figure.Boy, Look.Carter => Figure.Wagon, _ => Trade() };
         Figure Trade() => job switch
         {
-            Job.Woodcutter => Figure.Woodcutter, Job.Miner => Figure.Miner, Job.Smith => Figure.Smith, Job.Builder => Figure.Builder, Job.Healer => Figure.Healer, Job.Farmer when !woman => Figure.Farmer,
+            Job.Woodcutter => Figure.Woodcutter, Job.Miner or Job.Quarryman => Figure.Miner, Job.Smith => Figure.Smith, Job.Builder => Figure.Builder, Job.Healer => Figure.Healer, Job.Farmer when !woman => Figure.Farmer,
             // Whoever lives off the road has a weapon in hand all day.
             _ when fights || job == Job.Warrior => ((Mixed((uint)seed) >> 11) % 3) switch { 0 => Figure.Militia, 1 => Figure.MilitiaSword, _ => Figure.MilitiaMaul },
             Job.Farmer => Figure.Farmwife, Job.Baker => Figure.Baker, Job.Innkeeper => Figure.Innkeeper, Job.Carter => Figure.Merchant, _ => woman ? Figure.Townswoman : Figure.Townsman,
@@ -115,5 +115,5 @@ public static class Folk
     };
     /// <summary>What somebody at a bench of this trade is seen to do, whoever they are.</summary>
     internal static Does AtBench(Job job) => WorkOf(Of(Look.Commoner, job, 0), job) is not Does.Stand and var work ? work : Does.Knead;
-    public static Does At(Busy what) => what switch { Busy.Fell or Busy.Clear or Busy.Split => Does.Chop, Busy.Raise or Busy.Knock => Does.Hammer, Busy.Gather or Busy.Till => Does.Fork, Busy.Mind or Busy.Craft => Does.Knead, Busy.Fish or Busy.Hunt => Does.Stab, Busy.Sit => Does.Sit, Busy.Ride => Does.Seated, Busy.Lie => Does.Sleep, _ => Does.Stand };
+    public static Does At(Busy what) => what switch { Busy.Mine => Does.Mine, Busy.Fell or Busy.Clear or Busy.Split => Does.Chop, Busy.Raise or Busy.Knock => Does.Hammer, Busy.Gather or Busy.Till => Does.Fork, Busy.Mind or Busy.Craft => Does.Knead, Busy.Fish or Busy.Hunt => Does.Stab, Busy.Sit => Does.Sit, Busy.Ride => Does.Seated, Busy.Lie => Does.Sleep, _ => Does.Stand };
 }
