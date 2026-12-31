@@ -10,6 +10,10 @@ Newest first. Every build sent to `game-build` adds its entry here. Times are UK
 - Ask a household to come in. A yes lasts the day.
 - Standing on a house's plot, but outside its walls, no longer counts as being inside.
 - Doors work on houses that are being built or mended.
+- The village's tax chest stands in its town hall. A leader names the building.
+- Ale can become a habit. Drunkards weave as they walk, work less, and may end up sleeping rough. It can happen to you too.
+- A stall needs its keeper standing at it before you can use it. Your own always opens.
+- Farm animals, wolves and boar walk about instead of standing on one spot.
 
 **Things and screens**
 - Lanterns: chandlers make them, and a candle burns for four hours. T lights yours before a torch, and rain does not put it out.
