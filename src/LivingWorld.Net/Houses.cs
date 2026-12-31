@@ -42,8 +42,8 @@ sealed class HouseWalls
         double turn = h.Place.Facing + Math.PI / 2, c = Math.Cos(turn), s = Math.Sin(turn); var at = h.Place.At; var wonk = new Wonk((int)(Hash((uint)i) % Wonk.Seeds), HalfWidth, h.Design.Storeys * Lots.Storey);
         Point On(Vector3 v) { var b = wonk.Bend(v); return new(at.X + b.X * c + b.Z * s, at.Y + b.X * s - b.Z * c); }
         var pieces = h.Standing ?? Architect.Draw(h.Design, out _); var walls = Yards.Standing(null, pieces, On); var doors = new List<BuiltWall>();
-        // A house still going up has no door hung. The wall beside a door gives way a little at its end, so the door reaches over it.
-        if (h.Standing == null) foreach (var p in pieces) if (Yards.IsDoor(p)) { var (a, b) = Yards.Line(p); var more = Vector2.Normalize(b - a) * 0.25f; doors.Add(new(null, On(new(a.X - more.X, 1, a.Y - more.Y)), On(new(b.X + more.X, 1, b.Y + more.Y)), 0, Lots.Storey)); }
+        // A house being built or mended has its door as soon as that piece stands. The wall beside a door gives way a little at its end, so the door reaches over it.
+        foreach (var p in pieces) if (Yards.IsDoor(p)) { var (a, b) = Yards.Line(p); var more = Vector2.Normalize(b - a) * 0.25f; doors.Add(new(null, On(new(a.X - more.X, 1, a.Y - more.Y)), On(new(b.X + more.X, 1, b.Y + more.Y)), 0, Lots.Storey)); }
         _known[i] = (h, walls, doors); return (walls, doors);
     }
     /// <summary>Whether a spot is within a home's walls, and not merely on its ground: there is wall or door on all four sides of it.</summary>

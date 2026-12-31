@@ -127,6 +127,8 @@ public class SharedLand
             var h = homes[i]; if (!h.Design.Drawn || h.Standing != null) continue; var laid = Architect.Draw(h.Design, out _); var door = laid.First(p => p.Piece.StartsWith("wall_") && p.Piece.Contains("_door") && Lots.FloorOf(p) == 0); double turn = h.Place.Facing + Math.PI / 2, c = Math.Cos(turn), s = Math.Sin(turn);
             Point At(double x, double z) => new(h.Place.At.X + x * c + z * s, h.Place.At.Y + x * s - z * c); double lx = Math.Sin(door.Turn * Math.PI / 180), lz = Math.Cos(door.Turn * Math.PI / 180); if (Math.Abs(lx) > 0.01) continue; tried++;
             Point Before(double off) => At(door.X, door.Z + off); int puts = host.PutBack;
+            // A house being mended or added to keeps its door: shut it stops, open it lets by.
+            var mending = new HouseWalls(); mending.Take(new[] { h with { Standing = laid.ToArray() } }); Assert.True(mending.Between(Before(1.2), Before(-0.6), 0)); mending.Open.Add(0); Assert.False(mending.Between(Before(1.2), Before(-0.6), 0), $"the open door of house {i} while it is mended");
             SharedFights.Place(host, a, Before(1.2)); Until(host, one, () => Map.Distance(a.At, Before(1.2)) < 0.01);
             a.Stand(Before(-0.6), 0.16f, 0, Gait.Walk); Assert.True(Until(host, one, () => host.PutBack == puts + 1, 2), $"through the shut door of house {i}"); puts++;
             // Somebody may stand nearer than the door: then it is them F is for, and the door is opened behind their back.
