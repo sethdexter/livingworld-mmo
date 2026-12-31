@@ -505,7 +505,8 @@ public sealed partial class RealmFrames
     {
         var r = Realm; var s = r.Places[f.Place]; var home = r.HomeOf(f); bool feast = day % 7 == Realm.MarketDay(s.Market), winter = day % World.DaysPerYear >= 90; var h = Hearth(f, day);
         // One of them does the buying, and one fetches the water.
-        bool near = s.Market.Seat == s.Id, market = near || f.Marketed == day && Map.Distance(s.Centre, r.Places[s.Market.Seat].Centre) < 9000; int buyer = -1, water = -1, grown = -1; double b0 = 9, w0 = 9, g0 = 9;
+        bool near = s.Market.Seat == s.Id; _stalls = near ? counters.Where(k => Map.Distance(k.At, s.Centre) < 60).ToList() : new();
+        bool market = near || f.Marketed == day && Map.Distance(s.Centre, r.Places[s.Market.Seat].Centre) < 9000; int buyer = -1, water = -1, grown = -1; double b0 = 9, w0 = 9, g0 = 9;
         foreach (int id in f.Members)
         {
             var p = r.Souls[id]; if (p.Sick || r.Away(p) || r.OnHire(id) || f.Went?.Who == id || f.Trip?.Who == id || minding.ContainsKey(id)) continue; int age = p.Years(day);
@@ -618,7 +619,7 @@ public sealed partial class RealmFrames
                         if (h.Out) Go(at + 0.2, seat, false, by != "" ? "Works by the tent as " + by : what, true, h.Fire); else if (door is { } d1 && (yard || R(54) < 0.7)) Go(at + 0.2 + 0.8 * R(55), d1.At, false, by != "" && !yard ? "Takes the work to the door for the light" : what, true, d1.Faces);
                         else Go(at + 0.2, seat, true, what, true);
                         if (door is { } d3) Fetches(Math.Min(h.Noon, quits), d3);        // within doors, at the bench of their trade
-                        if (h.Noon > at + 0.5 && quits > h.Noon + 1) { Go(h.Noon, seat, !h.Out, "Eats at midday", faces: h.Fire, pose: Pose.Eats); at += 0.3 + 0.2 * R(52); if (door is { } d2 && (yard || R(57) < 0.7)) { Go(at, d2.At, false, "Works at the door", true, d2.Faces); Fetches(quits, d2); } else Go(at, seat, !h.Out, "", true, h.Fire); }
+                        if (h.Noon > at + 0.5 && quits > h.Noon + 1) { Go(h.Noon, seat, !h.Out, "Eats at midday", faces: h.Fire, pose: Pose.Eats); at += 0.3 + 0.2 * R(52); NoonStroll(p, b, day, ref at); if (door is { } d2 && (yard || R(57) < 0.7)) { Go(at, d2.At, false, "Works at the door", true, d2.Faces); Fetches(quits, d2); } else Go(at, seat, !h.Out, "", true, h.Fire); }
                         at = Math.Max(at, quits); Home("");
                     }
                 }
@@ -640,7 +641,9 @@ public sealed partial class RealmFrames
                 }
             }
             // A day nobody needs them at work is their own, and there is always something about the house.
-            else if (age >= 14 && !minding.ContainsKey(id) && p.Doing == Doing.Rest) { Chores(f, p, b, h, s, id, age, day, winter, ref at);
+            else if (age >= 14 && !minding.ContainsKey(id) && p.Doing == Doing.Rest)
+            {
+                bool buys = id == buyer; Chores(f, p, b, h, s, id, age, day, winter, ref buys, ref at); if (near && !buys && id == buyer) buyer = -1;
             }
             if (id == buyer)
             {

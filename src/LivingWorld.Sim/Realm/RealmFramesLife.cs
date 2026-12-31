@@ -240,7 +240,7 @@ public sealed partial class RealmFrames
         }
         else if (walk < 0.2 && h.NoonAtHome)
         {
-            Put(b, ref at, noon, Seat(h, id), !h.Out, "Comes home to eat", faces: h.Fire, pose: Pose.Eats); at += walk + 0.3 + 0.2 * R(52);
+            Put(b, ref at, noon, Seat(h, id), !h.Out, "Comes home to eat", faces: h.Fire, pose: Pose.Eats); at += walk + 0.3 + 0.2 * R(52); NoonStroll(p, b, day, ref at);
             Put(b, ref at, at, work, false, "Goes back to work", true, face); at += walk;
         }
         else
@@ -254,9 +254,9 @@ public sealed partial class RealmFrames
     /// A day nobody needs them at work: what there is to do about the house, and what they like. The diligent dig and chop, the old sit in
     /// the sun, the sociable stand at the well or call on somebody, the restless walk. At midday they eat at home.
     /// </summary>
-    void Chores(Family f, Soul p, Being b, Hearthside h, Settlement s, int id, int age, int day, bool winter, ref double at)
+    void Chores(Family f, Soul p, Being b, Hearthside h, Settlement s, int id, int age, int day, bool winter, ref bool buys, ref double at)
     {
-        var r = Realm; double R(int n) => World.Own(p.Seed, day, 80 + n); var who = p.Nature; var seat = Seat(h, id); bool cooks = id == h.Cook, ate = false; var step = Doorstep(f, id);
+        var r = Realm; double R(int n) => World.Own(p.Seed, day, 80 + n); var who = p.Nature; var seat = Seat(h, id); bool cooks = id == h.Cook, ate = false, been = false; var step = Doorstep(f, id);
         int turns = 1 + (int)(R(70) * 2.6 * (0.35 + 0.4 * who.Diligent + 0.25 * who.Restless)); bool out_ = false;
         for (int k = 0; k <= turns && at < 16; k++)
         {
@@ -271,7 +271,12 @@ public sealed partial class RealmFrames
             // Nobody sits, digs or stands about in the rain: they wait it out at home.
             if (r.Pours(h.Home, day, start)) { if (out_) { Put(b, ref at, at, h.Home, true, "Comes in out of the rain"); out_ = false; } at = start + 0.8; continue; }
             double garden = f.Garden is { Size: >= 4 } && !winter ? 0.3 + who.Diligent : 0, wood = f.Stock[(int)Ware.Log] >= 2 ? 0.3 + (winter ? 0.5 : 0) + 0.4 * who.Diligent : 0, sun = !winter ? (age > 50 ? 1.1 : 0.25) * (1.2 - who.Restless) : 0;
-            double well = 0.9 * who.Sociable, call = s.Families.Count > 1 ? 0.5 * who.Sociable : 0, walk = 0.6 * who.Restless * (winter ? 0.4 : 1), x = R(76 + k) * (garden + wood + sun + well + call + walk);
+            double well = 0.9 * who.Sociable, call = s.Families.Count > 1 ? 0.5 * who.Sociable : 0, walk = 0.6 * who.Restless * (winter ? 0.4 : 1), market = !been && _stalls.Count > 0 && start < 13.5 ? 0.8 + who.Sociable + who.Careful : 0, x = R(76 + k) * (garden + wood + sun + well + call + walk + market);
+            // Whoever does the household's buying goes while the stalls are up; anybody else free looks round them when the mood takes them.
+            if (market > 0 && (buys || (x -= market) < 0))
+            {
+                at = Math.Max(start, 9 + 2 * R(140)); Browses(p, b, buys ? "Goes to buy what the family needs" : "Looks round the stalls", ref at); been = true; buys = false; out_ = true; continue;
+            }
             if ((x -= garden) < 0) { Put(b, ref at, start, Map.About(f.Garden!.At, Math.Min(1.6, Math.Sqrt(f.Garden.Size) / 2), p.Seed + day + k), false, "Works in the garden", true, f.Garden.At, Pose.Tends); at += 0.8 + 1.6 * who.Diligent * R(100 + k); }
             else if ((x -= wood) < 0) { var by = h.Out ? new Point(h.Fire.X + 2.6 * Math.Cos(h.Facing + 2.2), h.Fire.Y + 2.6 * Math.Sin(h.Facing + 2.2)) : step is { } d ? new Point(d.At.X + (d.At.X - d.Faces.X) * 0.1 + 1.6 * (d.Faces.Y - d.At.Y) / 4, d.At.Y + (d.At.Y - d.Faces.Y) * 0.1 - 1.6 * (d.Faces.X - d.At.X) / 4) : h.Home; Put(b, ref at, start, by, false, h.Out ? "Chops wood by the tent" : "Chops wood by the door", true); at += 0.4 + 0.8 * R(100 + k); }
             else if ((x -= sun) < 0) { if (h.Out) Put(b, ref at, start, seat, false, "Sits by the tent", faces: h.Fire, pose: Pose.Sits); else if (step is { } d) Put(b, ref at, start, d.At, false, "Sits in the sun by the door", faces: d.Faces, pose: Pose.Sits); at += 0.7 + 1.5 * R(100 + k); }
@@ -281,6 +286,28 @@ public sealed partial class RealmFrames
             out_ = true;
         }
         if (out_) Put(b, ref at, at, seat, !h.Out, "Goes home", faces: h.Fire, pose: h.Out ? Pose.Sits : Pose.None);
+    }
+
+    /// <summary>The stalls of the market somebody's family lives at; none for those of an outlying village.</summary>
+    List<Counter> _stalls = new();
+    /// <summary>After the noon meal, whoever works close by has a look round before going back, the more sociable the more often.</summary>
+    void NoonStroll(Soul p, Being b, int day, ref double at)
+    {
+        if (_stalls.Count > 0 && at < 13.5 && p.Years(day) >= 14 && World.Own(p.Seed, day, 151) < 0.3 + 0.6 * p.Nature.Sociable) Browses(p, b, "Looks round the stalls", ref at);
+    }
+
+    /// <summary>Round a few of the stalls: up to each one, a hand to the goods, and a while over them with whoever stands behind.</summary>
+    void Browses(Soul p, Being b, string says, ref double at)
+    {
+        var stalls = _stalls;
+        int day = Realm.Day - 1; double R(int n) => World.Own(p.Seed, day, 141 + n);
+        int looks = Math.Min(stalls.Count, 2 + (int)(R(0) * 3)), first = (int)(R(1) * stalls.Count);
+        for (int k = 0; k < looks; k++)
+        {
+            var st = stalls[(first + k) % stalls.Count]; double a = st.Facing + 1.2 * (R(2 + k) - 0.5); var by = new Point(st.At.X + 2.2 * Math.Cos(a), st.At.Y + 2.2 * Math.Sin(a));
+            Put(b, ref at, at, by, false, k == 0 ? says : "", faces: st.At, pose: Pose.Reaches); at += 0.03;
+            Put(b, ref at, at, by, false, "", faces: st.At, pose: Pose.Talks); at += 0.1 + 0.2 * R(6 + k);
+        }
     }
 
     /// <summary>
