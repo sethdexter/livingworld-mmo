@@ -20,6 +20,9 @@ Newest first. Every build sent to `game-build` adds its entry here. Times are UK
 - Your stall, spilled things, the heap on your land and a leader's tax chest open on the bag screen. F on spilled things opens them, and F again takes everything.
 - The You page keeps what is about you. Clothes, keys and papers open from the bag page; doors, fires, beds and chests from the building panel.
 
+**Music**
+- Thirteen kinds of tune, taken in turn, in place of one for day, night, inn and fight. They are longer, about a minute and a quarter to two minutes, and more mysterious: deep hums, far bells, older modes.
+
 **Smaller things**
 - Boar tracks no longer take the arrow away from your job.
 - A sick person is tended once, not over and over.

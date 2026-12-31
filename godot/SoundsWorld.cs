@@ -9,12 +9,12 @@ namespace LivingWorld.View;
 public enum Drone { Wind, Water, Fire, Crickets }
 public enum Mood { None, Day, Night, Inn, Fight }
 
-// The land's own sounds and the music. Nearly all of it is made here and comes from no file: the tunes too are made up as they are wanted, and are never
-// the same twice. Only the din of many people talking is real people, recorded: see voices/SOURCES.txt.
+// The land's own sounds and the music. Nearly all of it is made here and comes from no file: the tunes too are made up as they are wanted, from a few airs for each
+// mood taken in turn, and are never the same twice. Only the din of many people talking is real people, recorded: see voices/SOURCES.txt.
 public partial class Sounds
 {
     readonly AudioStreamPlayer[] _drones = new AudioStreamPlayer[Enum.GetValues<Drone>().Length]; readonly float[] _loud = new float[Enum.GetValues<Drone>().Length], _want = new float[Enum.GetValues<Drone>().Length];
-    Task<float[][]>? _droning; Task<float[]>? _tuning; AudioStreamPlayer _music = null!; Mood _playing; double _rests = 5; float _swell; int _bus;
+    Task<float[][]>? _droning; Task<float[]>? _tuning; AudioStreamPlayer _music = null!; Mood _playing; double _rests = 5; readonly int[] _aired = new int[Enum.GetValues<Mood>().Length]; float _swell; int _bus;
     /// <summary>What the music should be. A fight and an inn cut in; day and night wait for the tune to end.</summary>
     public Mood Mood; public Mood Playing => _music.Playing ? _playing : Mood.None;
     public bool Music { get => !AudioServer.IsBusMute(_bus); set => AudioServer.SetBusMute(_bus, !value); }
@@ -44,7 +44,7 @@ public partial class Sounds
 
     void BeginWorld()
     {
-        _bus = AudioServer.GetBusIndex("Music"); if (_bus < 0) { AudioServer.AddBus(); _bus = AudioServer.BusCount - 1; AudioServer.SetBusName(_bus, "Music"); AudioServer.AddBusEffect(_bus, new AudioEffectReverb { RoomSize = 0.7f, Damping = 0.6f, Wet = 0.22f }); }
+        _bus = AudioServer.GetBusIndex("Music"); if (_bus < 0) { AudioServer.AddBus(); _bus = AudioServer.BusCount - 1; AudioServer.SetBusName(_bus, "Music"); AudioServer.AddBusEffect(_bus, new AudioEffectReverb { RoomSize = 0.85f, Damping = 0.5f, Wet = 0.3f }); }
         AddChild(_music = new AudioStreamPlayer { Bus = "Music" }); for (int i = 0; i < _drones.Length; i++) AddChild(_drones[i] = new AudioStreamPlayer { VolumeDb = -80 });
         foreach (string name in new[] { "pub", "shouting", "beer", "hall", "plates" }) { var said = GD.Load<AudioStreamOggVorbis>($"res://voices/{name}.ogg"); said.Loop = true; var player = new AudioStreamPlayer { Stream = said, VolumeDb = -80 }; AddChild(player); _talkers.Add(new() { Name = name, Player = player }); }
         _droning = Task.Run(() => Enum.GetValues<Drone>().Select(Droned).ToArray());
@@ -58,7 +58,7 @@ public partial class Sounds
         if (_tuning is { IsCompletedSuccessfully: true }) { _music.Stream = Stream(_tuning.Result, false); _tuning = null; _swell = 1; _music.Play(); }
         bool cuts = Mood != _playing && (Mood is Mood.Fight or Mood.Inn || _playing is Mood.Fight or Mood.Inn);
         if (cuts) { _swell -= delta / (Mood == Mood.Fight ? 0.7f : 3); if (_swell <= 0 || !_music.Playing) { _music.Stop(); _tuning = null; _playing = Mood; _rests = Mood is Mood.Fight or Mood.Inn ? 0 : 12; } }
-        else { _swell = Math.Min(1, _swell + delta / 2); if (!_music.Playing && _tuning == null && Mood != Mood.None && (_rests -= delta) <= 0) { _playing = Mood; var mood = Mood; int seed = (int)(GD.Randi() >> 1); _tuning = Task.Run(() => Tune(mood, seed)); _rests = mood switch { Mood.Fight => 0, Mood.Inn => 6, _ => GD.RandRange(40.0, 100.0) }; } }
+        else { _swell = Math.Min(1, _swell + delta / 2); if (!_music.Playing && _tuning == null && Mood != Mood.None && (_rests -= delta) <= 0) { _playing = Mood; var mood = Mood; int seed = (int)(GD.Randi() >> 1); int which = _aired[(int)mood]++; _tuning = Task.Run(() => Tune(mood, which, seed)); _rests = mood switch { Mood.Fight => 0, Mood.Inn => 6, _ => GD.RandRange(40.0, 100.0) }; } }
         _music.VolumeDb = Mathf.LinearToDb(Math.Max(_swell, 0.0001f)) - (_playing == Mood.Fight ? 8 : 12);
     }
 
@@ -112,19 +112,30 @@ public partial class Sounds
 
     // ---- the music ----
 
-    static readonly int[] Dorian = { 0, 2, 3, 5, 7, 9, 10 }, Mixolydian = { 0, 2, 4, 5, 7, 9, 10 }, Aeolian = { 0, 2, 3, 5, 7, 8, 10 };
-    /// <summary>
-    /// A tune in four-bar lines, a a b a and that again: chords in one of the old modes, a tune over them that lands on a note of the chord at each
-    /// bar and steps between, and the last bar of a line held. A lute, a pipe, and a drum where there is dancing or fighting.
-    /// </summary>
-    public static float[] Tune(Mood mood, int seed)
+    static readonly int[] Dorian = { 0, 2, 3, 5, 7, 9, 10 }, Mixolydian = { 0, 2, 4, 5, 7, 9, 10 }, Aeolian = { 0, 2, 3, 5, 7, 8, 10 }, Phrygian = { 0, 1, 3, 5, 7, 8, 10 }, Harmonic = { 0, 2, 3, 5, 7, 8, 11 };
+    enum Under { Picked, Hummed, Tolled, Dance, War }
+    enum Over { Turns, Lute, Pipe, HighPipe, Bell }
+    /// <summary>One kind of tune: its mode, the note it all hangs on, the eighths in a bar, how long one lasts, what goes under and who has the tune.</summary>
+    sealed record Air(int[] Mode, int Root, int Beats, double Eighth, Under Under, Over Over);
+    static Air[] Airs(Mood mood) => mood switch
     {
-        var r = new Random(seed); int[] mode = mood switch { Mood.Inn => Mixolydian, Mood.Day => r.Next(2) == 0 ? Dorian : Mixolydian, Mood.Night => Aeolian, _ => Aeolian };
-        // The eighths in a bar, how long one lasts, and the note it all hangs on.
-        var (beats, eighth, root) = mood switch { Mood.Inn => (6, 0.17, 55), Mood.Fight => (8, 0.19, 50), Mood.Night => (6, 0.42, 57), _ => (6, 0.3, 50 + r.Next(3) * 2) };
+        Mood.Day => new Air[] { new(Dorian, 50, 6, 0.34, Under.Picked, Over.Turns), new(Aeolian, 52, 6, 0.38, Under.Hummed, Over.Pipe), new(Dorian, 55, 6, 0.33, Under.Picked, Over.Bell), new(Harmonic, 50, 6, 0.4, Under.Tolled, Over.Lute) },
+        Mood.Night => new Air[] { new(Aeolian, 57, 6, 0.46, Under.Picked, Over.HighPipe), new(Phrygian, 52, 6, 0.52, Under.Hummed, Over.Bell), new(Harmonic, 50, 6, 0.5, Under.Tolled, Over.Pipe), new(Dorian, 50, 6, 0.46, Under.Hummed, Over.Lute) },
+        Mood.Inn => new Air[] { new(Mixolydian, 55, 6, 0.17, Under.Dance, Over.Pipe), new(Dorian, 50, 6, 0.18, Under.Dance, Over.Turns), new(Dorian, 52, 6, 0.2, Under.Dance, Over.Lute) },
+        _ => new Air[] { new(Aeolian, 50, 8, 0.19, Under.War, Over.Lute), new(Phrygian, 52, 8, 0.18, Under.War, Over.Lute) },
+    };
+    /// <summary>
+    /// A tune in four-bar lines: chords in one of the old modes, a tune over them that lands on a note of the chord at each bar and steps between,
+    /// and the last bar of a line held. The slow ones open on a hum and a far bell, and in the middle the tune falls away to bells alone. Which of
+    /// the airs of its mood it is, <paramref name="which"/> says; the notes are the seed's.
+    /// </summary>
+    public static float[] Tune(Mood mood, int which, int seed)
+    {
+        var r = new Random(seed); var airs = Airs(mood); var (mode, root, beats, eighth, under, over) = airs[which % airs.Length];
         double Hertz(int degree, int octave) { int o = (int)Math.Floor(degree / 7.0); return 440 * Math.Pow(2, (root + mode[degree - o * 7] + 12 * (o + octave) - 69) / 12.0); }
-        int[][] ways = mood == Mood.Fight ? new[] { new[] { 0, 0, 5, 6 }, new[] { 0, 5, 6, 0 } } : new[] { new[] { 0, 6, 3, 0 }, new[] { 0, 3, 6, 0 }, new[] { 0, 2, 6, 0 }, new[] { 0, 4, 6, 0 } };
-        int[][] halves = beats == 8 ? new[] { new[] { 2, 2, 2, 2 }, new[] { 3, 3, 2 }, new[] { 4, 2, 2 } } : mood == Mood.Inn ? new[] { new[] { 1, 1, 1, 1, 1, 1 }, new[] { 2, 1, 2, 1 }, new[] { 2, 1, 1, 1, 1 } } : new[] { new[] { 2, 2, 2 }, new[] { 4, 2 }, new[] { 3, 1, 2 } };
+        int[][] ways = mode == Phrygian ? new[] { new[] { 0, 1, 0, 0 }, new[] { 0, 6, 1, 0 }, new[] { 0, 3, 1, 0 } } : mode == Harmonic ? new[] { new[] { 0, 3, 4, 0 }, new[] { 0, 5, 4, 0 }, new[] { 0, 3, 0, 0 } }
+            : under == Under.War ? new[] { new[] { 0, 0, 5, 6 }, new[] { 0, 5, 6, 0 } } : new[] { new[] { 0, 6, 3, 0 }, new[] { 0, 3, 6, 0 }, new[] { 0, 2, 6, 0 }, new[] { 0, 4, 6, 0 } };
+        int[][] halves = beats == 8 ? new[] { new[] { 2, 2, 2, 2 }, new[] { 3, 3, 2 }, new[] { 4, 2, 2 } } : under == Under.Dance ? new[] { new[] { 1, 1, 1, 1, 1, 1 }, new[] { 2, 1, 2, 1 }, new[] { 2, 1, 1, 1, 1 } } : new[] { new[] { 2, 2, 2 }, new[] { 4, 2 }, new[] { 3, 1, 2 } };
         (int[] Chords, List<(int At, int Long, int Degree)> Notes) Line(int start)
         {
             var chords = ways[r.Next(ways.Length)]; var notes = new List<(int, int, int)>(); int now = start; var likes = halves[r.Next(halves.Length)];
@@ -139,27 +150,63 @@ public partial class Sounds
             }
             return (chords, notes);
         }
-        var a = Line(4); var b = Line(7); var lines = new[] { a, a, b, a, a, b, b, a }; double bars = lines.Length * 4; var all = new float[(int)((bars * beats * eighth + 3) * Rate)];
+        var a = Line(4); var b = Line(7); var c = Line(2); bool slow = under is Under.Picked or Under.Hummed or Under.Tolled;
+        var lines = under switch { Under.War => new[] { a, a, b, a, c, c, b, b, a, a, b, a }, Under.Dance => new[] { a, a, b, a, c, c, b, a, a, a, b, a, c, b, b, a }, _ => new[] { a, a, b, a, c, c, b, a } };
+        double barLong = beats * eighth; int opens = slow ? 4 : under == Under.Dance ? 2 : 0, ends = slow ? 3 : 1;
+        var all = new float[(int)(((opens + lines.Length * 4 + ends) * barLong + 3) * Rate)];
         void Lay(float[] s, double at, double loud) { int from = Math.Max(0, (int)((at + 0.012 * r.NextDouble()) * Rate)); for (int i = 0; i < s.Length && from + i < all.Length; i++) all[from + i] += s[i] * (float)loud; }
+        void Deep(int chord, double at, double loud) { Lay(Hum(barLong * 1.4, Hertz(chord, -1)), at, loud); Lay(Hum(barLong * 1.4, Hertz(chord + 4, -1)), at, loud * 0.5); }
+        // Before the tune: the hum alone, and something far off struck twice.
+        for (int bar = 0; bar < opens; bar++) { Deep(0, bar * barLong, 0.2); if (bar % 2 == 1) Lay(Chime(4, Hertz(bar == 1 ? 0 : 4, 1)), bar * barLong + barLong / 2, 0.22); }
+        double starts = opens * barLong;
         for (int l = 0; l < lines.Length; l++)
         {
-            var (chords, notes) = lines[l]; double from = l * 4 * beats * eighth; bool sings = mood switch { Mood.Night => l % 4 is 1 or 2, Mood.Day => l is not (0 or 4), _ => true };
+            var (chords, notes) = lines[l]; double from = starts + l * 4 * barLong; bool bare = lines[l] == c; bool sings = !slow || l != 0;
             for (int bar = 0; bar < 4; bar++)
             {
-                int c = chords[bar]; double at = from + bar * beats * eighth;
-                if (mood == Mood.Fight)
+                int ch = chords[bar]; double at = from + bar * barLong;
+                if (under == Under.War)
                 {
-                    Lay(Pipe(r, beats * eighth, Hertz(c, -1), 0.9), at, 0.16); for (int k = 0; k < beats; k++) { bool big = k is 0 or 3 or 6; Lay(Thud(r, 0.3, big ? 62 : 110, big ? 9 : 20), at + k * eighth, big ? 0.8 : 0.22 + 0.1 * r.NextDouble()); if (k % 2 == 0) Lay(Gut(eighth * 2, Hertz(c, -1)), at + k * eighth, 0.4); }
+                    Lay(Pipe(r, barLong, Hertz(ch, -1), 0.9), at, bare ? 0.08 : 0.16); for (int k = 0; k < beats; k++) { bool big = k is 0 or 3 or 6; if (big || !bare) Lay(Thud(r, 0.3, big ? 62 : 110, big ? 9 : 20), at + k * eighth, big ? 0.8 : 0.22 + 0.1 * r.NextDouble()); if (k % 2 == 0) Lay(Gut(eighth * 2, Hertz(ch, -1)), at + k * eighth, 0.4); }
                 }
-                else if (mood == Mood.Inn)
+                else if (under == Under.Dance)
                 {
-                    foreach (int k in new[] { 0, 3 }) { Lay(Gut(0.8, Hertz(k == 0 ? c : c + 4, -1)), at + k * eighth, 0.5); foreach (int n in new[] { 0, 2, 4 }) Lay(Gut(0.4, Hertz(c + n, 0)), at + (k + 2) * eighth + n * 0.006, 0.2); Lay(Thud(r, 0.2, 90, 18), at + k * eighth, 0.4); Lay(Hiss(r, 0.06, 3000, 60), at + (k + 2) * eighth, 0.25); }
+                    foreach (int k in new[] { 0, 3 }) { Lay(Gut(0.8, Hertz(k == 0 ? ch : ch + 4, -1)), at + k * eighth, 0.5); foreach (int n in new[] { 0, 2, 4 }) Lay(Gut(0.4, Hertz(ch + n, 0)), at + (k + 2) * eighth + n * 0.006, 0.2); Lay(Thud(r, 0.2, 90, 18), at + k * eighth, bare ? 0.2 : 0.4); if (!bare) Lay(Hiss(r, 0.06, 3000, 60), at + (k + 2) * eighth, 0.25); }
                 }
-                else { int[] picks = { 0, 4, 7, 9, 7, 4 }; for (int k = 0; k < beats; k++) if (mood == Mood.Day || k % 2 == 0) Lay(Gut(2.2, Hertz(c + picks[k], -1)), at + k * eighth, k == 0 ? 0.5 : 0.28); }
+                else
+                {
+                    Deep(ch, at, bare || under == Under.Hummed ? 0.2 : 0.08);
+                    int[] picks = { 0, 4, 7, 9, 7, 4 }; if (under == Under.Picked && !bare) for (int k = 0; k < beats; k += 1 + r.Next(2)) Lay(Gut(2.4, Hertz(ch + picks[k], -1)), at + k * eighth, k == 0 ? 0.45 : 0.22);
+                    if (under == Under.Tolled) { Lay(Chime(3.5, Hertz(ch, 0)), at, 0.2); if (!bare) Lay(Gut(2.4, Hertz(ch + 4, -1)), at + 3 * eighth, 0.3); }
+                }
             }
-            if (sings) foreach (var (at, len, degree) in notes) { bool pipe = mood == Mood.Night || mood == Mood.Inn || mood == Mood.Day && l % 2 == 1; double h = Hertz(degree, mood == Mood.Inn ? 1 : 0); Lay(pipe ? Pipe(r, len * eighth * 0.97, mood == Mood.Inn ? h : h * 2, 0) : Gut(Math.Max(0.6, len * eighth * 1.5), h), from + at * eighth, pipe ? 0.2 : 0.5); }
+            if (bare) { foreach (var (at, len, degree) in notes) if (at % (beats / 2) == 0) Lay(Chime(3, Hertz(degree, 1)), from + at * eighth, under == Under.War ? 0.15 : 0.25); }
+            else if (sings) foreach (var (at, len, degree) in notes)
+            {
+                var who = over != Over.Turns ? over : l % 2 == 1 ? Over.Pipe : Over.Lute; double h = Hertz(degree, under == Under.Dance ? 1 : 0), on = from + at * eighth, held = len * eighth;
+                switch (who)
+                {
+                    case Over.Bell: Lay(Chime(Math.Max(2, held * 2), h * 2), on, 0.28); break;
+                    case Over.Lute: Lay(Gut(Math.Max(0.6, held * 1.5), h), on, 0.5); break;
+                    default: Lay(Pipe(r, held * 0.97, who == Over.HighPipe ? h * 2 : h, 0), on, under == Under.Dance ? 0.2 : 0.17); break;
+                }
+            }
         }
+        // And after it the hum again, dying away.
+        for (int bar = 0; bar < ends; bar++) Deep(0, starts + (lines.Length * 4 + bar) * barLong, 0.2 * (ends - bar) / ends);
+        Lay(Chime(3, Hertz(0, 1)), starts + lines.Length * 4 * barLong, 0.25);
         return Level(all, 0.8f);
+    }
+    /// <summary>A small bell far off: its higher notes do not quite belong, and it shimmers as it dies.</summary>
+    static float[] Chime(double seconds, double hertz)
+    {
+        var s = new float[(int)(seconds * Rate)]; foreach (var (times, loud) in new[] { (1.0, 1.0), (1.003, 0.7), (2.76, 0.25), (5.4, 0.08) }) { double w = Math.Tau * hertz * times / Rate, turn = 2 * Math.Cos(w), was = 0, now = Math.Sin(w), dies = Math.Exp(-(1.2 + 0.4 * times) / Rate), at = loud * 0.5; if (hertz * times > Rate * 0.45) continue; for (int i = 0; i < s.Length; i++) { s[i] += (float)(now * at); (was, now) = (now, turn * now - was); at *= dies; } }
+        for (int i = 0; i < 80 && i < s.Length; i++) s[i] *= i / 80f; for (int i = 1; i < Rate / 50 && i < s.Length; i++) s[^i] *= i / (Rate / 50f); return s;
+    }
+    /// <summary>A low hum, as of voices a long way down: two notes a hair apart, swelling and sinking.</summary>
+    static float[] Hum(double seconds, double hertz)
+    {
+        var s = new float[(int)(seconds * Rate)]; for (int i = 0; i < s.Length; i++) { double t = i / (double)Rate, w = Math.Tau * hertz * t, swell = Math.Sin(Math.PI * i / s.Length); s[i] = (float)((Math.Sin(w) + Math.Sin(w * 1.004) + 0.3 * Math.Sin(2 * w) + 0.15 * Math.Sin(3.01 * w)) * 0.4 * swell * swell); } return s;
     }
     /// <summary>A gut string in tune: the higher parts of it die first.</summary>
     static float[] Gut(double seconds, double hertz)
