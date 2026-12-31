@@ -46,13 +46,14 @@ public partial class Houses
             bool close = _player is { } feet && new Vector2(door.X - feet.X, door.Z - feet.Z).LengthSquared() < SwingsWithin * SwingsWithin; float goal = DoorOpen(home.Key) || close && Passes(door) ? 1 : 0, was = _swung.GetValueOrDefault(home.Key); if (was == goal) continue;
             _swung[home.Key] = close ? Mathf.MoveToward(was, goal, delta * Swings) : goal; redraw = true;
         }
-        if (!redraw) return; var used = new HashSet<int>();
+        if (!redraw) return; var used = new HashSet<int>(); _locks.Clear();
         for (int i = 0; i < _pieces.Length; i++) if (_kit.Pieces[i].Leaf) { _pieces[i].Clear(); used.Add(i); }
         for (int i = 0; i < _count; i++)
         {
             ref var home = ref _homes[i]; if (!home.Near) continue; float open = home.Key == NoDoor || DoorOpen == null ? 35 / Wide : _swung.GetValueOrDefault(home.Key), upTo = i == _cutHome ? _cut : Kit.AllBuilt;
+            if (home.Locked && home.Leaves.Length > 0 && home.Leaves[0] is var hung) _locks.Put(home.Xf, home.Seed, home.Plan.Size, upTo, home.LightsAt, hung.At, ShutAt(hung) + Mathf.DegToRad(open * Wide) * (Right(hung) ? 1 : -1));
             foreach (var leaf in home.Leaves) _pieces[leaf.Piece].Put(home.Xf, home.Seed, home.Plan.Size, upTo, home.LightsAt, leaf.At, ShutAt(leaf) + Mathf.DegToRad(open * Wide) * (Right(leaf) ? 1 : -1));
         }
-        foreach (int i in used) _pieces[i].Upload();
+        foreach (int i in used) _pieces[i].Upload(); _locks.Upload();
     }
 }

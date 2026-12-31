@@ -43,13 +43,15 @@ public partial class OnlineMain
                     // Cut cloth that comes together into a coat.
                     float apart = 0.3f * (1 - p.Done); Put("coat_body", at); foreach (int side in new[] { -1, 1 }) Put("coat_sleeve", at + new Vector3(side * (0.36f + apart), 0, -0.2f), side < 0 ? Mathf.Pi : 0); if (p.Done < 1) Put("shears", at + new Vector3(0.45f, 0.03f, 0.25f), 0.8f); break;
                 case Job.Shoemaker:
+                    if (p.Of.Gives == Ware.Whip) { Put(p.Done < 0.7f ? "leather_cut" : "whip", at); break; }
                     if (p.Done < 0.4f) { Put("leather_cut", at + new Vector3(-0.12f, 0, 0)); Put("leather_cut", at + new Vector3(0.3f, 0, 0.02f), 2.6f); } else Put(p.Done < 0.9f ? "shoe_half" : "shoes", at + new Vector3(0, 0, 0.04f), 0.3f, 1.15f);
                     Put("awl", at + new Vector3(0.42f, 0.03f, 0.12f), 1.1f); break;
                 case Job.Smith:
                     // The bar draws out long as it is worked, and glows as hot as it is.
-                    float hot = MathF.Round(Mathf.Clamp((p.Heat - 0.25f) / 0.6f, 0, 1) * 8) / 8; string iron = p.Done < 0.5f ? "bar" : "blade"; Put(p.Done >= 0.95f && p.Of.Makes != Arm.None ? Things.NameOf(p.Of.Makes) : iron + (hot > 0.1f ? "_hot" : "_iron"), at + new Vector3(0, p.Done >= 0.95f && p.Of.Makes != Arm.None ? 0.04f : 0, 0), Mathf.Pi / 2 * (p.Done >= 0.95f && p.Of.Makes != Arm.None ? 1 : 0), p.Of.Makes == Arm.Dagger && p.Done is >= 0.5f and < 0.95f ? 0.6f : 1, null, hot); break;
+                    float hot = MathF.Round(Mathf.Clamp((p.Heat - 0.25f) / 0.6f, 0, 1) * 8) / 8; string iron = p.Done < 0.5f || p.Of.Gives == Ware.Iron ? "bar" : "blade"; if (p.Of.Gives is { } tool and not Ware.Iron && p.Done >= 0.95f) { Put(Things.NameOf(tool), at + new Vector3(0, 0.03f, 0), Mathf.Pi / 2); break; } Put(p.Done >= 0.95f && p.Of.Makes != Arm.None ? Things.NameOf(p.Of.Makes) : iron + (hot > 0.1f ? "_hot" : "_iron"), at + new Vector3(0, p.Done >= 0.95f && p.Of.Makes != Arm.None ? 0.04f : 0, 0), Mathf.Pi / 2 * (p.Done >= 0.95f && p.Of.Makes != Arm.None ? 1 : 0), p.Of.Makes == Arm.Dagger && p.Done is >= 0.5f and < 0.95f ? 0.6f : 1, null, hot); break;
+                case Job.Scribe: Put(p.Done < 0.6f ? "paper" : "ledger", at, 0.2f); Put("quill", at + new Vector3(0.3f, 0.02f, 0), 0.6f); break;
                 default:
-                    if (p.Of.Gives == Ware.Furniture) { if (p.Done < 0.7f) Put("plank", at, 0, 1.0f); else Put("furniture", at, 0.4f); } else if (p.Of.Arrows > 0) Put(p.Done < 0.6f ? "plank" : "arrows", at, p.Done < 0.6f ? 0 : 1.5f, p.Done < 0.6f ? 0.8f : 1); else Put("stave", at, 0, p.Of.Makes == Arm.Longbow ? 1.45f : 1);
+                    if (p.Of.Gives is { } made and not Ware.Furniture) Put(p.Done < 0.7f ? "stave" : Things.NameOf(made), at, 0); else if (p.Of.Gives == Ware.Furniture) { if (p.Done < 0.7f) Put("plank", at, 0, 1.0f); else Put("furniture", at, 0.4f); } else if (p.Of.Arrows > 0) Put(p.Done < 0.6f ? "plank" : "arrows", at, p.Done < 0.6f ? 0 : 1.5f, p.Done < 0.6f ? 0.8f : 1); else Put("stave", at, 0, p.Of.Makes == Arm.Longbow ? 1.45f : 1);
                     if (p.Done < 1) Put("plane", at + new Vector3(0.35f, 0.1f, 0.2f), 1.2f); break;
             }
             if (p.InFire) on.AddChild(new OmniLight3D { Position = at + new Vector3(0, 0.1f, 0.3f), OmniRange = 4, LightColor = new Color(1f, 0.55f, 0.22f), LightEnergy = 0.8f, ShadowEnabled = false });

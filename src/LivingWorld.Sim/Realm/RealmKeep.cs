@@ -3,7 +3,7 @@ namespace LivingWorld.Sim;
 public sealed partial class Settler
 {
     /// <summary>What part of the next one of each food in the pack has gone bad.</summary>
-    internal readonly float[] Going = new float[Callings.Wares];
+    [PerWare] internal readonly float[] Going = new float[Callings.Wares];
     /// <summary>The family whose bed they have, or -1, what it costs a night, and how they last slept.</summary>
     public int Bed { get; internal set; } = -1; public int BedCosts { get; internal set; }
     public Night Slept { get; internal set; }
@@ -14,7 +14,7 @@ public enum Night { None, Bed, Fire, Sky, Frozen, Home, Cold, Tent }
 public sealed partial class Booth
 {
     /// <summary>What the stall buys: up to how many it should have of each, and the most it gives for one.</summary>
-    internal readonly int[] Fill = new int[Callings.Wares], Gives = new int[Callings.Wares];
+    [PerWare] internal readonly int[] Fill = new int[Callings.Wares], Gives = new int[Callings.Wares];
     public int Wanted(Ware w) => Fill[(int)w]; public int Bid(Ware w) => Gives[(int)w];
 }
 
@@ -60,15 +60,17 @@ public sealed partial class Realm
         double finds = WildStock.Finds(what, stretch); if (WildStock.Left(what, stretch) < 5) finds = 0;
         if (what == Wild.Fish)
         {
-            if (!ByWater(at)) return new(Ware.Fish, 0, "You are too far from the water."); return Got(Ware.Fish, Chanced(Catch * finds * Knack(who, Job.Fisher)), finds, "Nothing bites.", "This water is nearly fished out.");
+            if (!ByWater(at)) return new(Ware.Fish, 0, "You are too far from the water."); return Got(Ware.Fish, Chanced(Catch * finds * Knack(who, Job.Fisher) * With(Ware.Rod)), finds, "Nothing bites.", "This water is nearly fished out.");
         }
         if (what == Wild.Game)
         {
             if (Land.Trees[Land.At(at)] < 40) return new(Ware.Meat, 0, "Game keeps to the woods."); if (!Combat.Weapons.Any(x => x.Arm != Arm.None && who.Owns(x.Arm))) return new(Ware.Meat, 0, "You have nothing to hunt with.");
             var hunt = Got(Ware.Meat, _rng.Chance(Stalks * finds * (who.Owns(Arm.Spear) ? 1.4 : 1) * Knack(who, Job.Hunter)) ? MeatOfOne : 0, finds, "Something breaks away through the brush. You lose it.", "The tracks here are old. This wood is nearly hunted out."); if (hunt.Count > 0) Give(who, at, Ware.Hide, 1); return hunt;
         }
-        var got = Got(Ware.Greens, Chanced(Pick * finds * (Season == 3 ? 0.4 : 1) * Knack(who, Job.Forager)), finds, "You find nothing fit to eat.", "Others have been over this ground before you."); if (got.Count > 0 && _rng.Chance(HerbsAPick * finds) && who.Take(Ware.Herb, 1) > 0) return got with { Say = got.Say + " And a bundle of herbs." }; return got;
+        var got = Got(Ware.Greens, Chanced(Pick * finds * (Season == 3 ? 0.4 : 1) * Knack(who, Job.Forager) * With(Ware.Sickle)), finds, "You find nothing fit to eat.", "Others have been over this ground before you."); if (got.Count > 0 && _rng.Chance(HerbsAPick * finds) && who.Take(Ware.Herb, 1) > 0) return got with { Say = got.Say + " And a bundle of herbs." }; return got;
 
+        // Bare hands find less. What does the work wears by it.
+        double With(Ware tool) { if (!who.HasTool(tool)) return BareHands; Blunts(who, 0.02, tool); return 1; }
         int Chanced(double n) { int whole = (int)n; return whole + (_rng.Chance(n - whole) ? 1 : 0); }
         Find Got(Ware w, int n, double left, string none, string bare)
         {
@@ -170,7 +172,7 @@ public sealed partial class Realm
     }
     void StallBuys(Booth b, Market m)
     {
-        for (int w = 0; w < (int)Ware.Building; w++)
+        foreach (int w in Callings.Goods)
         {
             double lacks = Math.Min(b.Fill[w] - b.Books.Stock[w], (Booth.Holds - b.Weight) / Math.Max(0.1, Callings.Weighs[w])); if (lacks < 0.5) continue;
             // Whole ones only, and the wages stay in the till.

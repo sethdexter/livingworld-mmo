@@ -76,7 +76,7 @@ public sealed partial class Realm
             for (int k = 0; k < c.Kit.Length; k++)
             {
                 var (w, n) = c.Kit[k]; double lack = n - made.In[k]; if (lack < 0.01) continue;
-                double spare = Math.Min(lack, f.Stock[(int)w] - (w == Ware.Log ? 3 : w == Ware.Tool ? 0.5 : 0)); if (spare > 0.01) { f.Stock[(int)w] -= (float)spare; made.In[k] += spare; lack -= spare; }
+                double spare = Math.Min(lack, f.Stock[(int)w] - (w == Ware.Log ? 3 : 0)); if (spare > 0.01) { f.Stock[(int)w] -= (float)spare; made.In[k] += spare; lack -= spare; }
                 if (lack < 0.01 || f.Coins < 3 * m.DaysPay) continue;
                 var got = new float[Callings.Wares]; double before = m.UnmetToday[(int)w]; Buy(f, null, m, w, lack, m.Worth[(int)w] * 1.6, into: got); m.UnmetToday[(int)w] = Math.Min(m.UnmetToday[(int)w], before + n * 0.1); made.In[k] += got[(int)w];
             }
@@ -88,7 +88,7 @@ public sealed partial class Realm
     {
         if (p.Calling != c.Job || f.Gear.Find(g => !g.Ready && g.Job == c.Job) is not { } made) return false;
         for (int k = 0; k < c.Kit.Length; k++) if (made.In[k] < c.Kit[k].N - 0.05) return false;
-        made.Built += Math.Max(0.5, p.SkillAt(Job.Builder)) * Math.Clamp(p.Health, 0.3, 1); WearTool(f); Learn(p, Job.Builder); p.Doing = Doing.Work; p.Acting = c.Job; p.At = HomeOf(f); p.AtHome = true;
+        made.Built += Math.Max(0.5, p.SkillAt(Job.Builder)) * Math.Clamp(p.Health, 0.3, 1); WearTool(f, Job.Builder); Learn(p, Job.Builder); p.Doing = Doing.Work; p.Acting = c.Job; p.At = HomeOf(f); p.AtHome = true;
         if (made.Built >= c.KitDays) { made.Ready = true; f.Gear.RemoveAll(g => g.Job == c.Job && g.Worn >= 0.9); GearMade++; Tell("trade", $"{p.Name} of {Places[f.Place].Name} has built {c.KitName}."); }
         return true;
     }

@@ -30,10 +30,10 @@ public class Doors
                 if (market && r.PlaceAt(patch[0]) == null) continue;        // free ground only out beyond the village: no traveller asks for a bed there
                 var doorway = (patch[1], new Point(patch[1].X, patch[1].Y - 2));
                 var walls = patch.SelectMany(p => Round(p).Where(q => !patch.Contains(q)).Select(q => (p, q))).Where(e => e != doorway).ToArray();
-                r.SetBuilt(who, patch, walls); who.Take(Ware.Plank, Realm.PlanksForAChest + 2); who.Take(Ware.Tool, 1); who.Take(Ware.Bread, 30);
+                r.SetBuilt(who, patch, walls); who.Take(Ware.Plank, Realm.PlanksForAChest + 2); who.Take(Ware.Hammer, 1); who.Take(Ware.Crowbar, 1); who.Take(Ware.Bread, 30);
                 if (r.MakeChest(who, patch[4]) == null || r.LockOffer(who, patch[4]) is not { } smith) { r.SetBuilt(who, Array.Empty<Point>()); r.StepDay(); continue; }      // no smith here: on to the next village, with a new day for the work
                 // A lock is made of a tool out of the smith's house: they have enough by them for a door and a chest.
-                r.Families[r.Souls[smith.Who].Family].Stock[(int)Ware.Tool] += 3;
+                r.Families[r.Souls[smith.Who].Family].Stock[(int)Ware.Lock] += 3;
                 return (r, who, patch, walls, doorway, r.ChestOf(who, patch[4])!);
             }
         }
@@ -69,7 +69,7 @@ public class Doors
         var (r, who, patch, walls, doorway, c) = House(); var at = Mid(doorway); double gap = r.Walled(who, patch[4]); r.SetBuilt(who, patch, walls, new[] { doorway }); var door = r.DoorOf(who, at)!; Assert.True(r.FitDoorLock(who, at)); r.MoveCoins(who, patch[4], 800);
         // Somebody else without a tool gets nothing; with one, the lock is forced, the chest emptied, the door left whole and the keeper told.
         var thief = r.Settle(0); thief.Take(Ware.Bread, 10); var none = r.Rifle(thief, patch[4]); Assert.Equal("", none.What); Assert.Same(who, none.Of); Assert.True(door.Locked); Assert.Equal(800, c.Coins);
-        thief.Take(Ware.Tool, 1); double day = thief.DayLeft(r.Day); var got = r.Rifle(thief, patch[4]); Assert.Equal(800, got.Value); Assert.False(door.Locked); Assert.False(door.Broken); Assert.True(thief.DayLeft(r.Day) < day); Assert.Contains("forced", door.Word);
+        thief.Take(Ware.Crowbar, 1); double day = thief.DayLeft(r.Day); var got = r.Rifle(thief, patch[4]); Assert.Equal(800, got.Value); Assert.False(door.Locked); Assert.False(door.Broken); Assert.True(thief.DayLeft(r.Day) < day); Assert.Contains("forced", door.Word);
         // Broken in, it is no wall: the room stands open as with a bare doorway, and no lock can be fitted to it.
         Assert.Same(door, r.DoorAt(at)!.Value.Door); Assert.Same(who, r.DoorAt(at)!.Value.Keeper); Assert.Null(r.DoorAt(new Point(at.X + 20, at.Y)));
         r.StepDay(); Assert.True(r.BreakDoor(thief, at)); Assert.True(door.Broken); Assert.False(r.BreakDoor(thief, at)); Assert.Equal(gap, r.Walled(who, patch[4]), 6); Assert.Empty(r.DoorsBefore(who, patch[4])); Assert.Null(r.DoorLockOffer(who, at)); Assert.Contains("broke your door", door.Word);
@@ -88,7 +88,7 @@ public class Doors
         var there = r.Places.Where(p => p.Living).OrderBy(p => Map.Distance(p.Centre, at)).First(); var guards = r.Souls.Where(p => p.Alive && p.Calling == Job.Guard).Take(1).ToList(); bool guard = guards.Count > 0;
         var saw = (guard ? guards : there.Families.SelectMany(i => r.Families[i].Members).Select(i => r.Souls[i]).Where(p => p.Alive && p.Grown(r.Day)).ToList()).Select(p => p.Id).ToList(); Assert.True(guard || saw.Count > 0, "nobody to see it");
         // Forcing the lock on the way to the chest: remembered on the door until somebody is told, then a wrong of its own beside the theft.
-        var thief = r.Settle(5000); thief.Take(Ware.Bread, 10); thief.Take(Ware.Tool, 1); Assert.Empty(r.HarmDone(thief, at)); Assert.Null(r.BrokeIn(thief, at, saw)); Assert.Equal(800, r.Rifle(thief, patch[4]).Value);
+        var thief = r.Settle(5000); thief.Take(Ware.Bread, 10); thief.Take(Ware.Crowbar, 1); Assert.Empty(r.HarmDone(thief, at)); Assert.Null(r.BrokeIn(thief, at, saw)); Assert.Equal(800, r.Rifle(thief, patch[4]).Value);
         Assert.Same(thief, door.HarmedBy); Assert.Equal(lockWorth, door.Harm); Assert.Equal(lockWorth, r.HarmDone(thief, at)[who]); Assert.Empty(r.HarmDone(thief, new Point(at.X + 200, at.Y))); Assert.Empty(r.Wrongs);
         var deed = r.BrokeIn(thief, at, saw); Assert.NotNull(deed); Assert.True(deed!.Value.Done); Assert.Equal(0, deed.Value.Coins); Assert.Equal(saw.Count, deed.Value.Seen); Assert.Equal(guard ? 1 : 0, deed.Value.GuardsSaw);
         var wrong = Assert.Single(r.Wrongs); Assert.Equal(CrimeKind.BreakingIn, wrong.Kind); Assert.Same(thief, wrong.By); Assert.Same(who, wrong.Harmed); Assert.Equal(lockWorth, wrong.Value); Assert.Equal(50 + 2 * lockWorth, wrong.Fine);
@@ -120,7 +120,7 @@ public class Doors
         // In an open house a chest wants a lock of its own: a stranger who is let in takes what lies in an open one, and forces nothing.
         r.Drink(who, patch[4]); Assert.True(r.OpenHouse(door)); var got = r.Rifle(stranger, patch[4]); Assert.Equal(800, got.Value); Assert.True(door.Locked); Assert.Null(door.HarmedBy); Assert.Empty(r.HarmDone(stranger, at));
         // The bed kept for themselves again: no open house. The door broken in opens to anybody, and is no open house either.
-        Assert.True(r.LetBed(who, patch[0], false)); Assert.False(r.OpenHouse(door)); Assert.False(r.OpensTo(door, stranger)); stranger.Take(Ware.Tool, 1); stranger.Take(Ware.Bread, 5); Assert.True(r.BreakDoor(stranger, at)); Assert.True(r.OpensTo(door, stranger)); Assert.False(r.OpenHouse(door));
+        Assert.True(r.LetBed(who, patch[0], false)); Assert.False(r.OpenHouse(door)); Assert.False(r.OpensTo(door, stranger)); stranger.Take(Ware.Crowbar, 1); stranger.Take(Ware.Bread, 5); Assert.True(r.BreakDoor(stranger, at)); Assert.True(r.OpensTo(door, stranger)); Assert.False(r.OpenHouse(door));
     }
 
     [Fact]

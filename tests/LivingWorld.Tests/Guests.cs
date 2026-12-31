@@ -19,13 +19,13 @@ public class Guests
     }
     /// <summary>
     /// A land eight years old on a day of that season, and somebody with four beds on nine squares in its biggest market village: three let, one their own.
-    /// Seed 1, where travellers come often enough to see them within weeks.
+    /// Seed 2, where travellers come often enough to see them within weeks.
     /// </summary>
     static (Realm R, Settler Who, Settlement Place, Point[] Patch, Hostel H) Inn(int season = 0)
     {
-        var r = new Realm(new RealmOptions { Seed = 1 }); r.RunDays(8 * World.DaysPerYear + season * 30 + 1); var who = r.Settle(5000);
+        var r = new Realm(new RealmOptions { Seed = 2 }); r.RunDays(8 * World.DaysPerYear + season * 30 + 1); var who = r.Settle(5000);
         var place = r.Places.Where(p => p.Living && p.Market.Seat == p.Id).OrderByDescending(p => p.People).First(); var patch = Nine(r, who, place); r.SetBuilt(who, patch, None);
-        who.Take(Ware.Plank, 4 * Realm.PlanksForABed); who.Take(Ware.Cloth, 4); if (who.Has(Ware.Tool) < 1) who.Take(Ware.Tool, 1);
+        who.Take(Ware.Plank, 4 * Realm.PlanksForABed); who.Take(Ware.Cloth, 4); if (who.Has(Ware.Hammer) < 1) who.Take(Ware.Hammer, 1);
         foreach (int k in new[] { 0, 2, 6, 8 }) { Assert.NotNull(r.MakeBed(who, patch[k])); if (k != 8) Assert.True(r.LetBed(who, patch[k], true)); }
         var h = r.HostelAt(who, patch[0]); Assert.NotNull(h); Assert.Equal(3, r.BedsLet(h!)); return (r, who, place, patch, h!);
     }

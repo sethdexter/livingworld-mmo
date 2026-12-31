@@ -41,7 +41,7 @@ public partial class Houses : Node3D
         public float FarHeight;
         public bool Near, Wanted, Finished;
         /// <summary>What its door goes by (Visit.DoorOpen), or <see cref="NoDoor"/>; the leaves of it; and the middle of its doorway on the straight plan, with the way the wall runs.</summary>
-        public int Key; public Placed[] Leaves; public Vector3 Doorway; public float Along;
+        public int Key; public bool Locked; public Placed[] Leaves; public Vector3 Doorway; public float Along;
     }
 
     Kit _kit = null!;
@@ -59,10 +59,10 @@ public partial class Houses : Node3D
     readonly List<(Transform3D Xf, float Seed, float Size, Placed[] Pieces, Point At, int Next)> _pale = new();
     readonly List<(MultiMesh Mesh, MultiMeshInstance3D At)> _paleAt = new(); ShaderMaterial? _paleLook; Vector3 _paleFrom; float _hour; int _toGoUp = -1;
     const float PaleWithin = 220, PaleAgain = 50; const int PaleAtMost = 120; static readonly Color Chalked = new(0.95f, 0.86f, 0.62f, 0.6f);
-    KitBatch[] _pieces = Array.Empty<KitBatch>();
+    KitBatch[] _pieces = Array.Empty<KitBatch>(); KitBatch _locks = null!;
     Home[] _homes = Array.Empty<Home>();
     int _count;
-    bool[] _lived = Array.Empty<bool>();
+    bool[] _lived = Array.Empty<bool>(), _locked = Array.Empty<bool>();
     bool _changed = true;
     Transform3D _camera;
     Vector2 _lens;
@@ -87,6 +87,7 @@ public partial class Houses : Node3D
         foreach (var plan in _kit.Plans.Values) _whole[plan] = new KitBatch(this, plan.Whole);
         _pieces = new KitBatch[_kit.Pieces.Count];
         for (int i = 0; i < _pieces.Length; i++) _pieces[i] = new KitBatch(this, _kit.Pieces[i].Mesh);
+        _locks = new KitBatch(this, _kit.Lock);
     }
 
     /// <summary>Where a plan stands on a plot: its front toward the street, and moved as the plan asks so a wing or a side stair fits.</summary>
@@ -96,8 +97,8 @@ public partial class Houses : Node3D
     /// <summary>Takes the hour's news of which houses were started, added to, finished, moved into or burnt.</summary>
     public void Take(Frame f)
     {
-        if (ReferenceEquals(f.Homes, _town) && f.HouseLived.AsSpan().SequenceEqual(_lived) && f.Works.AsSpan().SequenceEqual(_works)) return;
-        _town = f.Homes; _lived = f.HouseLived; _works = f.Works;
+        if (ReferenceEquals(f.Homes, _town) && f.HouseLived.AsSpan().SequenceEqual(_lived) && f.HouseLocked.AsSpan().SequenceEqual(_locked) && f.Works.AsSpan().SequenceEqual(_works)) return;
+        _town = f.Homes; _lived = f.HouseLived; _locked = f.HouseLocked; _works = f.Works;
         _changed = true;
     }
 
@@ -136,7 +137,7 @@ public partial class Houses : Node3D
             bool lived = i < _lived.Length && _lived[i] && home.Livable;
             // A steady number for each home, so the same windows go dark first each night.
             float lightsAt = lived ? 0.03f + 0.97f * Pal.Unit(hash >> 8) : 2;
-            if (home.Standing == null) { _rising.Remove(i); Add(home.Place, plan, hash, plan.All, true, home.Version, lightsAt, i); continue; }
+            if (home.Standing == null) { _rising.Remove(i); Add(home.Place, plan, hash, plan.All, true, home.Version, lightsAt, i); _homes[_count - 1].Locked = i < _locked.Length && _locked[i]; continue; }
             // A day's building goes up piece after piece through the working day: what the hour has not come to yet is not there, only marked.
             int shown = home.Standing.Length - home.StillToGoUp(_hour);
             if (!_rising.TryGetValue(i, out var rising) || rising.Version != home.Version || rising.Shown != shown) _rising[i] = rising = (home.Version, shown, _kit.Lay(home.Standing, 0, shown));

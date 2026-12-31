@@ -384,6 +384,16 @@ public sealed class Kit
     /// like any other piece, so it shows exactly where the piece will go.
     /// </summary>
     public ShaderMaterial Ghost { get; private set; } = null!;
+    Mesh? _lock;
+    /// <summary>The lock that hangs on a door, on both sides of it: laid out as the leaf is, from the hinge, so it is put wherever the leaf is put.</summary>
+    public Mesh Lock
+    {
+        get
+        {
+            if (_lock != null) return _lock; var made = new SurfaceTool(); foreach (int side in new[] { 1, -1 }) made.AppendFrom(Things.Lying("lock"), 0, new Transform3D(new Basis(Vector3.Up, side < 0 ? Mathf.Pi : 0).Scaled(Vector3.One * 1.3f), new Vector3(0.84f, 0.92f, side * 0.075f)));
+            var look = new ShaderMaterial { Shader = Ghost.Shader }; look.SetShaderParameter("tex", Things.Paint().GetShaderParameter("atlas")); look.SetShaderParameter("rough", 0.6f); var mesh = made.Commit(); mesh.SurfaceSetMaterial(0, look); return _lock = mesh;
+        }
+    }
 
     public int PieceId(string name) => _pieceIds.TryGetValue(name, out int id) ? id : throw new InvalidOperationException($"The kit has no piece called {name}.");
 

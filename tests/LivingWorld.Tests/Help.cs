@@ -13,7 +13,7 @@ public class Help
     {
         var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(200); var s = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var who = r.Settle(50_000); Bench? x = null; Point at = default;
         for (int i = 0; i < 400 && x == null; i++) { at = new Point(s.Centre.X + (8 + i * 0.2) * Math.Cos(i * 2.4), s.Centre.Y + (8 + i * 0.2) * Math.Sin(i * 2.4)); x = r.BeginShop(who, at, Job.Weaver); }
-        Assert.NotNull(x); Fill(who, Ware.Plank, 10); Fill(who, Ware.Tool, 2); for (int d = 0; d < 20 && !x!.Gear.Ready; d++) { while (r.WorkShop(who, at).Done) { } Fill(who, Ware.Bread, 2); r.StepDay(); }
+        Assert.NotNull(x); Fill(who, Ware.Plank, 10); Fill(who, Ware.Iron, 1); Fill(who, Ware.Hammer, 1); for (int d = 0; d < 20 && !x!.Gear.Ready; d++) { while (r.WorkShop(who, at).Done) { } Fill(who, Ware.Bread, 2); r.StepDay(); }
         Assert.True(x!.Gear.Ready); void Morning() { Fill(who, Ware.Bread, 2); r.StepDay(); }
         // Nothing asked, nobody comes. Asked from somewhere else, nothing happens.
         Morning(); Assert.Equal(-1, x.Hand); long asks = r.HandAsks(x); Assert.True(asks > 0); Assert.False(r.SeekHand(who, new(at.X + 30, at.Y), asks)); Assert.True(r.SeekHand(who, at, asks * 2));

@@ -60,7 +60,9 @@ public sealed class Visit : IDisposable
     public Marked[] Marks { get; private set; } = Array.Empty<Marked>(); public int MarksVersion { get; private set; }
     readonly Dictionary<(Lot Lot, Laid Piece), DoorIs> _doors = new();
     /// <summary>How a door of a house in <see cref="Built"/> is to us.</summary>
-    public DoorIs Door(Lot lot, Laid piece) => _doors.GetValueOrDefault((lot, piece));
+    public DoorIs Door(Lot lot, Laid piece) => _doors.GetValueOrDefault((lot, piece)) & DoorIs.Open;
+    /// <summary>Whether a lock hangs on it, for everybody to see.</summary>
+    public bool DoorLocked(Lot lot, Laid piece) => (_doors.GetValueOrDefault((lot, piece)) & DoorIs.HasLock) != 0;
     readonly HashSet<int> _open = new();
     /// <summary>Where a door was last opened or shut near us. The number goes up each time.</summary>
     public Point? DoorMoved { get; private set; } public int DoorsMoved { get; private set; }
@@ -196,7 +198,7 @@ public sealed class Visit : IDisposable
             case Tells.Tree: TreeFell?.Invoke(new(from.GetFloat(), from.GetFloat()), new(from.GetFloat(), from.GetFloat())); return;
             case Tells.Blow: Felt?.Invoke((Blow)from.GetByte()); return;
             case Tells.Built:
-                using (var lots = new BinaryReader(Protocol.Open(from.GetRemainingBytesMemory()))) for (int i = lots.ReadInt32(); i > 0; i--) { var (yard, may, lot, doors) = Yards.Read(lots); if (_built.TryGetValue((yard, lot.X, lot.Z), out var was)) { if (lot.Pieces.Any(p => Yards.IsDoor(p) && was.Lot.Pieces.Contains(p) && (Door(was.Lot, p) == DoorIs.Open) != doors.Contains((p, DoorIs.Open)))) { DoorMoved = new(lot.X, -lot.Z); DoorsMoved++; } foreach (var k in _doors.Keys.Where(k => k.Lot == was.Lot).ToList()) _doors.Remove(k); } foreach (var d in doors) _doors[(lot, d.Piece)] = d.Is; if (lot.Pieces.Count == 0) _built.Remove((yard, lot.X, lot.Z)); else _built[(yard, lot.X, lot.Z)] = (may, lot); }
+                using (var lots = new BinaryReader(Protocol.Open(from.GetRemainingBytesMemory()))) for (int i = lots.ReadInt32(); i > 0; i--) { var (yard, may, lot, doors) = Yards.Read(lots); if (_built.TryGetValue((yard, lot.X, lot.Z), out var was)) { if (lot.Pieces.Any(p => Yards.IsDoor(p) && was.Lot.Pieces.Contains(p) && (Door(was.Lot, p) == DoorIs.Open) != doors.Exists(d => d.Piece == p && (d.Is & DoorIs.Open) == DoorIs.Open))) { DoorMoved = new(lot.X, -lot.Z); DoorsMoved++; } foreach (var k in _doors.Keys.Where(k => k.Lot == was.Lot).ToList()) _doors.Remove(k); } foreach (var d in doors) _doors[(lot, d.Piece)] = d.Is; if (lot.Pieces.Count == 0) _built.Remove((yard, lot.X, lot.Z)); else _built[(yard, lot.X, lot.Z)] = (may, lot); }
                 BuiltVersion++; return;
             case Tells.Marks: using (var marks = new BinaryReader(Protocol.Open(from.GetRemainingBytesMemory()))) { var all = new Marked[marks.ReadInt32()]; for (int i = 0; i < all.Length; i++) all[i] = Yards.ReadMark(marks); Marks = all; MarksVersion++; } return;
             case Tells.Doors:

@@ -11,7 +11,7 @@ public sealed class Spill
     public required bool Free { get; init; }
     /// <summary>Papers lying with it. A heap kept from before has none.</summary>
     internal List<Paper>? Papers;
-    public long Coins { get; internal set; } List<Money>? _lots; internal List<Money> Lots => _lots ??= new(); internal readonly int[] Goods = new int[Callings.Wares]; internal int Blocks; internal readonly List<(Arm Arm, float Condition, int Mends)> Arms = new(); List<Mark>? _marks; internal List<Mark> Marks => _marks ??= new(); List<int>? _keys; internal List<int> Keys => _keys ??= new();
+    public long Coins { get; internal set; } List<Money>? _lots; internal List<Money> Lots => _lots ??= new(); [PerWare] internal readonly int[] Goods = new int[Callings.Wares]; internal int Blocks; internal readonly List<(Arm Arm, float Condition, int Mends)> Arms = new(); List<Mark>? _marks; internal List<Mark> Marks => _marks ??= new(); List<int>? _keys; internal List<int> Keys => _keys ??= new();
     /// <summary>What state the clothes are in, or nought if there are none.</summary>
     public float Clothes { get; internal set; } internal int Mends;
     /// <summary>The armour stripped from them, and the blows it will still take.</summary>
@@ -20,8 +20,8 @@ public sealed class Spill
     public bool OnlyLogs => Has(Ware.Log) > 0 && !Pack && Blocks == 0 && Armour == Armour.None && Arrows == 0 && Coins == 0 && Clothes <= 0 && Arms.Count == 0 && Keys.Count == 0 && Papers is not { Count: > 0 } && Goods.Where((_, w) => w != (int)Ware.Log).All(n => n == 0);
     /// <summary>Which wares lie there, a bit for each, for whoever draws them: clothes with what was worn, and in the bits after the wares coins, papers and blocks.</summary>
     public int Wares { get { int all = (Coins > 0 ? 1 << 26 : 0) | (Papers is { Count: > 0 } ? 1 << 27 : 0) | (Blocks > 0 ? 1 << 28 : 0) | (Clothes > 0 ? 1 << (int)Ware.Clothes : 0); for (int i = 0; i < 26; i++) if (i != (int)Ware.Log && Goods[i] > 0) all |= 1 << i; return all; } }
-    /// <summary>The same for what is not a ware: a bit for each arm, then keys, arrows and a pack, and in two bits which armour.</summary>
-    public int Things { get { int all = (Keys.Count > 0 ? 1 << 16 : 0) | (Arrows > 0 ? 1 << 17 : 0) | (Pack ? 1 << 18 : 0) | ((int)Armour & 3) << 19; foreach (var a in Arms) all |= 1 << (int)a.Arm; return all; } }
+    /// <summary>The same for what is not a ware: a bit for each arm, then keys, arrows and a pack, in two bits which armour, and in twice five bits which of the wares from the lantern on: a third of those is told of as a bundle.</summary>
+    public int Things { get { int all = (Keys.Count > 0 ? 1 << 16 : 0) | (Arrows > 0 ? 1 << 17 : 0) | (Pack ? 1 << 18 : 0) | ((int)Armour & 3) << 19; foreach (var a in Arms) all |= 1 << (int)a.Arm; int at = 21; for (int w = (int)Ware.Lantern; w < Goods.Length; w++) if (Goods[w] > 0) { if (at > 26) { all |= 1 << 18; break; } all |= w - 31 << at; at += 5; } return all; } }
     public bool Empty => !Pack && Armour == Armour.None && Arrows == 0 && Coins == 0 && Blocks == 0 && Clothes <= 0 && Arms.Count == 0 && Keys.Count == 0 && Papers is not { Count: > 0 } && Goods.All(n => n == 0);
     public int Has(Ware w) => Goods[(int)w]; public double Weight { get { double sum = Blocks * Labour.Weight[(int)Stuff.Block]; for (int w = 0; w < Goods.Length; w++) sum += Goods[w] * Callings.Weighs[w]; return sum; } }
 }
@@ -80,10 +80,10 @@ public sealed partial class Realm
         if (s.Coins > 0) { got.Add($"{s.Coins:N0} coins"); who.Pocket(Draw(s.Lots, s.Coins)); s.Coins = 0; }
         if (s.Keys.Count > 0) { got.Add(s.Keys.Count == 1 ? "a key" : $"{s.Keys.Count} keys"); foreach (int k in s.Keys) who.TakeKey(k); s.Keys.Clear(); }
         if (s.Papers is { Count: > 0 } lying && who.Papers.Count < PapersAtMost) { int fit = Math.Min(lying.Count, PapersAtMost - who.Papers.Count); got.Add(fit == 1 ? "a paper" : $"{fit} papers"); foreach (var p in lying.ToArray()) if (who.Papers.Count < PapersAtMost) { who.TakePaper(p); lying.Remove(p); } }
-        foreach (var a in s.Arms.ToArray()) if (Gets(who, a, s.Marks)) { s.Arms.Remove(a); got.Add(Combat.Of(a.Arm).Name); value += (long)price[(int)Ware.Tool]; }
+        foreach (var a in s.Arms.ToArray()) if (Gets(who, a, s.Marks)) { s.Arms.Remove(a); got.Add(Combat.Of(a.Arm).Name); value += (long)price[(int)Ware.Iron]; }
         if (s.Pack && !who.HasPack) { who.HasPack = true; s.Pack = false; got.Add("a back pack"); }
         if (s.Arrows > 0) { who.Arrows += s.Arrows; got.Add($"{s.Arrows} arrows"); s.Arrows = 0; }
-        if (s.Armour != Armour.None && Gets(who, (s.Armour, s.ArmourLeft))) { got.Add(Named(s.Armour)); value += (long)(3 * price[(int)Ware.Tool]); s.Armour = Armour.None; }
+        if (s.Armour != Armour.None && Gets(who, (s.Armour, s.ArmourLeft))) { got.Add(Named(s.Armour)); value += (long)(3 * price[(int)Ware.Iron]); s.Armour = Armour.None; }
         if (s.Clothes > who.Condition(Gear.Clothes)) { who.Wears(s.Clothes, s.Mends); s.Clothes = 0; got.Add("the clothes"); value += (long)price[(int)Ware.Cloth]; }
         for (int w = 0; w < Callings.Wares; w++) if (s.Goods[w] > 0 && who.Take((Ware)w, s.Goods[w]) is > 0 and var n) { s.Goods[w] -= n; got.Add($"{n} {Named((Ware)w)}"); value += (long)(n * price[w]); }
         if (s.Blocks > 0 && who.Take(Stuff.Block, s.Blocks) is > 0 and var b) { s.Blocks -= b; got.Add(Labour.Count(Stuff.Block, b)); value += (long)(b * price[(int)Ware.Stone]); }
@@ -97,7 +97,7 @@ public sealed partial class Realm
         {
             var place = Nearest(s.At); var f = place.Families.Select(i => Families[i]).Where(f => !f.Gone).OrderBy(f => f.Coins).FirstOrDefault(); _spills.Remove(s);
             if (f == null) { place.Treasury += s.Coins; continue; }
-            f.Coins += s.Coins; for (int w = 0; w < Callings.Wares; w++) f.Stock[w] += s.Goods[w]; f.Stock[(int)Ware.Stone] += s.Blocks; if (s.Pack) f.Stock[(int)Ware.Leather] += Bags.Leather(Slings.Pack); f.Stock[(int)Ware.Tool] += s.Arms.Count; if (s.Clothes > Upkeep.Rags) f.Stock[(int)Ware.Cloth]++;
+            f.Coins += s.Coins; for (int w = 0; w < Callings.Wares; w++) f.Stock[w] += s.Goods[w]; f.Stock[(int)Ware.Stone] += s.Blocks; if (s.Pack) f.Stock[(int)Ware.Leather] += Bags.Leather(Slings.Pack); f.Stock[(int)Ware.Iron] += s.Arms.Count; if (s.Clothes > Upkeep.Rags) f.Stock[(int)Ware.Cloth]++;
         }
     }
 

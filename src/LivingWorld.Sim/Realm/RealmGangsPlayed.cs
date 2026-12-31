@@ -32,7 +32,7 @@ public sealed partial class Realm
     public (long Coins, Ware? What, int Count) Demanded(Clan g, Settler who)
     {
         var m = Nearest(g.Camp).Market; long coins = (long)Math.Ceiling(who.Coins * 0.25); Ware? what = null; double most = 1; int count = 0;
-        for (int w = 0; w < (int)Ware.Building; w++) if (w != (int)Ware.Beast && who.Has((Ware)w) is > 0 and var n && n * m.Price[w] > most) { most = n * m.Price[w]; what = (Ware)w; count = (int)Math.Ceiling(n * Handed); } return (coins, what, count);
+        foreach (int w in Callings.Goods) if (w != (int)Ware.Beast && who.Has((Ware)w) is > 0 and var n && n * m.Price[w] > most) { most = n * m.Price[w]; what = (Ware)w; count = (int)Math.Ceiling(n * Handed); } return (coins, what, count);
     }
     /// <summary>Whether robbers who see somebody step out in front of them: not one of their own, not whoever has paid, and not whoever they do not expect to beat.</summary>
     public bool StepsOut(Clan g, IReadOnlyList<int> here, Settler who, Arm arm, int with)
@@ -43,7 +43,7 @@ public sealed partial class Realm
     long TakesOf(Clan g, IReadOnlyList<int> here, Settler who, long coins, Func<Ware, int> part)
     {
         coins = Math.Clamp(coins, 0, who.Coins); who.Pay(-coins); g.Coins += coins; double worth = coins; var s = Nearest(g.Camp);
-        for (int w = 0; w < (int)Ware.Building; w++) if (w != (int)Ware.Beast && part((Ware)w) is > 0 and var n && who.Spend((Ware)w, n)) { worth += n * s.Market.Price[w]; if (Callings.Food((Ware)w)) g.Food += n * Callings.Feeds[w]; else g.Loot[w] += n; }
+        foreach (int w in Callings.Goods) if (w != (int)Ware.Beast && part((Ware)w) is > 0 and var n && who.Spend((Ware)w, n)) { worth += n * s.Market.Price[w]; if (Callings.Food((Ware)w)) g.Food += n * Callings.Feeds[w]; else g.Loot[w] += n; }
         g.Today += worth; if (g.Lurk != null) g.Lurk.Took += worth / 40.0 + 6; foreach (int i in here) Souls[i].Owes += (long)Math.Ceiling(worth / here.Count); who.LetBy[g.Id] = Day + 6; who.Touch(); Alarm(s, 0.02); return (long)worth;
     }
     /// <summary>They hand over what is asked, and are let go on.</summary>

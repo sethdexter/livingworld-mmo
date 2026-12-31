@@ -30,7 +30,7 @@ public sealed partial class Settler
 public sealed partial class Realm
 {
     static readonly (Ware, int)[] Iron = { (Ware.Ore, 2), (Ware.Charcoal, 1) };
-    public static readonly Handwork[] Handworks =
+    public static readonly Handwork[] Handworks = new Handwork[]
     {
         new("spear", Job.Smith, true, Iron, new[] { ("point", 6), ("socket", 4) }, Arm.Spear),
         new("axe", Job.Smith, true, Iron, new[] { ("edge", 7), ("eye", 5) }, Arm.Axe),
@@ -52,7 +52,13 @@ public sealed partial class Realm
         new("pair of shoes", Job.Shoemaker, false, new[] { (Ware.Leather, 1) }, new[] { ("uppers", 5), ("soles", 5), ("stitching", 5) }, Arm.None, Ware.Shoes),
         new("sword and shield", Job.Smith, true, new[] { (Ware.Ore, 3), (Ware.Charcoal, 2), (Ware.Plank, 1) }, new[] { ("point", 4), ("edge", 8), ("tang", 3) }, Arm.SwordAndShield),
         new("dagger", Job.Smith, true, new[] { (Ware.Ore, 1), (Ware.Charcoal, 1) }, new[] { ("point", 4), ("edge", 4) }, Arm.Dagger),
-    };
+        new("pair of iron bars", Job.Smith, true, new[] { (Ware.Ore, 3), (Ware.Charcoal, 2) }, new[] { ("bloom", 6), ("bars", 5) }, Arm.None, Ware.Iron, Count: 2),
+    }.Concat(Callings.Crafted.Where(c => c.What is not (Ware.Axe or Ware.Pick or Ware.Hammer) && c.By is Job.Smith or Job.Joiner or Job.Shoemaker or Job.Scribe).Select(OfTool)).ToArray();      // those three are made above, as things to fight with that work as well
+    static Handwork OfTool(Craftwork c) => new(c.What.ToString().ToLowerInvariant(), c.By, c.By == Job.Smith, c.Of.Select(o => (o.W, (int)Math.Ceiling(o.N))).ToArray(), c.What switch
+    {
+        Ware.Lock => new[] { ("case", 6), ("bolt", 5), ("spring", 3) }, Ware.Pan => new[] { ("bowl", 7), ("handle", 4) }, Ware.Ledger => new[] { ("pages", 6), ("binding", 5) }, Ware.Whip => new[] { ("thong", 6), ("grip", 4) },
+        _ when c.By == Job.Joiner => new[] { ("shape", 6), ("faces", 4) }, _ => new[] { ("shape", 6), ("edge", 5) },
+    }, Arm.None, c.What);
     /// <summary>For pictures and for trying things out: finished workshops for somebody at the edge of the largest village, with stuff for two pieces at each. Returns where they stand.</summary>
     public Point OutfitBenches(Settler who)
     {
@@ -63,7 +69,7 @@ public sealed partial class Realm
             for (int k = 0; k < x.Gear.In.Count; k++) x.Gear.In[k] = Callings.Of(x.Job)!.Kit[k].N; x.Gear.Ready = true; if (n++ == 0) first = at;
         }
         foreach (var h in Handworks.Where(h => h.Name is "batch of loaves" or "length of cloth" or "suit of clothes" or "pair of shoes" or "spear")) foreach (var (w, k) in h.Takes) who.Take(w, k);
-        who.Take(Ware.Tool, 2); who.Touch(); return first;
+        foreach (var job in jobs) who.Take(Callings.ToolsOf(job)[0], 1); who.Touch(); return first;
     }
     const double FireHeats = 0.07, OvenBakes = 0.04, AirCools = 0.02, Scorches = 0.92, RightToQuench = 0.65;
     /// <summary>How sure their hand is at a trade, from 0 for a beginner to 1 for a master.</summary>
@@ -83,13 +89,13 @@ public sealed partial class Realm
         return (Array.FindIndex(Handworks, h => h.Name == p.Of.Name), p.Done.Select((d, i) => Math.Min(d, p.Of.Parts[i].Needs)).Sum() / p.Of.Parts.Sum(k => k.Needs), p.InFire, p.Heat);
     }
     /// <summary>The share of a day's strength a piece takes: what as many would take of a day at the same bench. Weapons and armour take none.</summary>
-    static double DayOf(Handwork h) => h.Gives is { } w ? Math.Max(1, h.Count) / Callings.Of(h.Craft)!.Makes.First(m => m.W == w).N : 0;
+    static double DayOf(Handwork h) => h.Gives is not { } w ? 0 : Callings.Making(w) is { } c ? c.Days : Math.Max(1, h.Count) / Callings.Of(h.Craft)!.Makes.First(m => m.W == w).N;
     /// <summary>Why they cannot begin this here and now, or null.</summary>
     public string? WhyNoHandwork(Settler who, Point at, Handwork h)
     {
         if (ShopAt(who, at) is not { } x || x.Job != h.Craft || !x.Gear.Ready) return $"That wants {Callings.Of(h.Craft)!.KitName} of your own, and you at it.";
         if (h.Wears != Armour.None && who.Armour != Armour.None) return "You wear armour already."; if (who.Piece != null) return who.Piece.Carried ? "You carry a half-made piece. Work it or finish it first." : "You have a piece on a bench already."; if (h.Makes != Arm.None && who.Owns(h.Makes)) return "You have one already.";
-        if (!h.Oven && who.Has(Ware.Tool) < 1) return "You need a tool."; if (h.Gives != null && who.DayLeft(Day) < 0.01) return "You have done a day's work."; foreach (var (w, n) in h.Takes) if (who.Has(w) < n) return $"It takes {string.Join(" and ", h.Takes.Select(t => Counted(t.N, t.W)))}, and you carry {Counted(who.Has(w), w)}.";
+        if (!h.Oven && !who.HasTool(Callings.ToolsOf(h.Craft)[0])) return $"You need {ToolNamed(Callings.ToolsOf(h.Craft)[0])}."; if (h.Gives != null && who.DayLeft(Day) < 0.01) return "You have done a day's work."; foreach (var (w, n) in h.Takes) if (who.Has(w) < n) return $"It takes {string.Join(" and ", h.Takes.Select(t => Counted(t.N, t.W)))}, and you carry {Counted(who.Has(w), w)}.";
         return null;
     }
     /// <summary>Takes the stock for a thing and lays the piece in the fire, cold.</summary>
@@ -145,14 +151,14 @@ public sealed partial class Realm
         if (lacks / need > 0.5) return "It is nowhere near a shape yet."; float flaw = p.Flaw + (float)(0.8 * lacks / need);
         if (h.Hot || h.Oven) flaw += (float)(1.5 * Math.Max(0, Math.Abs(p.Heat - RightToQuench) - 0.05 - 0.1 * sure));
         who.Piece = null; flaw = Math.Clamp(flaw, 0, 1); var (times, shown) = Taught(who, at, h.Craft);
-        if (h.Arrows > 0) { Blunts(who, 0.3); int made = flaw > 0.4f ? h.Arrows / 2 : h.Arrows; who.Arrows += made; who.Practise(h.Craft, Mastery.PerFind * times); who.Touch(); return $"You have made {made} arrows." + shown; }
-        if (h.Wears != Armour.None) { Blunts(who, 0.5); int learnt = who.Practise(h.Craft, Mastery.PerFind * 3 * times); PutOn(who, h.Wears, flaw); return (h.Hot ? "It hisses in the trough. " : "") + $"You have made {Named(h.Wears)} and put it on. It will take {who.ArmourLeft} {(who.ArmourLeft == 1 ? "blow" : "blows")} for you." + shown + (learnt > 0 ? " Your hand is surer at this than it was." : ""); }
-        if (h.Gives is { } ware) { if (!h.Oven) Blunts(who, 0.5); int learnt = who.Practise(h.Craft, Mastery.PerFind * 3 * times); who.Touch(); if (flaw > 0.4f) return h.Craft switch { Job.Joiner => "It rocks and gapes at every joint. It is good for the fire, and the planks are gone.", Job.Baker => p.Heat > RightToQuench ? "Burnt black. Nobody could eat that." : "Raw in the middle. Nobody could eat that.", _ => "It comes apart in your hands. What went into it is gone." } + shown;
+        if (h.Arrows > 0) { Blunts(who, 0.3, Callings.ToolsOf(h.Craft)[0]); int made = flaw > 0.4f ? h.Arrows / 2 : h.Arrows; who.Arrows += made; who.Practise(h.Craft, Mastery.PerFind * times); who.Touch(); return $"You have made {made} arrows." + shown; }
+        if (h.Wears != Armour.None) { Blunts(who, 0.5, Callings.ToolsOf(h.Craft)[0]); int learnt = who.Practise(h.Craft, Mastery.PerFind * 3 * times); PutOn(who, h.Wears, flaw); return (h.Hot ? "It hisses in the trough. " : "") + $"You have made {Named(h.Wears)} and put it on. It will take {who.ArmourLeft} {(who.ArmourLeft == 1 ? "blow" : "blows")} for you." + shown + (learnt > 0 ? " Your hand is surer at this than it was." : ""); }
+        if (h.Gives is { } ware) { if (!h.Oven) Blunts(who, 0.5, Callings.ToolsOf(h.Craft)[0]); int learnt = who.Practise(h.Craft, Mastery.PerFind * 3 * times); who.Touch(); if (flaw > 0.4f) return h.Craft switch { Job.Joiner => "It rocks and gapes at every joint. It is good for the fire, and the planks are gone.", Job.Baker => p.Heat > RightToQuench ? "Burnt black. Nobody could eat that." : "Raw in the middle. Nobody could eat that.", _ => "It comes apart in your hands. What went into it is gone." } + shown;
             // A faulty batch comes to fewer. What they cannot carry lies by the bench.
             int all = Math.Max(1, (int)Math.Round(Math.Max(1, h.Count) * (1 - flaw))), took = who.Take(ware, all); if (all > took && ShopAt(who, at) is { } bench) bench.Stock[(int)ware] += all - took;
-            return (h.Count > 1 ? $"You have made {Counted(all, ware)}." : $"You have made a {h.Name}.") + (took < all ? " What you cannot carry lies by the bench." : "") + shown + (learnt > 0 ? " Your hand is surer at this than it was." : ""); }
+            return (h.Count > 1 || Callings.Making(ware) != null ? $"You have made {Counted(all, ware)}." : $"You have made a {h.Name}.") + (took < all ? " What you cannot carry lies by the bench." : "") + shown + (learnt > 0 ? " Your hand is surer at this than it was." : ""); }
         GiveArm(who, at, h.Makes, new Mark { Arm = h.Makes, Maker = PersonOf(who)?.Name ?? "an unknown hand", Place = PlaceAt(at)?.Id ?? -1, Day = Day, Flaw = flaw, Owner = who });
-        Blunts(who, 0.5); int level = who.Practise(h.Craft, Mastery.PerFind * 3 * times); who.Touch();
+        Blunts(who, 0.5, Callings.ToolsOf(h.Craft)[0]); int level = who.Practise(h.Craft, Mastery.PerFind * 3 * times); who.Touch();
         return (h.Hot ? "It hisses in the trough. " : "") + $"You have made a {h.Name}." + shown + (level > 0 ? " Your hand is surer at this than it was." : "") + " Look it over to see what you make of it.";
     }
     /// <summary>What they can tell of the piece by looking: a beginner sees that it glows, a practised eye sees how.</summary>

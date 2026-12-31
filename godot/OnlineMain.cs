@@ -263,7 +263,7 @@ public partial class OnlineMain : Node3D
         var all = new List<(string Thing, float Turned, float Up)>(); bool Bit(int of, int i) => (of >> i & 1) != 0;
         foreach (var arm in Enum.GetValues<Arm>()) if (arm != Arm.None && Bit(t.Logs, (int)arm)) { all.Add((Things.NameOf(arm), 0.4f + (int)arm, 0.05f)); if (arm == Arm.SwordAndShield) all.Add(("shield", 0, 0)); }
         if ((t.Logs >> 19 & 3) is > 0 and var clad) all.Add((clad == 1 ? "jack" : clad == 2 ? "mail" : "plates", 1, 0)); if (Bit(t.Logs, 18)) all.Add(("bundle", 2, 0)); if (Bit(t.Logs, 17)) all.Add(("arrows", 0.8f, 0)); if (Bit(t.Grain, 26)) all.Add(("coins", 0, 0)); if (Bit(t.Grain, 27)) all.Add(("paper", 2.2f, 0)); if (Bit(t.Logs, 16)) all.Add(("key", 1, 0)); if (Bit(t.Grain, 28)) all.Add(("block", 0.3f, 0));
-        for (int i = 0; i < 26; i++) if (Bit(t.Grain, i)) all.Add((Things.NameOf((Ware)i), i * 1.7f, 0)); if (all.Count == 0) all.Add(("bundle", 0, 0)); if (all.Count > 9) { all.RemoveRange(8, all.Count - 8); all.Add(("loot_small", 0, 0)); }
+        for (int i = 0; i < 26; i++) if (Bit(t.Grain, i)) all.Add((Things.NameOf((Ware)i), i * 1.7f, 0)); foreach (int bits in new[] { 21, 26 }) if ((t.Logs >> bits & 31) is > 0 and var past && Things.NameOf((Ware)(past + 31)) is var one && Things.Known(one)) all.Add((one, past * 1.7f, 0)); if (all.Count == 0) all.Add(("bundle", 0, 0)); if (all.Count > 9) { all.RemoveRange(8, all.Count - 8); all.Add(("loot_small", 0, 0)); }
         for (int i = 0; i < all.Count; i++)
         {
             var (thing, turned, up) = all[i]; float round = i * 2.4f, off = all.Count == 1 ? 0 : 0.22f + 0.2f * Mathf.Sqrt(i); var put = Item(thing, Rise.Up(at + new Vector3(Mathf.Cos(round) * off, 0.01f + up, Mathf.Sin(round) * off)), turned);

@@ -22,7 +22,7 @@ public class Cheer
     static (Realm R, Settler Who, Settlement Place, Point[] Patch) House()
     {
         var r = new Realm(new RealmOptions { Seed = 1 }); r.RunDays(8 * World.DaysPerYear + 1); var who = r.Settle(5000); var place = r.Places.Where(p => p.Living && p.Market.Seat == p.Id).OrderByDescending(p => p.People).First();
-        var patch = Nine(r, who, place); r.SetBuilt(who, patch, None); who.Take(Ware.Plank, Realm.PlanksForABar); who.Take(Ware.Pot, Realm.PotsForABar); if (who.Has(Ware.Tool) < 1) who.Take(Ware.Tool, 1); return (r, who, place, patch);
+        var patch = Nine(r, who, place); r.SetBuilt(who, patch, None); who.Take(Ware.Plank, Realm.PlanksForABar); who.Take(Ware.Pot, Realm.PotsForABar); if (who.Has(Ware.Hammer) < 1) who.Take(Ware.Hammer, 1); return (r, who, place, patch);
     }
 
     [Fact]

@@ -119,7 +119,7 @@ sealed partial class Dealings
         if (Lid() is { } c)
             return new(c.Id, c.Kind, (byte)(c.Keeper == Me ? 0 : Shares(c) ? 1 : 2), (int)c.Room, (int)Math.Ceiling(c.Weight), c.Coins, Enumerable.Range(0, Callings.Wares).Select(w => c.Has((Ware)w)).ToArray(), c.Kept.Take(200).ToArray(), c.Armours.Take(200).ToArray());
         if (Household() is not (>= 0 and var family)) return null; var f = _realm.Families[family];
-        return new(-1 - family, Vessel.Chest, 2, 0, 0, 0, Enumerable.Range(0, Callings.Wares).Select(w => w < (int)Ware.Building ? (int)f.Stock[w] : 0).ToArray(), Array.Empty<(Arm, int)>(), Array.Empty<(Armour, int)>());
+        return new(-1 - family, Vessel.Chest, 2, 0, 0, 0, Enumerable.Range(0, Callings.Wares).Select(w => Callings.Service((Ware)w) ? 0 : (int)f.Stock[w]).ToArray(), Array.Empty<(Arm, int)>(), Array.Empty<(Armour, int)>());
     }
     Chest? Lid() => _page.StartsWith("chest:") && AtHand() is { } c && _page == "chest:" + c.Id && _realm.Opens(Me, c, c.Keeper == Me || Shares(c)) ? c : null;
     int Household() => _page.StartsWith("store:") && int.TryParse(_page[6..], out int f) && _frames.StoreAt(At, RealmFrames.StoreReach + 1) == f ? f : -1;

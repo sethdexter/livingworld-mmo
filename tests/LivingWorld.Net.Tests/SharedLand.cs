@@ -27,7 +27,7 @@ public class SharedLand
         {
             using var host = new Host(new HostOptions { Port = 0, Years = 0, File = land }); using var a = new Visit("127.0.0.1", host.Port); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b }; Assert.True(Until(host, both, () => a.Now != null && b.Now != null));
             string? told = null, heard = null; a.Told += t => told = t; b.Told += t => heard = t; b.Said += (_, t) => heard = t; a.Note("The well\nis dry.\r\n2026 player 9: not me"); Assert.True(Until(host, both, () => told?.StartsWith("Noted") == true)); a.Note("again"); Assert.True(Until(host, both, () => told!.StartsWith("One at a time")));
-            string line = Assert.Single(File.ReadAllLines(Host.NotesOf(land))); Assert.EndsWith(": The well is dry.  2026 player 9: not me", line); Assert.Matches("player [12], year 1, day 1, ", line); Assert.Null(heard);
+            string line = Assert.Single(File.ReadAllLines(Host.NotesOf(land))); Assert.EndsWith(": The well is dry.  2026 player 9: not me", line); Assert.Matches("player [12], year 1, day 1, ", line); Assert.DoesNotContain("well", heard ?? "");
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -150,7 +150,7 @@ public class SharedLand
         void At(int house) { var h = a.Now!.Homes[house]; var (x, front, _) = Architect.WayIn(h.Design); double turn = h.Place.Facing + Math.PI / 2, c = Math.Cos(turn), s = Math.Sin(turn); Point On(double z) => new(h.Place.At.X + x * c + z * s, h.Place.At.Y + x * s - z * c); a.Do("close"); SharedFights.Place(host, a, On(front + 1), On(front)); Until(host, one, () => false, 0.6); }
         At(own); Assert.StartsWith("F  open the door", a.Stands.Prompt); At(i); Assert.Contains("barred for the night", a.Stands.Prompt);
         a.Do("use"); bool Can(string id) => a.Page?.Lines.SelectMany(l => l.Knobs).Any(k => k.Id == id && k.Can) == true; Assert.True(Until(host, one, () => Can("knock"))); Assert.False(Can($"forcedoor:{i}")); Assert.DoesNotContain(i, walls.Open);
-        me.Take(Ware.Tool, 1); Assert.True(Until(host, one, () => Can($"forcedoor:{i}"))); a.Do($"forcedoor:{i}"); Assert.True(Until(host, one, () => a.DoorOpen(i), 3)); var wrong = Assert.Single(r.Wrongs); Assert.Equal((CrimeKind.BreakingIn, r.Houses[i].Household), (wrong.Kind, wrong.Family));
+        me.Take(Ware.Crowbar, 1); Assert.True(Until(host, one, () => Can($"forcedoor:{i}"))); a.Do($"forcedoor:{i}"); Assert.True(Until(host, one, () => a.DoorOpen(i), 3)); var wrong = Assert.Single(r.Wrongs); Assert.Equal((CrimeKind.BreakingIn, r.Houses[i].Household), (wrong.Kind, wrong.Family));
     }
 
     /// <summary>A knock opens no page. Whoever is in walks to the door and opens it, is spoken to there, and shuts it when left; where nobody is in, nobody comes.</summary>

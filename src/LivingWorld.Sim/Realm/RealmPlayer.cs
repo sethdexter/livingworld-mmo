@@ -2,10 +2,10 @@ namespace LivingWorld.Sim;
 
 public sealed partial class Settler
 {
-    readonly int[] _goods = new int[Callings.Wares];
+    [PerWare] readonly int[] _goods = new int[Callings.Wares];
     int GoodsWeight { get { double sum = 0; for (int w = 0; w < _goods.Length; w++) if (w != (int)Ware.Beast) sum += _goods[w] * Callings.Weighs[w]; return (int)Math.Ceiling(sum + PurseWeighs + Packed.Weight); } }
-    static Stuff? StuffOf(Ware w) => w switch { Ware.Log => Stuff.Log, Ware.Plank => Stuff.Plank, Ware.Stone => Stuff.Stone, Ware.Ore => Stuff.Ore, Ware.Grain => Stuff.Grain, Ware.Bread => Stuff.Bread, Ware.Tool => Stuff.Tool, Ware.Cloth => Stuff.Cloth, _ => null };
-    static Ware? WareOf(Stuff s) => s switch { Stuff.Log => Ware.Log, Stuff.Plank => Ware.Plank, Stuff.Stone => Ware.Stone, Stuff.Ore => Ware.Ore, Stuff.Grain => Ware.Grain, Stuff.Bread => Ware.Bread, Stuff.Tool => Ware.Tool, Stuff.Cloth => Ware.Cloth, _ => null };
+    static Stuff? StuffOf(Ware w) => w switch { Ware.Log => Stuff.Log, Ware.Plank => Stuff.Plank, Ware.Stone => Stuff.Stone, Ware.Ore => Stuff.Ore, Ware.Grain => Stuff.Grain, Ware.Bread => Stuff.Bread, Ware.Iron => Stuff.Tool, Ware.Cloth => Stuff.Cloth, _ => null };
+    static Ware? WareOf(Stuff s) => s switch { Stuff.Log => Ware.Log, Stuff.Plank => Ware.Plank, Stuff.Stone => Ware.Stone, Stuff.Ore => Ware.Ore, Stuff.Grain => Ware.Grain, Stuff.Bread => Ware.Bread, Stuff.Tool => Ware.Iron, Stuff.Cloth => Ware.Cloth, _ => null };
     /// <summary>What one of a ware weighs on somebody who carries it. What is gathered and built with weighs as in <see cref="Carries"/>, and a beast walks by itself.</summary>
     public static double Heft(Ware w) => w == Ware.Beast || Callings.Service(w) ? 0 : StuffOf(w) is { } s ? Labour.Weight[(int)s] : Callings.Weighs[(int)w];
     /// <summary>How many of a ware they carry. What can be gathered or built with is the same thing as in <see cref="Carries"/>.</summary>
@@ -109,7 +109,7 @@ public sealed partial class Realm
     {
         var all = new List<Bargain>(); if (family < 0 || family >= Families.Count || Families[family] is not { Gone: false } f || Shuns(f, who)) return all;
         var m = Places[f.Place].Market; double eats = Eats(f); bool farms = f.Fields.Count > 0;
-        for (int w = 0; w < (int)Ware.Building; w++)
+        foreach (int w in Callings.Goods)
         {
             int over = (int)(f.Stock[w] - Keep(f, (Ware)w, eats, farms)); int ask = f.Ask[w] > 0 ? f.Ask[w] : Math.Max(1, (int)m.Price[w]);
             if (over >= 1) all.Add(new((Ware)w, true, over, ask));
@@ -174,7 +174,7 @@ public sealed partial class Realm
             double eats = Eats(f); if (Larder(f) < eats * 1.5) { int n = (int)Math.Ceiling(eats * 4 / Callings.Feeds[(int)Ware.Grain]); Add(new(TaskKind.Bring, Profession.Food, s.Id, f.Id, Ware.Grain, n, Fetched(Ware.Grain, n, 1 + f.Hunger + 0.5 * f.Short), door, -1, 3, $"{n} grain for {name}, whose larder is bare."), f.Coins); }
             DayWork(f, s, ask, door, name, j => Add(j, f.Coins));
             // The thing they have gone without the longest of what nobody here has to sell.
-            int none = -1; for (int w = 0; w < (int)Ware.Building; w++) if (!Callings.Service((Ware)w) && m.OnSale[w] < 1 && f.Due[w] - f.Stock[w] is >= 1 and var due && (none < 0 || due > f.Due[none] - f.Stock[none])) none = w;
+            int none = -1; foreach (int w in Callings.Goods) if (!Callings.Service((Ware)w) && m.OnSale[w] < 1 && f.Due[w] - f.Stock[w] is >= 1 and var due && (none < 0 || due > f.Due[none] - f.Stock[none])) none = w;
             if (none >= 0) { var w = (Ware)none; int n = (int)Math.Min(3, f.Due[none] - f.Stock[none]); Add(new(TaskKind.Bring, Profession.Transportation, s.Id, f.Id, w, n, Fetched(w, n, 1), door, -1, 8, $"{Counted(n, w)} for {name}, who have gone without. There {(n == 1 ? "is" : "are")} none to be had here."), f.Coins); }
             foreach (int k in f.Members)
             {
@@ -186,14 +186,14 @@ public sealed partial class Realm
                     { double far = Map.Distance(s.Centre, Places[g.Place].Centre); Add(new(TaskKind.Letter, Profession.Communication, s.Id, f.Id, Ware.Writing, 1, (long)Math.Ceiling(ask * (0.1 + 2 * far / (Walk * WorkHours))), Roofed(g) ? g.Home!.Pitch.Door : HomeOf(g), g.Id, 6, $"A letter from {p.Name} to {q.Name} in {Places[g.Place].Name}, {far / 1000:0.0} km."), f.Coins); break; }
             }
         }
-        foreach (var clan in Clans) if (clan.Lurk is { } lair && Places[Nearest(lair.At).Market.Seat] == s) Add(new(TaskKind.Clear, Profession.Infrastructure, s.Id, -1, Ware.Tool, lair.Members.Count, (long)Math.Min(s.Treasury, Bounty(s, lair)), lair.At, clan.Id, 12, $"{lair.Members.Count} {They(clan)} hold the road {Map.Distance(lair.At, s.Centre) / 1000:0.0} km out. Drive them off."), s.Treasury);
+        foreach (var clan in Clans) if (clan.Lurk is { } lair && Places[Nearest(lair.At).Market.Seat] == s) Add(new(TaskKind.Clear, Profession.Infrastructure, s.Id, -1, Ware.Iron, lair.Members.Count, (long)Math.Min(s.Treasury, Bounty(s, lair)), lair.At, clan.Id, 12, $"{lair.Members.Count} {They(clan)} hold the road {Map.Distance(lair.At, s.Centre) / 1000:0.0} km out. Drive them off."), s.Treasury);
         return all;
 
         void Add(RealmJob j, long purse) { if (j.Pay > 0 && purse >= j.Pay + 100 && !(j.Kind == TaskKind.Bring && all.Exists(o => o.Kind == j.Kind && o.Client == j.Client && o.Target == j.Target && o.What == j.What)) && !_tasks.Exists(t => t.State == JobState.Open && t.Job.Kind == j.Kind && t.Job.Place == j.Place && t.Job.Client == j.Client && t.Job.Target == j.Target && t.Job.What == j.What)) all.Add(j); }
     }
-    public static string Named(Ware w) => w switch { Ware.Log => "logs", Ware.Plank => "planks", Ware.Stone => "stones", Ware.Beast => "beasts", Ware.Hide => "hides", Ware.Pot => "pots", Ware.Tool => "tools", Ware.Herb => "bundles of herbs", Ware.Candle => "candles", _ => w.ToString().ToLowerInvariant() };
+    public static string Named(Ware w) => w switch { Ware.Log => "logs", Ware.Plank => "planks", Ware.Stone => "stones", Ware.Beast => "beasts", Ware.Hide => "hides", Ware.Pot => "pots", Ware.Herb => "bundles of herbs", Ware.Candle => "candles", Ware.Lantern => "lanterns", Ware.Iron => "bars of iron", Ware.Knife => "knives", Ware.Rod => "fishing rods", Ware.Pestle => "pestles and mortars", Ware.Shears => "shears", Ware.Tongs => "tongs", >= Ware.Axe => w.ToString().ToLowerInvariant() + "s", _ => w.ToString().ToLowerInvariant() };
     /// <summary>So many of a ware, in words: one log, two logs.</summary>
-    public static string Counted(double n, Ware w) => $"{n:0} {(n != 1 ? Named(w) : w switch { Ware.Herb => "bundle of herbs", Ware.Shoes => "pair of shoes", Ware.Clothes => "set of clothes", Ware.Log or Ware.Plank or Ware.Stone or Ware.Beast or Ware.Hide or Ware.Pot or Ware.Tool or Ware.Candle => Named(w)[..^1], _ => Named(w) })}";
+    public static string Counted(double n, Ware w) => $"{n:0} {(n != 1 ? Named(w) : w switch { Ware.Herb => "bundle of herbs", Ware.Shoes => "pair of shoes", Ware.Clothes => "set of clothes", Ware.Iron => "bar of iron", Ware.Knife => "knife", Ware.Pestle => "pestle and mortar", Ware.Shears or Ware.Tongs => "pair of " + Named(w), Ware.Log or Ware.Plank or Ware.Stone or Ware.Beast or Ware.Hide or Ware.Pot or Ware.Candle or >= Ware.Lantern => Named(w)[..^1], _ => Named(w) })}";
 
     public bool TakeUp(Settler who, Profession p) { if (!_settlers.Contains(who) || !who.Career.TakeUp(p, Day)) return false; who.Touch(); return true; }
     /// <summary>Why a settler cannot have a job, or null if they can. Say <paramref name="listed"/> for one read off the <see cref="Board"/> this moment, which saves reading it again.</summary>
@@ -327,7 +327,7 @@ public sealed partial class Realm
     }
     internal Deed TakeGoods(Settler who, int victim, int count, List<int> saw, Ware? only = null)
     {
-        var f = Families[Souls[victim].Family]; int best = -1; for (int w = 0; w < (int)Ware.Building; w++) if ((only == null || (int)only == w) && f.Stock[w] >= 1 && who.RoomFor((Ware)w) > 0 && (best < 0 || f.Stock[w] * Callings.Remembered[w] > f.Stock[best] * Callings.Remembered[best])) best = w;
+        var f = Families[Souls[victim].Family]; int best = -1; foreach (int w in Callings.Goods) if ((only == null || (int)only == w) && f.Stock[w] >= 1 && who.RoomFor((Ware)w) > 0 && (best < 0 || f.Stock[w] * Callings.Remembered[w] > f.Stock[best] * Callings.Remembered[best])) best = w;
         if (best < 0) return new(false, "There is nothing here worth taking, or your pack is full.", 0, 0, 0, 0); int n = who.Take((Ware)best, (int)Math.Min(count, f.Stock[best])); f.Stock[best] -= n;
         Places[f.Place].Stolen += 0.015 * n * Places[f.Place].Market.Price[best];
         return Wronged(CrimeKind.Theft, who, victim, (long)(n * Places[f.Place].Market.Price[best]), 0, n, saw);

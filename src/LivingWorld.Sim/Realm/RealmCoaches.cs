@@ -16,7 +16,7 @@ public sealed class Wayfarer
     public double Gives;
     /// <summary>The road they are on when they walk.</summary>
     public List<Point>? Path; public double Metres, Gone, Before;
-    public readonly float[] Bag = new float[Callings.Wares];
+    [PerWare] public readonly float[] Bag = new float[Callings.Wares];
     public int BedDay = -1;
     /// <summary>What they last paid for a seat.</summary>
     public long Fare;
@@ -142,7 +142,14 @@ public sealed partial class Realm
 
     /// <summary>A household with a coach built, a horse for it and somebody whose trade it is lives by it from today; one without any of these no longer does.</summary>
     /// <summary>A land kept before a calling was added counts hands for fewer callings than there are now.</summary>
-    internal void Widen() { int n = Enum.GetValues<Job>().Length; foreach (var m in Markets) if (m.Hands.Length < n) Array.Resize(ref m.Hands, n); }
+    /// <summary>How many wares there were when this land was made or last brought up to date. A land from before this was written down has nought here, and knew 32.</summary>
+    int _waresKnown = Callings.Wares;
+    internal void Widen()
+    {
+        if (_waresKnown == 0) { _waresKnown = 32; foreach (var p in _settlers.SelectMany(s => s.Papers).Concat(_chests.SelectMany(c => c.Papers))) if (p.Releases == 32) p.Releases = CoinSlip; }       // a slip for coins went by the first number above the wares
+        for (int w = _waresKnown; w < Callings.Wares; w++) foreach (var m in Markets) m.Price[w] = m.Worth[w] = Callings.Remembered[w]; if (_waresKnown <= (int)Ware.Axe) SortTools(); _waresKnown = Callings.Wares;
+        int n = Enum.GetValues<Job>().Length; foreach (var m in Markets) if (m.Hands.Length < n) Array.Resize(ref m.Hands, n);
+    }
     void Keepers()
     {
         for (int i = _coaches.Count - 1; i >= 0; i--)
@@ -451,8 +458,8 @@ public sealed partial class Realm
         double heals = 0; if (p.Sick && m.OnSale[(int)Ware.Healing] < 0.5 && o.OnSale[(int)Ware.Healing] >= 1) heals = Math.Min(f.Coins * 0.4, 5 * m.DaysPay * (1.2 - p.Health));
         return heals >= Math.Max(kin, trade) ? (heals, Reason.Healer, o.Seat, -1) : kin >= trade ? (kin + 0.5 * trade, Reason.Kin, to, host) : (trade, Reason.Trade, o.Seat, -1);
     }
-    static readonly Ware[] Needful = { Ware.Clothes, Ware.Shoes, Ware.Pot, Ware.Tool, Ware.Candle, Ware.Furniture };
-    static double Lacks(Family f, Ware w) => w == Ware.Tool ? f.Stock[(int)w] < 0.2 ? 1 : 0 : Math.Max(0, Math.Floor(f.Due[(int)w]) - Math.Floor(f.Stock[(int)w]));
+    static readonly Ware[] Needful = { Ware.Clothes, Ware.Shoes, Ware.Pot, Ware.Axe, Ware.Pan, Ware.Candle, Ware.Furniture };
+    static double Lacks(Family f, Ware w) => w == Ware.Axe ? f.Stock[(int)w] < 0.2 ? 1 : 0 : Math.Max(0, Math.Floor(f.Due[(int)w]) - Math.Floor(f.Stock[(int)w]));
     /// <summary>What a bundle of their own making would fetch there beyond what it does here. With somewhere to put it, it is taken out of the house.</summary>
     double Bundles(Family f, Market m, Market o, float[]? into)
     {
@@ -476,7 +483,7 @@ public sealed partial class Realm
     void BundlesOnOffer(Market m, Action<Family, float[], int, double, bool> put)
     {
         LoadsOnOffer(m, put);
-        foreach (var w in _wayfarers) if (w is { Stays: >= 0, Homeward: false } && w.To == m.Seat) for (int i = 0; i < (int)Ware.Building; i++) if (w.Bag[i] > 0.1) put(Families[Souls[w.Who].Family], w.Bag, i, w.Bag[i], false);
+        foreach (var w in _wayfarers) if (w is { Stays: >= 0, Homeward: false } && w.To == m.Seat) foreach (int i in Callings.Goods) if (w.Bag[i] > 0.1) put(Families[Souls[w.Who].Family], w.Bag, i, w.Bag[i], false);
     }
     /// <summary>They buy what they came for, and a bed for the night. So does the driver of a coach that stands here, and each coach is seen to where it is kept.</summary>
     void StrangersBuy(Market m)

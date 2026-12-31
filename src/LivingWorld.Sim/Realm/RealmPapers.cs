@@ -82,11 +82,11 @@ public sealed partial class Realm
     /// </summary>
     public Spell WriteSlip(Settler who, Booth b, Ware w, int n, Paper? copying = null) => WriteSlip(who, b, (int)w, n, copying);
     /// <summary>What a slip releases when it is drawn on the till and not on the shelf: coins.</summary>
-    public const int CoinSlip = Callings.Wares;
+    public const int CoinSlip = 255;
     static string Released(int what) => what == CoinSlip ? "coins" : Named((Ware)what);
     public Spell WriteSlip(Settler who, Booth b, int what, int n, Paper? copying = null)
     {
-        if (!_settlers.Contains(who) || !b.Stands || n <= 0 || n > 100_000 || what < 0 || what > CoinSlip || what < CoinSlip && Callings.Service((Ware)what)) return new(false, ""); int keeper = _settlers.IndexOf(b.Keeper);
+        if (!_settlers.Contains(who) || !b.Stands || n <= 0 || n > 100_000 || what < 0 || what != CoinSlip && (what >= Callings.Wares || Callings.Service((Ware)what))) return new(false, ""); int keeper = _settlers.IndexOf(b.Keeper);
         if (copying == null ? b.Keeper != who : copying.Hand != keeper) return new(false, "Only the stall's keeper can write a slip on it, or somebody with their hand to copy.");
         var wrote = Write(who, $"Give the bearer {n} {Released(what)} from my stall at {Places[b.Place].Name}. {Called(keeper)}", copying); if (!wrote.Done) return wrote;
         var slip = who.Papers[^1]; slip.Releases = what; slip.Count = n; slip.Stall = b.Id; return new(true, copying == null ? "You write the slip. Whoever brings it to your clerk is given the goods." : wrote.Say);

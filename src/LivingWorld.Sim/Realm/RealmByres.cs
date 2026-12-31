@@ -112,7 +112,7 @@ public sealed partial class Realm
         if (ready > 0.4 || ready > 0.01 && most <= 0) w.Days = Math.Min(w.NeedDays, w.Days + Math.Min(rate, ready));
         else if (logs >= 1) { f.Stock[(int)Ware.Log] -= logs; w.Planks = Math.Min(w.NeedPlanks, w.Planks + logs * Labour.PlanksPerLog); }
         else return Fell(p, f, s, 8);
-        w.Version++; WearTool(f); Learn(p, Job.Builder); p.Doing = Doing.Build; p.Acting = Job.Builder; p.AtHome = false; p.At = Structure.Before(w.Place, 0.8 + Own(p.Id, Day, 4)); Raised(w, s); return true;
+        w.Version++; WearTool(f, Job.Builder); Learn(p, Job.Builder); p.Doing = Doing.Build; p.Acting = Job.Builder; p.AtHome = false; p.At = Structure.Before(w.Place, 0.8 + Own(p.Id, Day, 4)); Raised(w, s); return true;
     }
     // ---- dung ----
 

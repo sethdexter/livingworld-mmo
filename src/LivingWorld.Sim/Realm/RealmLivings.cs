@@ -86,11 +86,11 @@ public sealed partial class Realm
     /// <summary>The craft they would set up in here with gear of their own: what pays best, and rather what they have begun to gather for. Null if nothing would.</summary>
     Living? SetsUpAs(Settler who, Settlement s)
     {
-        double Has(Living l) { var kit = Callings.Of(l.Job)!.Kit; return kit.Average(k => Math.Min(1, (who.Has(k.W) - (k.W == Ware.Tool ? 1 : 0)) / Math.Ceiling(k.N))); }
+        double Has(Living l) { var kit = Callings.Of(l.Job)!.Kit; return kit.Average(k => Math.Min(1, who.Has(k.W) / Math.Ceiling(k.N))); }
         // What it comes to in the first weeks, with the days that go into the gear and the price of what it is made of.
         double Comes(Living l) { var c = Callings.Of(l.Job)!; return (l.Gain + l.Hire) * Lasts(c) * Math.Max(0, Weeks - c.KitDays / 0.7 / Able(who)) - Costs(l); }
         // The gear, and a tool left over to work with.
-        double Costs(Living l) => Callings.Of(l.Job)!.Kit.Append((W: Ware.Tool, N: 1)).GroupBy(k => k.W).Sum(k => Math.Max(0, Math.Ceiling(k.Sum(x => x.N)) - who.Has(k.Key)) * s.Market.Price[(int)k.Key]) * 1.2;
+        double Costs(Living l) => Callings.Of(l.Job)!.Kit.Concat(Callings.ToolsOf(l.Job).Where(t => !who.HasTool(t)).Select(t => (W: t, N: 1.0))).GroupBy(k => k.W).Sum(k => Math.Max(0, Math.Ceiling(k.Sum(x => x.N)) - who.Has(k.Key)) * s.Market.Price[(int)k.Key]) * 1.2;
         // It brings nothing until it stands. Whoever cannot eat until then, and buy the first day's stuff, had better earn some more first.
         double Until(Living l) => l.Stuff + Math.Max(0, Callings.Of(l.Job)!.KitDays / 0.7 / Able(who) + 4 - Fare(who)) * s.Market.Plain;
         // One day's work finds buyers more easily than twenty: what the village goes through in a day, and is short of, says how long it lasts.
@@ -136,7 +136,7 @@ public sealed partial class Realm
         // They keep a tool, something to eat, and what their own plans want.
         int Spares(Ware w)
         {
-            int has = who.Has(w); if (has == 0) return 0; if (plans.Contains(w)) return 0; if (w == Ware.Tool) return has - 1; if (w == Ware.Grain && HoldingOf(who) is { Strips.Count: > 0 }) return 0; if (who.HeartOn == "roof" && w is Ware.Plank or Ware.Hide or Ware.Cloth && who.HeartOn == "roof") return 0;
+            int has = who.Has(w); if (has == 0) return 0; if (plans.Contains(w)) return 0; if (Callings.Tool(w)) return has - 1; if (w == Ware.Grain && HoldingOf(who) is { Strips.Count: > 0 }) return 0; if (who.HeartOn == "roof" && w is Ware.Plank or Ware.Hide or Ware.Cloth && who.HeartOn == "roof") return 0;
             if (_benches.Exists(x => x.Keeper == who && (x.Lent < 0 || x.PaidOn == Day) && (Callings.Of(x.Job)!.Takes.Any(t => t.W == w) || !x.Gear.Ready && Callings.Of(x.Job)!.Kit.Any(k => k.W == w)))) return 0;
             return Callings.Food(w) ? (int)Math.Min(has, Math.Max(0, fare - 8) / Callings.Feeds[(int)w]) : has;
         }

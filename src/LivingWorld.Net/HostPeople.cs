@@ -59,7 +59,7 @@ public sealed partial class Host
                 foreach (var p in Realm.Souls) if ((_o.Guarded ? Hires(p) : Realm.CanAskToFollow(who, p.Id)) && _frames.Where(p.Id, _part, _now) is { } stands && (_o.Guarded || !stands.Indoors) && !_now.Counters.Any(c => Map.Distance(c.At, stands.At) < 5)) { at = _o.Guarded ? new(stands.At.X + 0.7, stands.At.Y) : Clear(stands.At); if (_o.Guarded) _log($"rule: {p.Name} could guard {Realm.LedBy(who)!.Name}"); break; }
                 if (_o.Helps && Realm.LedBy(who) is { } led) at = led.AtChest;
             }
-            if (_o.FreeBuilding && who.Has(Ware.Tool) == 0) { who.Take(Ware.Plank, 5); who.Take(Ware.Tool, 1); who.Take(Ware.Bread, 3); }       // enough for a chest on the floor they get for nothing
+            if (_o.FreeBuilding && who.Has(Ware.Hammer) == 0) { who.Take(Ware.Plank, 5); who.Take(Ware.Hammer, 1); who.Take(Ware.Bread, 3); }       // enough for a chest on the floor they get for nothing
             // They wake where their body lies, which may not be where they lay down, and hear what befell it.
             if (who.LiesAt is { } lay) at = lay; woke = Realm.Wake(who); _abed.Remove(who);
             // Away long enough, they got up and lived on with their household: they are taken up where the day has them.

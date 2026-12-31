@@ -16,6 +16,6 @@ public sealed partial class Realm
     public Spell Cleave(Settler who)
     {
         if (!_settlers.Contains(who)) return new(false, ""); if (WhyNotCleave(who) is { } no) return new(false, no);
-        if (!who.Spend(Ware.Log, 1)) return new(false, "You have no log to split."); Strength(who, 1.0 / CleavesADay); who.Take(Ware.Plank, 1); return new(true, "");
+        if (!who.Spend(Ware.Log, 1)) return new(false, "You have no log to split."); Strength(who, 1.0 / CleavesADay, Ware.Axe); who.Take(Ware.Plank, 1); return new(true, "");
     }
 }

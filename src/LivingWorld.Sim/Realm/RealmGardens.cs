@@ -66,7 +66,7 @@ public sealed partial class Realm
     bool Tends(Soul p, Family f, Settlement s)
     {
         if (f.Stock[(int)Ware.Greens] > 60 || Ground(f, s) is not { } g) return false;
-        double hand = Hand(p, f, Job.Gardener, true) * Tired(Map.Distance(HomeOf(f), g.At), 1), left = hand; var m = s.Market;
+        double hand = Hand(p, f, Job.Gardener) * Tired(Map.Distance(HomeOf(f), g.At), 1), left = hand; var m = s.Market;
         if (g.Size < 1) Dig(0.6);
         if (Season <= 1 && g.Sown < g.Size - 1 && left > 0.02)
         {
@@ -79,7 +79,7 @@ public sealed partial class Realm
         // Digging is for when there is nothing better to do there, and only as much as they could keep.
         if (left > 0.25 * hand && Season != 3 && g.Size < Garden.Most && g.Sown >= g.Size - 1) Dig(1);
         if (left > hand * 0.9) return false;
-        g.Worked = Day; m.WorkedToday++; WearTool(f); Learn(p, Job.Gardener); p.Doing = Doing.Work; p.Acting = Job.Gardener; p.AtHome = false; p.At = Near(g.At, Math.Min(12, Math.Sqrt(g.Size) / 2.2), p.Id + Day); return true;
+        g.Worked = Day; m.WorkedToday++; WearTool(f, Job.Gardener); Learn(p, Job.Gardener); p.Doing = Doing.Work; p.Acting = Job.Gardener; p.AtHome = false; p.At = Near(g.At, Math.Min(12, Math.Sqrt(g.Size) / 2.2), p.Id + Day); return true;
         void Dig(double part) { double dug = Math.Min(Garden.Most - g.Size, left * part * DigsADay); if (dug <= 0) return; g.Heart = (g.Heart * g.Size + 0.8 * dug) / (g.Size + dug); g.Size += dug; left -= dug / DigsADay; }
     }
 

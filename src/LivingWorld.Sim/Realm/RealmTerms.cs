@@ -82,7 +82,7 @@ public sealed partial class Realm
             string? no = NoShop(who, at);
             foreach (var (f, job, price) in GearHere(who, at).Where(x => Theirs(x.Family)).GroupBy(x => (x.Family, x.Job)).Select(g => g.First()).Take(8)) all.Add(new($"kit.{f}.{(int)job}", Talk.Benches, $"{Large(Callings.Of(job)!.KitName)}{From(f)}, for good", $"{price:N0} coins, carried over to where you stand", false, price, "They help you carry it over. It is yours.", 0, no) { Do = () => BuyGear(who, at, f, job) != null });
             foreach (var x in _benches.Where(x => x.Keeper == who && x.Place == place).ToList())
-                if (GearFetches(x) is { } to && Theirs(to.Family)) all.Add(new($"shop.{(int)x.Job}.{(int)x.At.X}.{(int)x.At.Y}", Talk.Benches, $"Your workshop, with {Callings.Of(x.Job)!.KitName}", $"{By(to.Family)} would give {to.Price:N0} for it{(x.Till > 0 ? $", and you take the {x.Till:N0} out of its till" : "")}", true, -to.Price - x.Till, "It has gone to somebody who needs it.", -x.Till, Enumerable.Range(0, (int)Ware.Building).Any(w => x.Has((Ware)w) > 0) ? "Something of yours still lies by the bench." : null) { Do = () => SellShop(x) });
+                if (GearFetches(x) is { } to && Theirs(to.Family)) all.Add(new($"shop.{(int)x.Job}.{(int)x.At.X}.{(int)x.At.Y}", Talk.Benches, $"Your workshop, with {Callings.Of(x.Job)!.KitName}", $"{By(to.Family)} would give {to.Price:N0} for it{(x.Till > 0 ? $", and you take the {x.Till:N0} out of its till" : "")}", true, -to.Price - x.Till, "It has gone to somebody who needs it.", -x.Till, Callings.Goods.Any(w => x.Has((Ware)w) > 0) ? "Something of yours still lies by the bench." : null) { Do = () => SellShop(x) });
         }
         if (On(Talk.Hands))
         {
@@ -104,7 +104,7 @@ public sealed partial class Realm
         {
             void Lock(string id, string on, (int Who, long Price)? offer, Func<bool> fit)
             {
-                if (offer is { } o && Theirs(Souls[o.Who].Family)) all.Add(new($"{id}.{o.Who}.{o.Price}", Talk.Crafts, $"A lock on {on}", $"{Souls[o.Who].Name} the smith would fit it for {o.Price:N0}, out of a tool's worth of iron", false, o.Price, "The smith fits a hasp and a lock.", Dues(o.Price)) { Do = fit });
+                if (offer is { } o && Theirs(Souls[o.Who].Family)) all.Add(new($"{id}.{o.Who}.{o.Price}", Talk.Crafts, $"A lock on {on}", $"{Souls[o.Who].Name} the smith would fit it for {o.Price:N0}, out of their own iron", false, o.Price, "The smith fits a hasp and a lock.", Dues(o.Price)) { Do = fit });
             }
             Lock("chestlock", "your chest", LockOffer(who, at), () => FitLock(who, at)); Lock("doorlock", "your door", DoorLockOffer(who, at), () => FitDoorLock(who, at));
             if (PatchOffer(who, at) is { } p && Theirs(Souls[p.Who].Family)) all.Add(new($"patch.{p.Who}.{p.Planks}.{p.Price}", Talk.Crafts, $"{(p.Planks == 1 ? "One plank" : $"{p.Planks} planks")} set in what you have built", $"{Souls[p.Who].Name} would do it today for {p.Price:N0}, with planks of yours", false, p.Price, $"{Souls[p.Who].Name} comes over with their tools and sets {(p.Planks == 1 ? "one plank" : $"{p.Planks} planks")}.") { Do = () => PatchOffer(who, at) == p && HavePatched(who, at) > 0 });
