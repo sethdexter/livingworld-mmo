@@ -2,6 +2,10 @@
 
 Newest first. Every build sent to `game-build` adds its entry here. Times are UK.
 
+## Next build
+
+- Innkeepers on the road stay at their inn, and let beds there even when they have no house of their own.
+
 ## Version 72: 31 December 2026, 02:26
 Not yet tried on Windows.
 
