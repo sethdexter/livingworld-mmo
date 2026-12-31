@@ -27,7 +27,7 @@ public sealed partial class Host
     {
         if (!Realm.Wolves && !Realm.DarkThings || _guests.Count == 0) return; int hour = _now.Day * 24 + _now.Hour;
         if (hour != _roamHour || _guests.Values.Any(g => Map.Distance(g.At, g.WildAt) > 80)) LookForWild(hour);
-        if (Realm.DarkThings) Encounters(delta);
+        if (Realm.DarkThings) { Encounters(delta); Lookouts(); }
         if (_time >= _mindAt) { _mindAt = _time + 0.7; Minds(); }
         foreach (var r in _roam.Values.ToArray())
         {

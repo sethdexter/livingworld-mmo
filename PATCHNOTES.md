@@ -18,6 +18,9 @@ Newest first. Every build sent to `game-build` adds its entry here. Times are UK
 - Ask a village head to take you as clerk: better pay for the records, and serve their writs on households that kept back tax (a tenth is yours).
 - Every 10 days, write up a village's records at your desk page, paid from the village chest.
 - The practice also makes your copied hands better.
+**Guards**
+- Ask a village's leader or guard to stand guard (you need a weapon). You wear the arm band and are paid from the village chest each day you are about the place.
+- When goblins come near a village with a guard on watch, the bell rings and its guards come to whoever is fighting.
 **Priests**
 - You can set up a candle table (K, "Priest", 3 planks) and work as a priest.
 - Every 7th day, hold a service at a chapel: the village walks there and leaves offerings.

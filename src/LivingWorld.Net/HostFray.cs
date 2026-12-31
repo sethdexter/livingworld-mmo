@@ -517,11 +517,12 @@ public sealed partial class Host
         foreach (var f in fray.Foes) if (!IsBeast(f.Id) && f.Doing == FoeDoing.Coming && Realm.LosesHeart(f.Id, f.Health / (double)Combat.TrollHealth, Math.Max(0, foes - 1), me, b.Arm, folk, f.Home)) { f.Doing = FoeDoing.Leaving; f.Clock = 0; f.Wary = Combat.LeavesAlone; }
         // Everybody who can see it makes up their own mind: to help, to keep away, or to run. Those in it may think again.
         var beside = fray.Allies.Where(a => a.Stands).Select(a => a.Id).ToList(); var look = new List<(int Id, Point At, double Facing, Look Look, Job Job, double Far)>();
+        bool belled = Roused(g.At);     // the bell brings guards from all over the village
         for (int i = 0; i < _now.Count; i++)
         {
-            ref readonly var w = ref _now.Walkers[i]; if (w.Look is Look.TrollWarrior or Look.Troll or Look.Carter || w.FallsAt < 2 || !w.At(_part, out var p, out double facing, out _) || Map.Distance(p, g.At) > SeesFight + 10) continue;
+            ref readonly var w = ref _now.Walkers[i]; if (w.Look is Look.TrollWarrior or Look.Troll or Look.Carter || w.FallsAt < 2 || !w.At(_part, out var p, out double facing, out _) || Map.Distance(p, g.At) > (belled && w.Job == Job.Guard ? 150 : SeesFight + 10)) continue;
             if (fray.Side(w.Id) is { } known) { known.Home = p; continue; } if (Loose(w.Id) || !Realm.Souls[w.Id].Alive) continue;
-            double far = fray.Foes.Min(f => Map.Distance(f.At, p)); if (far < SeesFight) look.Add((w.Id, p, facing, w.Look, w.Job, far));
+            double far = fray.Foes.Min(f => Map.Distance(f.At, p)); if (far < SeesFight || belled && w.Job == Job.Guard) look.Add((w.Id, p, facing, w.Look, w.Job, far));
         }
         int about = look.Count(w => w.Look != Look.Child);
         foreach (var a in fray.Allies) if (a.Stands && Realm.Falter(a.Id, a.Health / 100.0, trolls, beside, about, me, b.Arm, a.At)) { a.Doing = AllyDoing.Running; a.Clock = 0; beside.Remove(a.Id); }
