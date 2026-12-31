@@ -2,6 +2,9 @@
 
 Newest first. Every build sent to `game-build` adds its entry here. Times are UK.
 
+## Version 83: 31 December 2026, 23:12
+- **Shop status**: Any bench you build can be used by yourself for crafting. To hire workers or run it as a business, open it as a shop from its page (or bind it to a market stall you own). Closing the shop or the stall refunds the wage till.
+
 ## Version 82, third build: 31 December 2026, 17:44
 - Stone walls, towers and gatehouses have new castle models. A wall still going up rises out of the ground.
 - Lower graphics card use: the game is capped at 60 frames a second, edge smoothing and shadows are a step lighter.
