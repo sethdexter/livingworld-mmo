@@ -99,6 +99,16 @@ public sealed partial class Realm
             if (f.Stock[(int)Ware.Log] < 12 && Fell(p, f, s, 6)) continue;
             if (s.Project is { } common) { common.Days = Math.Min(common.NeedDays, common.Days + 0.6); common.Version++; p.Doing = Doing.Boon; p.AtHome = false; p.At = common.Place.At; if (common.Planks < common.NeedPlanks && f.Stock[(int)Ware.Log] > (common.Plan == "wall" ? 3 : 6)) { f.Stock[(int)Ware.Log] -= 2; common.Planks += 4; } }
         }
+        Armful(f, s);
+    }
+
+    /// <summary>A low woodpile: one of them in turn steps out to the woods before the day's work, for as much as a person can carry, unless one of them is cutting all day.</summary>
+    void Armful(Family f, Settlement s)
+    {
+        if (f.Stock[(int)Ware.Log] >= 2 || s.Lie.WoodCell is not (>= 0 and var c) || f.Members.Exists(i => Souls[i].Doing == Doing.CutWood)) return;
+        var able = f.Members.FindAll(i => Souls[i] is { Sick: false, Played: false, Jail: < 0, Doing: not Doing.Travel } p && p.Grown(Day) && p.Years(Day) <= 72 && p.Taken != Day && !Away(p));
+        if (able.Count == 0) return; double got = Land.Fell(c, (int)(Bags.OnFoot / Callings.Weighs[(int)Ware.Log])); if (got <= 0) return;
+        f.Stock[(int)Ware.Log] += (float)got; s.Market.MadeToday[(int)Ware.Log] += got; Souls[able[Day % able.Count]].WoodOn = Day;
     }
 
     double Hand(Soul p, Family f, Job job, bool own = true) => p.SkillAt(job) * Math.Clamp(p.Health, 0.2, 1) * (0.85 + 0.3 * p.Nature.Diligent) * (own ? Tooled(f, job) : 1) * (1 - Families[p.Family].Fetching) * (1 - Families[p.Family].GoesRound) * (1 - 0.3 * p.Habit);
