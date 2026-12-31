@@ -914,10 +914,10 @@ public sealed partial class RealmFrames
     /// <summary>The last hour that has been worked out, counted from the land's first day: what is changed now shows from the one after it.</summary>
     public long Reckoned => _last is { } f ? f.Day * 24L + f.Hour % 24 : -1;
     /// <summary>Calls somebody to a wagon that is about to go: they walk there from where they are and wait beside it for some hours, and then go home.</summary>
-    public void Calls(int id, Point to, Point faces, string town)
+    public void Calls(int id, Point to, Point faces, string town, string? says = null, string? after = null)
     {
         if (!_beings.TryGetValue(id, out var b)) return; double now = (Reckoned + 1) % 24; b.Day.Clear();
-        b.Day.Enqueue(new Errand { Leaves = now, To = to, Faces = faces, Says = $"Goes to the wagon for {town}" }); b.Day.Enqueue(new Errand { Leaves = now + 3, To = Realm.HomeOf(Realm.Families[Realm.Souls[id].Family]), Inside = true, Says = "The wagon did not go, and they went home" });
+        b.Day.Enqueue(new Errand { Leaves = now, To = to, Faces = faces, Says = says ?? $"Goes to the wagon for {town}" }); b.Day.Enqueue(new Errand { Leaves = now + 3, To = Realm.HomeOf(Realm.Families[Realm.Souls[id].Family]), Inside = true, Says = after ?? "The wagon did not go, and they went home" });
     }
     /// <summary>Somebody who was carried is set down here, and goes to where they stay.</summary>
     public void SetDown(int id, Point at)

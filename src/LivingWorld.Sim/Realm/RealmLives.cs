@@ -82,7 +82,7 @@ public sealed partial class Realm
     void Die(Soul p, string how)
     {
         if (p.Played || _settlers.Exists(s => s.Soul == p.Id)) return;      // nobody who is played dies for good yet
-        GangLoses(p); p.Alive = false; Deaths++; var f = Families[p.Family]; f.Members.Remove(p.Id);
+        GangLoses(p); p.Alive = false; Deaths++; _mourning.RemoveAll(m => Day - m.Day > 3); _mourning.Add((Day, p.Family, p.Id)); var f = Families[p.Family]; f.Members.Remove(p.Id);
         if (p.Spouse >= 0) Souls[p.Spouse].Spouse = -1;
         if (p.Years(Day) >= 14) Tell("death", $"{p.Name} of {Places[f.Place].Name} dies {how}, aged {p.Years(Day)}.");
         if (f.Trip?.Who == p.Id) { for (int w = 0; w < Callings.Wares; w++) f.Stock[w] += f.Trip.Cargo[w]; f.Trip = null; }

@@ -400,6 +400,13 @@ sealed partial class Dealings
         if (!shuns && f.Members.Select(m => _realm.Souls[m]).FirstOrDefault(m => m.Alive && (m.Calling is Job.Innkeeper or Job.Smith or Job.Tanner or Job.Shoemaker or Job.Joiner || Realm.Handworks.Any(h => h.Craft == m.Calling && (h.Makes is Arm.Bow or Arm.Longbow || h.Arrows > 0 || h.Wears != Armour.None))) && !(m.Id == id && Me.AtPost == id)) is { } maker)
             lines.Add(new(Faint($"For what {(maker.Id == id ? "they do" : $"{maker.Name} does")}, speak with {(maker.Id == id ? "them" : maker.Name)} at their work.")));
         if (_realm.HasRack(Me) && _realm.Examine(p) is { } ails) lines.Insert(0, new(ails, p.Sick ? Realm.Remedies.Select((r, i) => new Knob($"physic:{id}:{i}", r, Me.Has(Ware.Herb) > 0)).ToArray() : new[] { new Knob($"physic:{id}:0", "Clean and bind it", Me.Has(Ware.Herb) > 0) }));
+        if (_realm.TableOf(Me) != null)
+        {
+            var rites = new List<Knob> { new($"bless:{id}", "Bless them", true) };
+            if (_realm.Betrothed(id) is { } dear) rites.Add(new($"marry:{id}", $"Marry them to {dear.Name}", true));
+            if (_realm.Unburied(p.Family) is { } dead) rites.Add(new($"burial:{id}", $"Bury {dead.Name}", true));
+            lines.Insert(0, new("You are a priest.", rites.ToArray()));
+        }
         AskInRow(lines, id); PlaceRow(lines, id); RoadRows(lines, id); HireRows(lines, id);
         if (_realm.PersonOf(Me) is { Spouse: < 0 } mine && mine.Years(_realm.Day) >= World.OfAge && p.Spouse < 0 && p.Woman != mine.Woman && p.Years(_realm.Day) >= World.OfAge) lines.Add(new(_realm.WhyNotWed(Me, id) is { } why ? Faint(why) : "You are close enough to ask.", new Knob($"wed:{id}", "Ask them to marry you", _realm.WhyNotWed(Me, id) == null)));
         if (_realm.ChildOf(Me, p)) lines.Add(new(p.RaisedBy > 0 && _realm.Day - p.RaisedOn < Realm.RaisedFor ? $"You have taken them in. In {Realm.RaisedFor - (_realm.Day - p.RaisedOn)} days they count as your own." : p.Years(_realm.Day) < Realm.LivesOnFrom ? $"Your child. From {Realm.LivesOnFrom} on you could live on as them." : _realm.LivesOnAs(Me) == p ? "Your child. If you died, you would live on as them." : "Your child.", new Knob($"heir:{id}", "Name them to live on as", Me.Chosen != id + 1)));
@@ -657,6 +664,9 @@ sealed partial class Dealings
                 _toSoul = N(1); _toDoor = -1; _toLand = null; Open(""); _word = $"The arrow leads to where {sought.Name} is now."; break;
             case "look": _word = Enum.TryParse<Arm>(w.Length > 1 ? w[1] : "", out var turned) ? _realm.LooksOver(Me, turned) : "You have no such thing."; break;
             case "physic": _word = StandsBy(N(1)) ? _realm.Physic(Me, N(1), N(2)) : "They have gone."; Bend(Does.Knead); break;
+            case "bless": _word = StandsBy(N(1)) ? _realm.Bless(Me, N(1)) : "They have gone."; Bend(Does.Serve); break;
+            case "marry": if (StandsBy(N(1))) { var other = _realm.Betrothed(N(1)); _word = _realm.Marry(Me, N(1)); if (other != null) { ToChapel(new() { N(1), other.Id }, At, "Goes to be married"); Bend(Does.Serve, 4000); } } break;
+            case "burial": if (StandsBy(N(1))) { var (said, mourners) = _realm.Burial(Me, _realm.Souls[N(1)].Family); _word = said; ToChapel(mourners, At, "Goes to the burial"); Bend(Does.Serve, 4000); } break;
             case "dress": if (Near.FirstOrDefault(n => n.Id == N(1)).Deals is { } patient && _realm.Beside(Me, patient.Me)) { _word = _realm.Dress(Me, patient.Me); Bend(Does.Knead); } break;
             case "bind": _word = _realm.Bind(Me) ? "You bind the wound with herbs." : "You need a bundle of herbs."; break;
             case "wolfpay": _word = WolfPay(); break;
