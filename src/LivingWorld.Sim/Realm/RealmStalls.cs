@@ -76,21 +76,22 @@ public sealed partial class Realm
     /// <summary>The next thing to do for a stall, one after another under one name: the planks, the ground, somebody to mind it, goods on it, and what it has taken.</summary>
     (string What, string Why, Point To, long Pay)? StallAsks(Settler who, Point at)
     {
-        var b = _booths.Where(b => b.Stands && b.Keeper == who).OrderBy(b => Map.Distance(Places[b.Place].Centre, at)).FirstOrDefault();
+        var b = _booths.Where(b => (b.Stands || b.Reserved) && b.Keeper == who).MinBy(b => Map.Distance(b.Plot ?? Places[b.Place].Centre, at));
+        if (b is { Reserved: true, Plot: { } plot }) return ("Build your stall", $"Press F at the plot with {StallPlanks} planks.", plot, 0);
         if (b == null)
         {
             if (StallFor(who) is not { } best || who.HeartOn != "stall" && best.ADay < 40) return null; var seat = best.Seat; int lacks = StallPlanks - who.Has(Ware.Plank); string pays = $"A stall there would bring about {best.ADay:N0} coins a day.";
             if (lacks <= 0 && GuardOf(seat.Id) is >= 0 and var asks && PermitAsked(who, asks) != null) return ($"Buy a permit to trade in {seat.Name}", $"{pays} The place is wary of strangers: a guard there sells the permit.", seat.Centre, 0);
-            if (lacks <= 0) return ($"Take a stall in {seat.Name}", $"{pays} J opens it.", seat.Centre, 0);
+            if (lacks <= 0) return ($"Take a stall in {seat.Name}", $"{pays} J buys the plot for {PlotPrice(seat):N0} coins. F builds the stall.", seat.Centre, 0);
             if (Cheapest(Ware.Plank, Places.Where(p => p.Living && !Shuns(p, who)).OrderBy(p => Map.Distance(p.Centre, at)).Take(3)) is not { } q || q.B.Price * lacks + StallCosts(seat) * 4 > who.Coins) return null;
             int n = Math.Min(lacks, q.B.Count); return ($"Buy {Counted(n, Ware.Plank)} from the {NameOf(Families[q.Family])} family", $"For a stall in {seat.Name}. {pays[(pays.IndexOf("would", StringComparison.Ordinal))..].Insert(0, "It ")} They ask {q.B.Price:N0} each.", HomeOf(Families[q.Family]), 0);
         }
         var s = Places[b.Place]; var m = s.Market; double far = Map.Distance(s.Centre, at); bool here = far < s.Streets.Reach + 100;
         long costs = StallCosts(s); double left = Callings.Goods.Sum(w => Math.Min(b.Has((Ware)w), WouldGo(m, (Ware)w)) * b.Ask((Ware)w));
-        bool worth = b.Till + who.Coins >= costs * 3 && (left + InHand(who, s) >= costs); if (b.Clerk < 0 && worth) return ($"Find somebody to mind your stall in {s.Name}", $"It is shut until then. It costs about {ClerkAsks(s):N0} coins a day out of the till, which holds {b.Till:N0}. J has your stall.", s.Centre, 0);
-        if (b.Clerk < 0) return Shut();
+        bool worth = b.Till + who.Coins >= costs * 3 && (left + InHand(who, s) >= costs); if (b.Clerk < 0 && worth) return ($"Find somebody to mind your stall in {s.Name}", $"You can also mind it yourself. It costs about {ClerkAsks(s):N0} coins a day out of the till, which holds {b.Till:N0}. F opens your stall.", b.Plot ?? s.Centre, 0);
+        if (!b.Manned) return Shut();
         var plans = Plans(who, s); var mine = Callings.Goods.Select(w => (W: (Ware)w, N: Math.Min(ToSpare(who, (Ware)w), (int)Math.Ceiling(WouldGo(m, (Ware)w) * Stocked * 2) - b.Has((Ware)w)))).Where(x => x.N > 0 && !plans.Contains(x.W) && WouldGo(m, x.W) >= 0.2).OrderByDescending(x => x.N * GoesFor(m, x.W)).ToList();
-        if (mine.Count > 0) return ($"Put your {string.Join(" and ", mine.Take(2).Select(x => Named(x.W)))} on the stall in {s.Name}", $"{string.Join(", ", mine.Take(2).Select(x => $"{Large(Named(x.W))} would go for about {GoesFor(m, x.W):N0}, {Math.Max(1, WouldGo(m, x.W)):0} a day"))}.", s.Centre, (long)mine.Sum(x => (double)x.N * GoesFor(m, x.W)));
+        if (mine.Count > 0) return ($"Put your {string.Join(" and ", mine.Take(2).Select(x => Named(x.W)))} on the stall in {s.Name}", $"{string.Join(", ", mine.Take(2).Select(x => $"{Large(Named(x.W))} would go for about {GoesFor(m, x.W):N0}, {Math.Max(1, WouldGo(m, x.W)):0} a day"))}.", b.Plot ?? s.Centre, (long)mine.Sum(x => (double)x.N * GoesFor(m, x.W)));
         // What it is to earn in a day has to be on it first.
         if (left < costs * 2 && FreightFor(who, s).Where(f => f.Price * 2 <= who.Coins && b.Has(f.What) < f.ADay * 1.5).Cast<Freight?>().FirstOrDefault() is { } go)
         {
@@ -98,12 +99,12 @@ public sealed partial class Realm
             return ($"Buy {Counted(n, go.What)} from the {NameOf(from)} family", $"For your stall{(from.Place != s.Id ? $" in {s.Name}" : "")}. They ask {go.Price:N0} each, and it would go for about {go.Sells:N0}.{(from.Place != s.Id ? $" They live in {Places[from.Place].Name}." : "")}", HomeOf(from), (long)n * (go.Sells - go.Price));
         }
         long keep = costs * 3;
-        if (b.Till > keep * 2 || who.Coins < 100 && b.Till > keep + 30) return ($"Fetch {b.Till - keep:N0} coins from your stall{(here ? "" : $" in {s.Name}")}", $"{(b.TookToday > 0 ? $"It took {b.TookToday:N0} yesterday. " : "")}The rest pays the helper and the ground for three days.", s.Centre, b.Till - keep);
+        if (b.Till > keep * 2 || who.Coins < 100 && b.Till > keep + 30) return ($"Fetch {b.Till - keep:N0} coins from your stall{(here ? "" : $" in {s.Name}")}", $"{(b.TookToday > 0 ? $"It took {b.TookToday:N0} yesterday. " : "")}The rest pays the helper and the ground for three days.", b.Plot ?? s.Centre, b.Till - keep);
         // Sold out is no reason to give it up while there is a bench near that fills it again.
         if (left < 1 && here && b.Till <= keep && (b.Till < costs || OwnGoods(who, s) <= costs)) return Shut();
         return null;
 
-        (string, string, Point, long) Shut() => ($"Give up your stall in {s.Name}, or fill it", $"It costs {costs:N0} coins a day, and there is nothing on it now that would bring that in. You get the planks back.", s.Centre, 0);
+        (string, string, Point, long) Shut() => ($"Give up your stall in {s.Name}, or fill it", $"It costs {costs:N0} coins a day, and there is nothing on it now that would bring that in. You get the planks back.", b.Plot ?? s.Centre, 0);
 
         (int Family, Bargain B)? Cheapest(Ware w, IEnumerable<Settlement> among) => among.SelectMany(p => p.Families).Where(i => !Families[i].Gone).SelectMany(i => Dealing(who, i).Where(b => b.Sells && b.What == w && b.Price <= who.Coins).Select(b => (i, b))).OrderBy(x => x.b.Price).Select(x => ((int, Bargain)?)x).FirstOrDefault();
     }

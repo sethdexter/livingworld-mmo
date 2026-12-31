@@ -140,6 +140,8 @@ public sealed partial class Host
         if (!Monitor.TryEnter(_gate)) return;
         try
         {
+            foreach (var b in Realm.Booths)
+                b.AtCounter = b.Stands && b.Plot is { } plot && _guests.Values.Any(g => g.Deals.Me == b.Keeper && Map.Distance(g.At, plot) <= 2.5);
             if (fight) { Fights(_owed); _owed = 0; }
             if (look) { _seenAt = _time; foreach (var g in _guests.Values) Treads(g); }
             if (_time >= _thingsAt + 1) { _thingsAt = _time; PulledApart(); LayOut(); Watches(); WalkedIn(); }

@@ -48,6 +48,11 @@ public sealed partial class Booth
     /// <summary>What whoever minds it has asked for a day.</summary>
     public int Wage;
     public double Weight { get { double sum = 0; for (int w = 0; w < Callings.Wares; w++) sum += Books.Stock[w] * Callings.Weighs[w]; return sum; } }
+    public Point? Plot { get; internal set; }
+    public double Facing { get; internal set; }
+    public bool Reserved { get; internal set; }
+    public bool AtCounter { get; set; }
+    public bool Manned => Stands && (AtCounter || Clerk >= 0);
 }
 
 /// <summary>Something done against the law, who saw it, and where it is known of.</summary>
@@ -303,12 +308,27 @@ public sealed partial class Realm
 
     // ---- a stall ----
 
-    /// <summary>Rents ground for a stall on the square of a market town. Null without the profession's leave for another, or if there is no market.</summary>
-    /// <summary>Somebody takes a stall. The boards and trestles are their own, out of the planks they carry.</summary>
-    public Booth? OpenBooth(Settler who, int place)
+    public static long PlotPrice(Settlement s) => 30L * RentAt(s);
+    public bool CanPlot(Settler who, Settlement s, Point at) =>
+        s.Living && s.Market.Seat == s.Id && PlaceAt(at) == s &&
+        Map.Distance(at, s.Centre) <= s.Streets.SquareAt(Math.Atan2(at.Y - s.Centre.Y, at.X - s.Centre.X)) &&
+        !_booths.Any(b => (b.Stands || b.Reserved) && b.Place == s.Id && b.Keeper == who);
+
+    public string? BuyPlot(Settler who, Settlement s, Point at, double facing)
     {
-        if (!_settlers.Contains(who) || place < 0 || place >= Places.Count || Places[place] is not { Living: true } s || s.Market.Seat != s.Id || FineOn(who, place) > 0 || WhyNoStall(who, place) != null || _booths.Count(b => b.Stands && b.Keeper == who) >= Shopkeeping.ShopsAtOnce(who.Career.WorksAt(Profession.Commerce, Day)) || !who.Spend(Ware.Plank, StallPlanks)) return null;
-        var b = new Booth { Id = _booths.Count, Keeper = who, Place = place }; b.Books.Place = place; _booths.Add(b); who.Touch(); return b;
+        if (!CanPlot(who, s, at) || !_settlers.Contains(who) || FineOn(who, s.Id) > 0 || _booths.Count(b => (b.Stands || b.Reserved) && b.Keeper == who) >= Shopkeeping.ShopsAtOnce(who.Career.WorksAt(Profession.Commerce, Day))) return "You cannot take another plot here.";
+        if (WhyNoStall(who, s.Id) is { } barred) return barred;
+        if (LacksLeave(who, at) is { } village && !who.Papers.Any(p => p.BuildsIn == village.Id + 1)) return $"Ask the leader of {village.Name} for leave to build here.";
+        long price = PlotPrice(s); if (who.Coins < price) return "You have not enough for the plot.";
+        if (s.Streets.OnPlot(at, 1.6) || Land.Wet(at) || _booths.Any(b => (b.Stands || b.Reserved) && b.Plot is { } p && Map.Distance(p, at) < RealmFrames.StallApart)) return "There is no room for a stall here.";
+        if (BeginsPlot(who, at) is { } no) return no;
+        who.Pay(-price); s.Treasury += price;
+        var b = new Booth { Id = _booths.Count, Keeper = who, Place = s.Id, Plot = at, Facing = facing, Stands = false, Reserved = true }; b.Books.Place = s.Id; _booths.Add(b); who.Touch(); return null;
+    }
+    public bool BuildStall(Settler who, Booth b, Point at)
+    {
+        if (b.Keeper != who || !b.Reserved || b.Plot is not { } plot || Map.Distance(at, plot) > 2.8 || !Places[b.Place].Living || !who.Spend(Ware.Plank, StallPlanks)) return false;
+        b.Reserved = false; b.Stands = true; who.Touch(); return true;
     }
     /// <summary>Ground by the square costs a thirtieth part of what a stall there takes.</summary>
     public static int RentAt(Settlement s) => 1 + (int)(s.Market.Turnover / Math.Max(3, s.Market.Stalls.Count) / 30);
@@ -327,7 +347,16 @@ public sealed partial class Realm
     public bool SetAsk(Booth b, Ware w, int price) { if (!b.Stands || price < 1 || price > 1_000_000) return false; b.Books.Ask[(int)w] = price; b.Keeper.Touch(); return true; }
     /// <summary>Puts coins in the till, or takes them out if the number is negative. Returns what was moved.</summary>
     public long MoveCoins(Booth b, long coins) { long n = coins > 0 ? Math.Min(coins, b.Keeper.Coins) : -Math.Min(-coins, b.Books.Coins); b.Keeper.Pay(-n); b.Books.Coins += n; return n; }
-    public void CloseBooth(Booth b) { if (!b.Stands) return; MoveCoins(b, -b.Books.Coins); for (int w = 0; w < Callings.Wares; w++) Unshelve(b, (Ware)w, b.Has((Ware)w)); b.Stands = false; b.Clerk = -1; b.Keeper.Take(Ware.Plank, StallPlanks); b.Keeper.Touch(); }
+    public void CloseBooth(Booth b)
+    {
+        if (b.Reserved) { b.Reserved = false; b.Keeper.Touch(); return; }
+        if (!b.Stands) return; MoveCoins(b, -b.Books.Coins);
+        var left = new Spill { Of = b.Keeper, At = b.Plot ?? Places[b.Place].Centre, Day = Day, Free = false };
+        b.Books.Stock[(int)Ware.Plank] += StallPlanks;
+        for (int w = 0; w < Callings.Wares; w++) { var what = (Ware)w; Unshelve(b, what, b.Has(what)); left.Goods[w] = b.Has(what); b.Books.Stock[w] = 0; }
+        if (left.Goods.Any(n => n > 0)) _spills.Add(left);
+        b.Stands = b.AtCounter = false; b.Clerk = -1; b.Keeper.Touch();
+    }
 
     // ---- the law ----
 
@@ -464,9 +493,9 @@ public sealed partial class Realm
         FiresDay(); KinDay(); HoldingsDay(); LentBack(); WaysDay(); GroundDay(); ChestsDay(); GuestsDay();
         foreach (var b in _booths)
         {
-            if (!b.Stands) continue; for (int w = 0; w <= (int)Ware.Cheese; w++) b.Books.Stock[w] *= (float)Callings.Lasts[w];
+            if (b.Reserved && !Places[b.Place].Living) CloseBooth(b); if (!b.Stands) continue; for (int w = 0; w <= (int)Ware.Cheese; w++) b.Books.Stock[w] *= (float)Callings.Lasts[w];
             var s = Places[b.Place]; b.TookToday = b.Books.Took; b.Books.Took = 0; long rent = Math.Min(b.Books.Coins, RentAt(s)); b.Books.Coins -= rent; s.Treasury += rent; if (!s.Living) { CloseBooth(b); continue; }
-            Undersells(b); if (b.Clerk < 0) continue; var p = Souls[b.Clerk]; if (!p.Alive || Families[p.Family].Place != b.Place || b.Books.Coins < b.Wage) { b.Clerk = -1; continue; } b.Books.Coins -= b.Wage; Families[p.Family].Coins += b.Wage; Families[p.Family].Took += b.Wage;
+            Undersells(b); if (b.Clerk < 0) continue; var p = Souls[b.Clerk]; if (!p.Alive || Families[p.Family].Place != b.Place || b.Books.Coins < b.Wage) { b.Clerk = -1; b.Wage = 0; continue; } b.Books.Coins -= b.Wage; Families[p.Family].Coins += b.Wage; Families[p.Family].Took += b.Wage;
         }
         foreach (var t in _tasks) if (t.State == JobState.Open) { if (Overtaken(t)) NoMore(t); else if (Day > t.Due) GiveUp(t); else if (t.Job.Client >= 0 && Families[t.Job.Client].Gone || t.Job.Kind is TaskKind.Bring or TaskKind.Build && t.Job.Target >= 0 && Works.Find(w => w.Id == t.Job.Target) is null or { Done: true } || t.Job.Kind == TaskKind.Build && t.Job.Target < 0 && Families[t.Job.Client].Home is null or { Complete: true }) 
             {

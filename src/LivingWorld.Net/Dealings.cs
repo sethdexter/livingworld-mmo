@@ -101,6 +101,8 @@ sealed partial class Dealings
 
     (Hand What, int Id, Undertaking? Job, string Prompt) LookAbout()
     {
+        if (OwnStall(true) is { } reserved) return (Hand.Stall, -1 - reserved.Id, null, $"F  build your stall ({Realm.StallPlanks} planks)");
+        if (OwnStall() is { } myBooth) return (Hand.Stall, -1 - myBooth.Id, null, "F  see to your stall");
         if (_realm.SpillAt(At, SpillReach) is { } lies) return (Hand.Spill, 0, null, lies.Of == Me ? "F  look at what is yours here" : lies.Free ? "F  look at what lies here" : "F  look at what lies here, which is not yours");
         // Whoever stands at an outline with something for it means to lay it down.
         var outline = Marks(); if (outline is { Has: true } brings && (_chalk.Plan == 0 || SitePrompt(false) == null)) return (Hand.Marked, 0, null, brings.Prompt);
@@ -171,7 +173,9 @@ sealed partial class Dealings
     IEnumerable<Undertaking> Mine() => _realm.Tasks.Where(t => t.Who == Me && t.State == JobState.Open);
     bool Ready(Undertaking t) => t.Job.Kind switch { TaskKind.Bring => Me.Has(t.Job.What) > 0, TaskKind.Tend => Me.Has(Ware.Herb) > 0, TaskKind.Clear => _realm.Clans[t.Job.Target].Lurk == null, _ => true };
     string What(RealmJob j) => j.Kind switch { TaskKind.Bring => $"hand over the {Realm.Named(j.What)}", TaskKind.Build => "put in a day's building", TaskKind.Letter => "deliver the letter", TaskKind.Tend => "tend the sick", TaskKind.Field => _realm.FieldWork, TaskKind.Craft => $"work beside the {Callings.Of((Job)j.Target)!.Name}", _ => "say the road is clear" };
-    Booth? OwnStall() => _realm.PlaceAt(At) is { } s ? _realm.Booths.FirstOrDefault(b => b.Stands && b.Keeper == Me && b.Place == s.Id) : null;
+    Booth? OwnStall(bool reserved = false) => _realm.Booths
+        .Where(b => b.Keeper == Me && (reserved ? b.Reserved : b.Stands) && b.Plot is { } p && Map.Distance(p, At) <= StallReach)
+        .MinBy(b => Map.Distance(b.Plot!.Value, At));
     /// <summary>Whether they stand at the door of a household, where knocking brings somebody to it, or at the tent of one that has no door yet.</summary>
     bool ByADoor() => _realm.Houses.Exists(h => h is { Household: >= 0, Stage: House.Finished } && Map.Distance(h.Pitch.Door, At) < DoorReach + Slack) || TentBy(DoorReach + Slack) != null;
     /// <summary>The family whose tent stands within so many metres: one with neither a roof of its own nor anybody to lodge with.</summary>
@@ -321,18 +325,17 @@ sealed partial class Dealings
             foreach (var w in Now.Walkers.AsSpan(0, Now.Count)) if ((family >= 0 ? _realm.Souls[w.Id].Family == family : _realm.Booths[-1 - family].Clerk == w.Id) && _realm.Souls[w.Id] is { Alive: true, Clan: < 0, Family: >= 0 } && w.At(Part, out var there, out _, out _) && Map.Distance(there, c.At) < 2) return w.Id;
         return -1;
     }
-    bool Tended(int family) => family < 0 && _realm.Booths[-1 - family].Keeper == Me || KeeperOf(family) >= 0;
+    bool Tended(int family) => family < 0 ? _realm.Booths[-1 - family].Keeper == Me || _realm.Booths[-1 - family].Manned : KeeperOf(family) >= 0;
     static Line ToKeeper(int id) => new("", new Knob($"person:{id}", "Speak to whoever stands behind it", true));
 
     /// <summary>Another player's stall, dealt with through whoever minds it.</summary>
     Sheet? Theirs(int id)
     {
         if (id < 0 || id >= _realm.Booths.Count || _realm.Booths[id] is not { Stands: true } b || !Now.Counters.Any(c => c.Family == -1 - id && Map.Distance(c.At, At) < StallReach + Slack)) return null;
-        string title = $"A stall in {_realm.Places[b.Place].Name}"; if (!_realm.Serves(b, Me)) return new(title, b.Clerk < 0 ? "Nobody is minding it." : "They want nothing to do with you.", Array.Empty<Line>());
-        if (KeeperOf(-1 - id) < 0) return new(title, "Nobody is standing at it.", Array.Empty<Line>());
+        string title = $"A stall in {_realm.Places[b.Place].Name}"; if (!_realm.Serves(b, Me)) return new(title, !b.Manned ? "Nobody is minding it." : "They want nothing to do with you.", Array.Empty<Line>());
         var lines = new List<Line>();
-        lines.Add(ToKeeper(KeeperOf(-1 - id)));
-        return new(title, $"{_realm.Souls[b.Clerk].Name} minds it for somebody else.", lines.ToArray(), Box.With(_realm, Me, b, _swap));
+        if (KeeperOf(-1 - id) is >= 0 and var clerk) lines.Add(ToKeeper(clerk));
+        return new(title, b.Clerk < 0 ? "The owner minds it." : $"{_realm.Souls[b.Clerk].Name} minds it for somebody else.", lines.ToArray(), Box.With(_realm, Me, b, _swap));
     }
 
     /// <summary>Another player: the same box as with anybody, but they put down their own side of it.</summary>
@@ -506,9 +509,9 @@ sealed partial class Dealings
         if (Me.Bed >= 0) lines.Add(new($"You sleep with the {_realm.NameOf(_realm.Families[Me.Bed])} family of {_realm.Places[_realm.Families[Me.Bed].Place].Name}, for {Me.BedCosts} coins a night.", new Knob("leavebed", "Leave it", true)));
         lines.Add(new(_realm.HoldingOf(Me) is { } hold ? $"You hold {(hold.Strips.Count == 1 ? "one strip" : $"{hold.Strips.Count} strips")} of land by {_realm.Places[hold.Place].Name}, with {hold.Beasts} beasts and {hold.Oxen} oxen." : "You have no land and no beasts.", new Knob("land", "Land and beasts", true)));
         lines.Add(new(_realm.Benches.Count(b => b.Keeper == Me) is > 0 and var shops ? $"You have {(shops == 1 ? "a workshop" : $"{shops} workshops")}." : "You have no workshop.", new Knob("shop", "Your workshop", true)));
-        if (_realm.PlaceAt(At) is { } here && here.Market.Seat == here.Id && OwnStall() == null)
-            lines.Add(new($"{here.Name} has a market. A stall there takes {Realm.StallPlanks} planks to put up. The ground costs {Realm.RentAt(here)} coins a day, and somebody to mind it about {_realm.ClerkAsks(here)}.", new Knob("open", "Take a stall", _realm.FineOn(Me, here.Id) == 0 && Me.Has(Ware.Plank) >= Realm.StallPlanks)));
-        foreach (var b in _realm.Booths.Where(b => b.Stands && b.Keeper == Me)) lines.Add(new($"Your stall in {_realm.Places[b.Place].Name}: {b.Till:N0} coins in the till, {b.TookToday:N0} taken yesterday{(b.Clerk < 0 ? ", nobody minding it" : "")}.", new Knob("stall", "See to it", OwnStall() == b)));
+        if (_realm.PlaceAt(At) is { } here && _realm.CanPlot(Me, here, At))
+            lines.Add(new($"{here.Name} has a market. A stall there takes {Realm.StallPlanks} planks to put up. The ground costs {Realm.RentAt(here)} coins a day, and somebody to mind it about {_realm.ClerkAsks(here)}.", new Knob("plot", $"Buy a stall plot, {Realm.PlotPrice(here):N0}", _realm.FineOn(Me, here.Id) == 0 && Me.Coins >= Realm.PlotPrice(here))));
+        foreach (var b in _realm.Booths.Where(b => b.Stands && b.Keeper == Me)) lines.Add(new($"Your stall in {_realm.Places[b.Place].Name}: {b.Till:N0} coins in the till, {b.TookToday:N0} taken yesterday{(!b.Manned ? ", nobody minding it" : "")}.", new Knob("stall", "See to it", OwnStall() == b)));
         return new("You", $"{Me.Coins:N0} coins. In your pack: {(pack.Count == 0 ? "nothing" : string.Join(", ", pack))}.", lines.ToArray());
     }
 
@@ -531,7 +534,7 @@ sealed partial class Dealings
             lines.Add(upTo > 0 ? new($"Buys {Realm.Named(w)} until there are {upTo}, for up to {Coin(bid)} each", new Knob($"bid:{k}:{upTo + 10}:{bid}", "10 more", true), new Knob($"bid:{k}:{upTo}:{Math.Max(1, bid - step)}", "Give less", bid > 1), new Knob($"bid:{k}:{upTo}:{bid + step}", "Give more", true), new Knob($"bid:{k}:0:0", "Stop buying", true))
                 : new($"{Large(Realm.Named(w))} could be bought in for about {usual}", new Knob($"bid:{k}:10:{usual}", "Buy up to 10", true)));
         }
-        return new($"Your stall in {s.Name}", $"{b.Till:N0} coins in the till. {(b.Clerk >= 0 ? $"{_realm.Souls[b.Clerk].Name} minds it for {b.Wage} a day." : $"Nobody minds it, so it is shut. A helper wants about {_realm.ClerkAsks(s)} a day out of the till.")}", lines.ToArray());
+        return new($"Your stall in {s.Name}", $"{b.Till:N0} coins in the till. {(b.Clerk >= 0 ? $"{_realm.Souls[b.Clerk].Name} minds it for {b.Wage} a day." : b.AtCounter ? "You are minding it." : $"Nobody minds it, so it is shut. A helper wants about {_realm.ClerkAsks(s)} a day out of the till.")}", lines.ToArray());
     }
 
     // ---- what they ask for ----
@@ -652,7 +655,11 @@ sealed partial class Dealings
             case "head": _heading = Mine().FirstOrDefault(t => "head:" + Name(t.Job) == what) ?? _heading; break;
             case "drop": if (Mine().FirstOrDefault(t => "drop:" + Name(t.Job) == what) is { } off) _realm.GiveUp(off); break;
             case "leavebed": _realm.LeaveBed(Me); _word = "You give up the bed."; break;
-            case "open": if (here is { Living: true } && here.Market.Seat == here.Id && _realm.WhyNoStall(Me, here.Id) is { } barred) _word = barred; else if (here != null && _realm.OpenBooth(Me, here.Id) != null) Open("stall"); else _word = "There is no room for a stall of yours here."; break;
+            case "plot":
+                if (here == null || Now.Counters.Any(c => c.Family >= 0 && Map.Distance(c.At, At) < RealmFrames.StallApart)) _word = "There is no room for a stall here.";
+                else if (_realm.BuyPlot(Me, here, At, Facing) is { } refusedPlot) _word = refusedPlot;
+                else Open("");
+                break;
             case "till": if (stall != null) _realm.MoveCoins(stall, N(1) == -1 ? -stall.Till : N(1)); break;
             case "shelve": if (stall != null && _realm.Shelve(stall, (Ware)N(1), N(2)) == 0) _word = "The stall will not hold any more."; break;
             case "back": if (stall != null) _realm.Unshelve(stall, (Ware)N(1), stall.Has((Ware)N(1))); break;
@@ -759,7 +766,14 @@ sealed partial class Dealings
             case Hand.Fire: Open("fire"); break;
             case Hand.Board: Open("board:" + id); break;
             case Hand.TaxChest: Open("taxchest:" + id); break;
-            case Hand.Stall: Open(id >= 0 ? "trade:" + id : _realm.Booths[-1 - id].Keeper == Me ? "stall" : "booth:" + (-1 - id)); break;
+            case Hand.Stall:
+                if (id < 0 && _realm.Booths[-1 - id] is { Reserved: true } plot)
+                {
+                    if (_realm.BuildStall(Me, plot, At)) Open("stall");
+                    else _word = $"You need {Realm.StallPlanks} planks to build your stall here.";
+                }
+                else Open(id >= 0 ? "trade:" + id : _realm.Booths[-1 - id].Keeper == Me ? "stall" : "booth:" + (-1 - id));
+                break;
             case Hand.Door: if (Knocks != null && _realm.Houses.Exists(h => h.Household == id && AtDoor(h))) Knock(now); else Open("trade:" + id); break;
             case Hand.Shop: Begin(Busy.Craft, now, SpellSeconds); break;
             case Hand.Herd: Begin(Busy.Mind, now, SpellSeconds); break;

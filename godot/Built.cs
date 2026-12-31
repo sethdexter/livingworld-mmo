@@ -101,7 +101,7 @@ public partial class Built : Node3D
     {
         _houses = GetParent().GetNode<Houses>("Houses");
         _kit = _houses.Kit;
-        foreach (var part in Lots.Parts) if (_kit.Has(part.Piece)) Parts.Add(part);
+        foreach (var part in Lots.Parts) if (part.Piece is not ("market_stall_red" or "market_stall_green") && _kit.Has(part.Piece)) Parts.Add(part);
         if (Parts.Count > 0) Part = Parts[0];
         _batches = new KitBatch[_kit.Pieces.Count];
         if (_kit.Has("door_plank")) _doorLeaf = _kit.PieceId("door_plank");
