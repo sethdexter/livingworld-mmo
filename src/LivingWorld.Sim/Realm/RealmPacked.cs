@@ -4,7 +4,7 @@ namespace LivingWorld.Sim;
 public static partial class Bags
 {
     /// <summary>One more than the highest number that anything in a bag goes by.</summary>
-    public const int Kinds = 96; const int Arms = 64, Suits = 80;
+    public const int Kinds = 160; const int Arms = 128, Suits = 144;
     public static Ware As(Arm a) => (Ware)(Arms + (int)a);
     public static Ware As(Armour a) => (Ware)(Suits + (int)a);
     public static bool IsGear(Ware w) => (int)w >= Arms;

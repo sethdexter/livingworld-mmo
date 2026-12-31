@@ -41,7 +41,7 @@ public sealed record Livelihood(Job Job, string Name, Haunt Site, double Loads, 
 /// </summary>
 public static class Callings
 {
-    /// <summary>How many wares there are. Weapons in a bag are numbered from 64, so it goes no higher than that.</summary>
+    /// <summary>How many wares there are. Weapons in a bag are numbered from 128, so it goes no higher than that.</summary>
     public const int Wares = 63;
     /// <summary>The numbers of all that can be laid down and carried: every ware that is not a service.</summary>
     public static readonly int[] Goods = Enumerable.Range(0, Wares).Where(w => !Service((Ware)w)).ToArray();
