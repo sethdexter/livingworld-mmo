@@ -46,6 +46,17 @@ sealed class HouseWalls
         if (h.Standing == null) foreach (var p in pieces) if (Yards.IsDoor(p)) { var (a, b) = Yards.Line(p); var more = Vector2.Normalize(b - a) * 0.25f; doors.Add(new(null, On(new(a.X - more.X, 1, a.Y - more.Y)), On(new(b.X + more.X, 1, b.Y + more.Y)), 0, Lots.Storey)); }
         _known[i] = (h, walls, doors); return (walls, doors);
     }
+    /// <summary>Whether a spot is within a home's walls, and not merely on its ground: there is wall or door on all four sides of it.</summary>
+    public bool Inside(int i, Point p, Frame now)
+    {
+        Take(now.Homes); if (i < 0 || i >= _homes.Length || !_homes[i].Design.Drawn) return false; var (walls, doors) = At(i); double facing = _homes[i].Place.Facing;
+        for (int side = 0; side < 4; side++)
+        {
+            var far = new Point(p.X + Math.Cos(facing + side * Math.PI / 2) * 2 * Reach, p.Y + Math.Sin(facing + side * Math.PI / 2) * 2 * Reach);
+            if (!walls.Any(w => w.Stops(p, far, 0, false)) && !doors.Any(w => w.Stops(p, far, 0, false))) return false;
+        }
+        return true;
+    }
     /// <summary>Whether a spot is on the plot of a house.</summary>
     public bool Near(Point p)
     {
