@@ -32,7 +32,8 @@ public readonly record struct OpenField(int Id, int Place, Point At, double Faci
 /// <summary>One family's strip, -2 for a played person's, or nobody's if Family is -1, between two distances across the furrows from the field's At, counted along (-sin Facing, cos Facing). State: 0 stubble, 1 ploughed, 2 growing, 3 ripe, 4 left to grass.</summary>
 public readonly record struct Strip(int Family, float From, float To, byte State);
 /// <summary>A stall somebody has set up today, and what most of it is. Family is below 0 for a player's: -1 less the number of the <see cref="Booth"/>.</summary>
-public readonly record struct Counter(Point At, double Facing, Ware Sells, int Family);
+/// <param name="On">What lies on it for sale, four wares at most, sixteen bits each: the ware, and above it how many (to 255).</param>
+public readonly record struct Counter(Point At, double Facing, Ware Sells, int Family, long On = 0);
 
 /// <summary>A troll camp: its middle, how many live there, and the huts they have put up.</summary>
 public readonly record struct Camp(int Id, string Name, Point Centre, int Trolls, Plot[] Huts, bool Folk = false, byte Loot = 0);
@@ -131,7 +132,7 @@ public sealed partial class RealmFrames
         List<int>? out_ = null; for (int i = 0; i < n; i++) if (walkers[i].Rides) (out_ ??= new()).Add(r.Souls[walkers[i].Id].Family);
         if (out_ != null) f.Herds = _still.Herds.Select(h => h.Kind == Beast.Horse && h.Family >= 0 && out_.Count(x => x == h.Family) is > 0 and var gone ? h with { Beasts = Math.Max(0, h.Beasts - gone) } : h).Where(h => h.Beasts > 0).ToArray();
         // A stall stands as long as somebody is behind it.
-        f.Counters = _counters.Where(c => _beings.TryGetValue(c.Who, out var b) && b.Works && !b.Hidden && b.Going == null && Map.Distance(b.At, c.At.At) < 2).Select(c => c.At).ToArray();
+        f.Counters = _counters.Where(c => _beings.TryGetValue(c.Who, out var b) && b.Works && !b.Hidden && b.Going == null && Map.Distance(b.At, c.At.At) < 2).Select(c => c.At with { On = r.OnShow(c.At.Family) }).ToArray();
         if (n < walkers.Length) Array.Resize(ref walkers, n); f.Walkers = walkers; f.Count = n; Potter(f); _last = f; f.Diary = _diary.ToArray();
         _heard.AddRange(r.Events.Skip(_news)); _news = r.Events.Count;
         f.News = _heard.Where(e => e.Day < day || e.Hour <= _hour).ToArray(); _heard.RemoveAll(e => e.Day < day || e.Hour <= _hour);

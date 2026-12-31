@@ -1799,6 +1799,11 @@
    "file": "prop_market_stall_boards.gltf",
    "description": "Market stall with a roof of split boards",
    "triangles": 1424
+  },
+  "stall_rack": {
+   "file": "prop_stall_rack.gltf",
+   "description": "Stepped rack on a stall counter, one ware to a rack",
+   "triangles": 84
   }
  },
  "plans": {
