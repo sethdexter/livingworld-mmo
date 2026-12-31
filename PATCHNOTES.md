@@ -6,6 +6,10 @@ Newest first. Every build sent to `game-build` adds its entry here. Times are UK
 **In person**
 - Weapons, armour and other goods a household makes to order are had only by speaking to the maker while they are at work.
 - A bed at an inn and an evening there are had of the innkeeper, at their work.
+**Healers**
+- You can set up an herb rack (K, "Healer", 3 planks) and work as a healer.
+- Sick villagers: read their signs, pick a remedy, give it for a bundle of herbs. The household pays you.
+- Hurt villagers and players: clean and dress their wounds.
 
 ## Version 77: 31 December 2026, 14:55
 Not yet tried on Windows, and the new things below have not been looked over in a running game.
