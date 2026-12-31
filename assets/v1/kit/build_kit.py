@@ -2316,10 +2316,10 @@ def furnish(nx, nz, storeys, door, use=None, **_):
         if storeys[0] == 'timber': put('sack', -0.5, -0.55, 30, top); put('crate', -0.55, 0.5, 0, top)   # windmill
         else: put('barrel', 0.55, -0.55, 0, 0); put('crate', 0.55, -0.55, 0, top); put('stool', 0.5, 0.5, 0, top)   # middle storeys stay empty: ladder, hatch and step-off fill them                       # watchtower
         return F
-    U = dict(bakery=[('bread_oven', nx - 1.1, -nz + 1.1, 0), ('table', -nx + 1.1, 0.4, 90), ('sack', -nx + 0.6, -nz + 1.9, 0), ('sack', -nx + 1.1, -nz + 2.3, 0), ('barrel', nx - 0.6, 0.6, 0)],
-             butcher=[('butcher_block', 0.9, 0.3, 0), ('meat_rack', nx - 1.3, -nz + 0.6, 0), ('barrel', -nx + 0.6, nz - 2.6, 0), ('table', nx - 1.0, nz - 1.2, 0)],
+    U = dict(bakery=[('bread_oven', nx - 1.1, -nz + 1.1, 0), ('table', -nx + 1.1, 0.95, 90), ('sack', -nx + 0.5, -nz + 1.5, 0), ('sack', -nx + 1.15, -nz + 1.5, 0), ('barrel', nx - 0.6, 0.6, 0)],
+             butcher=[('butcher_block', 0.9, -0.15, 0), ('meat_rack', nx - 1.3, -nz + 0.6, 0), ('barrel', -nx + 0.6, nz - 2.6, 0), ('table', nx - 1.0, nz - 1.2, 0)],
              tailor=[('tailor_table', nx - 1.4, 0.2, 0), ('mannequin', nx - 0.7, nz - 0.8, 200), ('cloth_shelf', 0.4, -nz + 0.4, 0), ('loom', nx - 1.2, -nz + 0.9, 0), ('stool', nx - 1.4, 0.9, 0)],
-             tannery=[('tanning_vat', -nx + 1.3, -nz + 1.3, 0), ('tanning_vat', -nx + 1.3, nz - 1.4, 0), ('tanning_frame', nx - 1.3, -nz + 1.0, 0), ('tanning_frame', nx - 1.3, nz - 1.6, 180), ('barrel', nx - 0.6, 0, 0)],
+             tannery=[('tanning_vat', -nx + 1.3, -nz + 1.0, 0), ('tanning_vat', -nx + 1.3, nz - 1.0, 0), ('tanning_frame', nx - 1.3, -nz + 1.0, 0), ('tanning_frame', nx - 1.3, nz - 1.6, 180), ('barrel', nx - 0.6, 0, 0)],
              infirmary=[('healer_cot', -nx + 0.8, -nz + 1.3, 0), ('healer_cot', -nx + 2.3, -nz + 1.3, 0), ('healer_cot', -nx + 3.8, -nz + 1.3, 0), ('healer_cot', -nx + 5.3, -nz + 1.3, 0), ('apothecary_shelf', nx - 1.0, -nz + 0.4, 0), ('mortar_table', nx - 1.0, 0.6, 0), ('herb_rack', nx - 0.4, nz - 1.0, 90), ('stool', nx - 1.0, 1.2, 0)],
              scribe=[('writing_desk', nx - 1.0, -0.6, 0), ('writing_desk', -nx + 2.0, -nz + 0.9, 0), ('bookshelf', nx - 0.9, -nz + 0.35, 0), ('stool', -nx + 0.7, nz - 0.7, 0), ('notice_board', -nx + 0.5, nz - 1.6, 90)])
     if use in U:
@@ -2349,20 +2349,23 @@ def furnish(nx, nz, storeys, door, use=None, **_):
     tx = xs[-1] if door != nx - 1 else xs[0]
     put('table', tx, nz - 1.0, 0, 0); put('bench', tx, nz - 1.75, 0, 0); put('bench', tx, nz - 0.3, 0, 0)
     sx = (-nx + 0.55) if tx > 0 else (nx - 0.55)   # stores against the side wall away from the table; the +X back corner is the fireplace's
-    put('barrel', sx, 0.35, 0, 0); put('sack', sx, 0.95, 0, 0)
-    if tx > 0: put('crate', sx, 1.55, 0, 0)
-    put('rug_woven', tx - (1.6 if tx > 0 else -1.6), -0.1, 0, 0); put('chest_ironbound', nx - 1.75, -nz + 0.85, 90, top); put('candle_table', nx - 0.4, -nz + 2.55 if nz == 2 and nx < 4 else -nz + 0.4, 0, top)
-    if len(storeys) > 1: put('cupboard', -nx + 0.4, nz - 0.6, 90, 0)
+    put('barrel', sx, 0.35, 0, 0)
+    full = len(storeys) > 1 and tx > 0 and nz == 2   # the cupboard takes the rest of that wall
+    if not full: put('sack', sx, 0.95, 0, 0)
+    if tx > 0 and not full: put('crate', sx, 1.55, 0, 0)
+    put('rug_woven', tx - (1.6 if tx > 0 else -1.6), -0.1, 0, 0); put('chest_ironbound', nx - (1.57 if nx >= 4 else 1.75), -nz + (1.2 if nx >= 4 else 0.85), 90, top); put('candle_table', nx - (1.57 if nx >= 4 else 0.4), -nz + 2.55 if nz == 2 and nx < 4 else -nz + 0.4, 0, top)
+    if len(storeys) > 1 and _.get('bar') != 'inn': put('cupboard', -nx + 0.4, nz - 0.6, 90, 0)   # an inn's corner there is its cask store
     beds = range(nz) if nx >= 4 else range(1)
     for j in beds: put('bed', nx - 0.75 - 0.0, -nz + 1.2 + 2 * j if nx < 4 else -nz + 1 + 2 * j, 0, top)
     if nx >= 4:
-        put('table', xs[1], nz - 1.0, 0, 0); put('bench', xs[1], nz - 1.75, 0, 0); put('barrel', -nx + 0.6, nz - 0.6, 0, 0)
+        put('table', xs[1], nz - 1.0, 0, 0); put('bench', xs[1], nz - 1.75, 0, 0)
+        if len(storeys) == 1: put('barrel', -nx + 0.6, nz - 0.6, 0, 0)
         for j in range(nz): put('bed', nx - 2.4, -nz + 1 + 2 * j, 0, top)
-    if _.get('bar') == 'inn':   # the taproom: four metres of bar down the +X wall with the casks behind it, a flap at its end; and a corner walled off as the store room; the casks in it are the game's own, as many as there is ale (RealmFramesRooms.CaskSpots) (the front corner beside the door, where the cupboard and a barrel stand already)
+    if _.get('bar') == 'inn':   # the taproom: four metres of bar down the +X wall with the casks behind it, a flap at its end; and a corner walled off as the store room; the casks in it are the game's own, as many as there is ale (RealmFramesRooms.CaskSpots) (the front corner beside the door)
         for z in (-3, -1): put('bar_run', 2.5, z, -90, 0); put('back_bar', 3.7, z, -90, 0)
         put('bar_canopy', 2.5, -2, -90, 0); put('bar_flap', 3.2, -0.2, 0, 0)
         for z in (-3, -2, -1): put('stool', 1.75, z, 0, 0)
-        put('partition_timber_door', -3, 2, 0, 0); put('partition_timber', -2, 3, 90, 0); put('crate', -3.6, 2.55, 0, 0); put('sack', -2.4, 2.6, 0, 0)
+        put('partition_timber_door', -3, 2, 0, 0); put('partition_timber', -2, 3, 90, 0); put('crate', -3.6, 2.55, 0, 0)
     if _.get('bar'): put('sign_cup', xs[door] + 1.0, nz, 0, 0); F[-1]['y'] = 2.5     # the house's sign, beside its door
     if _.get('bar') == 'waystation':   # only four metres deep: one run against the back wall, open at the fire's end
         put('bar_run', 1.4, -0.6, 0, 0); put('back_bar', 1.4, -1.7, 0, 0); put('bar_canopy_short', 1.4, -0.6, 0, 0); put('stool', 1.4, 0.3, 0, 0); put('sack', -3.5, -1.6, 0, 0)

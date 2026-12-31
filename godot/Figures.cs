@@ -258,6 +258,7 @@ public static class Figures
         material.SetShaderParameter("atlas", atlas);
         material.SetShaderParameter("clips", moves.Texture);
         material.SetShaderParameter("pivot", pivots);
+        if (name.StartsWith("child", StringComparison.Ordinal)) material.SetShaderParameter("short_legs", pivots[4].Y / 0.85f);      // 4 is a leg: the hip
         material.SetShaderParameter("cloth_gain", clothGain);
         material.SetShaderParameter("hood_at", hoodAt); material.SetShaderParameter("hood_wide", person ? hoodWide : Vector3.Zero);
         // Painted people have their dyed cloth marked spot by spot, in a picture beside the atlas: red their own colour, green the town's.
