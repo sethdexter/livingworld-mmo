@@ -179,7 +179,7 @@ public partial class OnlineMain : Node3D
     static string? Needs(string purse) => string.Join("  ·  ", purse.Split("  ·  ").Where(p => p.StartsWith("hungry") || p.StartsWith("thirsty") || p.StartsWith("parched") || p.StartsWith("hurt") || p.StartsWith("badly"))) is { Length: > 0 } needs ? needs : null;
     void PointTheWay()
     {
-        var s = _visit.Stands; _me.Hooded = s.Hooded || _poseHood; (_me.Worn, _me.Seed) = (WornBy(s.Looks, s.Seed), s.Seed); _me.Lit = s.Torch && _downAt < 0 && !_held && s.Doing != Busy.Lie; if (_poseArmour < 0) { _me.Armour = s.Armour; _me.Limbs = s.Limbs; } string prompt = Prompted(s.Prompt); _hud.SetPrompt(prompt == "" ? null : prompt); _hud.SetPurse(Needs(s.Purse)); _hud.Sleep(s.Doing == Busy.Lie ? s.Sleep : null); if (_bagOpen) _hud.Bag(_visit.Bag, MyPoint); var (at, what) = Heading(); if (what == "") { _hud.SetWay(null); return; }
+        var s = _visit.Stands; _me.Hooded = s.Hooded || _poseHood; (_me.Worn, _me.Seed) = (WornBy(s.Looks, s.Seed), s.Seed); _lit = s.Torch && _downAt < 0 && !_held && s.Doing != Busy.Lie; _me.Lit = _lit && !s.Lantern; if (_poseArmour < 0) { _me.Armour = s.Armour; _me.Limbs = s.Limbs; } string prompt = Prompted(s.Prompt); _hud.SetPrompt(prompt == "" ? null : prompt); _hud.SetPurse(Needs(s.Purse)); _hud.Sleep(s.Doing == Busy.Lie ? s.Sleep : null); if (_bagOpen) _hud.Bag(_visit.Bag, MyPoint); var (at, what) = Heading(); if (what == "") { _hud.SetWay(null); return; }
         var to = Main.V(at) - _me.Feet; to.Y = 0; float yaw = _rig.Yaw, far = to.Length(), right = to.X * Mathf.Cos(yaw) - to.Z * Mathf.Sin(yaw), ahead = -to.X * Mathf.Sin(yaw) - to.Z * Mathf.Cos(yaw);
         _hud.SetWay($"{(far < 1000 ? $"{far:0} m" : $"{far / 1000:0.0} km")}  ·  {what}", Mathf.Atan2(right, ahead));
     }
@@ -263,7 +263,7 @@ public partial class OnlineMain : Node3D
         var all = new List<(string Thing, float Turned, float Up)>(); bool Bit(int of, int i) => (of >> i & 1) != 0;
         foreach (var arm in Enum.GetValues<Arm>()) if (arm != Arm.None && Bit(t.Logs, (int)arm)) { all.Add((Things.NameOf(arm), 0.4f + (int)arm, 0.05f)); if (arm == Arm.SwordAndShield) all.Add(("shield", 0, 0)); }
         if ((t.Logs >> 19 & 3) is > 0 and var clad) all.Add((clad == 1 ? "jack" : clad == 2 ? "mail" : "plates", 1, 0)); if (Bit(t.Logs, 18)) all.Add(("bundle", 2, 0)); if (Bit(t.Logs, 17)) all.Add(("arrows", 0.8f, 0)); if (Bit(t.Grain, 26)) all.Add(("coins", 0, 0)); if (Bit(t.Grain, 27)) all.Add(("paper", 2.2f, 0)); if (Bit(t.Logs, 16)) all.Add(("key", 1, 0)); if (Bit(t.Grain, 28)) all.Add(("block", 0.3f, 0));
-        for (int i = 0; i < 26; i++) if (Bit(t.Grain, i)) all.Add((Things.NameOf((Ware)i), i * 1.7f, 0)); if (all.Count == 0) all.Add(("bundle", 0, 0)); if (all.Count > 9) { all.RemoveRange(8, all.Count - 8); all.Add(("loot_small", 0, 0)); }
+        for (int i = 0; i < 26; i++) if (Bit(t.Grain, i)) all.Add((Things.NameOf((Ware)i), i * 1.7f, 0)); if (Bit(t.Grain, 29)) all.Add(("lantern", 0.5f, 0)); if (all.Count == 0) all.Add(("bundle", 0, 0)); if (all.Count > 9) { all.RemoveRange(8, all.Count - 8); all.Add(("loot_small", 0, 0)); }
         for (int i = 0; i < all.Count; i++)
         {
             var (thing, turned, up) = all[i]; float round = i * 2.4f, off = all.Count == 1 ? 0 : 0.22f + 0.2f * Mathf.Sqrt(i); var put = Item(thing, Rise.Up(at + new Vector3(Mathf.Cos(round) * off, 0.01f + up, Mathf.Sin(round) * off)), turned);

@@ -52,6 +52,7 @@ public sealed partial class Realm
         new("pair of shoes", Job.Shoemaker, false, new[] { (Ware.Leather, 1) }, new[] { ("uppers", 5), ("soles", 5), ("stitching", 5) }, Arm.None, Ware.Shoes),
         new("sword and shield", Job.Smith, true, new[] { (Ware.Ore, 3), (Ware.Charcoal, 2), (Ware.Plank, 1) }, new[] { ("point", 4), ("edge", 8), ("tang", 3) }, Arm.SwordAndShield),
         new("dagger", Job.Smith, true, new[] { (Ware.Ore, 1), (Ware.Charcoal, 1) }, new[] { ("point", 4), ("edge", 4) }, Arm.Dagger),
+        new("pair of lanterns", Job.Chandler, false, new[] { (Ware.Tool, 1), (Ware.Hide, 1) }, new[] { ("frames", 6), ("horn panes", 5), ("handles", 3) }, Arm.None, Ware.Lantern, Count: 2),
     };
     /// <summary>For pictures and for trying things out: finished workshops for somebody at the edge of the largest village, with stuff for two pieces at each. Returns where they stand.</summary>
     public Point OutfitBenches(Settler who)
@@ -83,7 +84,7 @@ public sealed partial class Realm
         return (Array.FindIndex(Handworks, h => h.Name == p.Of.Name), p.Done.Select((d, i) => Math.Min(d, p.Of.Parts[i].Needs)).Sum() / p.Of.Parts.Sum(k => k.Needs), p.InFire, p.Heat);
     }
     /// <summary>The share of a day's strength a piece takes: what as many would take of a day at the same bench. Weapons and armour take none.</summary>
-    static double DayOf(Handwork h) => h.Gives is { } w ? Math.Max(1, h.Count) / Callings.Of(h.Craft)!.Makes.First(m => m.W == w).N : 0;
+    static double DayOf(Handwork h) => h.Gives is { } w ? Math.Max(1, h.Count) / Callings.Of(h.Craft)!.DayFor(w).Makes.First(m => m.W == w).N : 0;
     /// <summary>Why they cannot begin this here and now, or null.</summary>
     public string? WhyNoHandwork(Settler who, Point at, Handwork h)
     {

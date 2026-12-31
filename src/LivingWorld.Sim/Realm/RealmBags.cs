@@ -25,7 +25,7 @@ public static partial class Bags
     public static (int W, int H, int Of) Shape(Ware w) => w switch
     {
         Ware.Grain => (2, 2, 3), Ware.Flour => (2, 2, 8), Ware.Bread => (1, 1, 2), Ware.Greens or Ware.Fish or Ware.Meat => (2, 1, 3), Ware.Cheese => (1, 1, 2), Ware.Ale => (1, 2, 3), Ware.Ore => (1, 1, 1), Ware.Charcoal => (2, 2, 1),
-        Ware.Tool => (1, 2, 1), Ware.Pot => (2, 2, 1), Ware.Wool => (2, 2, 2), Ware.Cloth => (2, 1, 2), Ware.Clothes => (2, 2, 1), Ware.Hide => (2, 2, 1), Ware.Leather => (2, 1, 1), Ware.Shoes => (2, 1, 1), Ware.Tallow => (1, 1, 4), Ware.Candle => (1, 1, 8), Ware.Herb => (1, 1, 5),
+        Ware.Tool => (1, 2, 1), Ware.Pot => (2, 2, 1), Ware.Wool => (2, 2, 2), Ware.Cloth => (2, 1, 2), Ware.Clothes => (2, 2, 1), Ware.Hide => (2, 2, 1), Ware.Leather => (2, 1, 1), Ware.Shoes => (2, 1, 1), Ware.Tallow => (1, 1, 4), Ware.Candle => (1, 1, 8), Ware.Lantern => (1, 2, 1), Ware.Herb => (1, 1, 5),
         _ when ArmOf(w) != Arm.None => ArmOf(w) switch { Arm.Dagger or Arm.Hammer => (1, 2, 1), Arm.Axe => (1, 3, 1), Arm.Pick => (2, 3, 1), Arm.Maul => (2, 4, 1), Arm.SwordAndShield => (3, 4, 1), Arm.Bow => (1, 4, 1), _ => default },      // a spear and a longbow are too long for any bag
         _ => ArmourOf(w) switch { Armour.Padded => (3, 2, 1), Armour.Mail => (3, 3, 1), Armour.Plate => (4, 4, 1), _ => default }
     };

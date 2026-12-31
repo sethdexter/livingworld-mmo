@@ -10,7 +10,7 @@ public sealed class Load
     /// <summary>The household that sends or orders it, the market it is sent from, the one it goes to, and for a letter the household written to.</summary>
     public int Family, From, To, Kin = -1, Who = -1;
     /// <summary>What an order asks for, and what is in the bundle now.</summary>
-    public float[]? Order; public readonly float[] Bag = new float[Callings.Wares];
+    [PerWare] public float[]? Order; [PerWare] public readonly float[] Bag = new float[Callings.Wares];
     /// <summary>The most its sender would give to have it carried, and what was paid.</summary>
     public double Gives; public long Paid;
     /// <summary>The market it lies at while no coach has it, the coach that has it, and whether it is on its way back to its sender.</summary>
@@ -168,7 +168,7 @@ public sealed partial class Realm
     /// <summary>Goods that were sent to a market lie on offer there with the rest, in their maker's name.</summary>
     void LoadsOnOffer(Market m, Action<Family, float[], int, double, bool> put)
     {
-        foreach (var l in _loads) if (l.Kind == LoadKind.Goods && l.Coach < 0 && l.At == m.Seat && l.At == l.To) for (int i = 0; i < (int)Ware.Building; i++) if (l.Bag[i] > 0.1) put(Families[l.Family], l.Bag, i, l.Bag[i], false);
+        foreach (var l in _loads) if (l.Kind == LoadKind.Goods && l.Coach < 0 && l.At == m.Seat && l.At == l.To) foreach (int i in Callings.Goods) if (l.Bag[i] > 0.1) put(Families[l.Family], l.Bag, i, l.Bag[i], false);
     }
     /// <summary>What was ordered is bought where it is to be had, with the coins of whoever ordered it, and waits for a coach home.</summary>
     void OrdersBought(Market m)

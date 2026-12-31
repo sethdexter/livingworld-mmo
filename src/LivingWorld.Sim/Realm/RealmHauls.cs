@@ -64,7 +64,7 @@ public sealed partial class Realm
     /// <summary>Whoever minds the household's stall brings what they have to sell there on the cart, if it is more than an armful and the cart is at home.</summary>
     internal void ToTheStall(Family f, int who, double far)
     {
-        double kg = 0, eats = Eats(f); for (int w = 0; w < (int)Ware.Building; w++) if (w != (int)Ware.Beast) kg += Math.Max(0, f.Stock[w] - Keep(f, (Ware)w, eats, false)) * Callings.Weighs[w];
+        double kg = 0, eats = Eats(f); foreach (int w in Callings.Goods) if (w != (int)Ware.Beast) kg += Math.Max(0, f.Stock[w] - Keep(f, (Ware)w, eats, false)) * Callings.Weighs[w];
         Carted(Souls[who], f, far, kg, kg / PackLoad, true, Day - 1);       // the land has turned the day by now: it is still the day they are up on
     }
 }

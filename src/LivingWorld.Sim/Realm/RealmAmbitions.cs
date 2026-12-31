@@ -129,7 +129,7 @@ public sealed partial class Realm
             string of = best.Of.Count > 0 ? $" {Large(Named(best.Of[0].What))} at {best.Of[0].Price:N0} from the {NameOf(Families[best.Of[0].Family])} family in {Places[Families[best.Of[0].Family].Place].Name} would go for about {best.Of[0].Sells:N0} there." : "";
             return $"One in {best.Seat.Name} would bring about {best.ADay:N0} coins a day, with a helper and the ground paid.{of} {planks} J opens it.";
         }
-        string Short() { if (Nearest() is not { } s) return ""; var m = s.Market; var all = Enumerable.Range(0, (int)Ware.Building).Where(w => m.Unmet[w] >= 0.5).OrderByDescending(w => m.Unmet[w] * m.Price[w]).Take(3).Select(w => Named((Ware)w)).ToList(); return all.Count == 0 ? "" : $" In {s.Name} there is not enough {string.Join(", ", all)}."; }
+        string Short() { if (Nearest() is not { } s) return ""; var m = s.Market; var all = Callings.Goods.Where(w => m.Unmet[w] >= 0.5).OrderByDescending(w => m.Unmet[w] * m.Price[w]).Take(3).Select(w => Named((Ware)w)).ToList(); return all.Count == 0 ? "" : $" In {s.Name} there is not enough {string.Join(", ", all)}."; }
         Settlement? Nearest() => Places.Where(p => p.Living && !Shuns(p, who)).OrderBy(p => Map.Distance(p.Centre, at)).FirstOrDefault();
 
         void Others()
