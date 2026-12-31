@@ -2,7 +2,7 @@
 
 Newest first. Every build sent to `game-build` adds its entry here. Times are UK.
 
-## Next build
+## Version 82, second build: 31 December 2026, 17:13
 - Fixed: stone walls and towers floated above the ground, seeming to cross houses.
 
 ## Version 82: 31 December 2026, 16:57
