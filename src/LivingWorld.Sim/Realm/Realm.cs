@@ -198,7 +198,7 @@ public sealed partial class Realm
     /// <summary>One day, from before dawn to midnight.</summary>
     public void StepDay()
     {
-        EndStrikes();
+        _calls.Clear(); EndStrikes();
         if (DayOfYear == 40) Neglect();
         if (DayOfYear == 0) { TiesYear(); foreach (var x in Fields) { if (Day > 0) Spend(x); x.Sown = x.Tended = x.Reaped = x.Dunged = 0; } }
         foreach (var m in Markets) Array.Clear(m.Hands);

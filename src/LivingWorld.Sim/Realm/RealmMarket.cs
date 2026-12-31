@@ -113,6 +113,7 @@ public sealed partial class Realm
             if (Callings.Service(ware) && ware != Ware.Building) Serve(o.F, ware, n);
             if (into != null) into[w] += (float)n; else if (buyer != null && !Callings.Service(ware)) buyer.Stock[w] += (float)n;
             from?.Invoke(o.F, n);
+            if (buyer != null && ware is Ware.Healing or Ware.Writing or Ware.Candle or Ware.Blessing && o.F.Id >= 0) CallsOn(Head(buyer), o.F, ware switch { Ware.Healing => "Goes to be seen to by the healer", Ware.Writing => "Goes to have a letter written", Ware.Candle => "Goes to buy candles of the chandler", _ => "Goes to ask the priest's blessing" }, 10);
             m.SoldToday[w] += n; m.PaidToday[w] += pay; if (Callings.Raw(ware) && !dealer) m.RawTurnover += pay * 0.05;
             got += n; qty -= n;
         }

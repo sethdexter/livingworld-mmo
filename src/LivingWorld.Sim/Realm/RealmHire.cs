@@ -40,7 +40,7 @@ public sealed partial class Realm
                 if (i < 0) continue; var (p, ask) = idle[i];
                 // They meet somewhere between what the one wants and what it is worth to the other.
                 long pay = (long)Math.Ceiling(ask + 0.25 * Math.Max(0, need.Worth - ask)); if (need.Worth < ask || need.F.Coins < pay) continue;
-                if (!Serve(p, need, s)) continue; idle.RemoveAt(i); if (need.What == Chore.Weed) HiredToWeed++; else if (need.What == Chore.Herd) HiredToHerd++; else if (need.What == Chore.Build) HiredToBuild++; else HiredFor[(int)need.What]++; if (need.By != null) { need.By.Came++; Know(need.By.Keeper, p.Family); }
+                if (!Serve(p, need, s)) continue; idle.RemoveAt(i); if (need.By == null && need.F.Id >= 0) CallsOn(Head(need.F), Families[p.Family], $"Goes to ask {p.Name} to help", 8); if (need.What == Chore.Weed) HiredToWeed++; else if (need.What == Chore.Herd) HiredToHerd++; else if (need.What == Chore.Build) HiredToBuild++; else HiredFor[(int)need.What]++; if (need.By != null) { need.By.Came++; Know(need.By.Keeper, p.Family); }
                 var home = Families[p.Family]; need.F.Coins -= pay; home.Coins += pay; home.Took += pay; p.Hire += 0.02 * pay; p.Asked += 0.02f; p.For = p.LastFor = need.F.Id; p.Taken = Day; if (p.Asked < 0.05f || p.Known == need.What && p.Asked < 0.1f) (p.Known, p.KnownTrade) = (need.What, need.Trade);
             }
             if (benches) HandsCome(s, idle);
