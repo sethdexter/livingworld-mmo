@@ -121,9 +121,8 @@ public class EmptyHouses
         Assert.True(ruin.Standing().Count < stood); Assert.Equal(taken + got.Planks, r.TimberTaken); Assert.True(who.DayLeft(r.Day) < day - 0.2); Assert.Equal(r.CoinsBrought, r.CountCoins());
         Assert.DoesNotContain(ruin.Standing(), x => Lots.PartOf(x.Piece)?.Role is Role.Roof or Role.Ridge);
         // The day runs out; and no more goes into the pack than it holds.
-        for (int k = 0; k < 6; k++) r.TakeTimber(who, at); Assert.True(ruin.Gone || r.WhyNotTakeTimber(who, at) is { } why && (why.Contains("day is done") || why.Contains("carry")), r.WhyNotTakeTimber(who, at));
+        int gone = r.RuinsGone; for (int k = 0; k < 7; k++) r.TakeTimber(who, at); Assert.True(ruin.Gone || r.WhyNotTakeTimber(who, at) is { } why && (why.Contains("day is done") || why.Contains("carry")), r.WhyNotTakeTimber(who, at));
         // Day after day until nothing stands: the ruin is gone and its ground is anybody's.
-        int gone = r.RuinsGone;
         for (int d = 0; d < 60 && !ruin.Gone; d++) { who.Spend(Ware.Plank, who.Has(Ware.Plank)); if (who.Has(Ware.Bread) < 3) who.Take(Ware.Bread, 10); r.Drink(who, at); r.StepDay(); for (int k = 0; k < 4 && !ruin.Gone; k++) r.TakeTimber(who, at); }
         Assert.True(ruin.Gone, $"{ruin.Standing().Count} pieces still stand after sixty days at it: {r.WhyNotTakeTimber(who, at)}, health {who.Health}, hungry {who.DaysHungry}"); Assert.Empty(ruin.Standing()); Assert.True(r.RuinsGone > gone); Assert.NotSame(ruin, r.RuinBy(at)); Assert.DoesNotContain(ruin, place.Vacant); Assert.DoesNotContain(ruin.Pitch, place.Streets.Built);
         // Nothing to take where it stood, unless another house beside it has fallen meanwhile.

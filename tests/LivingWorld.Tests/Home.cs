@@ -151,9 +151,9 @@ public class Home
     public void SleepGivesBackADaysWorkMostInABedToPlayersAndVillagersAlike()
     {
         var (r, who, patch) = AtHome(1, 1); var bed = r.MakeBed(who, patch[4])!; var field = new Point(patch[4].X + 40, patch[4].Y); double hour = r.Day * 24 + 9;
-        const System.Reflection.BindingFlags any = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance; typeof(Settler).GetField("WorkedOn", any)!.SetValue(who, r.Day); typeof(Settler).GetField("Worked", any)!.SetValue(who, 1.0);
-        Assert.Equal(0, who.DayLeft(r.Day), 6); r.Rest(who, field, 0, hour); r.Resting(who, hour + 3); Assert.Equal(3 * Realm.RoughEasesAnHour, who.DayLeft(r.Day), 6); r.Resting(who, hour + 9); Assert.Equal(Realm.RoughEasesADay, who.DayLeft(r.Day), 6);
-        Assert.Contains("20% of a day's work", r.Rise(who, hour + 9)); r.Rest(who, bed.At, 0, hour + 9); r.Resting(who, hour + 12); Assert.Equal(Realm.RoughEasesADay + 3 * Realm.BedEasesAnHour, who.DayLeft(r.Day), 6);
+        const System.Reflection.BindingFlags any = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance; typeof(Settler).GetField("WorkedOn", any)!.SetValue(who, r.Day); typeof(Settler).GetField("Worked", any)!.SetValue(who, Settler.ADay);
+        Assert.Equal(0, who.DayLeft(r.Day), 6); r.Rest(who, field, 0, hour); r.Resting(who, hour + 0.3); Assert.Equal(0.3 * Realm.RoughEasesAnHour, who.DayLeft(r.Day), 6); r.Resting(who, hour + 9); Assert.Equal(Realm.RoughEasesADay, who.DayLeft(r.Day), 6);
+        Assert.Contains("20% of a day's work", r.Rise(who, hour + 9)); r.Rest(who, bed.At, 0, hour + 9); r.Resting(who, hour + 9.3); Assert.Equal(Realm.RoughEasesADay + 0.3 * Realm.BedEasesAnHour, who.DayLeft(r.Day), 6);
         r.Resting(who, hour + 24); Assert.Equal(Realm.BedEasesADay, who.DayLeft(r.Day), 6); r.Rise(who, hour + 24);
         // The land's own people lie down at noon for it, in bed and by the field, and are seen to.
         int naps = 0, abed = 0; for (int d = 0; d < World.DaysPerYear; d++) { r.StepDay(); foreach (var p in r.Souls) if (p.Alive && p.NapOn == r.Day - 1) { naps++; if (p.NapAbed) abed++; } }

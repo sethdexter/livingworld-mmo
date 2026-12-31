@@ -3,8 +3,10 @@ namespace LivingWorld.Sim;
 public sealed partial class Settler
 {
     internal int WorkedOn = -1; internal double Worked, Blunt;
-    /// <summary>What part of today they still have the strength to work.</summary>
-    public double DayLeft(int day) => WorkedOn == day ? Math.Max(0, 1 - Worked) : 1;
+    /// <summary>How much work a day holds for whoever is played, in the days' work that jobs and costs are reckoned in.</summary>
+    public const double ADay = 2;
+    /// <summary>How many days' work they still have the strength for today.</summary>
+    public double DayLeft(int day) => WorkedOn == day ? Math.Max(0, ADay - Worked) : ADay;
     /// <summary>A cart of their own, and whether an ox of theirs is before it. Then the cart carries what the back cannot.</summary>
     public bool HasCart { get; internal set; } public bool Hitched { get; internal set; }
     /// <summary>They have their cart by the shafts themselves: no beast before it, less on it, and slow going.</summary>
@@ -152,7 +154,7 @@ public sealed partial class Realm
     double Strength(Settler who, double part = ASpell, Ware? tool = null)
     {
         if (who.WorkedOn != Day) { who.WorkedOn = Day; who.Worked = 0; }
-        part = Math.Min(part, 1 - who.Worked); if (part < 0.01) return 0; double hand = part * Able(who, tool); who.Worked += part; if (tool is { } with) Blunts(who, 0.011 * part, with); who.Touch(); return hand;
+        part = Math.Min(part, Settler.ADay - who.Worked); if (part < 0.01) return 0; double hand = part * Able(who, tool); who.Worked += part; if (tool is { } with) Blunts(who, 0.011 * part, with); who.Touch(); return hand;
     }
     // shortcut: one measure of wear for all they use, so the last tool in the hand is the one that gives out; keep one for each if anybody minds.
     static void Blunts(Settler who, double by, Ware tool) { if (who.Has(tool) == 0) return; who.Blunt += by; if (who.Blunt < 1) return; who.Blunt -= 1; who.Spend(tool, 1); }

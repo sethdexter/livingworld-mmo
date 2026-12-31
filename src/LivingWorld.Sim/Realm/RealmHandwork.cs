@@ -102,7 +102,7 @@ public sealed partial class Realm
     /// <summary>Takes the stock for a thing and lays the piece in the fire, cold.</summary>
     public string BeginHandwork(Settler who, Point at, Handwork h, double now)
     {
-        if (WhyNoHandwork(who, at, h) is { } no) return no; foreach (var (w, n) in h.Takes) who.Spend(w, n); if (who.WorkedOn != Day) { who.WorkedOn = Day; who.Worked = 0; } who.Worked += Math.Min(1 - who.Worked, DayOf(h));
+        if (WhyNoHandwork(who, at, h) is { } no) return no; foreach (var (w, n) in h.Takes) who.Spend(w, n); if (who.WorkedOn != Day) { who.WorkedOn = Day; who.Worked = 0; } who.Worked += Math.Min(Settler.ADay - who.Worked, DayOf(h));
         who.Piece = new Workpiece { Of = h, Done = new double[h.Parts.Length], At = now, InFire = h.Hot, Where = at }; who.Touch(); return h.Hot ? "The iron is in the fire. Watch its colour." : "The stock lies on the bench.";
     }
     /// <summary>Whether they stand at a bench of their own that this piece can be worked at. A piece that was carried there lies on it from now on.</summary>
