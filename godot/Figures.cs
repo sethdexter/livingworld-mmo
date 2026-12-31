@@ -192,7 +192,7 @@ public static class Figures
         ["leg_fl"] = "arm_l", ["leg_fr"] = "arm_r", ["leg_bl"] = "leg_l", ["leg_br"] = "leg_r",
         ["shin_fl"] = "forearm_l", ["shin_fr"] = "forearm_r", ["shin_bl"] = "shin_l", ["shin_br"] = "shin_r",
     };
-    static readonly string[] Beasts = { "ox", "horse", "sheep", "cow", "pig", "boar", "goat", "dog", "wolf" };
+    static readonly string[] Beasts = { "ox", "horse", "sheep", "cow", "pig", "boar", "goat", "dog", "wolf", "bear" };
     /// <summary>What a grazing beast and one lying down play: they stand where a person's forking and kneading are.</summary>
     public const Clip Graze = Clip.Fork, Rest = Clip.Knead, Work = Clip.Saw;
     /// <summary>Which of <see cref="Parts"/> a part of the art is, or -1.</summary>
@@ -201,6 +201,8 @@ public static class Figures
     public const string Jointed = "figures_v3", Straight = "figures_v2", Far = "figures";
     /// <summary>The people of the land in the manner of the townsperson painting: in full for those close by, and thinned out for those a street away.</summary>
     public const string Folk = "folk", FolkFar = "folk_far";
+    /// <summary>Goblins, werewolves, vampires and bears, made as the people are (assets/v1/folk/dark.py). Nothing in the rules puts one in the world yet.</summary>
+    public const string Dark = "folk_dark", DarkFar = "folk_dark_far";
     static readonly string[] Skirted = { "townswoman", "townswoman_2", "townswoman_3", "innkeeper", "farmwife", "child_girl", "healer" };
     static bool Painted(string set) => set.StartsWith("folk", StringComparison.Ordinal);
 
@@ -235,7 +237,7 @@ public static class Figures
 
         var own = Take(name, null, 0, null);
         bool person = moves == Moves.Of("human") && name != "raven";
-        if (Painted(set)) SculptedHood(); else if (person) Hood();
+        if (set is Dark or DarkFar) { } else if (Painted(set)) SculptedHood(); else if (person) Hood();      // the dark things wear no hoods
         if (person) Torch();
         foreach (var (from, node, tool) in borrowed) Take(from, node, (int)tool, own);
 

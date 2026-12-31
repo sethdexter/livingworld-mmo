@@ -24,11 +24,14 @@ public sealed partial class RealmFrames
         var r = Realm; _thievings = new();       // a new one each day: the server may still be showing the last of yesterday's
         foreach (var x in r.Lifts) if (x.Day == day)
         {
-            bool Free(int i) => _beings.TryGetValue(i, out var b) && b.Going == null && !b.Day.Any(e => e.Path != null || e.Coach > 0 || e.Fixed || e.Fetches || e.By != Team.None) && r.Souls[i] is { Alive: true, Played: false, Family: >= 0, Gang: < 0 } q && (q.Jail < 0 || i == x.Thief && q.JailedOn == day) && q.Doing != Doing.Travel && !r.OnHire(i) && r.TrodToday(i) == null && r.Abroad(i) == null;
+            bool night = x.What == Lift.Larder; double at = night ? 23.32 + 0.2 * World.Own(r.Souls[x.Thief].Seed, day, 744) : 10.9 + 2.5 * World.Own(r.Souls[x.Thief].Seed, day, 744);
+            // A turn with the cart earlier or later in the day is no hindrance: only one that is under way at the time.
+            bool Carting(Being b) { var carts = b.Day.Where(e => e.Fetches || e.By != Team.None).Select(e => e.Leaves).ToList(); return carts.Count > 0 && carts.Min() <= (night ? 24 : at + 0.72) && carts.Max() >= (night ? 21 : at - 2.3); }
+            bool Free(int i) => _beings.TryGetValue(i, out var b) && b.Going == null && !b.Day.Any(e => e.Path != null || e.Coach > 0 || e.Fixed) && !Carting(b) && r.Souls[i] is { Alive: true, Played: false, Family: >= 0, Gang: < 0 } q && (q.Jail < 0 || i == x.Thief && q.JailedOn == day) && q.Doing != Doing.Travel && !r.OnHire(i) && r.TrodToday(i) == null && r.Abroad(i) == null;
             if (!Free(x.Thief) || x.Mark >= 0 && !Free(x.Mark) || x.SeenBy >= 0 && !Free(x.SeenBy)) continue;
             var p = r.Souls[x.Thief]; var b = _beings[p.Id]; var s = r.Places[x.Place]; var home = r.HomeOf(r.Families[p.Family]); var robbed = r.Families[x.From];
             // Whoever has come in under a roof goes out again when the hour is out and not before: an hour's end lies between setting out and the deed.
-            bool night = x.What == Lift.Larder, seen = x.SeenBy >= 0; double at = night ? 23.32 + 0.2 * World.Own(p.Seed, day, 744) : 10.9 + 2.5 * World.Own(p.Seed, day, 744), away = at + 0.045, until = at + 0.22, run = Math.Max(2 * Map.WalkMetresPerHour, 5 * HourSeconds);
+            bool seen = x.SeenBy >= 0; double away = at + 0.045, until = at + 0.22, run = Math.Max(2 * Map.WalkMetresPerHour, 5 * HourSeconds);
             Point spot, faces;
             if (night)
             {
