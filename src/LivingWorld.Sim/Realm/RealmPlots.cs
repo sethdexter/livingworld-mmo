@@ -19,6 +19,45 @@ public sealed partial class Realm
     /// <summary>The first strip of a new field as it would lie here. Null if none fits.</summary>
     Croft? RoomFor(Point at) => Lays(at, AlongTheSlope(at, 0))?.Strip;
 
+    // ---- a field somebody sets out themselves ----
+
+    public const int FieldMostStrips = 6; public const double FieldBroad = 5, FieldShortest = Shortest, FieldLongest = 40;
+    /// <summary>The corners of a field set out so: <paramref name="strips"/> strips side by side, the furrows running along <paramref name="facing"/>.</summary>
+    public static Point[] FieldCorners(Point at, double facing, double along, int strips)
+    {
+        var (s, c) = Math.SinCos(facing); double a = along / 2, w = strips * FieldBroad / 2; Point On(double x, double y) => new(at.X + x * c - y * s, at.Y + x * s + y * c);
+        return new[] { On(-a, -w), On(a, -w), On(a, w), On(-a, w) };
+    }
+    /// <summary>
+    /// Ploughs out a field where and as big as somebody would have it, by the rules for taking a strip: near a village and not in it, on ground that is
+    /// nobody's and would bear, and no more of it than they could plough. It costs nothing. Null if it could not be, and then why.
+    /// </summary>
+    public string? LayField(Settler who, Point at, double facing, double along, int strips)
+    {
+        if (!double.IsFinite(at.X + at.Y + facing + along) || strips < 1 || strips > FieldMostStrips || along < FieldShortest || along > FieldLongest) return "No field is that shape.";
+        if (Village(at) is not { } s) return "This is too far from any village. Nobody here would plough with you, or buy what you grew.";
+        var (about, homes, walled) = Round(at); var (sin, cos) = Math.SinCos(facing); double wide = strips * FieldBroad, logs = 0; int n = 0;
+        for (double i = 0; i <= along + 1.9; i += 2) for (double k = 0; k <= wide + 1.9; k += 2)
+        {
+            double x = Math.Min(i, along) - along / 2, y = Math.Min(k, wide) - wide / 2; var p = new Point(at.X + x * cos - y * sin, at.Y + x * sin + y * cos);
+            if (Places.Any(o => o.Living && Map.Distance(o.Centre, p) < o.Streets.Reach + 8)) return "Part of it lies where people build.";
+            if (StripAt(p) != null) return "Part of it lies on a field that is there.";
+            if (!Ploughable(p, null, about, homes, walled)) return "Nothing would grow on part of it, or something is in the way.";
+            logs += Land.Trees[Land.At(p)]; n++;
+        }
+        var field = new Common { Id = _commons, Facing = facing, Broad = FieldBroad, Long = along, Low = -(strips / 2) };
+        double off = strips % 2 * FieldBroad / 2; field.At = new(at.X + off * sin, at.Y - off * cos);
+        for (int i = 0; i <= strips; i++) field.Lines.Add((-along / 2, along / 2)); for (int i = 0; i < strips; i++) field.Strips.Add(new Croft { In = field, K = field.Low + i });
+        field.Measure(); if (Pokes(field) != null) return "Part of it lies on a field that is there.";
+        double size = along * wide / Croft.Acre, rough = logs / n * size * Croft.Acre / (Land.Cell * Land.Cell) / LogsADay * 0.5;
+        if (Refuses(who, null, size, rough, s) is { } no) return no;
+        if (HoldingOf(who) == null && size * Croft.SowDays / BySpade + rough > 30) return "That is more than you could plough in a spring. Make it smaller, or find clearer ground.";
+        _commons++; Commons.Add(field); var h = Hold(who, s, field.At); if (h.Strips.Count == 0) h.At = Map.Between(field.Strips[0].Edge[0], field.Strips[0].Edge[1], 0.5);
+        foreach (var x in field.Strips) { Break(x); x.Holder = h; h.Books.Fields.Add(x); }
+        foreach (var o in CommonsNear(at, 60).ToList()) if (o != field) Meet(o);
+        who.Touch(); return null;
+    }
+
     // ---- where to have some ----
 
     sealed class Sought { public Settler? Who; public int Day = -1, Place, Lines; public long Coins; public Tract? Found; }

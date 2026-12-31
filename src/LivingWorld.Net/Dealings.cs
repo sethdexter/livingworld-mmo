@@ -558,7 +558,7 @@ sealed partial class Dealings
                 else if (_busy == Busy.None && !Me.Riding && !Bound) LiesDown(ToRest(Realm.BedWithin, Rests.Bed) is { } bed && MayLie(bed) ? bed : null, now);
                 return;
         }
-        if (BagDo(what) || TreeDo(what, now) || SwapDo(what) || AimDo(what)) return;
+        if (FieldDo(what) || BagDo(what) || TreeDo(what, now) || SwapDo(what) || AimDo(what)) return;
         if (!_offered.Contains(what)) { _word = "That has changed."; return; }
         // Only what this server wrote on this player's page comes this far, so it can be taken apart as it was put together. They may have walked on since.
         if (Write() == null) { _word = "You are too far away."; return; }

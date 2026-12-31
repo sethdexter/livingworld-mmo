@@ -4,6 +4,9 @@ Newest first. Every build sent to `game-build` adds its entry here. Times are UK
 
 ## Next build
 
+**Farms**
+- Lay out a field of your own: L, then "Lay out a field". White stakes follow the mouse. R turns it, PgUp and PgDn change its length, + and - its number of strips, and a click takes it. You work it with F, as any strip.
+
 **Winter**
 - In a hard winter, about one in three, the rivers freeze and can be walked on, by you and by villagers, until spring. Nobody is left in the water at the thaw: you are set on the nearest bank. The sea never freezes.
 
