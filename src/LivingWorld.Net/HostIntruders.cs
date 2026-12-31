@@ -18,7 +18,7 @@ public sealed partial class Host
     void Intrudes(Guest g, int household, bool inside)
     {
         var me = g.Deals.Me; var key = (me, household); var last = _intruded.GetValueOrDefault(key, (0, -1)); if (_time < last.Again) return;
-        if (Realm.Houses.Find(h => h.Household == household) is not { } home || Realm.KinOf(me)?.Id == household || me.Bed == household || me.DealingsWith(household) > 0) return;
+        if (Realm.Houses.Find(h => h.Household == household) is not { } home || Realm.KinOf(me)?.Id == household || me.Bed == household || me.DealingsWith(household) > 0 || g.Deals.LetIn(household)) return;
         var mine = Realm.PersonOf(me); var there = new List<(int Id, Point At, bool Asleep)>();
         for (int i = 0; i < _now.Count; i++)
         {
