@@ -4,6 +4,9 @@ Newest first. Every build sent to `game-build` adds its entry here. Times are UK
 
 ## Next build
 
+- Animals no longer move in jumps on lands that have run for years.
+- Barrels, sacks, crates and cupboards no longer stand inside each other in houses and inns.
+- Children sit on the floor and on seats, not in the floor.
 - Innkeepers on the road stay at their inn, and let beds there even when they have no house of their own.
 
 ## Version 72: 31 December 2026, 02:26
