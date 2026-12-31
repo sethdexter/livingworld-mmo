@@ -44,7 +44,7 @@ sealed partial class Dealings
                 rows.Add(new($"Your plot: {plot.Size:0} square metres dug, {plot.Sown:0} planted, {Math.Floor(plot.Ripe):0} greens ready to pick. Each spell you pick, plant, water and weed, or dig more, as it wants. Greens to plant with are saved or bought.", ("atwork", "Work the plot", left >= 0.01)));
                 rows.Add(new("", ("leaveshop", "Leave it for good", true))); return;
             }
-            if (x.Job == Job.Scribe && x.Gear.Ready) { rows.Add(new("Your writing desk. With it you are a scribe: speak to people to write for them.", ("leaveshop", "Leave it for good", true))); return; }
+            if (x.Job == Job.Scribe && x.Gear.Ready) { double hand = me.CraftSkill(Job.Scribe); rows.Add(new($"Your writing desk. With it you are a scribe: speak to people to write their letters and books. {(hand < 0.7 ? "You are a beginner." : hand < 0.95 ? "You are getting the hang of it." : "You write a good hand.")}")); rows.Add(new(_realm.WhyNoRecords(me, at) ?? "The village's records are due.", ("records", "Write up the records", _realm.WhyNoRecords(me, at) == null), ("leaveshop", "Leave it for good", true))); return; }
             if (x.Job == Job.Priest && x.Gear.Ready) { rows.Add(new("Your candle table.", ("leaveshop", "Leave it for good", true))); return; }
             if (!x.Gear.Ready) { var lacks = Realm.Lacks(x); rows.Add(new(lacks.Count > 0 ? $"For {c.KitName} you still need {string.Join(", ", lacks.Select(k => $"{Realm.Counted(k.N, k.W)}"))}." : $"Everything for {c.KitName} is here. It takes some days to put together.", ("atwork", "Work on it", left >= 0.01))); }
             else
@@ -114,6 +114,7 @@ sealed partial class Dealings
             case "hwtake": { if (N(1) < 0 || N(1) >= _realm.Settlers.Count) return ""; var (said, value) = _realm.TakePiece(me, _realm.Settlers[N(1)], at, _clock); return value > 0 ? said + " " + _realm.Wronged(CrimeKind.Theft, me, _realm.Settlers[N(1)], at, value, Saw()).Say : said; }
             case "hwdone": Bend(Does.Serve); return _realm.FinishPiece(me, at, _clock);
             case "service": { var (say, come) = _realm.Service(me, at); if (come.Count > 0) { ToChapel(come, at, "Goes to the service"); Bend(Does.Serve, 6000); } return say; }
+            case "records": Bend(Does.Knead); return _realm.KeepRecords(me, at);
             case "alms": return _realm.GiveAlms(me, N(1) == 1);
             case "atwork": Open(""); Begin(Busy.Craft, _clock, SpellSeconds); return "";
             case "layby": { int n = 0; if (x != null) foreach (var (w, _) in Callings.Of(x.Job)!.Takes) n += _realm.LayBy(me, at, w, me.Has(w)); return n > 0 ? "It lies by the bench." : "You have nothing for it with you."; }

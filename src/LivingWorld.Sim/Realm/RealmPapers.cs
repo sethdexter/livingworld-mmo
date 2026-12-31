@@ -21,6 +21,8 @@ public sealed partial class Paper
     public int Pass;
     /// <summary>Whether that pass also lets its bearer keep a stall in the place.</summary>
     public bool Trades;
+    /// <summary>If it is a letter to be carried: whom it is for, plus one (0 if it is none), and what goes with it for the carrier.</summary>
+    public int For; public long Fee;
     public bool Forged => Writer != Hand;
 }
 
@@ -39,18 +41,99 @@ public sealed partial class Realm
 {
     /// <summary>A played scribe: a writing desk of their own, and letters, wills and notes written for whoever they speak to.</summary>
     public bool HasDesk(Settler who) => _benches.Exists(x => x.Keeper == who && x.Job == Job.Scribe && x.Gear.Ready);
-    public const int WritesAgain = 10;
+    public const int WritesAgain = 10, RecordsEvery = 10;
     readonly Dictionary<int, int> _wroteFor = new();   // household, and the day
-    public string WriteFor(Settler who, int soul)
+    readonly Dictionary<int, int> _recorded = new();   // village, and the day
+
+    /// <summary>A parent of theirs living in another village, who would be written to.</summary>
+    public Soul? KinAway(int soul)
     {
-        var p = Souls[soul]; if (!HasDesk(who) || !p.Alive || p.Family < 0) return "You cannot.";
-        if (_wroteFor.TryGetValue(p.Family, out int day) && Day - day < WritesAgain) return "Their house has nothing more to be written just now.";
+        var p = Souls[soul]; if (p.Family < 0) return null;
+        foreach (int k in new[] { p.Mother, p.Father }) if (k >= 0 && Souls[k] is { Alive: true } q && q.Family >= 0 && Families[q.Family] is { Gone: false } g && g.Place != Families[p.Family].Place) return q;
+        return null;
+    }
+    /// <summary>Whether their household deals for a living, and so has books to be written up.</summary>
+    public bool HasBooks(int soul) => Souls[soul].Family is >= 0 and var f && Families[f].Members.Exists(i => Souls[i] is { Alive: true, Calling: Job.Merchant or Job.Grocer or Job.Innkeeper });
+
+    string? NoWriting(Settler who, Soul p) => !HasDesk(who) || !p.Alive || p.Family < 0 ? "You cannot." :
+        _wroteFor.TryGetValue(p.Family, out int day) && Day - day < WritesAgain ? "Their house has nothing more to be written just now." :
+        who.Has(Ware.Cloth) < 1 ? "You have nothing to write on. A length of cloth makes a sheet." : null;
+    /// <summary>A sheet used, the household's coins taken, and the hand a little more practised (which also makes a better forger).</summary>
+    long Penwork(Settler who, Soul p, double days)
+    {
         var f = Families[p.Family]; var m = Places[f.Place].Market; double skill = who.CraftSkill(Job.Scribe);
-        long pay = Math.Min(f.Coins, (long)(m.DaysPay * 0.3 * (0.5 + skill) + m.Price[(int)Ware.Cloth])); if (pay <= 0) return "They cannot pay you.";
-        if (!who.Spend(Ware.Cloth, 1)) return "You have nothing to write on. A length of cloth makes a sheet.";
-        _wroteFor[p.Family] = Day; f.Coins -= pay; who.Pay(pay); Know(who, p.Family);
-        who.Crafts[Job.Scribe] = skill + 0.01 * Math.Max(0, 1.4 - skill); who.Penned++; who.Touch();   // a practised hand also forges better
-        return $"You write what {p.Name} tells you. They pay you {pay:N0}.";
+        long pay = Math.Min(f.Coins, (long)(m.DaysPay * days * (0.5 + skill) + m.Price[(int)Ware.Cloth])); if (pay <= 0 || !who.Spend(Ware.Cloth, 1)) return 0;
+        _wroteFor[p.Family] = Day; f.Coins -= pay; Know(who, p.Family); Practised(who); who.Penned++; return pay;
+    }
+    void Practised(Settler who) { double skill = who.CraftSkill(Job.Scribe); who.Crafts[Job.Scribe] = skill + 0.01 * Math.Max(0, 1.4 - skill); who.Touch(); }
+
+    public string WriteFor(Settler who, int soul, bool books)
+    {
+        var p = Souls[soul]; if (NoWriting(who, p) is { } no) return no; if (books && !HasBooks(soul)) return "They have no books to write up.";
+        long pay = Penwork(who, p, books ? 0.6 : 0.25); if (pay <= 0) return "They cannot pay you."; who.Pay(pay);
+        return books ? $"You write up their books and bills. They pay you {pay:N0}." : $"You write what {p.Name} tells you. They pay you {pay:N0}.";
+    }
+
+    /// <summary>A letter to kin far off: paid for the writing now, and for the carrying by whoever brings it there.</summary>
+    public string WriteLetter(Settler who, int soul)
+    {
+        var p = Souls[soul]; if (NoWriting(who, p) is { } no) return no; if (KinAway(soul) is not { } kin) return "They have nobody far off to write to."; if (who.Papers.Count >= PapersAtMost) return "You carry as many papers as you can keep in order.";
+        long pay = Penwork(who, p, 0.25); if (pay <= 0) return "They cannot pay you."; who.Pay(pay);
+        var from = Places[Families[p.Family].Place]; var to = Places[Families[kin.Family].Place]; var f = Families[p.Family];
+        long carry = Math.Min(f.Coins, (long)(from.Market.DaysPay * (0.1 + 2 * Map.Distance(from.Centre, to.Centre) / (Walk * WorkHours)))); f.Coins -= carry; int me = _settlers.IndexOf(who);
+        who.TakePaper(new Paper { Id = ++_paperIds, Day = Day, Text = $"To {kin.Name} in {to.Name}, from {p.Name} of {from.Name}.", Writer = me, Hand = me, Life = who.Lives, Skill = 1, For = kin.Id + 1, Fee = carry });
+        return $"You write {p.Name}'s letter to {kin.Name}. They pay you {pay:N0}, and {carry:N0} goes with it to whoever takes it to {to.Name}.";
+    }
+    public Paper? LetterFor(Settler who, int soul) => who.Papers.FirstOrDefault(p => p.For == soul + 1);
+    public string GiveLetter(Settler who, int soul)
+    {
+        if (LetterFor(who, soul) is not { } l || !Souls[soul].Alive || !who.DropPaper(l)) return "You have no letter for them.";
+        who.Pay(l.Fee); Know(who, Souls[soul].Family); who.Touch(); return $"{Souls[soul].Name} takes the letter, and you have the {l.Fee:N0} that came with it.";
+    }
+
+    // The head's clerk: the post lasts while that head leads.
+    public bool ClerkOf(Settler who, Settlement s) => s.Leader >= 0 && s.Clerk == _settlers.IndexOf(who) && s.ClerkTo == s.Leader;
+    public string AskClerk(Settler who, int soul)
+    {
+        var p = Souls[soul]; if (!HasDesk(who) || p.Family < 0 || Places[Families[p.Family].Place] is var s && s.Leader != soul) return "You cannot.";
+        if (IsPlayed(soul)) return "You cannot."; if (s.ClerkTo == soul && s.Clerk >= 0 && s.Clerk < _settlers.Count && s.Clerk != _settlers.IndexOf(who)) return "They have a clerk already.";
+        if (who.CraftSkill(Job.Scribe) < 0.5 && who.Penned < 3) return "\"Write a few things for people first, and then ask me.\"";
+        s.Clerk = _settlers.IndexOf(who); s.ClerkTo = soul; Know(who, p.Family); who.Touch(); return $"\"You are my clerk, then.\" You write up the records of {s.Name} and carry its writs.";
+    }
+    /// <summary>The tax this household kept back when last it was asked, if they did.</summary>
+    TaxCall? Unpaid(Settler who, int soul) => Souls[soul].Family is >= 0 and var f && ClerkOf(who, Places[Families[f].Place]) ? Places[Families[f].Place].TaxCalls.Find(c => c.Family == f && c.Said is TaxSaid.Hides or TaxSaid.Refuses && c.Paid < c.Asked) : null;
+    public bool OwesWrit(Settler who, int soul) => Unpaid(who, soul) != null;
+    /// <summary>Few stand against the head's writ: they pay into the village chest, and the clerk has a tenth.</summary>
+    public string ServeWrit(Settler who, int soul)
+    {
+        if (Unpaid(who, soul) is not { } c) return "There is no writ against them.";
+        var f = Families[c.Family]; var s = Places[f.Place]; long got = Math.Min(f.Coins, c.Asked - c.Paid); if (got <= 0) return "They have nothing to pay with.";
+        if (!who.Spend(Ware.Cloth, 1)) return "You have nothing to write the writ on. A length of cloth makes a sheet.";
+        f.Coins -= got; c.Paid += got; c.Said = TaxSaid.Pays; long cut = got / 10; s.Treasury += got - cut; who.Pay(cut); Practised(who); who.Penned++;
+        return $"You read them the writ. They pay {got:N0} into the chest of {s.Name}, and {cut:N0} of it is yours.";
+    }
+
+    readonly HashSet<int> _deeded = new();   // houses that have a deed
+    public bool WantsDeed(int soul) => Souls[soul].Family is >= 0 and var f && Families[f].Home is { Complete: true } h && !_deeded.Contains(Houses.IndexOf(h));
+    public string WriteDeed(Settler who, int soul)
+    {
+        var p = Souls[soul]; if (NoWriting(who, p) is { } no) return no; if (!WantsDeed(soul)) return "They have no house that wants a deed.";
+        long pay = Penwork(who, p, 1); if (pay <= 0) return "They cannot pay you."; who.Pay(pay); _deeded.Add(Houses.IndexOf(Families[p.Family].Home!));
+        return $"You draw up a deed to their house. They pay you {pay:N0}.";
+    }
+
+    public string? WhyNoRecords(Settler who, Point at) =>
+        !HasDesk(who) ? "You have no writing desk." : PlaceAt(at) is not { } s ? "There is no village here to keep records of." :
+        _recorded.TryGetValue(Places.IndexOf(s), out int day) && Day - day < RecordsEvery ? $"The village's records are up to date for another {RecordsEvery - (Day - day)} days." :
+        s.Leader >= 0 && !ClerkOf(who, s) ? $"{Souls[s.Leader].Name} leads here. Ask to be their clerk first." :
+        who.Has(Ware.Cloth) < 1 ? "The village's records want a length of cloth to be written on." : null;
+    /// <summary>Who was born, who died and what is owed, set down for the village, which pays from its chest.</summary>
+    public string KeepRecords(Settler who, Point at)
+    {
+        if (WhyNoRecords(who, at) is { } no) return no; var s = PlaceAt(at)!;
+        long pay = Math.Min(Math.Max(0, s.Treasury), (long)(s.Market.DaysPay * (0.5 + who.CraftSkill(Job.Scribe)) * (ClerkOf(who, s) ? 2 : 1))); if (pay <= 0 || !who.Spend(Ware.Cloth, 1)) return "The village chest is empty.";
+        _recorded[Places.IndexOf(s)] = Day; s.Treasury -= pay; who.Pay(pay); Practised(who); who.Penned++;
+        return $"You write up the records of {s.Name}. {pay:N0} from the village chest is yours.";
     }
 
     int _paperIds;

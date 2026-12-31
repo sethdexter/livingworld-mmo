@@ -12,7 +12,11 @@ Newest first. Every build sent to `game-build` adds its entry here. Times are UK
 - Hurt villagers and players: clean and dress their wounds.
 **Scribes**
 - You can set up a writing desk (K, "Scribe", 4 planks) and work as a scribe.
-- Speak to people and write for them: a sheet of cloth each time, and the household pays you. Once every 10 days a house.
+- Speak to people to write for them, do the books of merchants, grocers and innkeepers, or write a letter to kin in another village. A sheet of cloth each, once every 10 days a house.
+- Carry a letter to whoever it is for and you are paid for the journey too.
+- Draw up deeds to villagers' houses.
+- Ask a village head to take you as clerk: better pay for the records, and serve their writs on households that kept back tax (a tenth is yours).
+- Every 10 days, write up a village's records at your desk page, paid from the village chest.
 - The practice also makes your copied hands better.
 **Guards**
 - Ask a village's leader or guard to stand guard (you need a weapon). You wear the arm band and are paid from the village chest each day you are about the place.
