@@ -60,8 +60,8 @@ public sealed partial class Realm
     /// <summary>There is nothing left to do of it: they are paid for what they did, and the rest goes back.</summary>
     JobStep NoMore(Undertaking t)
     {
-        long paid = t.Held * t.Did / t.Job.Count; t.Held -= paid; t.Who.Pay(paid); Back(t); t.State = t.Did > 0 ? JobState.Done : JobState.Off; if (t.Did > 0) { t.Who.Career.Done++; Know(t.Who, t.Job.Client); } t.Who.Touch();
-        return new(true, true, paid, 0, false, t.Did > 0 ? $"There is no more to do here. {paid} coins for what you did." : "They have seen to it themselves. You are free of it.");
+        long paid = t.Held * t.Did / t.Job.Count; t.Held -= paid; t.Who.Pay(paid); int goods = t.Goods * t.Did / t.Job.Count; if (goods > 0) { Give(t.Who, t.Job.At, t.Job.Wages, goods); t.Goods -= goods; } Back(t); t.State = t.Did > 0 ? JobState.Done : JobState.Off; if (t.Did > 0) { t.Who.Career.Done++; Know(t.Who, t.Job.Client); } t.Who.Touch();
+        return new(true, true, paid, 0, false, t.Did > 0 ? $"There is no more to do here. {(t.Job.Measure > 0 ? Counted(goods, t.Job.Wages) : $"{paid} coins")} for what you did." : "They have seen to it themselves. You are free of it.");
     }
 
     /// <summary>A spell on a strip of theirs, with what oxen their field can spare.</summary>

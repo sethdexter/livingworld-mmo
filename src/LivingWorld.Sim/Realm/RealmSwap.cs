@@ -39,7 +39,7 @@ public sealed partial class Realm
     /// <summary>The same, with what else it deals in already known.</summary>
     public Weighed Weigh(Settler who, int family, Swap swap, List<Term> terms)
     {
-        var f = Families[family]; var wanted = Wanted(terms, swap, who, out string? no); long held = wanted.Sum(t => t.Job?.Pay ?? 0), passes = wanted.Sum(t => Math.Max(0, t.Passes));
+        var f = Families[family]; var wanted = Wanted(terms, swap, who, out string? no); long held = wanted.Sum(t => t.Job is { Measure: 0 } owed ? owed.Pay : 0), passes = wanted.Sum(t => Math.Max(0, t.Passes));
         var made = Weigh(who, Trading(who, family), Math.Max(0, f.Coins - held + wanted.Sum(t => Math.Max(0, -t.Passes))), swap); no = made.No ?? no;
         if (passes > 0 && f.Coins - held + Math.Max(0, swap.Coins) < passes) no ??= "They would have to find coins for that themselves. Give them coins for it.";
         if (who.Coins - Math.Max(0, swap.Coins) < 1 && wanted.Exists(t => t.About == Talk.Beds)) no ??= "You would have nothing left to pay for the bed.";
@@ -116,7 +116,7 @@ public sealed partial class Realm
         foreach (var b in prices)
         {
             int k = (int)b.What, n = b.Sells ? swap.Gets[k] : Math.Min(swap.Gives[k], b.Count); if (n <= 0) continue;
-            if (b.Sells) goods += (long)n * b.Price; else back += (long)n * b.Price; s.Market.SoldToday[k] += n; s.Market.PaidToday[k] += (long)n * b.Price;
+            if (b.Sells) Sold(f, b.What); if (b.Sells) goods += (long)n * b.Price; else back += (long)n * b.Price; s.Market.SoldToday[k] += n; s.Market.PaidToday[k] += (long)n * b.Price;
         }
         long pays = Math.Max(0, swap.Coins), gets = Math.Max(0, -swap.Coins), dueOn = Math.Min(pays, goods), due = Math.Min(gets, back); who.Pay(-pays); f.Coins -= gets;
         long got = pays - dueOn + (dueOn > 0 ? Levy(s, dueOn) : 0); f.Coins += got; f.Took += dueOn > 0 ? got : 0; who.Pay(gets - due + (due > 0 ? Levy(s, due) : 0));

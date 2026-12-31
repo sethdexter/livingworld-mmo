@@ -208,7 +208,7 @@ public sealed partial class Realm
         WaterDay();
         foreach (var s in Places) if (s.Living) Drive(s);
         GangsRise(); KnowsKin(); RoadsDay();
-        HireOut();
+        HireOut(); Barters();
         foreach (var f in Families) if (!f.Gone) Work(f);
         foreach (var f in Families) if (f.Trip != null) Travel(f);
         foreach (var s in Places) if (s.Living) Beasts(s);
