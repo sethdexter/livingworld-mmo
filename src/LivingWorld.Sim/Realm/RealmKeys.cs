@@ -47,7 +47,7 @@ public sealed partial class Realm
     public bool LiftKey(Chest? c, Settler who, int key) { if (!Uses(who, c) || !c.Keys.Remove(key)) return false; who.TakeKey(key); who.Touch(); return true; }
 
     /// <summary>Whoever has lost the key breaks the lock of their own chest: a tool's edge and a quarter of the day, as for anybody.</summary>
-    public string? WhyNotBreakLock(Settler who, Point at) => ChestOf(who, at) is not { Locked: true } ? "There is no lock of yours here." : !who.HasTool(Ware.Crowbar) ? "You have no crowbar." : who.DayLeft(Day) < LockTakes - 0.01 ? "There is not enough of the day left." : null;
+    public string? WhyNotBreakLock(Settler who, Point at) => ChestOf(who, at) is not { Locked: true } ? "There is no lock of yours here." : !who.HasTool(Ware.Crowbar) ? "You have no crowbar." : who.DayLeft(Day) < LockTakes - 0.01 ? "You are too exhausted." : null;
     public bool BreakLock(Settler who, Point at)
     {
         if (WhyNotBreakLock(who, at) != null || Strength(who, LockTakes) <= 0) return false; Blunts(who, 0.3, Ware.Crowbar); ChestOf(who, at)!.Locked = false; who.Touch(); return true;

@@ -3,8 +3,8 @@ namespace LivingWorld.Sim;
 public sealed partial class Settler
 {
     internal int WorkedOn = -1; internal double Worked, Blunt;
-    /// <summary>How much work a day holds for whoever is played, in the days' work that jobs and costs are reckoned in.</summary>
-    public const double ADay = 2;
+    /// <summary>How much work a day holds for anybody, in the days' work that jobs and costs are reckoned in: the played have the strength for so much, and the land's own people get so much done.</summary>
+    public const double ADay = 3;
     /// <summary>How many days' work they still have the strength for today.</summary>
     public double DayLeft(int day) => WorkedOn == day ? Math.Max(0, ADay - Worked) : ADay;
     /// <summary>A cart of their own, and whether an ox of theirs is before it. Then the cart carries what the back cannot.</summary>
@@ -154,9 +154,11 @@ public sealed partial class Realm
     double Strength(Settler who, double part = ASpell, Ware? tool = null)
     {
         if (who.WorkedOn != Day) { who.WorkedOn = Day; who.Worked = 0; }
-        part = Math.Min(part, Settler.ADay - who.Worked); if (part < 0.01) return 0; double hand = part * Able(who, tool); who.Worked += part; if (tool is { } with) Blunts(who, 0.011 * part, with); who.Touch(); return hand;
+        part = Math.Min(part, Settler.ADay - who.Worked); if (part < 0.01) return 0; double hand = part * Able(who, tool); Tires(who, part); if (tool is { } with) Blunts(who, 0.011 * part, with); who.Touch(); return hand;
     }
     // shortcut: one measure of wear for all they use, so the last tool in the hand is the one that gives out; keep one for each if anybody minds.
+    /// <summary>Work goes into their exhaustion, and bearing it is learnt by bearing it.</summary>
+    static void Tires(Settler who, double part) { who.Worked += part; who.Endurance = Mastery.Better(who.Endurance, Mastery.PerFind * part); }
     static void Blunts(Settler who, double by, Ware tool) { if (who.Has(tool) == 0) return; who.Blunt += by; if (who.Blunt < 1) return; who.Blunt -= 1; who.Spend(tool, 1); }
 
     /// <summary>
@@ -196,7 +198,7 @@ public sealed partial class Realm
     public Spell TillHere(Settler who, Point at)
     {
         if (StripAt(at) is not { } x || x.Holder is not { } h || h.Keeper != who) return new(false, "This is not your land."); var f = h.Books;
-        if (who.DayLeft(Day) < 0.01) return new(false, "You have done a day's work. Your back will have no more of it until you have slept.");
+        if (who.DayLeft(Day) < 0.01) return new(false, "You are exhausted. Rest a while, or sleep.");
         if (x.Rough > 0) { Grub(x, Strength(who, tool: Ware.Axe), f); return new(true, x.Rough > 0 ? $"Trees and stumps come out. {Days(x.Rough)} more." : "The last stump is out. The wood lies on your heap."); }
         if (Season == 0)
         {
@@ -256,7 +258,7 @@ public sealed partial class Realm
     public Spell Mind(Settler who, Point at)
     {
         if (HoldingOf(who) is not { } h || Pasture(h.Place) is not { } grass || Map.Distance(grass, at) > 150) return new(false, "Your beasts are not here."); if (h.Beasts - h.Minded < 1) return new(false, "They have all been seen to today.");
-        double hand = Strength(who, tool: Ware.Crook); if (hand <= 0) return new(false, "You have done a day's work."); var s = Places[h.Place]; double n = Math.Min(Minds * hand, h.Beasts - h.Minded); h.Minded += n;
+        double hand = Strength(who, tool: Ware.Crook); if (hand <= 0) return new(false, "You are exhausted."); var s = Places[h.Place]; double n = Math.Min(Minds * hand, h.Beasts - h.Minded); h.Minded += n;
         double wool = n * Fleece(s) / Minds, cheese = n * Milk(s) / Minds * s.Fat * (Season == 3 ? 0.4 : 1.2); h.Books.Stock[(int)Ware.Wool] += (float)wool; h.Books.Stock[(int)Ware.Cheese] += (float)cheese; s.Market.MadeToday[(int)Ware.Wool] += wool; s.Market.MadeToday[(int)Ware.Cheese] += cheese;
         return new(true, $"You keep {n:0} together, and milk and shear what is ready.");
     }

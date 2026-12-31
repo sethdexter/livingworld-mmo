@@ -272,13 +272,13 @@ public sealed partial class Realm
     public string Clip(Settler who, int lot)
     {
         if (lot < 0 || lot >= who.Purse.Count || who.Purse[lot] is not { Coin: true } l) return "That is no coin."; if (!who.HasTool(Ware.Shears)) return "You need shears to clip them with."; if (l.Fine < 0.45) return "There is not enough left of them to clip.";
-        double cut = l.Fine * 0.1; long silver = (long)(cut * l.Count); if (silver < 1) return "It is too little to be worth it."; if (Strength(who, 0.1) <= 0) return "There is not enough of the day left."; l.Fine -= cut; who.Purse.Add(new() { Of = Money.Silver, Count = silver }); who.Coins += silver; CoinsBrought += silver; Blunts(who, 0.05, Ware.Shears); who.Touch(); return $"You shave silver worth {silver:N0} off the edges.";
+        double cut = l.Fine * 0.1; long silver = (long)(cut * l.Count); if (silver < 1) return "It is too little to be worth it."; if (Strength(who, 0.1) <= 0) return "You are too exhausted."; l.Fine -= cut; who.Purse.Add(new() { Of = Money.Silver, Count = silver }); who.Coins += silver; CoinsBrought += silver; Blunts(who, 0.05, Ware.Shears); who.Touch(); return $"You shave silver worth {silver:N0} off the edges.";
     }
     /// <summary>Strikes what silver they hold into coin at their own forge: under their own stamp, or under somebody else's if they have one of theirs to copy.</summary>
     public string StrikeCoin(Settler who, Point at, double fine, Mint? copying)
     {
         if (!AtForge(who, at)) return "Coin is struck at a forge, and it has to be your own."; long silver = Math.Min(StrikesADay, who.Purse.Where(l => l.Of == Money.Silver).Sum(l => l.Count)); if (silver < 20) return "You have not silver enough to strike."; if (fine is < 0.3 or > 1) return "";
-        if (copying != null && !who.Purse.Concat(who.Refused).Any(l => l.Coin && l.Mint == copying.Id)) return "You need one of theirs to copy the stamp from."; if (who.Has(Ware.Charcoal) < 1) return "You need charcoal for the fire."; if (Strength(who, 0.25) <= 0) return "There is not enough of the day left."; who.Spend(Ware.Charcoal, 1);
+        if (copying != null && !who.Purse.Concat(who.Refused).Any(l => l.Coin && l.Mint == copying.Id)) return "You need one of theirs to copy the stamp from."; if (who.Has(Ware.Charcoal) < 1) return "You need charcoal for the fire."; if (Strength(who, 0.25) <= 0) return "You are too exhausted."; who.Spend(Ware.Charcoal, 1);
         var x = copying; int place = Nearest(at).Id;
         if (x == null)
         {
@@ -293,20 +293,20 @@ public sealed partial class Realm
     public Land.Seam? SeamAt(Point at) => Land.Seams.Where(s => s.Ore && s.Left > 0 && Map.Distance(s.At, at) < 25).OrderBy(s => Map.Distance(s.At, at)).FirstOrDefault();
     public string Mines(Settler who, Point at, List<int> saw)
     {
-        if (SeamAt(at) is not { } seam) return "There is no ore here."; if (Strength(who, 0.25) <= 0) return "There is not enough of the day left."; double dug = Math.Min(2, seam.Left); seam.Left -= dug; int ore = who.Take(Ware.Ore, (int)Math.Ceiling(dug)); long silver = Math.Max(1, SilverIn(dug, seam)); who.Pocket(new() { new() { Of = Money.Silver, Count = silver } }); CoinsBrought += silver; who.Touch(); return $"You bring up {Counted(ore, Ware.Ore)}, and silver worth {silver:N0}." + Poached(who, at, Right.Ore, saw);
+        if (SeamAt(at) is not { } seam) return "There is no ore here."; if (Strength(who, 0.25) <= 0) return "You are too exhausted."; double dug = Math.Min(2, seam.Left); seam.Left -= dug; int ore = who.Take(Ware.Ore, (int)Math.Ceiling(dug)); long silver = Math.Max(1, SilverIn(dug, seam)); who.Pocket(new() { new() { Of = Money.Silver, Count = silver } }); CoinsBrought += silver; who.Touch(); return $"You bring up {Counted(ore, Ware.Ore)}, and silver worth {silver:N0}." + Poached(who, at, Right.Ore, saw);
     }
 
     /// <summary>A quarter of a day at a quarry face near by.</summary>
     public Land.Seam? RockAt(Point at) => Land.Seams.Where(s => !s.Ore && s.Left > 0 && Map.Distance(s.At, at) < 6).OrderBy(s => Map.Distance(s.At, at)).FirstOrDefault();
     public string Quarries(Settler who, Point at, List<int> saw)
     {
-        if (RockAt(at) is not { } rock) return "There is no stone to be had here."; if (who.RoomFor(Ware.Stone) <= 0) return "You cannot carry any more."; if (Strength(who, 0.25) <= 0) return "There is not enough of the day left.";
+        if (RockAt(at) is not { } rock) return "There is no stone to be had here."; if (who.RoomFor(Ware.Stone) <= 0) return "You cannot carry any more."; if (Strength(who, 0.25) <= 0) return "You are too exhausted.";
         int stone = who.Take(Ware.Stone, (int)Math.Min(2, Math.Ceiling(rock.Left))); rock.Left = Math.Max(0, rock.Left - stone); who.Touch(); return $"You break out {Counted(stone, Ware.Stone)}." + Poached(who, at, Right.Stone, saw);
     }
     /// <summary>A log burnt slowly under turf at a fire comes out as two measures of charcoal, in a quarter of a day.</summary>
     public string BurnsCharcoal(Settler who)
     {
-        if (who.Has(Ware.Log) < 1) return "You have no log to burn."; if (Strength(who, 0.25) <= 0) return "There is not enough of the day left."; who.Spend(Ware.Log, 1); int got = who.Take(Ware.Charcoal, 2); who.Touch(); return $"You bank the fire and draw out {got} charcoal.";
+        if (who.Has(Ware.Log) < 1) return "You have no log to burn."; if (Strength(who, 0.25) <= 0) return "You are too exhausted."; who.Spend(Ware.Log, 1); int got = who.Take(Ware.Charcoal, 2); who.Touch(); return $"You bank the fire and draw out {got} charcoal.";
     }
 
     // ---- in the ground ----
@@ -314,13 +314,13 @@ public sealed partial class Realm
     public const double DigsWithin = 1.6; public const int EarthShows = 6;
     public string Bury(Settler who, Point at, long coins)
     {
-        SortPurse(who, at); coins = Math.Min(coins, who.Coins); if (coins <= 0) return "You have nothing to bury."; if (Land.Wet(at) || Nearest(at).Streets.OnPlot(at, 1)) return "Nothing can be buried here."; if (Strength(who, 0.05) <= 0) return "There is not enough of the day left.";
+        SortPurse(who, at); coins = Math.Min(coins, who.Coins); if (coins <= 0) return "You have nothing to bury."; if (Land.Wet(at) || Nearest(at).Streets.OnPlot(at, 1)) return "Nothing can be buried here."; if (Strength(who, 0.05) <= 0) return "You are too exhausted.";
         var h = _hoards.Find(h => h.Of == who && Map.Distance(h.At, at) < 1); if (h == null) _hoards.Add(h = new Hoard { Of = who, At = at }); h.Day = Day; foreach (var l in who.Unpocket(coins)) Pile(h.Lots, l); who.Touch(); return $"You bury {coins:N0} here. For some days anybody can see that the earth was turned.";
     }
     /// <summary>Digs where they stand. Whatever is there is theirs to take, whoever put it there.</summary>
     public string DigUp(Settler who, Point at)
     {
-        if (Strength(who, 0.05) <= 0) return "There is not enough of the day left."; if (_hoards.Where(h => Map.Distance(h.At, at) < DigsWithin).OrderBy(h => Map.Distance(h.At, at)).FirstOrDefault() is not { } h) return "You dig, and find nothing.";
+        if (Strength(who, 0.05) <= 0) return "You are too exhausted."; if (_hoards.Where(h => Map.Distance(h.At, at) < DigsWithin).OrderBy(h => Map.Distance(h.At, at)).FirstOrDefault() is not { } h) return "You dig, and find nothing.";
         _hoards.Remove(h); long n = h.Coins; who.Pocket(h.Lots); who.SortedOn = -1; who.Touch(); return $"You dig up {n:N0}.";
     }
     /// <summary>Whether somebody sees that something is buried there.</summary>

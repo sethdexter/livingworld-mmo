@@ -84,7 +84,7 @@ public sealed partial class Realm
         if (turn == null && Furnished(on)) return "Something stands here already.";
         if (!brought && !who.HasTool(Ware.Hammer)) return "You need a hammer to make one.";
         if (!brought && (who.Has(Ware.Plank) < PlanksForABed || who.Has(Ware.Cloth) < ClothForABed && who.Has(Ware.Hide) < ClothForABed)) return $"A bed takes {PlanksForABed} planks, and a length of cloth for the tick, or a hide to lie on.";
-        if (who.DayLeft(Day) < ChestTakes - 0.01) return "There is not enough of the day left to make one.";
+        if (who.DayLeft(Day) < ChestTakes - 0.01) return "You are too exhausted to make one.";
         return null;
     }
     public Berth? MakeBed(Settler who, Point at, Ware? brought = null, int? turn = null)
@@ -103,7 +103,7 @@ public sealed partial class Realm
         if (InDoorway(who, turn == null ? on : at, "fireplace_stone", turn) is { } why) return why;
         if (turn == null && Furnished(on)) return "Something stands here already.";
         if (!brought && (who.Has(Stuff.Block) < BlocksForAHearth || who.Has(Ware.Plank) < PlanksForAHearth)) return $"A hearth takes {BlocksForAHearth} dressed blocks and a plank.";
-        if (who.DayLeft(Day) < ChestTakes - 0.01) return "There is not enough of the day left to lay one.";
+        if (who.DayLeft(Day) < ChestTakes - 0.01) return "You are too exhausted to lay one.";
         return null;
     }
     public Hearth? MakeHearth(Settler who, Point at, bool brought = false, int? turn = null)

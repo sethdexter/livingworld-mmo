@@ -23,7 +23,7 @@ sealed partial class Dealings
         var g = Ground(); if (g.What == Footing.None || g.What == Footing.New && !Seeks || g is { What: Footing.Beside or Footing.New, No: not null } || g.What != Footing.Yours && _realm.ByWater(At)) return null;
         return g.What switch
         {
-            Footing.Yours => (true, (_realm.AsksHere(Me, At) is not { } asks ? "Your strip wants nothing just now" : Me.DayLeft(_realm.Day) < 0.01 ? "You have done a day's work here" : $"F  {asks} your strip") + "  ·  L  your land and beasts"),
+            Footing.Yours => (true, (_realm.AsksHere(Me, At) is not { } asks ? "Your strip wants nothing just now" : Me.DayLeft(_realm.Day) < 0.01 ? "You are too exhausted to go on here" : $"F  {asks} your strip") + "  ·  L  your land and beasts"),
             Footing.Taken => (false, g.No ?? ""), _ => (false, g.No ?? (g.What == Footing.Free ? "L  this strip is nobody's" : g.What == Footing.New ? "L  you could break new ground here" : "L  there is room for one more strip here")),
         };
     }
@@ -48,7 +48,7 @@ sealed partial class Dealings
     /// <summary>One spell done, and on with the next, until the day or the work is done or they walk off.</summary>
     void OneSpell(double now)
     {
-        var did = _realm.TillHere(Me, At); _word = did.Say; if (!did.Done) return; Tilled = true; _turfOn = -9; if (_realm.AsksHere(Me, At) == null) return; if (Me.DayLeft(_realm.Day) < 0.01) { _word += " That is a day's work."; return; }
+        var did = _realm.TillHere(Me, At); _word = did.Say; if (!did.Done) return; Tilled = true; _turfOn = -9; if (_realm.AsksHere(Me, At) == null) return; if (Me.DayLeft(_realm.Day) < 0.01) { _word += " That has exhausted you."; return; }
         _busy = _realm.GroundAt(Me, At).Strip is { Rough: > 0 } ? Busy.Clear : Busy.Till; _busyUntil = now + SpellSeconds;
     }
 

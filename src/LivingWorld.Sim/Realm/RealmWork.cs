@@ -85,12 +85,12 @@ public sealed partial class Realm
             // An inn of their own takes nothing until it is up: one of them works at it each day, with what timber and stone have been bought.
             if (inn != null && Math.Min(inn.Planks / inn.NeedPlanks, inn.Stone / inn.NeedStone) * inn.NeedDays > inn.Days + 0.001)
             {
-                inn.Days = Math.Min(inn.NeedDays, inn.Days + 0.6); inn.Version++; p.Doing = Doing.Build; p.Acting = Job.Builder; p.AtHome = false; p.At = inn.Place.At; inn = null; continue;
+                inn.Days = Math.Min(inn.NeedDays, inn.Days + 0.6 * Settler.ADay); inn.Version++; p.Doing = Doing.Build; p.Acting = Job.Builder; p.AtHome = false; p.At = inn.Place.At; inn = null; continue;
             }
             // Water first: a place without a well digs one between them, out of field stones and their own logs.
             if (s.Project is { Plan: "well" } well && Own(id, Day, 82) < 0.25)
             {
-                well.Days = Math.Min(well.NeedDays, well.Days + 0.6); well.Stone = Math.Min(well.NeedStone, well.Stone + 1.5); if (well.Planks < well.NeedPlanks && f.Stock[(int)Ware.Log] > 2) { f.Stock[(int)Ware.Log] -= 1; well.Planks += Labour.PlanksPerLog; }
+                well.Days = Math.Min(well.NeedDays, well.Days + 0.6 * Settler.ADay); well.Stone = Math.Min(well.NeedStone, well.Stone + 1.5 * Settler.ADay); if (well.Planks < well.NeedPlanks && f.Stock[(int)Ware.Log] > 2) { f.Stock[(int)Ware.Log] -= 1; well.Planks += Labour.PlanksPerLog; }
                 well.Version++; p.Doing = Doing.Boon; p.AtHome = false; p.At = well.Place.At; continue;
             }
             // A well is everybody's, and whoever draws from it and sees a rotten board brings a log.
@@ -103,7 +103,7 @@ public sealed partial class Realm
             if (!roofless && building == 0 && f.Home is { Complete: false } && Raise(p, f, s)) { building++; continue; }
             if (building < 2 && f.Shed is { Done: false } && f.Hunger < 0.1 && SeedOwedBy(f) <= 0 && RaiseByre(p, f, s))          // beasts can wait: nobody hungry or in debt for corn builds for them { building++; continue; }
             if (f.Stock[(int)Ware.Log] < 12 && Fell(p, f, s, 6)) continue;
-            if (s.Project is { } common) { common.Days = Math.Min(common.NeedDays, common.Days + 0.6); common.Version++; p.Doing = Doing.Boon; p.AtHome = false; p.At = common.Place.At; if (common.Planks < common.NeedPlanks && f.Stock[(int)Ware.Log] > (common.Plan == "wall" ? 3 : 6)) { f.Stock[(int)Ware.Log] -= 2; common.Planks += 4; } }
+            if (s.Project is { } common) { common.Days = Math.Min(common.NeedDays, common.Days + 0.6 * Settler.ADay); common.Version++; p.Doing = Doing.Boon; p.AtHome = false; p.At = common.Place.At; if (common.Planks < common.NeedPlanks && f.Stock[(int)Ware.Log] > (common.Plan == "wall" ? 3 : 6)) { f.Stock[(int)Ware.Log] -= 2; common.Planks += 4; } }
         }
         Armful(f, s);
     }
@@ -117,14 +117,14 @@ public sealed partial class Realm
         f.Stock[(int)Ware.Log] += (float)got; s.Market.MadeToday[(int)Ware.Log] += got; Souls[able[Day % able.Count]].WoodOn = Day;
     }
 
-    double Hand(Soul p, Family f, Job job, bool own = true) => p.SkillAt(job) * Math.Clamp(p.Health, 0.2, 1) * (0.85 + 0.3 * p.Nature.Diligent) * (own ? Tooled(f, job) : 1) * (1 - Families[p.Family].Fetching) * (1 - Families[p.Family].GoesRound) * (1 - 0.3 * p.Habit);
+    double Hand(Soul p, Family f, Job job, bool own = true) => Settler.ADay * p.SkillAt(job) * Math.Clamp(p.Health, 0.2, 1) * (0.85 + 0.3 * p.Nature.Diligent) * (own ? Tooled(f, job) : 1) * (1 - Families[p.Family].Fetching) * (1 - Families[p.Family].GoesRound) * (1 - 0.3 * p.Habit);
     static void Learn(Soul p, Job job) { float s = (float)p.SkillAt(job); p.Skills[job] = s + 0.0035f * Math.Max(0, 1.4f - s); }
 
     void Forage(Soul p, Family f, Settlement s)
     {
         // Whichever they think will fill the pot today.
         var water = GroundFor(s, Wild.Fish, p.Seed); var wood = GroundFor(s, Wild.Greens, p.Seed); double health = Math.Clamp(p.Health, 0.3, 1), cold = Season == 3 ? 0.5 : 1;
-        double Fills(Spot? g, Wild w, double n) => g is { } x ? n * WildStock.Finds(w, x.Stretch) * Tired(x.Far, 1) * health * cold : 0;
+        double Fills(Spot? g, Wild w, double n) => g is { } x ? Settler.ADay * n * WildStock.Finds(w, x.Stretch) * Tired(x.Far, 1) * health * cold : 0;
         double catches = Fills(water, Wild.Fish, 3.2), picks = Fills(wood, Wild.Greens, 4); bool fish = catches * Callings.Feeds[(int)Ware.Fish] * (0.75 + 0.5 * Own(p.Id, Day, 95)) > picks * Callings.Feeds[(int)Ware.Greens];
         p.Doing = Doing.Forage; p.Acting = fish ? Job.Fisher : Job.Forager; p.AtHome = false; if ((fish ? water : wood) is not { } there) { p.At = Near(s.Centre, 90, p.Seed + Day); return; }
         f.Stock[(int)(fish ? Ware.Fish : Ware.Greens)] += (float)WildStock.Take(fish ? Wild.Fish : Wild.Greens, there.Stretch, fish ? catches : picks); p.At = Near(there.At, 90, p.Seed + Day);
@@ -311,11 +311,11 @@ public sealed partial class Realm
         if (f.Home == null && !BeginHome(f, s)) return false;
         var h = f.Home!; if (h.Complete) return false;
         if (h.Stage < House.Finished && GivesUpBuilding(f, s, h)) return false;
-        double rate = Math.Max(0.45, p.SkillAt(Job.Builder)) * Math.Clamp(p.Health, 0.3, 1);
-        TakePlanks(f, 60); p.AtHome = false; p.At = h.Pitch.On(3 * (Own(p.Id, Day, 4) - 0.5), Pitch.Front + 1); p.Doing = Doing.Build; p.Acting = Job.Builder;
+        double rate = Settler.ADay * Math.Max(0.45, p.SkillAt(Job.Builder)) * Math.Clamp(p.Health, 0.3, 1);
+        TakePlanks(f, 60 * (int)Settler.ADay); p.AtHome = false; p.At = h.Pitch.On(3 * (Own(p.Id, Day, 4) - 0.5), Pitch.Front + 1); p.Doing = Doing.Build; p.Acting = Job.Builder;
         if ((h.Planks > 0 || h.TakesDownNext) && h.Build(rate * Nailed(h), Roofed(f), Day) > 0.15) { Learn(p, Job.Builder); WearTool(f, Job.Builder); return true; }
-        if (Salvage(p, f, s, rate, h.PlanksWanted(6)) is > 0 and var old) { h.Planks += old; WearTool(f, Job.Builder); return true; }      // old timber out of a ruin
-        int logs = (int)Math.Min(5, f.Stock[(int)Ware.Log] - 1);
+        if (Salvage(p, f, s, rate, h.PlanksWanted(6 * (int)Settler.ADay)) is > 0 and var old) { h.Planks += old; WearTool(f, Job.Builder); return true; }      // old timber out of a ruin
+        int logs = (int)Math.Min(5 * Settler.ADay, f.Stock[(int)Ware.Log] - 1);
         if (logs >= 2) { f.Stock[(int)Ware.Log] -= logs; h.Planks += logs * Labour.PlanksPerLog; WearTool(f, Job.Builder); return true; }     // hewn on the plot
         return Fell(p, f, s, 7);
     }

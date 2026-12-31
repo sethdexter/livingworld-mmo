@@ -226,6 +226,6 @@ public class SharedLand
         Assert.True(Until(host, both, () => b.Now!.Commons.Any(c => c.Strips.Any(x => x.Family == -2 && x.State == 1)), 5)); Assert.Equal(hour, host.Clock.Hour); Assert.Single(a.Pegs); Assert.Empty(b.Pegs);
         SharedFights.Place(host, a, new(strip.At.X + 90, strip.At.Y)); double left = strip.Sown; Until(host, both, () => false, 8); Assert.Equal(left, strip.Sown);
         // With the day's work done F does nothing more, and says so.
-        SharedFights.Place(host, a, strip!.At); typeof(Settler).GetField("Worked", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(ann, 1.0); Assert.True(Until(host, both, () => a.Stands.Prompt.StartsWith("You have done a day's work"), 5), a.Stands.Prompt); string? told = null; a.Told += t => told = t; a.Do("use"); Assert.True(Until(host, both, () => told?.Contains("day's work") == true, 3));
+        SharedFights.Place(host, a, strip!.At); typeof(Settler).GetField("Worked", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(ann, Settler.ADay); Assert.True(Until(host, both, () => a.Stands.Prompt.StartsWith("You are too exhausted"), 5), a.Stands.Prompt); string? told = null; a.Told += t => told = t; a.Do("use"); Assert.True(Until(host, both, () => told?.Contains("exhausted") == true, 3));
     }
 }

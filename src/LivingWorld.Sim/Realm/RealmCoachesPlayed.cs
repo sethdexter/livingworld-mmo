@@ -53,7 +53,7 @@ public sealed partial class Realm
     }
     public string BuildsWagon(Settler who, Coach c)
     {
-        if (c.Owner != who || c.Own is not { Ready: false } body) return "It is finished."; double left = who.DayLeft(Day); if (left < 0.01) return "You have done a day's work. Your back will have no more of it until you have slept.";
+        if (c.Owner != who || c.Own is not { Ready: false } body) return "It is finished."; double left = who.DayLeft(Day); if (left < 0.01) return "You are exhausted. Rest a while, or sleep.";
         double days = Callings.Of(Job.Coachman)!.KitDays; body.Built = Math.Min(days, body.Built + Strength(who, Math.Min(left, days - body.Built), Ware.Hammer)); body.Ready = body.Built >= days - 0.01; who.Touch();
         return body.Ready ? "It is finished. Put a horse to it and corn in the sack, and it can go." : $"It comes along. About {days - body.Built:0.#} days' work are left.";
     }

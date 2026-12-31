@@ -111,7 +111,7 @@ public sealed partial class Realm
     {
         if (DoorOf(who, at) is not { } d) return "There is no door of yours here."; if (!d.Broken) return "It is whole.";
         if (!who.HasTool(Ware.Hammer)) return "You need a hammer to mend it."; if (who.Has(Ware.Plank) < PlanksToMendADoor) return "Mending it takes a plank.";
-        if (who.DayLeft(Day) < ChestTakes - 0.01) return "There is not enough of the day left to mend it."; return null;
+        if (who.DayLeft(Day) < ChestTakes - 0.01) return "You are too exhausted to mend it."; return null;
     }
     /// <summary>Mends their broken door: a plank, a hammer and a quarter of the day. The lock, if it had one, is gone.</summary>
     public bool MendDoor(Settler who, Point at)
@@ -136,7 +136,7 @@ public sealed partial class Realm
     /// <summary>Opens a door that is shut, or shuts one that is open. Whoever calls it has seen to it that they may.</summary>
     public void Swing(Door d) { if (d.Broken) return; d.Open = !d.Open; KeeperOf(d)?.Touch(); }
     /// <summary>Why they cannot force a barred door now, or null if they can.</summary>
-    public string? WhyNotForce(Settler who) => !who.HasTool(Ware.Crowbar) ? "You have no crowbar." : who.DayLeft(Day) < LockTakes - 0.01 ? "There is not enough of the day left." : null;
+    public string? WhyNotForce(Settler who) => !who.HasTool(Ware.Crowbar) ? "You have no crowbar." : who.DayLeft(Day) < LockTakes - 0.01 ? "You are too exhausted." : null;
     /// <summary>Forces the door of a household of the land that has barred it: a crowbar and a quarter of the day, as with a lock, and a wrong done to them. Null if it cannot be done.</summary>
     public Deed? ForceIn(Settler who, int family, Point at, List<int> saw)
     {

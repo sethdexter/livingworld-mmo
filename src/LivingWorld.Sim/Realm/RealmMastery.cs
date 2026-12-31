@@ -31,10 +31,12 @@ public static class Mastery
 public sealed partial class Settler
 {
     internal readonly Dictionary<Arm, double> Arms = new();
+    /// <summary>How well they bear exhaustion, on the same scale: it is learnt by working, and the better it is the sooner they are fresh again.</summary>
+    public double Endurance { get; internal set; } = Mastery.Least;
     /// <summary>How good they are with a thing to fight with, on the scale of <see cref="Mastery"/>.</summary>
     public double ArmSkill(Arm arm) => Arms.TryGetValue(arm, out double s) ? s : Mastery.Least;
     /// <summary>Everything they have tried, the best first: what it is, and how good they are.</summary>
-    public IReadOnlyList<(string What, double Skill)> Learnt() => Arms.Select(a => (Combat.Of(a.Key).Name, a.Value)).Concat(Crafts.Select(c => (c.Key switch { Job.Woodcutter => "felling", Job.Hunter => "hunting", Job.Fisher => "fishing", Job.Forager => "gathering", var j => Callings.NameOf(j) + "'s work" }, c.Value))).OrderByDescending(x => x.Value).ToList();
+    public IReadOnlyList<(string What, double Skill)> Learnt() => Arms.Select(a => (Combat.Of(a.Key).Name, a.Value)).Concat(Crafts.Select(c => (c.Key switch { Job.Woodcutter => "felling", Job.Hunter => "hunting", Job.Fisher => "fishing", Job.Forager => "gathering", var j => Callings.NameOf(j) + "'s work" }, c.Value))).Concat(Endurance > Mastery.Least ? new[] { ("endurance", Endurance) } : Array.Empty<(string, double)>()).OrderByDescending(x => x.Item2).ToList();
 
     /// <summary>One go at it. Returns the level it brought them to, or 0 if they are where they were.</summary>
     public int Practise(Arm arm, double by) { if (arm == Arm.None) return 0; double was = ArmSkill(arm), now = Arms[arm] = Mastery.Better(was, by); Touch(); return Mastery.Level(now) > Mastery.Level(was) ? Mastery.Level(now) : 0; }

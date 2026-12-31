@@ -57,11 +57,11 @@ public class Inns
         for (int d = 0; d < 20; d++)
         {
             // Every morning the ale is gone from every house and every cart, so that nobody has any to serve or to sell.
-            // Whoever keeps an inn would brew their own out of spare grain, so their grain is baked into bread: they eat, and have nothing to brew from.
+            // Whoever keeps an inn would brew their own out of spare grain, so all the grain in the land is baked into bread: everybody eats, and nobody has anything to brew from.
             foreach (var f in r.Families)
             {
                 f.Stock[(int)Ware.Ale] = 0; if (f.Trip is { } t) t.Cargo[(int)Ware.Ale] = 0;
-                if (!f.Gone && f.Members.Exists(k => r.Souls[k].Calling == Job.Innkeeper || r.Souls[k].Spare == Job.Innkeeper)) { f.Stock[(int)Ware.Bread] += f.Stock[(int)Ware.Grain]; f.Stock[(int)Ware.Grain] = 0; }
+                if (!f.Gone) { f.Stock[(int)Ware.Bread] += f.Stock[(int)Ware.Grain]; f.Stock[(int)Ware.Grain] = 0; }
             }
             r.StepDay(); if (d == 0) continue;
             foreach (var m in r.Markets)

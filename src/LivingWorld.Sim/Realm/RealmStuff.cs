@@ -120,7 +120,7 @@ public sealed partial class Realm
         if (DaysUntilTimber(ruin) is > 0 and var days) return $"{s.Name} leaves a ruin standing a year for somebody to make a home of. {days} {(days == 1 ? "day" : "days")} more.";
         if (!who.HasTool(Ware.Crowbar)) return "You need a crowbar to take it apart."; if (who.RoomFor(Ware.Plank) < 1) return "You cannot carry another plank.";
         if (who.Coins < OldTimberAsks(ruin)) return $"{s.Name} asks {OldTimberAsks(ruin)} for a plank of it, and you have not got that.";
-        if (who.DayLeft(Day) < 0.01) return "The day is done."; return null;
+        if (who.DayLeft(Day) < 0.01) return "You are exhausted."; return null;
     }
     /// <summary>
     /// Somebody played takes a ruin apart for a spell, as its neighbours do: from the top down, seven planks in ten still sound, as many as
@@ -144,7 +144,7 @@ public sealed partial class Realm
     bool Patches(Soul p, Family f)
     {
         if (f.Home is not { Complete: true } h || f.Worn < 3 + 9 * (1 - Head(f)!.Nature.Careful)) return false;
-        double most = Math.Min(f.Worn, Carpentry.PlanksPerDay * Math.Max(0.45, p.SkillAt(Job.Builder))), sawn = Math.Min(most, f.Stock[(int)Ware.Plank]), logs = Math.Min((most - sawn) / Labour.PlanksPerLog, Math.Max(0, f.Stock[(int)Ware.Log] - (Season == 3 ? 3 : 1)));
+        double most = Math.Min(f.Worn, Settler.ADay * Carpentry.PlanksPerDay * Math.Max(0.45, p.SkillAt(Job.Builder))), sawn = Math.Min(most, f.Stock[(int)Ware.Plank]), logs = Math.Min((most - sawn) / Labour.PlanksPerLog, Math.Max(0, f.Stock[(int)Ware.Log] - (Season == 3 ? 3 : 1)));
         double done = sawn + logs * Labour.PlanksPerLog;
         if (done < 2) { int got = Salvage(p, f, Places[f.Place], Math.Max(0.45, p.SkillAt(Job.Builder)) * Math.Clamp(p.Health, 0.3, 1), (int)Math.Ceiling(f.Worn)); if (got <= 0) return false; f.Stock[(int)Ware.Plank] += got; WearTool(f, Job.Builder); return true; }
         f.Stock[(int)Ware.Plank] -= (float)sawn; f.Stock[(int)Ware.Log] -= (float)logs; f.Worn -= done; h.Iron = Math.Max(0, h.Iron - done / House.PlanksABar * 0.5); WearTool(f, Job.Builder); Learn(p, Job.Builder);

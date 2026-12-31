@@ -42,7 +42,7 @@ public class GardensAndTeams
     {
         var r = Grown(4); while (r.Season != 3) r.StepDay(); var s = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var who = r.Settle(1000); Croft? x = null; for (int i = 0; i < 200 && x == null; i++) { double a = i * 2.4, q = 90 + i * 4; x = r.TakeGround(who, new(s.Centre.X + q * Math.Cos(a), s.Centre.Y + q * Math.Sin(a))); }
         Assert.NotNull(x); who.Take(Ware.Grain, 100); int put = r.PutDown(who, x!.At, Ware.Grain, 100); Assert.True(put > 50); var h = r.HoldingOf(who)!; string word = "";
-        for (int d = 0; d < 40 && word == ""; d++) { foreach (int i in s.Families) { var f = r.Families[i]; Array.Clear(f.Stock); f.Coins = 0; f.Hunger = 1; f.Short = 1; } int had = h.Has(Ware.Grain); r.StepDay(); if (h.Word.Contains("in the night")) { word = h.Word; Assert.True(h.Has(Ware.Grain) < had); } }
+        for (int d = 0; d < 40 && word == ""; d++) { foreach (int i in s.Families) { var f = r.Families[i]; Array.Clear(f.Stock); f.Coins = 0; f.Hunger = 1; f.Short = 1; foreach (int m in f.Members) r.Souls[m].Health = 0.2; } int had = h.Has(Ware.Grain); r.StepDay(); if (h.Word.Contains("in the night")) { word = h.Word; Assert.True(h.Has(Ware.Grain) < had); } }
         Assert.NotEqual("", word);
     }
 }
