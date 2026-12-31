@@ -83,7 +83,7 @@ public sealed partial class Realm
             // A roof matters more than anything that is not food or fire. One of them keeps earning if there are two.
             if (roofless && (adults == 1 ? (Day + id) % 3 != 0 : building < adults - 1 || p.Calling == Job.None) && Raise(p, f, s)) { building++; continue; }
             // An inn of their own takes nothing until it is up: one of them works at it each day, with what timber and stone have been bought.
-            if (inn != null && Math.Min(inn.Planks / inn.NeedPlanks, inn.Stone / inn.NeedStone) * inn.NeedDays > inn.Days + 0.1)
+            if (inn != null && Math.Min(inn.Planks / inn.NeedPlanks, inn.Stone / inn.NeedStone) * inn.NeedDays > inn.Days + 0.001)
             {
                 inn.Days = Math.Min(inn.NeedDays, inn.Days + 0.6); inn.Version++; p.Doing = Doing.Build; p.Acting = Job.Builder; p.AtHome = false; p.At = inn.Place.At; inn = null; continue;
             }
