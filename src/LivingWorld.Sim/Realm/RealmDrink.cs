@@ -33,9 +33,9 @@ public sealed partial class Realm
         foreach (var p in Souls)
         {
             if (!p.Alive || p.Clan >= 0 || p.Family < 0) continue; var f = Families[p.Family];
-            if (_settlers.Exists(s => s.Soul == p.Id)) { if (p.DrankOn < Day - 1) p.Habit = Math.Max(0, p.Habit - 0.006f); continue; }
-            if (!p.Rough && !Away(p) && f.CheeredOn > 0 && f.CheeredOn == Day - 1 && p.Years(Day) >= World.OfAge && Own(p.Seed, Day, 161) < 0.3 + 0.5 * p.Nature.Sociable + p.Habit) Swallows(p, 1 + (int)(p.Habit * 4));
-            else if (p.DrankOn < Day - 1) p.Habit = Math.Max(0, p.Habit - 0.006f);
+            if (_settlers.Exists(s => s.Soul == p.Id)) { if (p.DrankOn < Day - 3) p.Habit = Math.Max(0, p.Habit - 0.003f); continue; }
+            if (!p.Rough && !Away(p) && f.CheeredOn > 0 && f.CheeredOn >= Day - 3 && p.Years(Day) >= World.OfAge && Own(p.Seed, Day, 161) < 0.3 + 0.5 * p.Nature.Sociable + p.Habit) Swallows(p, 1 + (int)(p.Habit * 4));
+            else if (p.DrankOn < Day - 3) p.Habit = Math.Max(0, p.Habit - 0.003f);
         }
     }
     /// <summary>
