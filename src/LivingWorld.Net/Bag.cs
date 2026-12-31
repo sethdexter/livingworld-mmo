@@ -57,7 +57,7 @@ public sealed record Holding(int Id, Vessel Kind, byte Whose, int Holds, int Wei
 /// <summary>Everything a player has on them, for their own bag page.</summary>
 public sealed class Belongings
 {
-    public long Coins; public int Weight, Limit, OnFoot, Blocks, ArmourLeft, Arrows, Keys, Papers, Doses, Clothes; public Slings On; public bool Loaded, HasHood, Hooded, Torch, Hurt; public Armour Armour; public Arm InHand;
+    public long Coins; public int Weight, Limit, OnFoot, Blocks, ArmourLeft, Arrows, Keys, Papers, Doses, Clothes; public Slings On; public bool Loaded, HasHood, Hooded, Torch, Lantern, Hurt; public Armour Armour; public Arm InHand;
     public readonly int[] Goods = new int[Callings.Wares]; public (Arm Arm, int Condition)[] Arms = Array.Empty<(Arm, int)>();
     public int Has(Ware w) => Goods[(int)w];
     /// <summary>The weapons and armour in their bags, and how many of anything lie in them.</summary>
@@ -79,7 +79,7 @@ public sealed class Belongings
     internal static byte[] Pack(Settler me, Arm inHand, Marks marks = Marks.None, Chest? cart = null, Point at = default, Holding? open = null)
     {
         var w = new NetDataWriter(); w.Put((byte)Tells.Bag); w.Put(me.Coins); w.Put(me.Weight); w.Put(me.Limit); w.Put(me.OnFoot); w.Put(me.Has(Stuff.Block)); w.Put(me.ArmourLeft); w.Put(me.Arrows); w.Put(me.Keys.Count); w.Put(me.Papers.Count); w.Put(me.Doses); w.Put((int)Math.Round(me.Condition(Gear.Clothes)));
-        w.Put((byte)me.On); w.Put(me.Hitched || me.HasHorse); w.Put(me.HasHood); w.Put(me.Hooded); w.Put(me.TorchLit); w.Put(me.Health < 100 || me.Bleeds); w.Put((byte)me.Armour); w.Put((byte)inHand); w.Put((byte)marks);
+        w.Put((byte)me.On); w.Put(me.Hitched || me.HasHorse); w.Put(me.HasHood); w.Put(me.Hooded); w.Put(me.TorchLit); w.Put(me.ByLantern); w.Put(me.Health < 100 || me.Bleeds); w.Put((byte)me.Armour); w.Put((byte)inHand); w.Put((byte)marks);
         for (int i = 0; i < Callings.Wares; i++) w.Put((ushort)Math.Min(ushort.MaxValue, me.Has((Ware)i)));
         var arms = me.Bears.ToArray(); w.Put((byte)arms.Length); foreach (var a in arms) { w.Put((byte)a); w.Put((byte)Math.Clamp(Upkeep.Of(a) is { } g ? me.Condition(g) : 100, 0, 100)); }
         var packed = me.Packed.Weapons.ToArray(); w.Put((byte)packed.Length); foreach (var (a, c) in packed) { w.Put((byte)a); w.Put((byte)c); } var suits = me.Packed.Armours.ToArray(); w.Put((byte)suits.Length); foreach (var (a, left) in suits) { w.Put((byte)a); w.Put((byte)left); }
@@ -91,7 +91,7 @@ public sealed class Belongings
     }
     internal static Belongings Unpack(NetDataReader from)
     {
-        var b = new Belongings { Coins = from.GetLong(), Weight = from.GetInt(), Limit = from.GetInt(), OnFoot = from.GetInt(), Blocks = from.GetInt(), ArmourLeft = from.GetInt(), Arrows = from.GetInt(), Keys = from.GetInt(), Papers = from.GetInt(), Doses = from.GetInt(), Clothes = from.GetInt(), On = (Slings)from.GetByte(), Loaded = from.GetBool(), HasHood = from.GetBool(), Hooded = from.GetBool(), Torch = from.GetBool(), Hurt = from.GetBool(), Armour = (Armour)from.GetByte(), InHand = (Arm)from.GetByte(), Marks = (Marks)from.GetByte() };
+        var b = new Belongings { Coins = from.GetLong(), Weight = from.GetInt(), Limit = from.GetInt(), OnFoot = from.GetInt(), Blocks = from.GetInt(), ArmourLeft = from.GetInt(), Arrows = from.GetInt(), Keys = from.GetInt(), Papers = from.GetInt(), Doses = from.GetInt(), Clothes = from.GetInt(), On = (Slings)from.GetByte(), Loaded = from.GetBool(), HasHood = from.GetBool(), Hooded = from.GetBool(), Torch = from.GetBool(), Lantern = from.GetBool(), Hurt = from.GetBool(), Armour = (Armour)from.GetByte(), InHand = (Arm)from.GetByte(), Marks = (Marks)from.GetByte() };
         for (int i = 0; i < b.Goods.Length; i++) b.Goods[i] = from.GetUShort(); b.Arms = new (Arm, int)[from.GetByte()]; for (int i = 0; i < b.Arms.Length; i++) b.Arms[i] = ((Arm)from.GetByte(), from.GetByte());
         b.Packed = new (Arm, int)[from.GetByte()]; for (int i = 0; i < b.Packed.Length; i++) b.Packed[i] = ((Arm)from.GetByte(), from.GetByte()); b.Suits = new (Armour, int)[from.GetByte()]; for (int i = 0; i < b.Suits.Length; i++) b.Suits[i] = ((Armour)from.GetByte(), from.GetByte());
         b.Cart = (CartIs)from.GetByte(); b.HasHorse = from.GetBool(); if (b.Cart == CartIs.Away) b.CartAt = new(from.GetFloat(), from.GetFloat()); if (b.Cart == CartIs.Here) { b.CartBlocks = from.GetInt(); for (int i = 0; i < b.OnCart.Length; i++) b.OnCart[i] = from.GetUShort(); }
@@ -119,7 +119,7 @@ sealed partial class Dealings
         if (Lid() is { } c)
             return new(c.Id, c.Kind, (byte)(c.Keeper == Me ? 0 : Shares(c) ? 1 : 2), (int)c.Room, (int)Math.Ceiling(c.Weight), c.Coins, Enumerable.Range(0, Callings.Wares).Select(w => c.Has((Ware)w)).ToArray(), c.Kept.Take(200).ToArray(), c.Armours.Take(200).ToArray());
         if (Household() is not (>= 0 and var family)) return null; var f = _realm.Families[family];
-        return new(-1 - family, Vessel.Chest, 2, 0, 0, 0, Enumerable.Range(0, Callings.Wares).Select(w => w < (int)Ware.Building ? (int)f.Stock[w] : 0).ToArray(), Array.Empty<(Arm, int)>(), Array.Empty<(Armour, int)>());
+        return new(-1 - family, Vessel.Chest, 2, 0, 0, 0, Enumerable.Range(0, Callings.Wares).Select(w => Callings.Service((Ware)w) ? 0 : (int)f.Stock[w]).ToArray(), Array.Empty<(Arm, int)>(), Array.Empty<(Armour, int)>());
     }
     Chest? Lid() => _page.StartsWith("chest:") && AtHand() is { } c && _page == "chest:" + c.Id && _realm.Opens(Me, c, c.Keeper == Me || Shares(c)) ? c : null;
     int Household() => _page.StartsWith("store:") && int.TryParse(_page[6..], out int f) && _frames.StoreAt(At, RealmFrames.StoreReach + 1) == f ? f : -1;

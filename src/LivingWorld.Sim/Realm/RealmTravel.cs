@@ -22,10 +22,10 @@ public sealed partial class Realm
     {
         double gain = 0; if (into != null) Array.Clear(into);
         Span<double> each = stackalloc double[Callings.Wares];
-        for (int w = 0; w < (int)Ware.Building; w++) each[w] = (to.Price[w] * 0.93 - from.Price[w] * 1.04) / Callings.Weighs[w];
+        foreach (int w in Callings.Goods) each[w] = (to.Price[w] * 0.93 - from.Price[w] * 1.04) / Callings.Weighs[w];
         for (int k = 0; k < 5 && room > 5; k++)
         {
-            int best = -1; for (int w = 0; w < (int)Ware.Building; w++) if (each[w] > 0 && (best < 0 || each[w] > each[best])) best = w;
+            int best = -1; foreach (int w in Callings.Goods) if (each[w] > 0 && (best < 0 || each[w] > each[best])) best = w;
             if (best < 0) break;
             double n = Math.Min(Math.Min(room / Callings.Weighs[best], from.OnSale[best] * 0.5), Math.Min((to.Sold[best] + to.Unmet[best]) * 6 + 0.5, purse / from.Price[best]));
             if (n > 0.3) { gain += n * each[best] * Callings.Weighs[best]; room -= n * Callings.Weighs[best]; purse -= (long)(n * from.Price[best]); if (into != null) into[best] = (float)n; }
@@ -65,7 +65,7 @@ public sealed partial class Realm
         {
             // The day before, they load what was bought, and anything of their own that will fetch more there.
             t.Packed = true; var m = Places[t.From].Market; var there = Places[t.To].Market;
-            for (int w = 0; w < (int)Ware.Building; w++) { double own = f.Stock[w] - Keep(f, (Ware)w, Eats(f), false); if (own > 0.3 && there.Price[w] > m.Price[w] * 1.05) { float n = (float)Math.Min(own, Room(f) / 3 / Callings.Weighs[w]); f.Stock[w] -= n; t.Cargo[w] += n; } }
+            foreach (int w in Callings.Goods) { double own = f.Stock[w] - Keep(f, (Ware)w, Eats(f), false); if (own > 0.3 && there.Price[w] > m.Price[w] * 1.05) { float n = (float)Math.Min(own, Room(f) / 3 / Callings.Weighs[w]); f.Stock[w] -= n; t.Cargo[w] += n; } }
             HiresGuards(f, t); return;
         }
         PaysGuards(f, t);
@@ -178,7 +178,7 @@ public sealed partial class Realm
         Lodge(f, t, m, Buy(f, null, m, Ware.Lodging, 1, m.Worth[(int)Ware.Lodging] * 2));
         if (t.Stays > 1) return;
         var home = Places[t.From].Market; Load(m, home, (long)(f.Coins * 0.8), t.Means, Room(f));
-        for (int w = 0; w < (int)Ware.Building; w++) if (t.Means[w] > 0.3) Buy(f, null, m, (Ware)w, t.Means[w], home.Price[w] * 0.9, dealer: true, into: t.Cargo);
+        foreach (int w in Callings.Goods) if (t.Means[w] > 0.3) Buy(f, null, m, (Ware)w, t.Means[w], home.Price[w] * 0.9, dealer: true, into: t.Cargo);
     }
 
     // ---- paths ----

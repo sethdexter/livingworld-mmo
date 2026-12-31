@@ -4,7 +4,7 @@ namespace LivingWorld.Sim;
 public sealed partial class Realm
 {
     struct Offer { public Family F; public float[] From; public float Qty, Had; public int Ask; public bool Gate; }
-    readonly List<Offer>[] _offers = Enumerable.Range(0, Callings.Wares).Select(_ => new List<Offer>()).ToArray();
+    [PerWare] readonly List<Offer>[] _offers = Enumerable.Range(0, Callings.Wares).Select(_ => new List<Offer>()).ToArray();
     /// <summary>The share of every sale that goes to the settlement, for what everybody uses.</summary>
 
     /// <summary>What a family holds back for itself.</summary>
@@ -15,13 +15,13 @@ public sealed partial class Realm
         if (Callings.Food(w)) return uses + eats * 1.2 / Callings.Feeds[(int)w];
         if (w == Ware.Log) return uses + (Season is 2 or 3 ? 9 : 4) + (Roofed(f) ? 0 : 40);
         if (w == Ware.Plank) return uses + (f.Home is { Complete: false } ? 80 : 0);
-        return uses + (w == Ware.Tool ? 1.3 : 0);
+        return uses + (w == Ware.Tool ? 1.3 : w == Ware.Lantern ? 1 : w == Ware.Candle && HasLantern(f) ? CandlesKept : 0);
     }
 
     bool Dealer(Family f) => f.Members.Exists(i => Souls[i].Calling is Job.Grocer or Job.Merchant);
 
     /// <summary>What the cheapest stall is asking this morning, where that is under the usual price. Shoppers look before they choose.</summary>
-    readonly double[] _cheapest = new double[Callings.Wares];
+    [PerWare] readonly double[] _cheapest = new double[Callings.Wares];
     /// <summary>How much of a thing stood on offer at a market when it last opened: what was brought, and what is served at home in its villages.</summary>
     public double OnOffer(Market m, Ware w) => m.OnSale[(int)w];
     /// <summary>True if the household has been to its market today.</summary>
@@ -64,7 +64,7 @@ public sealed partial class Realm
             if (f.Trip is { Stays: >= 0, Homeward: false } trip && trip.To == m.Seat) { for (int w = 0; w < Callings.Wares; w++) if (trip.Cargo[w] > 0.1) Put(f, trip.Cargo, w, trip.Cargo[w], false); m.Stalls.Add((f.Id, Biggest(trip.Cargo, m))); }
         if (_wayfarers.Count + _loads.Count > 0) BundlesOnOffer(m, Put);
         foreach (var b in _booths)
-            if (b is { Stands: true, Clerk: >= 0 } && b.Place == m.Seat) for (int w = 0; w < (int)Ware.Building; w++) if (b.Books.Stock[w] >= 1) _offers[w].Add(new Offer { F = b.Books, From = b.Books.Stock, Qty = b.Books.Stock[w], Had = b.Books.Stock[w], Ask = Math.Max(1, b.Books.Ask[w]) });
+            if (b is { Stands: true, Clerk: >= 0 } && b.Place == m.Seat) foreach (int w in Callings.Goods) if (b.Books.Stock[w] >= 1) _offers[w].Add(new Offer { F = b.Books, From = b.Books.Stock, Qty = b.Books.Stock[w], Had = b.Books.Stock[w], Ask = Math.Max(1, b.Books.Ask[w]) });
         if (_hostels.Count > 0) GuestBeds(m);
         m.FieldsGive = fields * Croft.Yields * 0.93 / World.DaysPerYear;
         for (int w = 0; w < Callings.Wares; w++) { m.OnSale[w] = _offers[w].Sum(o => o.Qty); double least = m.Price[w]; foreach (var o in _offers[w]) if (!o.Gate && o.Qty >= 1 && o.Ask < least) least = o.Ask; _cheapest[w] = least; }
@@ -143,6 +143,7 @@ public sealed partial class Realm
         foreach (int i in f.Members)
             if (Callings.Of(Souls[i].Calling) is { Takes.Length: > 0 } c && Souls[i].Grown(Day))
             {
+                if (c.Also.Length > 0) StuffForLanterns(f, m, c);
                 double value = c.Makes.Sum(x => x.N * m.Price[(int)x.W]), cost = c.Takes.Sum(x => x.N * m.Worth[(int)x.W]);
                 if (f.Stock[(int)c.Makes[0].W] > c.Makes[0].N * 5 && !Callings.Service(c.Makes[0].W)) continue;
                 double busy = Math.Clamp((m.Sold[(int)c.Makes[0].W] + m.Unmet[(int)c.Makes[0].W] + 0.15 * c.Makes[0].N) / c.Makes[0].N / Math.Max(1, m.Hands[(int)c.Job]), 0.05, 1);
@@ -160,6 +161,7 @@ public sealed partial class Realm
         Wants(Ware.Clothes, 0.0045 * head, 1.4, !pressed); Wants(Ware.Shoes, 0.006 * head, 1.2, !pressed);
         double tools = f.Members.Any(i => Callings.Of(Souls[i].Calling) is { } c && Tooled(c)) ? 1.2 - f.Stock[(int)Ware.Tool] : 0; if (tools > 0 && Day % 3 == f.Id % 3) Buy(f, null, m, Ware.Tool, Math.Ceiling(tools), m.Worth[(int)Ware.Tool] * (1.5 + rich));
         Wants(Ware.Pot, 0.008 + 0.003 * head, 1, !pressed); Wants(Ware.Candle, 0.12, 0.7, !pressed && rich > 0.4);
+        if (!pressed && rich > 0.4) ALantern(f, m, rich);
         Wants(Ware.Furniture, 0.0016 * head, 0.6, rich > 1 && Roofed(f)); Wants(Ware.Ale, (0.12 + 0.35 * who.Sociable) * adults, 0.8, !pressed && rich > 0.3);
         Wants(Ware.Cheer, CheerWanted(who.Sociable) * adults + 0.6 * f.Members.Sum(i => Souls[i].Rough ? 0 : Souls[i].Habit), 0.8, !pressed && rich > 0.4); Wants(Ware.Blessing, 0.04 * head, 1, !pressed); 
         // Whoever deals for a living has their books and bills written up, and everybody else a letter now and then.

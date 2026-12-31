@@ -82,11 +82,11 @@ public sealed partial class Realm
     /// </summary>
     public Spell WriteSlip(Settler who, Booth b, Ware w, int n, Paper? copying = null) => WriteSlip(who, b, (int)w, n, copying);
     /// <summary>What a slip releases when it is drawn on the till and not on the shelf: coins.</summary>
-    public const int CoinSlip = Callings.Wares;
+    public const int CoinSlip = 255;
     static string Released(int what) => what == CoinSlip ? "coins" : Named((Ware)what);
     public Spell WriteSlip(Settler who, Booth b, int what, int n, Paper? copying = null)
     {
-        if (!_settlers.Contains(who) || !b.Stands || n <= 0 || n > 100_000 || what < 0 || what > CoinSlip || what < CoinSlip && Callings.Service((Ware)what)) return new(false, ""); int keeper = _settlers.IndexOf(b.Keeper);
+        if (!_settlers.Contains(who) || !b.Stands || n <= 0 || n > 100_000 || what < 0 || what != CoinSlip && (what >= Callings.Wares || Callings.Service((Ware)what))) return new(false, ""); int keeper = _settlers.IndexOf(b.Keeper);
         if (copying == null ? b.Keeper != who : copying.Hand != keeper) return new(false, "Only the stall's keeper can write a slip on it, or somebody with their hand to copy.");
         var wrote = Write(who, $"Give the bearer {n} {Released(what)} from my stall at {Places[b.Place].Name}. {Called(keeper)}", copying); if (!wrote.Done) return wrote;
         var slip = who.Papers[^1]; slip.Releases = what; slip.Count = n; slip.Stall = b.Id; return new(true, copying == null ? "You write the slip. Whoever brings it to your clerk is given the goods." : wrote.Say);
@@ -147,7 +147,7 @@ public sealed partial class Realm
         if (who != null) { who.HasHorse = true; who.HorseFed = 1; who.HorseDry = 0; who.HorseDrank = true; who.Touch(); return; }
         foreach (var f in Families.Where(f => f.Horses == 0 && f.Members.Exists(i => Souls[i] is { Alive: true } p && (p.Calling == Job.Herder || p.Acting == Job.Herder))).Take(6)) { f.Horses++; f.Fed = 1; }
     }
-    public void Outfit(Settler who) { who.Take(Ware.Log, 3); who.Gain(Arm.Bow); who.Gain(Arm.Dagger); who.Gain(Arm.Longbow); who.Arrows += 24; PutOn(who, Armour.Mail, 0); who.Take(Ware.Cloth, 3); who.Doses++; who.Touch(); }
+    public void Outfit(Settler who) { who.Take(Ware.Log, 3); who.Take(Ware.Lantern, 1); who.Take(Ware.Candle, 2); who.Gain(Arm.Bow); who.Gain(Arm.Dagger); who.Gain(Arm.Longbow); who.Arrows += 24; PutOn(who, Armour.Mail, 0); who.Take(Ware.Cloth, 3); who.Doses++; who.Touch(); }
 
     /// <summary>Whether this guard keeps the night watch these days and sleeps by day: two in five do, by turns of six days.</summary>
     public bool NightWatch(Soul p, int day) => p.Doing == Doing.Work && p.Acting == Job.Guard && Own(p.Seed, day / 6, 89) < 0.4 && Places[Families[p.Family].Place].Families.Sum(i => Families[i].Members.Count(k => Souls[k] is { Alive: true, Calling: Job.Guard })) > 1;
