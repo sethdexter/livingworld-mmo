@@ -38,7 +38,7 @@ public partial class OnlineMain : Node3D
             if (args[i] == "--lean") _lean = args[i + 1] == "east" ? new(1, 0) : new(0, 1);
         }
         if (To is { } to) (host, port, password) = to;
-        AddChild(_hud = new RealmHud { Visible = false }); _hud.Command = id => { if (_guide && id == "folk:close") Guide(false); else { if (id.StartsWith("seek:")) Sought(); _visit.Do(id == "folk:close" ? "close" : id); } };
+        AddChild(_hud = new RealmHud { Visible = false }); _hud.Command = id => { if (_guide && id == "folk:close") Guide(false); else if (id == "layfield") LayingOut(true); else { if (id.StartsWith("seek:")) Sought(); _visit.Do(id == "folk:close" ? "close" : id); } };
         var layer = new CanvasLayer(); AddChild(layer);
         var look = RealmHud.NewLook(); look.DefaultFontSize = 18; var root = new Control { Theme = look, MouseFilter = Control.MouseFilterEnum.Ignore };
         root.SetAnchorsPreset(Control.LayoutPreset.FullRect); layer.AddChild(root);
@@ -115,7 +115,7 @@ public partial class OnlineMain : Node3D
 
         if (Typing || Rooted) _runOn = false;
         var before = _me.Feet; var wish = Typing || Rooted && !Crawling ? Vector3.Zero : Wish(); bool run = !Typing && Keys.Down(Keys.Run) || _blunders;
-        if (_walkHeld) { if (!Input.IsMouseButtonPressed(MouseButton.Left) || _visit.Stands.Arm != Arm.None || Rooted || _building) _walkHeld = false; else if (Keys.Ground(_rig.Cam, GetViewport().GetMousePosition(), _me.Feet.Y) is { } on && on.DistanceTo(_me.Feet) is > 0.6f and < 400) WalkAfter(on); }
+        if (_walkHeld) { if (!Input.IsMouseButtonPressed(MouseButton.Left) || _visit.Stands.Arm != Arm.None || Rooted || _building || _field) _walkHeld = false; else if (Keys.Ground(_rig.Cam, GetViewport().GetMousePosition(), _me.Feet.Y) is { } on && on.DistanceTo(_me.Feet) is > 0.6f and < 400) WalkAfter(on); }
         Busying(wish); Fighting((float)delta); _me.Swifter = _visit.Stands.Swifter; if (_visit.Stands.Along.Cart) run = false; if (_crouch || _sneak) { _me.Swifter = Math.Max(-0.9f, (1 + _me.Swifter) * (float)Protocol.SlyPace * 0.9f - 1); run = false; } if (Crawling) { _me.Swifter = -0.9f; run = false; } if (run && Spent()) run = false; _me.Seat = _visit.Stands.Along.Riding ? Saddle : _visit.Stands.Doing == Busy.Drive ? 0.001f : 0;
         StandInTheWay(); Felling((float)delta, ref wish, ref run); Feeling((float)delta, ref wish, ref run); if (_visit.Gone == null) _me.Step((float)delta, wish, run, Springing ? null : Aim(), Springing);
         if (Protocol.Deep(_visit.Land, _frame, MyPoint) && !Protocol.Deep(_visit.Land, _frame, new Point(before.X, -before.Z))) { _me.GlobalPosition = before; if (_me.Sent == null) _me.Goal = null; }
@@ -129,9 +129,9 @@ public partial class OnlineMain : Node3D
 
         // From behind the shoulder the mouse is the view itself, as in any third person game: it is held, and Alt lets it go to press something.
         // A swing, a blow taken or work in hand does not let it go: only a page, typing or building does.
-        var held = _rig.Shoulder && _visit.Page == null && !_longOpen && !_bagOpen && !Typing && !_building && _shots == null && GetWindow().HasFocus() && !Input.IsKeyPressed(Key.Alt) ? Input.MouseModeEnum.Captured : Input.MouseModeEnum.Visible; if (Input.MouseMode != held) Input.MouseMode = held;
-        if (PointerLeads && !Typing && !_building && _points && GetViewport().GuiGetHoveredControl() == null) _rig.Steer(GetViewport().GetMousePosition().X / GetViewport().GetVisibleRect().Size.X * 2 - 1, (float)delta);
-        Building((float)delta); _rig.Goal = _me.Shown + new Vector3(0, 1.1f, 0) + Regards() + BesideTheBag(); if (_tour is { } there) _rig.Goal = there; _houses.SetPlayer(_me.Feet);
+        var held = _rig.Shoulder && _visit.Page == null && !_longOpen && !_bagOpen && !Typing && !_building && !_field && _shots == null && GetWindow().HasFocus() && !Input.IsKeyPressed(Key.Alt) ? Input.MouseModeEnum.Captured : Input.MouseModeEnum.Visible; if (Input.MouseMode != held) Input.MouseMode = held;
+        if (PointerLeads && !Typing && !_building && !_field && _points && GetViewport().GuiGetHoveredControl() == null) _rig.Steer(GetViewport().GetMousePosition().X / GetViewport().GetVisibleRect().Size.X * 2 - 1, (float)delta);
+        Building((float)delta); Fielding(); _rig.Goal = _me.Shown + new Vector3(0, 1.1f, 0) + Regards() + BesideTheBag(); if (_tour is { } there) _rig.Goal = there; _houses.SetPlayer(_me.Feet);
         double part = Math.Min(_visit.Part, 1); float hour = _frame.Hour + (float)part;
         _crowd.Draw(_frame, part, _time, Mathf.Clamp(_rig.Dist / 90f, 1, 4), -1, _rig.Eye, _visit.SecondsPerHour, _tour ?? _me.Feet, null, _extras); Seated();
         Skies(hour, (float)delta); Hearing((float)delta, hour); _rig.SetTime(hour); _rig.Cam.Far = _rig.Dist * 7 + 9000; _houses.SetTime(hour % 24, _rig.Day); _houses.Lift = _rig.Lift; Doorways(); _houses.Look(_rig.Cam, (float)delta);
@@ -192,7 +192,7 @@ public partial class OnlineMain : Node3D
     bool _runOn, _walkHeld; float _dragged;
     /// <summary>With a weapon out the body is turned to the pointer, whatever way the feet go.</summary>
     (Frame?, int) _levelled;
-    float? Aim() => _visit.Stands.Doing is not (Busy.Lie or Busy.Sit) && (_visit.Stands.Arm != Arm.None || PointerLeads) && (_shots == null || _points) && !Typing && !_building && !_bagOpen ? _rig.Shoulder ? Keys.Along(_rig.Cam, Pointer(GetViewport().GetMousePosition()), _me.Feet) : Keys.Toward(_rig.Cam, GetViewport().GetMousePosition(), _me.Feet) : null;
+    float? Aim() => _visit.Stands.Doing is not (Busy.Lie or Busy.Sit) && (_visit.Stands.Arm != Arm.None || PointerLeads) && (_shots == null || _points) && !Typing && !_building && !_field && !_bagOpen ? _rig.Shoulder ? Keys.Along(_rig.Cam, Pointer(GetViewport().GetMousePosition()), _me.Feet) : Keys.Toward(_rig.Cam, GetViewport().GetMousePosition(), _me.Feet) : null;
     /// <summary>
     /// From behind the shoulder the pointer leads, weapon or none: the figure looks along it and the view comes round after it. Not while a
     /// page is open or something holds them where they are.
@@ -283,7 +283,7 @@ public partial class OnlineMain : Node3D
 
     public override void _UnhandledInput(InputEvent e)
     {
-        if (!_begun || !Typing && BuildInput(e)) return;
+        if (!_begun || FieldInput(e) || !Typing && BuildInput(e)) return;
         if (e is InputEventMouseMotion look && Input.MouseMode == Input.MouseModeEnum.Captured) { _rig.Yaw -= look.Relative.X * 0.004f; _rig.Look(look.Relative.Y * 0.15f); }
         else if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click && _visit.Stands.Arm != Arm.None) { _runOn = false; StrikeAt(Pointer(click.Position)); }
         else if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } walk && !Rooted && _visit.Gone == null && Input.MouseMode != Input.MouseModeEnum.Captured) { if (Keys.Ground(_rig.Cam, Pointer(walk.Position), _me.Feet.Y) is { } hit && hit.DistanceTo(_me.Feet) < 400) { WalkTo(hit); _walkHeld = true; _runOn = false; } }

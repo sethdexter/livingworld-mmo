@@ -4,6 +4,9 @@ Newest first. Every build sent to `game-build` adds its entry here. Times are UK
 
 ## Next build
 
+**Farms**
+- Lay out a field of your own: L, then "Lay out a field". White stakes follow the mouse. R turns it, PgUp and PgDn change its length, + and - its number of strips, and a click takes it. You work it with F, as any strip.
+
 **Villages**
 - Building on a village's ground needs its leader's leave where the leader asks a price. Without it you are warned once, then fined, and what you built can be pulled down.
 - Villagers steal from houses, stalls and purses. You can see it happen, and see them chased, caught and walked to jail.

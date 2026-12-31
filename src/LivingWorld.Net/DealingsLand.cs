@@ -14,6 +14,7 @@ sealed partial class Dealings
             rows.Add(new(g.No != null ? $"{what}\n[color=#998c75]{g.No}[/color]" : g.Price > 0 ? $"{what} The {_realm.NameOf(_realm.Families[g.PaidTo])} family had an eye on it, and want [color=#e3a857]{g.Price:N0}[/color] to let it go." : what, (g.Price > 0 ? "strip" : "ground", g.Price > 0 ? "Speak to them" : "Take it", g.No == null)));
         }
         else if (g.No != null) rows.Add(new($"[color=#998c75]{g.No}[/color]"));
+        rows.Add(new("Set out a field of your own: you choose where it lies, which way and how big.", new Knob("layfield", "Lay out a field", true)));
         if (h != null)
         {
             var s = _realm.Places[h.Place]; if (h.Word != "") rows.Add(new(h.Word));
