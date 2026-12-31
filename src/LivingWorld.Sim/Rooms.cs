@@ -79,10 +79,17 @@ public sealed class Rooms
     public List<(float X, float Z)>? Across(Stand from, Stand to)
     {
         int a = Nearest(from.X, from.Z), b = Nearest(to.X, to.Z); if (a < 0 || b < 0) return _bare?.Across(from, to);
+        // The way hangs only on the two squares it goes between, and nothing that asks for it changes it.
+        return Found.GetOrCreateValue(this).GetOrAdd((a, b), k => Find(k.Item1, k.Item2)) ?? _bare?.Across(from, to);
+    }
+    // Beside the rooms and not in them: what is in them is saved with the land.
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Rooms, ConcurrentDictionary<(int, int), List<(float X, float Z)>?>> Found = new();
+    List<(float X, float Z)>? Find(int a, int b)
+    {
         var next = _next ??= Enumerable.Range(0, _walk.Length).Select(i => Enumerable.Range(0, _walk.Length).Where(k => k != i && Math.Abs(_walk[k].X - _walk[i].X) < 0.6f && Math.Abs(_walk[k].Z - _walk[i].Z) < 0.6f && Passes(_walk[i].X, _walk[i].Z, _walk[k].X, _walk[k].Z)).ToArray()).ToArray();
         var came = new int[_walk.Length]; Array.Fill(came, -1); came[b] = b; var queue = new Queue<int>(); queue.Enqueue(b);
         while (queue.Count > 0 && came[a] < 0) { int c = queue.Dequeue(); foreach (int k in next[c]) if (came[k] < 0) { came[k] = c; queue.Enqueue(k); } }
-        if (came[a] < 0) return _bare?.Across(from, to); var way = new List<(float X, float Z)>(); for (int c = a; ; c = came[c]) { way.Add(_walk[c]); if (c == b) break; }
+        if (came[a] < 0) return null; var way = new List<(float X, float Z)>(); for (int c = a; ; c = came[c]) { way.Add(_walk[c]); if (c == b) break; }
         // Straight on past every turn that need not be made.
         for (int i = 0; i + 2 < way.Count; i++) while (i + 2 < way.Count && Passes(way[i].X, way[i].Z, way[i + 2].X, way[i + 2].Z)) way.RemoveAt(i + 1);
         return way;
