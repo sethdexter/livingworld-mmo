@@ -371,6 +371,10 @@ public class SharedFights
         // A stall of the first one's, with somebody to mind it.
         var realm = host.Realm; var town = realm.Places.First(p => p.Living && p.Market.Seat == p.Id && p.Families.Count > 3); town.Dread = 0; ann.Take(Ware.Plank, Realm.StallPlanks); var stall = realm.OpenBooth(ann, town.Id); Assert.NotNull(stall); Assert.True(realm.HireClerk(stall!)); realm.Shelve(stall!, Ware.Bread, 4); realm.SetAsk(stall!, Ware.Bread, 7);
         var now = Of<Frame>(host, "_now"); now.Counters = now.Counters.Append(new Counter(town.Centre, 0, Ware.Bread, -1 - stall!.Id)).ToArray(); Place(host, b, new(town.Centre.X + 1, town.Centre.Y)); long his = bob.Coins; all = realm.CountCoins();
+        // With nobody standing at it the stall cannot be used; then its clerk is stood behind it.
+        void Page() { var d = Guest(host, b).GetType().GetField("Deals")!.GetValue(Guest(host, b))!; d.GetType().GetField("_page", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(d, $"booth:{stall.Id}"); }
+        now.Count = 0; Until(host, both, () => false, 0.4); Page(); Assert.True(Until(host, both, () => b.Page is { Box: null } p && p.Note == "Nobody is standing at it."));
+        now.Walkers = new[] { new Walker { Id = stall.Clerk, From = town.Centre, To = town.Centre } }; now.Count = 1; b.Do("close");
         // Whatever else is nearer by the well, the stall's own page is what is wanted here.
         Until(host, both, () => false, 0.4); var deals = Guest(host, b).GetType().GetField("Deals")!.GetValue(Guest(host, b))!; deals.GetType().GetField("_page", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(deals, $"booth:{stall.Id}");
         Assert.True(Until(host, both, () => b.Page?.Box?.Theirs.Any(g => g.What == Ware.Bread) == true)); b.Do($"lift:{(int)Ware.Bread}:1"); b.Do("even"); Assert.True(Until(host, both, () => b.Page?.Box is { Can: true, Coins: 7 })); b.Do($"shake:{b.Page!.Box!.Stamp}"); Assert.True(Until(host, both, () => bob.Coins == his - 7)); Assert.Equal(6, bob.Has(Ware.Bread)); Assert.Equal(3, stall.Has(Ware.Bread)); Assert.Equal(all, realm.CountCoins());

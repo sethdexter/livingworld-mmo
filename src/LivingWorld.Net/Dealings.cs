@@ -120,7 +120,7 @@ sealed partial class Dealings
         if (outline is { } o2) return (Hand.Marked, 0, null, o2.Prompt);
         // A ruin in a village has stalls and neighbours close by. Whoever stands on its plot, or nearer to its door than to theirs, means the ruin.
         var ruin = _realm.RuinBy(At) is { } r0 && (r0.Pitch.Covers(At) || r0.Pitch.Covers(At, 2.2) && Faces(r0.Pitch.Middle, double.MaxValue)) ? r0 : null; double toRuin = ruin == null ? double.MaxValue : ruin.Pitch.Covers(At, 0) ? 0 : Map.Distance(ruin.Pitch.Door, At);
-        if (Now.Counters.Where(c => Map.Distance(c.At, At) is var off && off <= toRuin && Faces(c.At, StallReach) && (c.Family >= 0 || _realm.Booths[-1 - c.Family] is { Stands: true })).OrderBy(c => Map.Distance(c.At, At)).Cast<Counter?>().FirstOrDefault() is { } s)
+        if (Now.Counters.Where(c => Map.Distance(c.At, At) is var off && off <= toRuin && Faces(c.At, StallReach) && (c.Family >= 0 || _realm.Booths[-1 - c.Family] is { Stands: true }) && Tended(c.Family)).OrderBy(c => Map.Distance(c.At, At)).Cast<Counter?>().FirstOrDefault() is { } s)
             return (Hand.Stall, s.Family, null, s.Family < 0 ? _realm.Booths[-1 - s.Family].Keeper == Me ? "F  see to your stall" : "F  look over the stall" : $"F  look over the stall ({Realm.Named(s.Sells)})");
         // Whoever is nearest, those they face before those behind them, and the same words for all: who is a player is not to be read off a prompt.
         double Off(Point p) => Map.Distance(p, At) is var far && Faces(p, PersonReach) ? far + (far < 0.1 ? 0 : 1 - Math.Cos(Math.Atan2(p.Y - At.Y, p.X - At.X) - Facing)) : double.MaxValue;
@@ -158,6 +158,8 @@ sealed partial class Dealings
         if (_frames.HerdAt(At, 1.5, Now) is >= 0 and var beasts) return (Hand.Beasts, beasts, null, $"F  look over the {_realm.NameOf(_realm.Families[beasts])} family's animals");
         if (_realm.HoldingOf(Me) is { Beasts: > 0 } h2 && _realm.Pasture(h2.Place) is { } grass && Map.Distance(grass, At) < 25) return (Hand.Herd, 0, null, $"F  mind your {(h2.Beasts == 1 ? "beast" : $"{h2.Beasts} beasts")}  ·  L  your land and beasts");
         if (OnSite() is { } site2) return (Hand.Job, 0, site2, JobPrompt(site2));
+        // A stall with nobody standing at it cannot be used. Said last, so that it never hides whoever or whatever else is by.
+        if (Now.Counters.Any(c => Faces(c.At, StallReach) && !Tended(c.Family))) return (Hand.Nothing, 0, null, "Nobody is standing at the stall");
         if (OnGround() is { } on) return (on.Works ? Hand.Ground : Hand.Nothing, 0, null, on.Prompt);
         if (_realm.HearthOf(Me, At) is { } own && Faces(own.At)) return (Hand.Home, 0, null, "F  see to your hearth");
         if (_realm.TentFor(Me, At) != null) return (Hand.Nothing, 0, null, _realm.TentOfTheirOwn(Me) != null ? "Z  lie down in your tent  ·  J  strike it" : "Z  lie down in your family's tent");
@@ -183,7 +185,7 @@ sealed partial class Dealings
     bool Within(int family)
     {
         var f = _realm.Families[family];
-        if (Now.Counters.Any(c => c.Family == family && Map.Distance(c.At, At) < StallReach + Slack)) return true;
+        if (KeeperOf(family) >= 0) return true;
         if (f.Home is { Stage: House.Finished } h && h.Household == family && Map.Distance(h.Pitch.Door, At) < DoorReach + Slack) return true;
         if (!Realm.Roofed(f) && Map.Distance(_realm.CalledAt(f), At) < DoorReach + Slack) return true;
         return f.Members.Any(i => Grown(i) && _frames.Reach(i, Part, Now) is { } there && Map.Distance(there, At) < TalkReach);
@@ -289,7 +291,7 @@ sealed partial class Dealings
         if (family < 0 || family >= _realm.Families.Count || _realm.Families[family] is not { Gone: false } f || !Within(family)) return null;
         string title = $"The {_realm.NameOf(f)} family of {_realm.Places[f.Place].Name}"; var lines = new List<Line>();
         // At a door nobody answers unless one of them is in. Their stall, or one of them close by out of doors, is dealt with as ever.
-        if (!KnockAnyHour && !Now.Counters.Any(c => c.Family == family && Map.Distance(c.At, At) < StallReach + Slack) && !f.Members.Any(i => Grown(i) && _frames.Where(i, Part, Now) is { Indoors: false } by && Map.Distance(by.At, At) < TalkReach) && _frames.AtHome(f, Part, Now) < 0)
+        if (!KnockAnyHour && KeeperOf(family) < 0 && !f.Members.Any(i => Grown(i) && _frames.Where(i, Part, Now) is { Indoors: false } by && Map.Distance(by.At, At) < TalkReach) && _frames.AtHome(f, Part, Now) < 0)
         {
             if (_frames.OutOfDoors(f, At, Part, Now) is { } o) lines.Add(new($"{_realm.Souls[o.Who].Name} is out, {Map.Distance(o.At, At):N0} m from here. Whatever you would agree at this door can be agreed with any of them where they are.", new Knob($"find:{o.Who}", "Show me the way", true)));
             else lines.Add(new("None of them is to be seen out of doors either. Most households are in by dusk."));
@@ -315,6 +317,7 @@ sealed partial class Dealings
             foreach (var w in Now.Walkers.AsSpan(0, Now.Count)) if ((family >= 0 ? _realm.Souls[w.Id].Family == family : _realm.Booths[-1 - family].Clerk == w.Id) && _realm.Souls[w.Id] is { Alive: true, Clan: < 0, Family: >= 0 } && w.At(Part, out var there, out _, out _) && Map.Distance(there, c.At) < 2) return w.Id;
         return -1;
     }
+    bool Tended(int family) => family < 0 && _realm.Booths[-1 - family].Keeper == Me || KeeperOf(family) >= 0;
     static Line ToKeeper(int id) => new("", new Knob($"person:{id}", "Speak to whoever stands behind it", true));
 
     /// <summary>Another player's stall, dealt with through whoever minds it.</summary>
@@ -322,8 +325,9 @@ sealed partial class Dealings
     {
         if (id < 0 || id >= _realm.Booths.Count || _realm.Booths[id] is not { Stands: true } b || !Now.Counters.Any(c => c.Family == -1 - id && Map.Distance(c.At, At) < StallReach + Slack)) return null;
         string title = $"A stall in {_realm.Places[b.Place].Name}"; if (!_realm.Serves(b, Me)) return new(title, b.Clerk < 0 ? "Nobody is minding it." : "They want nothing to do with you.", Array.Empty<Line>());
+        if (KeeperOf(-1 - id) < 0) return new(title, "Nobody is standing at it.", Array.Empty<Line>());
         var lines = new List<Line>();
-        if (KeeperOf(-1 - id) is >= 0 and var minds) lines.Add(ToKeeper(minds));
+        lines.Add(ToKeeper(KeeperOf(-1 - id)));
         return new(title, $"{_realm.Souls[b.Clerk].Name} minds it for somebody else.", lines.ToArray(), Box.With(_realm, Me, b, _swap));
     }
 
