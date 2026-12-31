@@ -147,7 +147,7 @@ public sealed partial class Realm
     internal void Widen()
     {
         if (_waresKnown == 0) { _waresKnown = 32; foreach (var p in _settlers.SelectMany(s => s.Papers).Concat(_chests.SelectMany(c => c.Papers))) if (p.Releases == 32) p.Releases = CoinSlip; }       // a slip for coins went by the first number above the wares
-        for (int w = _waresKnown; w < Callings.Wares; w++) foreach (var m in Markets) m.Price[w] = m.Worth[w] = Callings.Remembered[w]; if (_waresKnown <= (int)Ware.Axe) SortTools(); _waresKnown = Callings.Wares;
+        for (int w = _waresKnown; w < Callings.Wares; w++) foreach (var m in Markets) m.Price[w] = m.Worth[w] = Callings.Remembered[w]; if (_waresKnown <= (int)Ware.Axe) SortTools(); if (_waresKnown <= (int)Ware.Clay) foreach (var f in Families) f.Due[(int)Ware.Pot] = 0; _waresKnown = Callings.Wares;
         int n = Enum.GetValues<Job>().Length; foreach (var m in Markets) if (m.Hands.Length < n) Array.Resize(ref m.Hands, n);
     }
     void Keepers()
