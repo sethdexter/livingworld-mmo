@@ -139,6 +139,7 @@ public sealed partial class Realm
         if (w == Ware.Plank && f.Home is { Complete: false } home) return (home.PlanksWanted(8) - have, (int)(price * 0.95));
         if (w == Ware.Log && have < 7) return (8 - have, (int)(price * 0.92));
         if (Callings.Food(w) && w != Ware.Flour) { if (grocer && Callings.Raw(w)) return ((m.Sold[(int)w] + m.Unmet[(int)w]) * 5 + 4 - have, (int)(price * 0.8)); double need = eats * 5 - Larder(f); if (need > 0) return (need / Callings.Feeds[(int)w], (int)(price * 0.92)); }
+        if (w == Ware.Pot && have < RunsLow) return (1, (int)(price * 0.95));
         if (f.Due[(int)w] >= 1) return (Math.Floor(f.Due[(int)w]), (int)(price * 0.95));
         return dealer && price > 30 ? (300 / Math.Max(1, Callings.Weighs[(int)w]) - have, (int)(price * 0.72)) : (0, 0);
     }

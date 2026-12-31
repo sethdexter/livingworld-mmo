@@ -1,6 +1,6 @@
 namespace LivingWorld.Sim;
 
-public sealed partial class Family { internal int[]? _soldOn; }
+public sealed partial class Family { [PerWare] internal int[]? _soldOn; }
 public sealed partial class Settler
 {
     int _across;

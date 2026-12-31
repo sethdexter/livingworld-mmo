@@ -4,6 +4,8 @@ Newest first. Every build sent to `game-build` adds its entry here. Times are UK
 
 ## Next build
 
+- Iron, pots and tools now wear out and break. Potters need clay (from the new clay diggers) and logs. Only the founding families start with free tools.
+
 - For testing: `Start a rich test land.cmd` opens a brand new land where your new character has 100,000 to spend. Where a village has no coin yet, the purse reads it as worth of goods.
 
 ## Version 73: 31 December 2026, 09:11
