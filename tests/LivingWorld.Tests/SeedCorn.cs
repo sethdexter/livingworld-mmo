@@ -69,8 +69,11 @@ public class SeedCorn
             f = here.Where(x => Ground(r, x) is { Count: > 0 } g && g.All(c => c.Rough <= 0)).OrderByDescending(x => Bears(r, x)).Skip(1).FirstOrDefault(); landless = here.FirstOrDefault(x => Ground(r, x).Count == 0 && x != f);
             rich = here.Where(x => x != f && x != landless && Ground(r, x).Count > 0).OrderByDescending(x => x.Stock[G]).FirstOrDefault(); if (f != null && landless != null && rich != null) { s = place; break; }
         }
-        Assert.True(s != null, "no village with a household on ground, one without and a third"); Empty(f!); Empty(landless!); f!.Coins = 0; landless!.Coins = 0; r.CoinsBrought = r.CountCoins(); rich!.Stock[G] += 3000;
-        double hunger = f.Hunger, other = landless.Hunger; int earned = 0; for (int d = 0; d < 6; d++) { r.StepDay(); if (!landless.Gone && landless.Members.Exists(i => r.Souls[i].Doing is Doing.Work or Doing.Forage or Doing.CutWood)) earned++; Empty(landless); landless.Coins = 0; r.CoinsBrought = r.CountCoins(); }
+        Assert.True(s != null, "no village with a household on ground, one without and a third"); rich!.Stock[G] += 3000;
+        var wild = Land.Round(s!.Centre, 2600).Select(WildStock.Of).Distinct().Select(c => (C: c, F: r.WildStock.Left(Wild.Fish, c), G: r.WildStock.Left(Wild.Greens, c), M: r.WildStock.Left(Wild.Game, c))).ToList();
+        double hunger = f!.Hunger, other = landless!.Hunger; int earned = 0;
+        for (int d = 0; d < 6; d++) { Empty(f); f.Coins = 0; Empty(landless); landless.Coins = 0; foreach (var x in wild) { r.WildStock.Take(Wild.Fish, x.C, 1e9); r.WildStock.Take(Wild.Greens, x.C, 1e9); r.WildStock.Take(Wild.Game, x.C, 1e9); } r.CoinsBrought = r.CountCoins(); r.StepDay(); if (!landless.Gone && landless.Members.Exists(i => r.Souls[i].Doing is Doing.Work or Doing.Forage or Doing.CutWood)) earned++; }
+        foreach (var x in wild) { r.WildStock.Take(Wild.Fish, x.C, -x.F); r.WildStock.Take(Wild.Greens, x.C, -x.G); r.WildStock.Take(Wild.Game, x.C, -x.M); }
         // Those on ground owe for what they ate and went to bed fed; those without ground were given nothing: they went hungry, or lived on the day's work and what the woods gave.
         Assert.True(r.SeedOwedBy(f) > 0, $"{r.Head(f)!.Name}'s household of {s!.Name}, with ground that should bear {Bears(r, f):0} measures, was given no meal"); Assert.True(f.Hunger <= hunger + 0.05, $"they went hungry all the same: {hunger:0.00} to {f.Hunger:0.00}");
         Assert.Equal(0, r.SeedOwedBy(landless)); Assert.DoesNotContain(r.SeedDebts, d => d.Who == landless.Id); Assert.True(landless.Gone || landless.Hunger > other || earned >= 4, $"the household without ground did not go hungry on an empty pot, and somebody of theirs was at work on only {earned} of 6 days");
