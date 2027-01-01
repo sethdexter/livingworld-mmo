@@ -206,8 +206,24 @@ public sealed partial class Realm
         if (Array.IndexOf(TradesWithRights, job) is >= 0 and var right && !MayWork(p, f, s, (Right)right)) return false;
         if (job == Job.Woodcutter) return Fell(p, f, s, first.N);
         if (WildOf(c) is { } wild && GroundFor(s, wild, f.Id) is { } ground) { done = WildStock.Take(wild, ground.Stretch, done * Uses(c)) / Uses(c); if (done < 0.05) return false; }
-        if (job == Job.Quarryman) { done = Math.Min(done, s.Lie.Rock!.Left / first.N); s.Lie.Rock.Left -= done * first.N; if (s.Lie.Rock.Left <= 1) { s.Lie.Rock.Left = 0; Tell("mine", $"The quarry by {s.Name} is worked out."); Survey(s); } }
-        if (job == Job.Miner) { double dug = Math.Min(done * first.N, s.Lie.Ore!.Left); s.Lie.Ore.Left -= dug; long silver = SilverIn(dug, s.Lie.Ore); f.Coins += silver; CoinsBrought += silver; Pile(m.Pool, new() { Of = Money.Silver, Count = silver }); if (s.Lie.Ore.Left <= 0) { Tell("mine", $"The mine by {s.Name} is worked out."); Survey(s); } }
+        if (job is Job.Quarryman or Job.Miner)
+        {
+            var seam = (job == Job.Miner ? s.Lie.Ore : s.Lie.Rock)!;
+            double dug = Math.Min(done * first.N, seam.Left);
+            seam.Left -= dug;
+            if (seam.Left <= 0)
+            {
+                Tell("mine", $"The {(job == Job.Miner ? "mine" : "quarry")} by {s.Name} is worked out.");
+                Survey(s);
+            }
+            if (dug <= 0) return false;
+            done = dug / first.N;
+            if (job == Job.Miner)
+            {
+                long silver = SilverIn(dug, seam); f.Coins += silver; CoinsBrought += silver;
+                Pile(m.Pool, new() { Of = Money.Silver, Count = silver });
+            }
+        }
         foreach (var (w, n) in takes) { if (!service) f.Stock[(int)w] -= (float)(n * done); m.UsedToday[(int)w] += n * done; }
         m.WorkedToday++;
         foreach (var (w, n) in makes) { double made = n * done; if (w == Ware.Lodging) made = Math.Max(0, Math.Min(n * hand, BedsToLet(f) - f.Stock[(int)w])); f.Stock[(int)w] += (float)made; m.MadeToday[(int)w] += made; }       // no more beds for the night than stand empty

@@ -302,7 +302,15 @@ public sealed partial class Realm
     public string Mines(Settler who, Point at, List<int> saw)
     {
         if (WarlordAtMine(at) is { } held) return $"{held.Name}'s troll warlord holds this mine. Drive them off first.";
-        if (SeamAt(at) is not { } seam) return "There is no ore here."; if (Strength(who, 0.25, Ware.Pick) <= 0) return "You are too exhausted."; double dug = Math.Min(RockYield(who, Job.Miner), seam.Left); seam.Left -= dug; int ore = who.Take(Ware.Ore, (int)Math.Ceiling(dug)); long silver = Math.Max(1, SilverIn(dug, seam)); who.Pocket(new() { new() { Of = Money.Silver, Count = silver } }); CoinsBrought += silver; who.Touch(); return $"You bring up {Counted(ore, Ware.Ore)}, and silver worth {silver:N0}." + Poached(who, at, Right.Ore, saw);
+        if (SeamAt(at) is not { } seam) return "There is no ore here.";
+        if (who.RoomFor(Ware.Ore) <= 0) return "You cannot carry any more.";
+        if (Strength(who, 0.25, Ware.Pick) <= 0) return "You are too exhausted.";
+        int ore = who.Take(Ware.Ore, (int)Math.Min(RockYield(who, Job.Miner), Math.Ceiling(seam.Left)));
+        double dug = Math.Min(ore, seam.Left);
+        seam.Left -= dug;
+        long silver = Math.Max(1, SilverIn(dug, seam));
+        who.Pocket(new() { new() { Of = Money.Silver, Count = silver } }); CoinsBrought += silver; who.Touch();
+        return $"You bring up {Counted(ore, Ware.Ore)}, and silver worth {silver:N0}." + Poached(who, at, Right.Ore, saw);
     }
 
     /// <summary>A quarter of a day at a quarry face near by.</summary>
@@ -320,7 +328,8 @@ public sealed partial class Realm
         if (ClayPitAt(at) is not { } pit) return "There is no clay left here."; if (who.RoomFor(Ware.Clay) <= 0) return "You cannot carry any more."; if (Strength(who, 0.25, Ware.Spade) <= 0) return "You are too exhausted.";
         int stretch = WildStock.Of(pit); double skill = who.CraftSkill(Job.ClayDigger); who.Practise(Job.ClayDigger, Mastery.PerTree);
         int want = (who.HasTool(Ware.Spade) ? 2 : 1) + (_rng.Unit() < (skill - Mastery.Least) * 0.5 ? 1 : 0);
-        int got = who.Take(Ware.Clay, (int)Math.Floor(WildStock.Take(Wild.Clay, stretch, want))); who.Touch();
+        int got = who.Take(Ware.Clay, (int)Math.Min(want, WildStock.Left(Wild.Clay, stretch)));
+        WildStock.Take(Wild.Clay, stretch, got); who.Touch();
         return got > 0 ? $"You dig up {Counted(got, Ware.Clay)}." : "There is no clay left here.";
     }
     /// <summary>A log burnt slowly under turf at a fire comes out as two measures of charcoal, in a quarter of a day.</summary>

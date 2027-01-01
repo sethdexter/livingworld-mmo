@@ -71,7 +71,7 @@ public sealed partial class Realm
     /// <summary>Writes another promise like one they carry, in the same hand as well as they can.</summary>
     public string ForgePromise(Settler who, int id)
     {
-        if (who.Papers.FirstOrDefault(p => p.Id == id) is not { Owes: > 0 } like) return "You have no such paper."; if (who.Papers.Count >= PapersAtMost) return "You carry as many papers as you can keep in order."; if (!who.Spend(Ware.Cloth, 1)) return "You have nothing to write on. A length of cloth makes a sheet.";
+        if (who.Papers.FirstOrDefault(p => p.Id == id) is not { Owes: > 0 } like) return "You have no such paper."; if (who.Papers.Count >= PapersAtMost) return "You carry as many papers as you can keep in order."; if (!who.UseSheet()) return "You have nothing to write on. A hide or length of cloth makes a sheet.";
         who.TakePaper(new Paper { Id = ++_paperIds, Day = Day, Text = like.Text, Writer = _settlers.IndexOf(who), Hand = like.Hand, Owes = like.Owes, Sum = like.Sum, DueOn = like.DueOn, Skill = (float)Math.Min(HandOf(who.Penned), like.Forged ? like.Skill : 1) }); who.Penned++; who.Forgings++; who.Touch(); return "You write out another like it, as well as you can.";
     }
     void DebtsDay()
