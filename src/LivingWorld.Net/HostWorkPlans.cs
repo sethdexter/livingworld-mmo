@@ -29,6 +29,6 @@ public sealed partial class Host
         else if (piece.Piece == Realm.NoticeBoard) { if (Realm.AddBoard(keeper, at, piece.Turn) == null) return "No notice board could stand there."; said = "The notice board stands."; }
         else if (Realm.ShopJob(keeper, piece.Piece) is { } job) { if (Realm.BeginShop(keeper, at, job) == null) return "No workshop could stand there."; said = $"{Lots.PartOf(piece.Piece)!.Label} stands as a workshop."; }
         else return null;
-        Unmark(yard, lot, piece); _yards.Version++; _marksAt = 0; return said;
+        Unmark(yard, lot, piece); _yards.Version++; _marksAt = 0; TellHomes(); return said;
     }
 }
