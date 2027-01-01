@@ -65,10 +65,11 @@ sealed partial class Dealings
         left.Remove(piece); if (Next(left) == null) { _word = Lacks(left); return; } _busy = Busy.Raise; _busyUntil = now + PieceSeconds;
     }
 
-    void Split(double now) { if (_busy != Busy.None) return; if (_realm.WhyNotCleave(Me) is { } no) { _word = no; return; } _split = 0; Begin(Busy.Split, now, SplitSeconds); }
+    double SplitTakes => SplitSeconds * (Me.HasTool(Ware.Axe) ? 1 : 2);
+    void Split(double now) { if (_busy != Busy.None) return; if (_realm.WhyNotCleave(Me) is { } no) { _word = no; return; } _split = 0; Begin(Busy.Split, now, SplitTakes); }
     void OnePlank(double now)
     {
-        var did = _realm.Cleave(Me); if (did.Done) _split++; string? no = did.Done ? _realm.WhyNotCleave(Me) : did.Say; if (no == null) { _busy = Busy.Split; _busyUntil = now + SplitSeconds; return; }
+        var did = _realm.Cleave(Me); if (did.Done) _split++; string? no = did.Done ? _realm.WhyNotCleave(Me) : did.Say; if (no == null) { _busy = Busy.Split; _busyUntil = now + SplitTakes; return; }
         _word = $"{_split} {(_split == 1 ? "plank" : "planks")} split. {no}";
     }
 }

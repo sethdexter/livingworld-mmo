@@ -18,8 +18,9 @@ sealed partial class Dealings
     /// <summary>Set when they have got better at something, until the server has told them.</summary>
     public bool Bettered { get; set; }
     /// <summary>How fast they cut: strokes for every one of somebody who has only just taken up an axe.</summary>
-    bool _ore;
-    float Pace => _busy == Busy.Mine ? (float)(Mastery.Fells(Me.CraftSkill(_ore ? Job.Miner : Job.Quarryman)) * (Me.HasTool(Ware.Pick) ? 1 : 0.5)) : _busy == Busy.Fell ? (float)(Mastery.Fells(Me.CraftSkill(Job.Woodcutter)) * (Me.HasTool(Ware.Axe) ? 1 : 0.5)) : 0;     // bare hands can, an axe is twice as fast
+    /// <summary>0 = stone, 1 = ore, 2 = clay.</summary>
+    int _dig;
+    float Pace => _busy == Busy.Mine ? (float)(_dig == 2 ? Mastery.Fells(Me.CraftSkill(Job.ClayDigger)) * (Me.HasTool(Ware.Spade) ? 1 : 0.5) : Mastery.Fells(Me.CraftSkill(_dig == 1 ? Job.Miner : Job.Quarryman)) * (Me.HasTool(Ware.Pick) ? 1 : 0.5)) : _busy == Busy.Fell ? (float)(Mastery.Fells(Me.CraftSkill(Job.Woodcutter)) * (Me.HasTool(Ware.Axe) ? 1 : 0.5)) : 0;     // bare hands can, a tool is twice as fast
 
     const string FellPrompt = "F  fell a tree";
     /// <summary>Whether there is timber within an axe's reach of them, in the piece of land they stand on or the next.</summary>
@@ -41,12 +42,12 @@ sealed partial class Dealings
         Begin(Busy.Fell, now, GivesUp); _word = _realm.WarnRight(Me, at, Right.Wood); (_tree, _treeSize, _cut, _needs, _cutSince, _strokes) = (at, (float)size, 0, Realm.StrokesFor((float)size), now, 0); return true;
         static bool Number(string s, out double n) => double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out n) && double.IsFinite(n);
     }
-    void BeginMining(bool ore, double now)
+    void BeginMining(int dig, double now)
     {
         if (_busy != Busy.None) return;
         Begin(Busy.Mine, now, GivesUp);
-        _word = _realm.WarnRight(Me, At, ore ? Right.Ore : Right.Stone);
-        (_ore, _cut, _needs, _cutSince, _strokes) = (ore, 0, Protocol.MiningStrokes, now, 0);
+        _word = dig == 2 ? "" : _realm.WarnRight(Me, At, dig == 1 ? Right.Ore : Right.Stone);
+        (_dig, _cut, _needs, _cutSince, _strokes) = (dig, 0, Protocol.MiningStrokes, now, 0);
     }
     void Cuts(bool clean, double now)
     {
@@ -55,7 +56,7 @@ sealed partial class Dealings
         if (_busy == Busy.Mine)
         {
             _busy = Busy.None;
-            _word = _ore ? _realm.Mines(Me, At, Saw()) : _realm.Quarries(Me, At, Saw());
+            _word = _dig == 2 ? _realm.DigsClay(Me, At) : _dig == 1 ? _realm.Mines(Me, At, Saw()) : _realm.Quarries(Me, At, Saw());
             return;
         }
         _busy = Busy.None; int had = Me.Has(Ware.Log); var (logs, level) = _realm.BringDown(Me, _tree, Realm.LogsOf(_treeSize)); if (logs == 0) { Barren = true; _word = "There is nothing left here worth felling."; return; }

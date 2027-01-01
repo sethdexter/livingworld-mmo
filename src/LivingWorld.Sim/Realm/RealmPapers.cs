@@ -11,6 +11,8 @@ public sealed partial class Paper
     public int Id, Day; public string Text = "";
     /// <summary>Who wrote it and whose hand it is in, as settlers' numbers. They differ on a forgery.</summary>
     public int Writer = -1, Hand = -1;
+    /// <summary>Whose wax seal is pressed on it (settler number), or -1 if unsealed. Copying a hand does not copy the seal.</summary>
+    public int Seal = -1;
     /// <summary>How well a copied hand was done, 0 to 1.</summary>
     public float Skill;
     /// <summary>If it is a will: whom it names, as a settler's number, and which of the testator's lives it was written in. Otherwise -1.</summary>
@@ -151,7 +153,7 @@ public sealed partial class Realm
         // A copy can be made from a copy, and is no better than it. A hand from a life that has ended is nobody's now.
         if (copying != null) { if (!who.Papers.Contains(copying) || copying.Hand == me || copying.Hand < 0 || copying.Hand >= _settlers.Count || copying.Life != _settlers[copying.Hand].Lives) return new(false, "You need a paper in their own hand to copy from."); hand = copying.Hand; }
         if (!who.Spend(Ware.Cloth, 1)) return new(false, "You have nothing to write on. A length of cloth makes a sheet.");
-        who.TakePaper(new Paper { Id = ++_paperIds, Day = Day, Text = text, Writer = me, Hand = hand, Life = _settlers[hand].Lives, Skill = (float)Math.Min(HandOf(who.Penned), copying is { Forged: true } ? copying.Skill : 1) }); who.Penned++; if (copying != null) who.Forgings++; who.Touch();
+        who.TakePaper(new Paper { Id = ++_paperIds, Day = Day, Text = text, Writer = me, Hand = hand, Seal = copying == null ? me : -1, Life = _settlers[hand].Lives, Skill = (float)Math.Min(HandOf(who.Penned), copying is { Forged: true } ? copying.Skill : 1) }); who.Penned++; if (copying != null) who.Forgings++; who.Touch();
         return new(true, hand == me ? "You write it out. It is a paper now, and whoever holds it can read it." : $"You write it out in {Called(hand)}'s hand, as well as you can.");
     }
     public bool TearUp(Settler who, int id) { if (who.Papers.FirstOrDefault(p => p.Id == id) is not { } p || !who.DropPaper(p)) return false; who.Touch(); return true; }
@@ -170,7 +172,8 @@ public sealed partial class Realm
     public string Reads(Settler reader, Paper p)
     {
         int me = _settlers.IndexOf(reader); bool seen = SeesThrough(reader, p);
-        return $"{(p.Hand == me && !p.Forged ? "In your own hand" : p.Writer == me ? $"In {Called(p.Hand)}'s hand, by you" : $"In {Called(p.Hand)}'s hand")}, {(Day - p.Day <= 0 ? "written today" : Day - p.Day == 1 ? "a day old" : $"{Day - p.Day} days old")}: \u201c{p.Text}\u201d" + (seen && p.Writer != me ? " The hand is not quite theirs: somebody copied it." : "");
+        string seal = p.Seal >= 0 ? $" Sealed in wax by {Called(p.Seal)}." : "";
+        return $"{(p.Hand == me && !p.Forged ? "In your own hand" : p.Writer == me ? $"In {Called(p.Hand)}'s hand, by you" : $"In {Called(p.Hand)}'s hand")}, {(Day - p.Day <= 0 ? "written today" : Day - p.Day == 1 ? "a day old" : $"{Day - p.Day} days old")}: \u201c{p.Text}\u201d" + seal + (seen && p.Writer != me ? " The hand is not quite theirs: somebody copied it." : "");
     }
 
     /// <summary>
@@ -213,6 +216,7 @@ public sealed partial class Realm
     public string Compare(Settler reader, Paper doubtful, Paper sample)
     {
         if (!reader.Papers.Contains(doubtful) || !reader.Papers.Contains(sample) || doubtful == sample || doubtful.Hand != sample.Hand) return "There is nothing to lay beside it.";
+        if ((doubtful.Seal == doubtful.Hand) != (sample.Seal == sample.Hand)) return "One bears their wax seal and the other does not.";
         double copied = Math.Min(doubtful.Forged ? doubtful.Skill : 1, sample.Forged ? sample.Skill : 1);
         return doubtful.Writer != sample.Writer && (SeesThrough(reader, doubtful) || SeesThrough(reader, sample) || (float)(HandOf(reader.Penned) + SampleHelps) > (float)copied) ? "Side by side they are not the same hand. One of them was copied; which, the papers do not say." : "Side by side they are the same hand, as far as you can tell.";
     }

@@ -321,7 +321,7 @@ public sealed partial class Realm
         if (_chests.Count == 0) return; ChestsInTheWay();
         foreach (var c in _chests)
         {
-            for (int w = 0; w <= (int)Ware.Cheese; w++) c.Books.Stock[w] *= (float)(1 - (1 - Callings.Lasts[w]) / c.Keeps);
+            for (int w = 0; w < Callings.Wares; w++) if (Callings.Lasts[w] < 1) c.Books.Stock[w] *= (float)(1 - (1 - Callings.Lasts[w]) / c.Keeps);
             if (c.WordOn >= 0 && Day - c.WordOn > WordStays) { c.Word = ""; c.WordOn = -1; }
             if (c.Coins == 0 || SteadOf(c.Keeper) is not { } st) continue;
             // The village that holds what they built for the ground rent has the chest open before witnesses and counts out its due.

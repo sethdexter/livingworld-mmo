@@ -311,6 +311,17 @@ public sealed partial class Realm
         if (RockAt(at) is not { } rock) return "There is no stone to be had here."; if (who.RoomFor(Ware.Stone) <= 0) return "You cannot carry any more."; if (Strength(who, 0.25, Ware.Pick) <= 0) return "You are too exhausted.";
         int stone = who.Take(Ware.Stone, (int)Math.Min(RockYield(who, Job.Quarryman), Math.Ceiling(rock.Left))); rock.Left = Math.Max(0, rock.Left - stone); who.Touch(); return $"You break out {Counted(stone, Ware.Stone)}." + Poached(who, at, Right.Stone, saw);
     }
+
+    /// <summary>A clay pit beside water within reach that still has clay left.</summary>
+    public Point? ClayPitAt(Point at) => Land.Pits == null ? null : Land.Pits.Where(p => Map.Distance(p, at) < 6 && WildStock.Of(p) is >= 0 and var s && WildStock.Left(Wild.Clay, s) >= 1).Cast<Point?>().OrderBy(p => Map.Distance(p!.Value, at)).FirstOrDefault();
+    public string DigsClay(Settler who, Point at)
+    {
+        if (ClayPitAt(at) is not { } pit) return "There is no clay left here."; if (who.RoomFor(Ware.Clay) <= 0) return "You cannot carry any more."; if (Strength(who, 0.25, Ware.Spade) <= 0) return "You are too exhausted.";
+        int stretch = WildStock.Of(pit); double skill = who.CraftSkill(Job.ClayDigger); who.Practise(Job.ClayDigger, Mastery.PerTree);
+        int want = (who.HasTool(Ware.Spade) ? 2 : 1) + (_rng.Unit() < (skill - Mastery.Least) * 0.5 ? 1 : 0);
+        int got = who.Take(Ware.Clay, (int)Math.Floor(WildStock.Take(Wild.Clay, stretch, want))); who.Touch();
+        return got > 0 ? $"You dig up {Counted(got, Ware.Clay)}." : "There is no clay left here.";
+    }
     /// <summary>A log burnt slowly under turf at a fire comes out as two measures of charcoal, in a quarter of a day.</summary>
     public string BurnsCharcoal(Settler who)
     {

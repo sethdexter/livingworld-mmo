@@ -39,6 +39,6 @@ public sealed partial class Realm
     public string? NewsInWords(Family f, int most = 3)
     {
         if (f.Heard.Count == 0) return null; var told = f.News.Where(e => Day - e.Day <= NewsStale).OrderByDescending(e => e.Day).Take(most).ToList(); if (told.Count == 0) return null;
-        return "Has heard:\n" + string.Join("\n", told.Select(e => $"  {(Day - e.Day) switch { <= 0 => "Today", 1 => "Yesterday", var d => $"{d} days ago" }}: {e.Text}"));
+        return "Has heard:\n" + string.Join("\n", told.Select(e => { int d = Day - e.Day; string when = d switch { <= 0 => "Today", 1 => "Yesterday", _ => $"{d} days ago" }; string say = d > 14 ? $"Word has it, {e.Text}" : e.Text; return $"  {when}: {say}"; }));
     }
 }
