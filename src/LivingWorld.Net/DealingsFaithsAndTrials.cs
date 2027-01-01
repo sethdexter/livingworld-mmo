@@ -64,7 +64,7 @@ sealed partial class Dealings
             var them = _realm.Settlers[i];
             if (them == Me) continue;
             bool suspect = _realm.Wrongs.Any(c => c.By == them && !c.Settled && (c.Place == s.Id || c.Named.Contains(s.Id) || c.Told.Contains(s.Id) || c.Harmed == Me));
-            var forgedPaper = Me.Papers.FirstOrDefault(p => p.Writer == i && (p.Forged || p.Seal >= 0 && p.Seal != p.Hand));
+            var forgedPaper = Me.Papers.FirstOrDefault(p => p.Writer == i && (p.Forged || p.Seal >= 0 && p.Seal != p.Hand) || p.PactGuildPlusOne > 0 && (_realm.GuildOf(them)?.Id == p.PactGuildPlusOne - 1 || p.Writer == i || p.Hand == i));
             if (!suspect && forgedPaper == null) continue;
 
             var knobs = new List<Knob> { new($"trial:{i}:0", "Bring to trial", true) };

@@ -651,7 +651,7 @@ sealed partial class Dealings
         _turfOn = -9;
         switch (what)
         {
-            case "close": Open(""); return;
+            case "close": if (_page == "died") Me.CanChooseRebirth = false; Open(""); return;
             case "alight": if (_busy == Busy.Ride) { _busy = Busy.None; _rides = -1; _word = "You get down from the wagon."; } else if (_busy == Busy.Drive) { _busy = Busy.None; DrivesOn(); } return;
             case "climbout": _word = ClimbOut() ? "You get over the wall and drop down on the far side." : "You cannot do that now."; Open(""); return;
             case "mine": if (_page == "mine") Open(""); else Open("mine"); return;

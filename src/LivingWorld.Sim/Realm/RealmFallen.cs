@@ -119,10 +119,18 @@ public sealed partial class Realm
         // Robbed or struck down they were there. Otherwise they saw it only if the land was told that day that they stood within sight of it, at the short reach of a night.
         bool there = !unaware && (harmedWoke || harmed.LiesAt == null && kind is CrimeKind.Robbery or CrimeKind.Killing or CrimeKind.Blows || !harmed.Lodges && harmed.Stood is { } stood && harmed.StoodOn == Day && Map.Distance(stood, at) <= Justice.SeesByNight);
         int place = Nearest(at).Id, guards = 0; var c = new Wrong { Kind = kind, By = who, Victim = -1, Family = -1, Harmed = harmed, HarmedSaw = there, HarmedSawFace = there && !who.Hooded, Day = Day, Place = place, Look = who.Look, Value = value, Witnesses = saw };
+        var framed = TakenFor(who); bool anyFooled = false;
         foreach (int id in saw)
         {
-            var p = Souls[id]; if (PutsANameTo(who, p)) c.Knew.Add(id);
+            var p = Souls[id];
+            if (framed != null && framed.Family != p.Family) anyFooled = true;
+            else if (PutsANameTo(who, p)) c.Knew.Add(id);
             if (p.Calling == Job.Guard) { guards++; c.Told.Add(place); if (c.Knew.Contains(id)) c.Named.Add(place); }
+        }
+        if (framed != null && anyFooled)
+        {
+            c.FramedSoulPlusOne = framed.Id + 1;
+            foreach (int id in saw) if (Souls[id].Family != framed.Family) Moves(Souls[id], framed.Id, -0.25);
         }
         // A killing takes the place of the blows it began with, for everybody who saw both. Whoever saw only the blows, or has heard of them, still knows of those.
         if (kind == CrimeKind.Killing) _wrongs.RemoveAll(o => o.Kind == CrimeKind.Blows && o.By == who && o.Harmed == harmed && Day - o.Day <= 1 && !o.Settled && !o.Forgiven && o.Complained.Count == 0 && (there && !who.Hooded || !o.HarmedSawFace) && o.Witnesses.All(saw.Contains));

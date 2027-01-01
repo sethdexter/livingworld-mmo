@@ -120,6 +120,7 @@ public sealed partial class Realm
                 if (poor != null)
                 {
                     poor.Herd += h.Books.Herd; h.Books.Herd = 0;
+                    poor.Oxen += h.Books.Oxen; h.Books.Oxen = 0;
                     for (int w = 0; w < Callings.Wares; w++) { poor.Stock[w] += h.Books.Stock[w]; h.Books.Stock[w] = 0; }
                 }
                 _holdings.Remove(h);
