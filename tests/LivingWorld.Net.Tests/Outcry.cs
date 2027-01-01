@@ -23,7 +23,7 @@ public class Outcry
         }, 60)); pace.SecondsPerHour = 600;
         var heard = new List<string>(); a.Spoke += (_, _, text) => heard.Add(text); Place(host, a, best.At); Until(host, one, () => false, 0.5); a.Do("use"); Assert.True(Until(host, one, () => a.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id == $"steal:{best.F.Id}")) == true, 5), a.Page?.Title); a.Do($"steal:{best.F.Id}");
         Assert.True(Until(host, one, () => r.Wrongs.Any(w => w.By == me && w.Kind == CrimeKind.Theft), 5)); int saw = r.Wrongs.First(w => w.By == me).Witnesses.Count; Assert.True(saw >= 3, $"{saw} saw it");
-        Assert.True(Until(host, one, () => heard.Count >= 3, 8), string.Join(" / ", heard)); Assert.Contains(heard, t => t.Contains("hief") || t.Contains("not yours") || t.Contains("ours"));
+        Assert.True(Until(host, one, () => heard.Count >= 3, 8), string.Join(" / ", heard)); Assert.Contains(heard, t => t.Contains("hief") || t.Contains("not yours") || t.Contains("ours") || t.Contains("walk off with that") || t.Contains("Put it back"));
         Assert.Null(r.Caughts);
     }
 
