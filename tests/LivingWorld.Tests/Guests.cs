@@ -32,6 +32,22 @@ public class Guests
     static void Days(Realm r, Settler who, Point at, int days, Func<bool>? until = null, int logs = 0) { for (int d = 0; d < days && until?.Invoke() != true; d++) { if (who.Has(Ware.Bread) < 3) who.Take(Ware.Bread, 10); if (who.Has(Ware.Log) < logs) who.Take(Ware.Log, logs - who.Has(Ware.Log)); r.Drink(who, at); r.StepDay(); } }
 
     [Fact]
+    public void LoggingOutRespectsTheGuestWhoHasTheBedTonight()
+    {
+        var r = new Realm(new RealmOptions { Seed = 2 });
+        var owner = r.Settle(5000); var guest = r.Settle(100);
+        var village = r.Places.First(s => s.Living && s.Market.Seat == s.Id);
+        var patch = Nine(r, owner, village); r.SetBuilt(owner, patch, None);
+        owner.Take(Ware.Hammer, 1); owner.Take(Ware.Plank, Realm.PlanksForABed); owner.Take(Ware.Cloth, Realm.ClothForABed);
+        var at = patch[0]; var bed = r.MakeBed(owner, at)!;
+        Assert.NotNull(bed);
+        Assert.True(r.Lend(owner, at, true)); Assert.True(r.TakeLentBed(guest, at));
+        Assert.False(r.WouldLie(owner, at).Abed);
+        Assert.Equal(at, r.LieDown(owner, at, 0)); Assert.False(owner.LiesAtHome);
+        Assert.Equal(bed.Foot, r.LieDown(guest, at, 0)); Assert.True(guest.LiesAtHome);
+    }
+
+    [Fact]
     public void TravellersTakeALetBedIfThePriceIsRightAndSomebodyOpensTheDoor()
     {
         var (r, who, place, patch, h) = Inn(); int usual = h.Asks; Assert.InRange(usual, 1, 500); Assert.Same(h, r.HostelAt(who, patch[2])); Assert.Null(r.WhyNotLet(who, patch[8])); Assert.NotNull(r.WhyNotLet(who, new Point(patch[4].X + 20, patch[4].Y)));

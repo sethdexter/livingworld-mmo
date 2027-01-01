@@ -27,6 +27,57 @@ public class TradesSeen
 
 public class TradesPlayed
 {
+    [Fact]
+    public void VillagersOnlyBringHomeTheLastOfASeam()
+    {
+        var r = new Realm(new RealmOptions { Seed = 3, Island = true });
+        var s = r.Places.First(v => v.Living);
+        var f = r.Families[s.Families.First()]; var worker = r.Souls[f.Members.First()];
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var toil = typeof(Realm).GetMethod("Toil", flags)!;
+        foreach (var (job, ware) in new[] { (Job.Miner, Ware.Ore), (Job.Quarryman, Ware.Stone) })
+        {
+            var seam = new Land.Seam { At = s.Centre, Left = 0.5, Initial = 1, Ore = job == Job.Miner };
+            r.Land.Seams.Add(seam);
+            typeof(Realm).GetMethod("Survey", flags)!.Invoke(r, new object[] { s });
+            double had = f.Stock[(int)ware];
+            Assert.True((bool)toil.Invoke(r, new object[] { worker, f, s, job, 1d })!);
+            Assert.Equal(0, seam.Left);
+            Assert.Equal(had + 0.5, f.Stock[(int)ware], 5);
+        }
+    }
+
+    [Fact]
+    public void MiningOnlyTakesWhatFitsAndStopsWhenFull()
+    {
+        var r = new Realm(new RealmOptions { Seed = 3 }); var who = r.Settle();
+        var seam = r.Land.Seams.First(s => s.Ore && s.Left > 5);
+        who.Take(Ware.Pick, 1);
+        who.Take(Ware.Ore, who.RoomFor(Ware.Ore) - 1);
+        Assert.Equal(1, who.RoomFor(Ware.Ore));
+        double left = seam.Left; int had = who.Has(Ware.Ore);
+        r.Mines(who, seam.At, new());
+        Assert.Equal(had + 1, who.Has(Ware.Ore));
+        Assert.Equal(left - 1, seam.Left);
+        var before = (who.Coins, who.DayLeft(r.Day), who.CraftSkill(Job.Miner), seam.Left);
+        r.Mines(who, seam.At, new());
+        Assert.Equal(before, (who.Coins, who.DayLeft(r.Day), who.CraftSkill(Job.Miner), seam.Left));
+    }
+
+    [Fact]
+    public void ClayLeftInThePitIncludesWhatDidNotFit()
+    {
+        var r = new Realm(new RealmOptions { Seed = 3, Island = true }); var who = r.Settle();
+        var pit = r.Land.Pits.First(); int stretch = WildStock.Of(pit);
+        who.Take(Ware.Spade, 1);
+        who.Take(Ware.Clay, who.RoomFor(Ware.Clay) - 1);
+        Assert.Equal(1, who.RoomFor(Ware.Clay));
+        double left = r.WildStock.Left(Wild.Clay, stretch); int had = who.Has(Ware.Clay);
+        r.DigsClay(who, pit);
+        Assert.Equal(had + 1, who.Has(Ware.Clay));
+        Assert.Equal(left - 1, r.WildStock.Left(Wild.Clay, stretch));
+    }
+
     /// <summary>A played person can do the quarryman's and the charcoal burner's work, as villagers do.</summary>
     [Fact]
     public void A_player_breaks_stone_and_burns_charcoal()

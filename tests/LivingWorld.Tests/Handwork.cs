@@ -46,12 +46,12 @@ public class HandworkAtTheAnvil
         for (int c = 0; c < Settler.ADay; c++)
         {
             Fill(who, Ware.Plank, 4 - who.Has(Ware.Plank));
-            Assert.Contains("bench", r.BeginHandwork(who, at, chair, 0)); for (int part = 0; part < 3; part++) for (int k = 0; k < chair.Parts[part].Needs; k++) r.StrikePiece(who, at, part, 1, 0);
+            Assert.Contains("bench", r.BeginHandwork(who, new Point(at.X + 0.2, at.Y), chair, 0)); Assert.Equal(x!.At, who.Piece!.Where); for (int part = 0; part < 3; part++) for (int k = 0; k < chair.Parts[part].Needs; k++) r.StrikePiece(who, at, part, 1, 0);
             Assert.Contains("made", r.FinishPiece(who, at, 0));
         }
         Assert.Equal(had + Settler.ADay, who.Has(Ware.Furniture)); Assert.Contains("exhausted", r.WhyNoHandwork(who, at, chair)); r.StepDay();     // Settler.ADay chairs fill the day's work
         Fill(who, Ware.Plank, 4 - who.Has(Ware.Plank));
-        Assert.Contains("bench", r.BeginHandwork(who, at, chair, 0)); for (int part = 0; part < 3; part++) for (int k = 0; k < 4; k++) r.StrikePiece(who, at, part, 3, 0);
+        Assert.Contains("bench", r.BeginHandwork(who, new Point(at.X + 0.2, at.Y), chair, 0)); Assert.Equal(x!.At, who.Piece!.Where); for (int part = 0; part < 3; part++) for (int k = 0; k < 4; k++) r.StrikePiece(who, at, part, 3, 0);
         Assert.Contains("fire", r.FinishPiece(who, at, 0)); Assert.Equal(had + Settler.ADay, who.Has(Ware.Furniture)); Assert.True(who.Has(Ware.Plank) < 4);
     }
 
@@ -225,6 +225,25 @@ public class CluesLeftBehind
 
 public class Papers
 {
+    [Fact]
+    public void ADeskMustBeWithinReachToSealASheetWithoutAQuill()
+    {
+        var r = new Realm(new RealmOptions { Seed = 3 }); var who = r.Settle();
+        var centre = r.Places.First(s => s.Living).Centre;
+        var desk = Enumerable.Range(0, 400).Select(i => r.BeginShop(who,
+            new Point(centre.X + (8 + i * 0.2) * Math.Cos(i * 2.4), centre.Y + (8 + i * 0.2) * Math.Sin(i * 2.4)), Job.Scribe)).First(b => b != null)!;
+        desk.Gear.Ready = true;
+        who.Take(Ware.Hide, 1); who.Take(Ware.Cloth, 1);
+        r.Drink(who, new Point(desk.At.X + 50, desk.At.Y));
+        Assert.True(r.Write(who, "Away").Done);
+        Assert.Equal(-1, who.Papers.Last().Seal);
+        Assert.Equal(0, who.Has(Ware.Hide)); Assert.Equal(1, who.Has(Ware.Cloth));
+        r.Drink(who, desk.At);
+        Assert.True(r.Write(who, "Here").Done);
+        Assert.Equal(who.Papers.Last().Hand, who.Papers.Last().Seal);
+        Assert.False(who.HasSheet);
+    }
+
     /// <summary>A paper is a thing: written, read by whoever holds it, handed on, copied in another's hand by one who has a true one, and fallen with whoever carried it.</summary>
     [Fact]
     public void APaperIsWrittenHandedOnCopiedAndFallsWithItsBearer()
@@ -252,12 +271,15 @@ public class Papers
         ann.Take(Ware.Plank, Realm.StallPlanks); var b = r.OpenBooth(ann, place.Id)!; ann.Take(Ware.Bread, 40); Assert.Equal(40, r.Shelve(b, Ware.Bread, 40)); ann.Take(Ware.Cloth, 3); Assert.True(r.WriteSlip(ann, b, Ware.Bread, 5).Done); var slip = ann.Papers.Last(); Assert.False(r.WriteSlip(bob, b, Ware.Bread, 5).Done);
         Assert.True(r.HandPaper(ann, bob, slip.Id)); Assert.False(r.Redeem(bob, slip.Id, place.Centre).Done); Assert.Single(bob.Papers);      // nobody minds it yet
         typeof(Booth).GetProperty("Clerk")!.SetValue(b, r.Souls.First(p => p is { Alive: true, Clan: < 0, Family: >= 0 } && p.Years(r.Day) > 20).Id);
+        var counter = b.Plot!.Value;
+        Assert.False(r.Redeem(bob, slip.Id, new Point(counter.X + 8, counter.Y)).Done);
+        Assert.Contains(slip, bob.Papers); Assert.Equal(40, b.Has(Ware.Bread));
         // He copies it first, badly: he has written nothing before. Then he cashes the true one.
-        bob.Take(Ware.Cloth, 1); Assert.True(r.WriteSlip(bob, b, Ware.Bread, 5, slip).Done); var fake = bob.Papers.Last(); Assert.True(r.Redeem(bob, slip.Id, place.Centre).Done); Assert.Equal(5, bob.Has(Ware.Bread)); Assert.Equal(35, b.Has(Ware.Bread));
+        bob.Take(Ware.Cloth, 1); Assert.True(r.WriteSlip(bob, b, Ware.Bread, 5, slip).Done); var fake = bob.Papers.Last(); Assert.True(r.Redeem(bob, slip.Id, counter).Done); Assert.Equal(5, bob.Has(Ware.Bread)); Assert.Equal(35, b.Has(Ware.Bread));
         // Laid beside a true one the copy shows, even to him who made it badly; and a slip on the till pays coins to its bearer.
         ann.Take(Ware.Cloth, 2); Assert.True(r.WriteSlip(ann, b, Ware.Bread, 1).Done); Assert.True(r.HandPaper(ann, bob, ann.Papers.Last().Id)); Assert.Contains("not the same hand", r.Compare(bob, fake, bob.Papers.Last())); Assert.True(r.TearUp(bob, bob.Papers.Last().Id));
-        r.MoveCoins(b, 300); Assert.True(r.WriteSlip(ann, b, Realm.CoinSlip, 50).Done); Assert.True(r.HandPaper(ann, bob, ann.Papers.Last().Id)); long purse = bob.Coins; Assert.True(r.Redeem(bob, bob.Papers.Last().Id, place.Centre).Done); Assert.Equal(purse + 50, bob.Coins); Assert.Equal(250, b.Till);
-        int wrongs = r.Wrongs.Count; var caught = r.Redeem(bob, fake.Id, place.Centre); Assert.False(caught.Done); Assert.Contains("false", caught.Say); Assert.Empty(bob.Papers); Assert.Equal(wrongs + 1, r.Wrongs.Count); Assert.Equal(35, b.Has(Ware.Bread));
+        r.MoveCoins(b, 300); Assert.True(r.WriteSlip(ann, b, Realm.CoinSlip, 50).Done); Assert.True(r.HandPaper(ann, bob, ann.Papers.Last().Id)); long purse = bob.Coins; Assert.True(r.Redeem(bob, bob.Papers.Last().Id, counter).Done); Assert.Equal(purse + 50, bob.Coins); Assert.Equal(250, b.Till);
+        int wrongs = r.Wrongs.Count; var caught = r.Redeem(bob, fake.Id, counter); Assert.False(caught.Done); Assert.Contains("false", caught.Say); Assert.Empty(bob.Papers); Assert.Equal(wrongs + 1, r.Wrongs.Count); Assert.Equal(35, b.Has(Ware.Bread));
     }
 }
 

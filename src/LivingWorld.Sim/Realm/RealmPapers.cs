@@ -4,7 +4,7 @@ namespace LivingWorld.Sim;
 /// A paper: words somebody wrote, in a hand. It is a thing. It is carried, handed over, taken with a pack, falls with whoever carried
 /// it and can be torn up. Whoever holds it can read it, and nobody else. A hand can be copied by one who has a true paper in it to copy
 /// from; how well, depends on how much they have written.
-/// shortcut: the sheet is a length of cloth, there is no ink or seal, and the hand is a name and not drawn writing; make those things when a scribe's bench is built.
+/// A sheet uses hide or cloth. Handwriting is represented by the author and copying skill.
 /// </summary>
 public sealed partial class Paper
 {
@@ -31,6 +31,10 @@ public sealed partial class Paper
 public sealed partial class Settler
 {
     List<Paper>? _papers;   // a land kept from before has none
+    // Use hide first, then cloth.
+    internal Ware SheetMaterial => Has(Ware.Hide) > 0 ? Ware.Hide : Ware.Cloth;
+    public bool HasSheet => Has(SheetMaterial) > 0;
+    internal bool UseSheet() => Spend(SheetMaterial, 1);
     /// <summary>The papers they carry.</summary>
     public IReadOnlyList<Paper> Papers => _papers ??= new();
     internal void TakePaper(Paper p) { (_papers ??= new()).Add(p); Version++; }
@@ -59,12 +63,12 @@ public sealed partial class Realm
 
     string? NoWriting(Settler who, Soul p) => !HasDesk(who) || !p.Alive || p.Family < 0 ? "You cannot." :
         _wroteFor.TryGetValue(p.Family, out int day) && Day - day < WritesAgain ? "Their house has nothing more to be written just now." :
-        who.Has(Ware.Cloth) < 1 ? "You have nothing to write on. A length of cloth makes a sheet." : null;
+        !who.HasSheet ? "You have nothing to write on. A hide or length of cloth makes a sheet." : null;
     /// <summary>A sheet used, the household's coins taken, and the hand a little more practised (which also makes a better forger).</summary>
     long Penwork(Settler who, Soul p, double days)
     {
         var f = Families[p.Family]; var m = Places[f.Place].Market; double skill = who.CraftSkill(Job.Scribe);
-        long pay = Math.Min(f.Coins, (long)(m.DaysPay * days * (0.5 + skill) + m.Price[(int)Ware.Cloth])); if (pay <= 0 || !who.Spend(Ware.Cloth, 1)) return 0;
+        long pay = Math.Min(f.Coins, (long)(m.DaysPay * days * (0.5 + skill) + m.Price[(int)who.SheetMaterial])); if (pay <= 0 || !who.UseSheet()) return 0;
         _wroteFor[p.Family] = Day; f.Coins -= pay; Know(who, p.Family); Practised(who); who.Penned++; return pay;
     }
     void Practised(Settler who) { double skill = who.CraftSkill(Job.Scribe); who.Crafts[Job.Scribe] = skill + 0.01 * Math.Max(0, 1.4 - skill); who.Touch(); }
@@ -110,7 +114,7 @@ public sealed partial class Realm
     {
         if (Unpaid(who, soul) is not { } c) return "There is no writ against them.";
         var f = Families[c.Family]; var s = Places[f.Place]; long got = Math.Min(f.Coins, c.Asked - c.Paid); if (got <= 0) return "They have nothing to pay with.";
-        if (!who.Spend(Ware.Cloth, 1)) return "You have nothing to write the writ on. A length of cloth makes a sheet.";
+        if (!who.UseSheet()) return "You have nothing to write the writ on. A hide or length of cloth makes a sheet.";
         f.Coins -= got; c.Paid += got; c.Said = TaxSaid.Pays; long cut = got / 10; s.Treasury += got - cut; who.Pay(cut); Practised(who); who.Penned++;
         return $"You read them the writ. They pay {got:N0} into the chest of {s.Name}, and {cut:N0} of it is yours.";
     }
@@ -128,12 +132,12 @@ public sealed partial class Realm
         !HasDesk(who) ? "You have no writing desk." : PlaceAt(at) is not { } s ? "There is no village here to keep records of." :
         _recorded.TryGetValue(Places.IndexOf(s), out int day) && Day - day < RecordsEvery ? $"The village's records are up to date for another {RecordsEvery - (Day - day)} days." :
         s.Leader >= 0 && !ClerkOf(who, s) ? $"{Souls[s.Leader].Name} leads here. Ask to be their clerk first." :
-        who.Has(Ware.Cloth) < 1 ? "The village's records want a length of cloth to be written on." : null;
+        !who.HasSheet ? "The village's records want a hide or length of cloth to be written on." : null;
     /// <summary>Who was born, who died and what is owed, set down for the village, which pays from its chest.</summary>
     public string KeepRecords(Settler who, Point at)
     {
         if (WhyNoRecords(who, at) is { } no) return no; var s = PlaceAt(at)!;
-        long pay = Math.Min(Math.Max(0, s.Treasury), (long)(s.Market.DaysPay * (0.5 + who.CraftSkill(Job.Scribe)) * (ClerkOf(who, s) ? 2 : 1))); if (pay <= 0 || !who.Spend(Ware.Cloth, 1)) return "The village chest is empty.";
+        long pay = Math.Min(Math.Max(0, s.Treasury), (long)(s.Market.DaysPay * (0.5 + who.CraftSkill(Job.Scribe)) * (ClerkOf(who, s) ? 2 : 1))); if (pay <= 0 || !who.UseSheet()) return "The village chest is empty.";
         _recorded[Places.IndexOf(s)] = Day; s.Treasury -= pay; who.Pay(pay); Practised(who); who.Penned++;
         return $"You write up the records of {s.Name}. {pay:N0} from the village chest is yours.";
     }
@@ -152,8 +156,8 @@ public sealed partial class Realm
         if (who.Papers.Count >= PapersAtMost) return new(false, "You carry as many papers as you can keep in order."); int me = _settlers.IndexOf(who), hand = me;
         // A copy can be made from a copy, and is no better than it. A hand from a life that has ended is nobody's now.
         if (copying != null) { if (!who.Papers.Contains(copying) || copying.Hand == me || copying.Hand < 0 || copying.Hand >= _settlers.Count || copying.Life != _settlers[copying.Hand].Lives) return new(false, "You need a paper in their own hand to copy from."); hand = copying.Hand; }
-        if (!who.Spend(Ware.Hide, 1) && !who.Spend(Ware.Cloth, 1)) return new(false, "You have nothing to write on. A hide or length of cloth makes a sheet.");
-        bool sealed_ = copying == null && (who.Has(Ware.Quill) > 0 || HasDesk(who));
+        if (!who.UseSheet()) return new(false, "You have nothing to write on. A hide or length of cloth makes a sheet.");
+        bool sealed_ = copying == null && (who.Has(Ware.Quill) > 0 || who.Stood is { } at && _benches.Exists(x => x.Keeper == who && x.Job == Job.Scribe && x.Gear.Ready && Map.Distance(x.At, at) <= AtTheBench));
         who.TakePaper(new Paper { Id = ++_paperIds, Day = Day, Text = text, Writer = me, Hand = hand, Seal = sealed_ ? me : -1, Life = _settlers[hand].Lives, Skill = (float)Math.Min(HandOf(who.Penned), copying is { Forged: true } ? copying.Skill : 1) }); who.Penned++; if (copying != null) who.Forgings++; who.Touch();
         return new(true, hand == me ? "You write it out. It is a paper now, and whoever holds it can read it." : $"You write it out in {Called(hand)}'s hand, as well as you can.");
     }
@@ -186,6 +190,7 @@ public sealed partial class Realm
     public Spell WriteSlip(Settler who, Booth b, Ware w, int n, Paper? copying = null) => WriteSlip(who, b, (int)w, n, copying);
     /// <summary>What a slip releases when it is drawn on the till and not on the shelf: coins.</summary>
     public const int CoinSlip = 255;
+    public const double StallReach = 2.8;
     static string Released(int what) => what == CoinSlip ? "coins" : Named((Ware)what);
     public Spell WriteSlip(Settler who, Booth b, int what, int n, Paper? copying = null)
     {
@@ -199,7 +204,7 @@ public sealed partial class Realm
     /// <summary>Brings a slip to the clerk. Returns what was said, and the wrong if the clerk saw it was false.</summary>
     public Spell Redeem(Settler bearer, int id, Point at)
     {
-        if (!_settlers.Contains(bearer) || bearer.Papers.FirstOrDefault(p => p.Id == id) is not { Releases: >= 0, Count: > 0 } p) return new(false, "You have no such slip."); if (Honours(p) is not { } b) return new(false, "Nobody is minding that stall to read it."); if (PlaceAt(at)?.Id != b.Place) return new(false, "That stall is not here.");
+        if (!_settlers.Contains(bearer) || bearer.Papers.FirstOrDefault(p => p.Id == id) is not { Releases: >= 0, Count: > 0 } p) return new(false, "You have no such slip."); if (Honours(p) is not { } b) return new(false, "Nobody is minding that stall to read it."); if (b.Plot is not { } plot || Map.Distance(at, plot) > StallReach) return new(false, "Bring the slip to the stall.");
         int keeper = _settlers.IndexOf(b.Keeper); if (p.Hand != keeper || p.Life != b.Keeper.Lives) return new(false, "The clerk does not know the hand, and gives it back."); bearer.DropPaper(p);
         if (p.Forged && p.Skill <= ClerkSees) return new(false, "The clerk reads it twice, keeps it, and says it is false. " + Wronged(CrimeKind.Theft, bearer, b.Keeper, at, p.Releases == CoinSlip ? p.Count : (long)(p.Count * Places[b.Place].Market.Price[p.Releases]), new List<int> { b.Clerk }).Say);
         if (p.Releases == CoinSlip) { long paid = Math.Min(p.Count, b.Till); b.Books.Coins -= paid; bearer.Pay(paid); bearer.Touch(); b.Keeper.Touch(); return new(true, paid == 0 ? "The clerk reads it and keeps it, but the till is empty." : $"The clerk reads it, keeps it, and counts out {paid:N0} coins from the till."); }
@@ -344,7 +349,7 @@ public sealed partial class Realm
     public Spell ForgePass(Settler who, int id)
     {
         if (!_settlers.Contains(who) || who.Papers.FirstOrDefault(p => p.Id == id) is not { Pass: > 0 } like) return new(false, "You have no such pass."); if (who.Papers.Count >= PapersAtMost) return new(false, "You carry as many papers as you can keep in order.");
-        if (!who.Spend(Ware.Cloth, 1)) return new(false, "You have nothing to write on. A length of cloth makes a sheet.");
+        if (!who.UseSheet()) return new(false, "You have nothing to write on. A hide or length of cloth makes a sheet.");
         who.TakePaper(new Paper { Id = ++_paperIds, Day = Day, Text = like.Text, Writer = _settlers.IndexOf(who), Hand = like.Hand, Pass = like.Pass, Trades = like.Trades, Skill = (float)Math.Min(HandOf(who.Penned), like.Forged ? like.Skill : 1) }); who.Penned++; who.Forgings++; who.Touch();
         return new(true, $"You write out another in {Called(like.Hand)}'s hand, as well as you can.");
     }

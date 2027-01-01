@@ -43,7 +43,7 @@ public sealed record Standing(string Prompt, string Purse, string Way, Point To,
 /// </summary>
 sealed partial class Dealings
 {
-    const double PersonReach = 2.2, StallReach = 2.8, DoorReach = 2.2, Strays = 0.6, SeekSeconds = 7, SpellSeconds = 7, SpillReach = 1.5;
+    const double PersonReach = 2.2, StallReach = Realm.StallReach, DoorReach = 2.2, Strays = 0.6, SeekSeconds = 7, SpellSeconds = 7, SpillReach = 1.5;
     /// <summary>How near a thing has to be to be used, how far to either side they still face it, and how far off somebody may be while a talk with them goes on: people do not stand still for it.</summary>
     const double HandReach = 1.8, Arc = 1.2, TalkReach = 6;
     /// <summary>Whether something is within reach and before them. What is right at their feet needs no turning to.</summary>
@@ -77,8 +77,8 @@ sealed partial class Dealings
     void WroteIt(string text) { Say(_copying != 0 && Me.Papers.All(p => p.Id != _copying) ? "You no longer have the paper you were copying from." : _realm.Write(Me, text, Me.Papers.FirstOrDefault(p => p.Id == _copying)).Say); _copying = 0; }
     void PaperRows(List<Line> lines)
     {
-        lines.Add(new(Faint(Me.Papers.Count == 0 ? "You carry no papers. Type /write and then the words to write one; it takes a length of cloth for the sheet." : "Papers you carry. Type /write and then the words to write another.")));
-        foreach (var p in Me.Papers) lines.Add(new(_realm.Reads(Me, p), new[] { new Knob($"study:{p.Id}", $"Study {Callings.NameOf(p.ManualCraft)} notes", p.ManualCraft != Job.None && (!Me.StudiedManualDay.TryGetValue(p.ManualCraft, out int studied) || studied != _realm.Day + 1) && Me.CraftSkill(p.ManualCraft) < Math.Max(Mastery.Least, p.ManualSkill - Realm.ManualMargin) - 1e-6 && Me.DayLeft(_realm.Day) >= Realm.StudyWork - 1e-4), new Knob($"compare:{p.Id}", "Lay it beside another in that hand", Me.Papers.Any(q => q != p && q.Hand == p.Hand)), new Knob($"redeem:{p.Id}", "Take it to the clerk", _realm.Honours(p) is { } stall && _realm.PlaceAt(At)?.Id == stall.Place), new Knob($"tear:{p.Id}", "Tear it up", true), new Knob($"forgedebt:{p.Id}", "Write another promise like it", p.Owes > 0 && Me.Has(Ware.Cloth) > 0), new Knob($"copyhand:{p.Id}", _copying == p.Id ? "The next you write is in this hand" : "Write the next in this hand", p.Hand >= 0 && p.Hand != _realm.Settlers.ToList().IndexOf(Me) && _copying != p.Id), new Knob($"forgeslip:{p.Id}", "Write another slip like it", p.Releases >= 0 && p.Count > 0 && p.Hand != _realm.Settlers.ToList().IndexOf(Me) && Me.Has(Ware.Cloth) > 0), new Knob($"forgewill:{p.Id}", "Write a will in this hand that names you", p.Hand >= 0 && p.Hand != _realm.Settlers.ToList().IndexOf(Me) && Me.Has(Ware.Cloth) > 0), new Knob($"forgepass:{p.Id}", "Write another pass like it", p.Pass > 0 && Me.Has(Ware.Cloth) > 0) }.Concat(WritPaperKnobs(p)).ToArray()));
+        lines.Add(new(Faint(Me.Papers.Count == 0 ? "You carry no papers. Type /write and then the words to write one; it takes a hide or length of cloth for the sheet." : "Papers you carry. Type /write and then the words to write another.")));
+        foreach (var p in Me.Papers) lines.Add(new(_realm.Reads(Me, p), new[] { new Knob($"study:{p.Id}", $"Study {Callings.NameOf(p.ManualCraft)} notes", p.ManualCraft != Job.None && (!Me.StudiedManualDay.TryGetValue(p.ManualCraft, out int studied) || studied != _realm.Day + 1) && Me.CraftSkill(p.ManualCraft) < Math.Max(Mastery.Least, p.ManualSkill - Realm.ManualMargin) - 1e-6 && Me.DayLeft(_realm.Day) >= Realm.StudyWork - 1e-4), new Knob($"compare:{p.Id}", "Lay it beside another in that hand", Me.Papers.Any(q => q != p && q.Hand == p.Hand)), new Knob($"redeem:{p.Id}", "Take it to the clerk", CanRedeem(p)), new Knob($"tear:{p.Id}", "Tear it up", true), new Knob($"forgedebt:{p.Id}", "Write another promise like it", p.Owes > 0 && Me.HasSheet), new Knob($"copyhand:{p.Id}", _copying == p.Id ? "The next you write is in this hand" : "Write the next in this hand", p.Hand >= 0 && p.Hand != _realm.Settlers.ToList().IndexOf(Me) && _copying != p.Id), new Knob($"forgeslip:{p.Id}", "Write another slip like it", p.Releases >= 0 && p.Count > 0 && p.Hand != _realm.Settlers.ToList().IndexOf(Me) && Me.Has(Ware.Cloth) > 0), new Knob($"forgewill:{p.Id}", "Write a will in this hand that names you", p.Hand >= 0 && p.Hand != _realm.Settlers.ToList().IndexOf(Me) && Me.Has(Ware.Cloth) > 0), new Knob($"forgepass:{p.Id}", "Write another pass like it", p.Pass > 0 && Me.Has(Ware.Cloth) > 0) }.Concat(WritPaperKnobs(p)).ToArray()));
     }
     /// <summary>Gives up what they were busy with.</summary>
     public void Stop() => _busy = Busy.None;
@@ -327,6 +327,8 @@ sealed partial class Dealings
     }
 
     /// <summary>Who stands behind a stall within reach: one of the family whose it is, or whoever minds it for another player. Less than nothing if they have gone from it.</summary>
+    bool CanRedeem(Paper paper) => _realm.Honours(paper) is { Plot: { } plot } stall && Map.Distance(At, plot) <= StallReach && KeeperOf(-1 - stall.Id) == stall.Clerk;
+
     int KeeperOf(int family)
     {
         foreach (var c in Now.Counters) if (c.Family == family && Map.Distance(c.At, At) < StallReach + Slack)
@@ -412,13 +414,13 @@ sealed partial class Dealings
         if (_realm.HasRack(Me) && _realm.Examine(p) is { } ails) lines.Insert(0, new(ails, p.Sick ? Realm.Remedies.Select((r, i) => new Knob($"physic:{id}:{i}", r, Me.Has(Ware.Herb) > 0)).ToArray() : new[] { new Knob($"physic:{id}:0", "Clean and bind it", Me.Has(Ware.Herb) > 0) }));
         if (_realm.HasDesk(Me))
         {
-            bool sheet = Me.Has(Ware.Cloth) > 0; var writes = new List<Knob> { new($"scribe:{id}", "Write for them", sheet) };
+            bool sheet = Me.HasSheet; var writes = new List<Knob> { new($"scribe:{id}", "Write for them", sheet) };
             if (_realm.KinAway(id) is { } kin) writes.Add(new($"letter:{id}", $"Write their letter to {kin.Name}", sheet));
             if (_realm.HasBooks(id)) writes.Add(new($"books:{id}", "Write up their books", sheet));
             if (_realm.WantsDeed(id)) writes.Add(new($"deed:{id}", "Draw up a deed to their house", sheet));
             if (p.Family >= 0 && _realm.Places[_realm.Families[p.Family].Place] is var town && town.Leader == id && !_realm.ClerkOf(Me, town)) writes.Add(new($"clerk:{id}", "Ask to be their clerk", true));
             if (_realm.OwesWrit(Me, id)) writes.Add(new($"writ:{id}", "Serve the head's writ for unpaid tax", sheet));
-            lines.Insert(0, new("You are a scribe. Each takes a sheet of cloth.", writes.ToArray()));
+            lines.Insert(0, new("You are a scribe. Each takes a hide or length of cloth.", writes.ToArray()));
         }
         if (_realm.LetterFor(Me, id) is { } letter) lines.Insert(0, new($"You carry a letter for them, with {letter.Fee:N0} for the carrier.", new Knob($"deliver:{id}", "Hand over the letter", true)));
         if (_realm.TableOf(Me) != null)
@@ -584,7 +586,7 @@ sealed partial class Dealings
                 some > 0 && some < Me.Has(w) ? new Knob($"shelve:{k}:{some}", $"Put out {some}, keep {Me.Has(w) - some}", true) : new Knob($"shelve:{k}:{Me.Has(w)}", "Put out all", Me.Has(w) > 0), new Knob($"back:{k}", "Take back", b.Has(w) > 0),
                 new Knob($"ask:{k}:{goes}", $"Ask {goes}", ask != goes), new Knob($"ask:{k}:{Math.Max(1, ask - step)}", "Cheaper", ask > 1), new Knob($"ask:{k}:{ask + step}", "Dearer", ask > 0)));
         }
-        if (b.Clerk >= 0 && Enum.GetValues<Ware>().Where(w => b.Has(w) > 0).Take(6).ToList() is { } out_) lines.Add(new("A slip in your hand tells your clerk to give its bearer goods off the stall. It is a paper: whoever holds it collects.", out_.Select(w => new Knob($"slip:{(int)w}:{Math.Min(5, b.Has(w))}", $"A slip for {Math.Min(5, b.Has(w))} {Realm.Named(w)}", Me.Has(Ware.Cloth) > 0)).Append(new Knob($"slip:{Realm.CoinSlip}:50", "A slip for 50 coins from the till", Me.Has(Ware.Cloth) > 0)).ToArray()));
+        if (b.Clerk >= 0 && Enum.GetValues<Ware>().Where(w => b.Has(w) > 0).Take(6).ToList() is { } out_) lines.Add(new("A slip in your hand tells your clerk to give its bearer goods off the stall. It is a paper: whoever holds it collects.", out_.Select(w => new Knob($"slip:{(int)w}:{Math.Min(5, b.Has(w))}", $"A slip for {Math.Min(5, b.Has(w))} {Realm.Named(w)}", Me.HasSheet)).Append(new Knob($"slip:{Realm.CoinSlip}:50", "A slip for 50 coins from the till", Me.HasSheet)).ToArray()));
         // What the stall buys: what is already dealt in, and what the market here sells most of.
         foreach (var w in Enum.GetValues<Ware>().Where(w => !Callings.Service(w) && (b.Wanted(w) > 0 || b.Has(w) > 0)).Concat(Enum.GetValues<Ware>().Where(w => !Callings.Service(w)).OrderByDescending(w => s.Market.Sold[(int)w] * s.Market.Price[(int)w]).Take(8)).Distinct())
         {
@@ -675,7 +677,7 @@ sealed partial class Dealings
             case "slip": _word = stall != null ? _realm.WriteSlip(Me, stall, N(1), N(2)).Say is { Length: > 0 } wrote ? wrote : "That cannot be written." : "You have no stall here."; break;
             case "compare": _word = Me.Papers.FirstOrDefault(p => p.Id == N(1)) is { } doubt && Me.Papers.FirstOrDefault(q => q != doubt && q.Hand == doubt.Hand) is { } beside ? _realm.Compare(Me, doubt, beside) : "There is nothing to lay beside it."; break;
             case "forgeslip": _word = Me.Papers.FirstOrDefault(p => p.Id == N(1)) is { Releases: >= 0, Count: > 0 } like && _realm.Honours(like) is { } theirs ? _realm.WriteSlip(Me, theirs, like.Releases, like.Count, like).Say : "You have no such slip."; break;
-            case "redeem": _word = _realm.Redeem(Me, N(1), At).Say; break;
+            case "redeem": _word = Me.Papers.FirstOrDefault(p => p.Id == N(1)) is { } slip && CanRedeem(slip) ? _realm.Redeem(Me, slip.Id, At).Say : "Bring the slip to the clerk at the stall."; break;
             case "pin": _word = _realm.Pin(Me, BoardHere(N(1)), N(2)) ? "You pin it up." : "It cannot be pinned up here."; break;
             case "unpin": _word = _realm.Unpin(Me, BoardHere(N(1)), N(2)) ? "You take it down." : "It cannot be taken down."; break;
             case "tear": _word = _realm.TearUp(Me, N(1)) ? "You tear it up." : "You have no such paper."; break;

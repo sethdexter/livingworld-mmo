@@ -102,10 +102,12 @@ public sealed partial class Realm
     public string BeginHandwork(Settler who, Point at, Handwork h, double now, double hour = 12)
     {
         if (WhyNoHandwork(who, at, h, hour) is { } no) return no; Ware? lit = (h.Hot || h.Oven) && HasLitForgeFire(at, hour) ? h.Oven ? Ware.Log : Ware.Charcoal : null; foreach (var (w, n) in h.Takes) if (w != lit) who.Spend(w, n); if (who.WorkedOn != Day) { who.WorkedOn = Day; who.Worked = 0; } Tires(who, Math.Min(Settler.ADay - who.Worked, DayOf(h)));
-        who.Piece = new Workpiece { Of = h, Done = new double[h.Parts.Length], At = now, InFire = h.Hot, Where = at }; who.Touch(); return h.Hot ? "The iron is in the fire. Watch its colour." : "The stock lies on the bench.";
+        who.Piece = new Workpiece { Of = h, Done = new double[h.Parts.Length], At = now, InFire = h.Hot, Where = ShopAt(who, at)!.At }; who.Touch(); return h.Hot ? "The iron is in the fire. Watch its colour." : "The stock lies on the bench.";
     }
     /// <summary>Whether they stand at a bench of their own that this piece can be worked at. A piece that was carried there lies on it from now on.</summary>
-    bool AtItsBench(Settler who, Point at, Workpiece p) { if (ShopAt(who, at) is not { } x || x.Job != p.Of.Craft || !x.Gear.Ready) return false; p.Where = x.At; p.Carried = false; return true; }
+    bool AtItsBench(Settler who, Point at, Workpiece p) { if (ShopAt(who, at) is not { } x || x.Job != p.Of.Craft || !x.Gear.Ready) return false;
+        if (!p.Carried && p.Where != x.At && _benches.Exists(b => b.At == p.Where && b.Keeper == who && b.Job == p.Of.Craft)) return false;
+        p.Where = x.At; p.Carried = false; return true; }
     const string NotHere = "That wants your own bench for it, and you at it.";
     /// <summary>The half-made things that lie on other people's benches here, for anybody to see.</summary>
     public IEnumerable<Settler> PiecesLying(Settler who, Point at) => _settlers.Where(s => s != who && s.Piece is { Carried: false } p && Map.Distance(p.Where, at) <= AtTheBench);
