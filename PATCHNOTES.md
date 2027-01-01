@@ -2,6 +2,10 @@
 
 Newest first. Every build sent to `game-build` adds its entry here. Times are UK.
 
+## Version 92: 1 January 2027, 20:25
+- **Market stalls, grocer shelves and house spacing**: Fixed floating grocer shelves and barrels (removed double terrain elevation), raised stall rack goods cleanly onto terrain height, and widened house plot spacing (`Gap = 1.2 m`).
+- **Rich test loadout (`--rich`)**: Starting a rich test settler now outfits you with 100,000 coins plus a hammer, horse, sword & shield, bow, and 24 arrows alongside Version 91's `Work`-menu market stalls, 3-day village leadership votes, gossip drift, disguise framing, underhand fellowships, and no-heir rebirth choices.
+
 ## Version 91: 1 January 2027, 17:58
 - **Market stalls in the `Work` build menu (`B` → `Work` → `Stall, red` / `Stall, green`)**: Restored red and green market stalls directly into the `Work` build tab so you can mark out and raise a stall on any village market square.
 - **Dynamic 3-day village leadership votes & policy updates**: Village households now hold leadership votes, review over-tax emigration, and let NPC leaders adjust taxes, rights, building permits, and stewards every **3 days** (`VoteDays = 3`) instead of waiting 10–30 days.
