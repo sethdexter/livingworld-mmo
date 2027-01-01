@@ -111,6 +111,13 @@ public sealed partial class Realm
 
     /// <summary>What lies beside the bench, for whoever has room for it.</summary>
     public int ClearBench(Bench x) { int all = 0; foreach (int w in Callings.Goods) if (x.Has((Ware)w) is > 0 and var n) { int took = x.Keeper.Take((Ware)w, n); x.Stock[w] = Math.Max(0, x.Stock[w] - took); all += took; } return all; }
+    void SpillBench(Bench x)
+    {
+        ClearBench(x);
+        var left = new Spill { Of = x.Keeper, At = x.At, Day = Day, Free = false }; bool any = false;
+        foreach (int w in Callings.Goods) if (x.Has((Ware)w) is > 0 and var n) { left.Goods[w] = n; x.Stock[w] = 0; any = true; }
+        if (any) _spills.Add(left);
+    }
     /// <summary>A family here that would take the gear off them, and what it would give. Null if nobody needs it.</summary>
     public (int Family, long Price)? GearFetches(Bench x)
     {
@@ -118,10 +125,10 @@ public sealed partial class Realm
         foreach (int i in s.Families) if (Families[i] is { Gone: false } f && !Shuns(f, x.Keeper) && f.Members.Exists(k => Souls[k].Calling == x.Job) && f.GearFor(x.Job) is not { Worn: < 0.9 } && (long)Math.Min(worth, f.Coins * 0.8) is > 0 and var gives && gives > (best?.Item2 ?? 0)) best = (i, gives);
         return best;
     }
-    public bool SellShop(Bench x) { if (GearFetches(x) is not { } to || !_benches.Remove(x)) return false; x.Keeper.Pay(x.Till); x.Till = 0; var f = Families[to.Family]; f.Coins -= to.Price; x.Keeper.Pay(to.Price); f.Gear.Add(x.Gear); Know(x.Keeper, to.Family); GearSold++; ClearBench(x); x.Keeper.Touch(); return true; }
+    public bool SellShop(Bench x) { if (GearFetches(x) is not { } to || !_benches.Remove(x)) return false; x.Keeper.Pay(x.Till); x.Till = 0; var f = Families[to.Family]; f.Coins -= to.Price; x.Keeper.Pay(to.Price); f.Gear.Add(x.Gear); Know(x.Keeper, to.Family); GearSold++; SpillBench(x); x.Keeper.Touch(); return true; }
     /// <summary>Walks away from it. Somebody in the village has the gear then.</summary>
     public void LeaveShop(Bench x)
     {
-        if (!_benches.Remove(x)) return; if (x.Plot != null) _gardens.Remove(x.Plot); ClearBench(x); x.Keeper.Pay(x.Till); x.Till = 0; if (x.Lent < 0 && x.Gear.Ready && x.Job is not (Job.Healer or Job.Priest or Job.Gardener) && Places[x.Place].Families.Select(i => Families[i]).Where(f => !f.Gone && f.Members.Count > 0).OrderByDescending(f => Follows(f, x.Job)).FirstOrDefault() is { } to) to.Gear.Add(x.Gear); x.Keeper.Touch();
+        if (!_benches.Remove(x)) return; if (x.Plot != null) _gardens.Remove(x.Plot); SpillBench(x); x.Keeper.Pay(x.Till); x.Till = 0; if (x.Lent < 0 && x.Gear.Ready && x.Job is not (Job.Healer or Job.Priest or Job.Gardener) && Places[x.Place].Families.Select(i => Families[i]).Where(f => !f.Gone && f.Members.Count > 0).OrderByDescending(f => Follows(f, x.Job)).FirstOrDefault() is { } to) to.Gear.Add(x.Gear); x.Keeper.Touch();
     }
 }

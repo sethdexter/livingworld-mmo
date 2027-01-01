@@ -169,6 +169,7 @@ sealed partial class Dealings
         if (_realm.TentFor(Me, At) != null) return _realm.TentOfTheirOwn(Me) != null ? (Hand.Tent, 0, null, "Z  lie down in your tent  ·  F  see to it") : (Hand.Nothing, 0, null, "Z  lie down in your family's tent");
         if (_realm.SeamAt(At) != null) return (Hand.Rock, 1, null, "F  mine ore");
         if (_realm.RockAt(At) != null) return (Hand.Rock, 0, null, "F  break stone");
+        if (_realm.ClayPitAt(At) != null) return (Hand.Rock, 2, null, "F  dig clay");
         if (AtWater()) return (Hand.Water, 0, null, "F  fish  ·  P  pick what grows");
         if (WoodBy()) return (Hand.Tree, 0, null, "H  hunt  ·  P  pick what grows" + (Me.Has(Ware.Log) > 0 ? "  ·  U  split logs into planks" : ""));
         return (Hand.Nothing, 0, null, "");
@@ -299,6 +300,7 @@ sealed partial class Dealings
     Sheet? Trade(int family)
     {
         if (family < 0 || family >= _realm.Families.Count || _realm.Families[family] is not { Gone: false } f || !Within(family)) return null;
+        Me.AtPost = -1;
         string title = $"The {_realm.NameOf(f)} family of {_realm.Places[f.Place].Name}"; var lines = new List<Line>();
         // At a door nobody answers unless one of them is in. Their stall, or one of them close by out of doors, is dealt with as ever.
         if (!KnockAnyHour && KeeperOf(family) < 0 && !f.Members.Any(i => Grown(i) && _frames.Where(i, Part, Now) is { Indoors: false } by && Map.Distance(by.At, At) < TalkReach) && _frames.AtHome(f, Part, Now) < 0)
@@ -831,7 +833,7 @@ sealed partial class Dealings
             case Hand.Herd: Begin(Busy.Mind, now, SpellSeconds); break;
             case Hand.Ground: Till(now); break;
             case Hand.Water: Begin(Busy.Fish, now, SeekSeconds); break;
-            case Hand.Rock: BeginMining(id == 1, now); break;
+            case Hand.Rock: BeginMining(id, now); break;
             case Hand.Tree: _word = "There is nothing left here worth felling."; break;     // a tree is asked for by itself: see TreeDo
         }
     }

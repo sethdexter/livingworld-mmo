@@ -113,7 +113,7 @@ public sealed partial class Realm
         x.PaidOn = Day; who.Touch(); return x;
     }
     /// <summary>A bench that was lent goes back when its owners are gone or have sold it.</summary>
-    void LentBack() { foreach (var x in _benches.Where(x => x.Lent >= 0 && (Families[x.Lent].Gone || !Families[x.Lent].Gear.Contains(x.Gear))).ToList()) { ClearBench(x); _benches.Remove(x); } }
+    void LentBack() { foreach (var x in _benches.Where(x => x.Lent >= 0 && (Families[x.Lent].Gone || !Families[x.Lent].Gear.Contains(x.Gear))).ToList()) { SpillBench(x); _benches.Remove(x); } }
 
     /// <summary>
     /// Somebody with a workshop of their own asks the others of the craft whether they would keep a chest together. Each reckons as they would among

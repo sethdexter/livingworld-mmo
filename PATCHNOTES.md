@@ -2,6 +2,11 @@
 
 Newest first. Every build sent to `game-build` adds its entry here. Times are UK.
 
+## Version 85: 1 January 2027, 01:02
+- Fixed: ordering a bow in the trade box crashed and disconnected the player; combining weapon orders and material purchases could double-spend the maker's stock.
+- Fixed: closing or returning a bench deleted leftover materials that couldn't fit in your pack instead of dropping them on the ground.
+- Fixed: talking to a household at their door could carry over permission from a worker you spoke to earlier.
+
 ## Version 84, second build: 1 January 2027, 00:02
 - Fixed: two households in the same village whose eldest shared both first name and surname were called by the exact same household name.
 

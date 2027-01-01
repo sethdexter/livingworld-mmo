@@ -43,7 +43,14 @@ public sealed partial class Realm
         var made = Weigh(who, Trading(who, family), Math.Max(0, f.Coins - held + wanted.Sum(t => Math.Max(0, -t.Passes))), swap); no = made.No ?? no;
         if (passes > 0 && f.Coins - held + Math.Max(0, swap.Coins) < passes) no ??= "They would have to find coins for that themselves. Give them coins for it.";
         if (who.Coins - Math.Max(0, swap.Coins) < 1 && wanted.Exists(t => t.About == Talk.Beds)) no ??= "You would have nothing left to pay for the bed.";
-        foreach (var t in wanted) if (t.Arm != Arm.None) { var (_, iron, wood, _) = Forged.First(q => q.Arm == t.Arm); if (f.Stock[(int)Ware.Iron] - swap.Gets[(int)Ware.Iron] < iron || f.Stock[(int)Ware.Log] - swap.Gets[(int)Ware.Log] < wood) no ??= "Their smith needs what you are taking to make that."; }
+        var need = new int[Callings.Wares];
+        foreach (var t in wanted)
+        {
+            if (t.Arm == Arm.None) continue;
+            if (Forged.FirstOrDefault(q => q.Arm == t.Arm) is { Arm: not Arm.None } forged) { need[(int)Ware.Iron] += forged.Iron; need[(int)Ware.Log] += forged.Wood; }
+            else if (Handworks.FirstOrDefault(h => h.Makes == t.Arm) is { } recipe) foreach (var (w, n) in recipe.Takes) need[(int)w] += n;
+        }
+        for (int w = 0; w < need.Length; w++) if (need[w] > 0 && f.Stock[w] - swap.Gets[w] < need[w]) no ??= "Their maker needs what you are taking to make that.";
         bool losesHorse = wanted.Exists(t => t.Id.StartsWith("sellhorse"));
         double load = who.Weight; for (int w = 0; w < swap.Gives.Length; w++) load += (swap.Gets[w] - swap.Gives[w]) * Settler.Heft((Ware)w);
         double limit = who.Limit - (losesHorse ? who.BySaddle : 0) + 0.01;
