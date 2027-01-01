@@ -31,7 +31,7 @@ public sealed partial class Host
         {
             // Whoever is not let build there has the ground looked at for a yard of their own.
             var yard = YardFor(g, w.Yard);
-            if (w.Hand == Hand.May) { string why = Realm.WhyNotBuild(Realm.Settlers[yard.Keeper], new(w.X, -w.Z)) ?? ""; var to = new NetDataWriter(); to.Put((byte)Tells.Site); to.Put(w.X); to.Put(w.Z); to.Put(why); to.Put((float)Realm.GroundRent(new(w.X, -w.Z))); Send(g, to); continue; }
+            if (w.Hand == Hand.May) { string why = (Realm.IsWorkPiece(Yards.Names[w.Piece]) ? WhyNotWork(Realm.Settlers[yard.Keeper], Yards.Names[w.Piece], new(w.X, -w.Z)) : Realm.WhyNotBuild(Realm.Settlers[yard.Keeper], new(w.X, -w.Z))) ?? ""; var to = new NetDataWriter(); to.Put((byte)Tells.Site); to.Put(w.X); to.Put(w.Z); to.Put(why); to.Put((float)Realm.GroundRent(new(w.X, -w.Z))); Send(g, to); continue; }
             if (g.Brawl.Rooted(_time)) continue;
             string? said = w.Hand switch { Hand.Put => PutUp(g, yard, w), Hand.Take => TakeDown(g, yard, w), Hand.Mark => MarkOut(g, yard, w), _ => TakeBack(g) }; if (said != null) g.Deals.Say(said);
         }
@@ -72,6 +72,7 @@ public sealed partial class Host
         if (part.Piece == "cart" && (_o.FreeBuilding || me.CanPutUp(part))) { if (!_o.FreeBuilding) me.PutUp(part); return Realm.CartBuilt(me) ? $"You have a cart, by the shafts. It holds {Settler.ByHandOnTheCart} kg more. I sets it down." : "You have a cart. I: your cart."; }
         // What is marked out here already is what they mean: they lay down what they have for it.
         var own = Homely(part.Piece); if (MarkAt(yard, aim) is { } there) return Bring(g, yard, there.Lot, there.Piece) ?? Still(yard, there.Lot, there.Piece);
+        if (Realm.IsWorkPiece(part.Piece)) return WorkPlan(g, yard, aim);
         if (own != Own.None)
         {
             if (aim.Floor > 0) return "That stands on the ground floor."; if (own == Own.Tent && plan.Refusal(aim) is { } pitch) return pitch; if (own == Own.Tent || part.Planks + part.Blocks + part.Many == 0 || me.CanPutUp(part) || own == Own.Bed && me.Has(Stuff.Plank) >= part.Planks && me.Has(Ware.Hide) >= part.Many) return g.Deals.Furnish(own, own == Own.Tent ? new(w.X, -w.Z) : at, aim.Turn);
