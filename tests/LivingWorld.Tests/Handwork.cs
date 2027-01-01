@@ -43,10 +43,16 @@ public class HandworkAtTheAnvil
         Assert.NotNull(x); foreach (var (w, n) in Realm.Lacks(x!)) Fill(who, w, n + 2); Fill(who, Callings.ToolsOf(Job.Joiner)[0], 2);
         for (int d = 0; d < 40 && !x!.Gear.Ready; d++) { while (r.WorkShop(who, at).Done) { } Fill(who, Ware.Bread, 2); r.StepDay(); }
         Assert.True(x!.Gear.Ready); Fill(who, Callings.ToolsOf(Job.Joiner)[0], 1); Fill(who, Ware.Plank, 8 - who.Has(Ware.Plank)); var chair = Realm.Handworks.First(h => h.Craft == Job.Joiner); int had = who.Has(Ware.Furniture);
-        Assert.Contains("bench", r.BeginHandwork(who, at, chair, 0)); for (int part = 0; part < 3; part++) for (int k = 0; k < chair.Parts[part].Needs; k++) r.StrikePiece(who, at, part, 1, 0);
-        Assert.Contains("made", r.FinishPiece(who, at, 0)); Assert.Equal(had + 1, who.Has(Ware.Furniture)); Assert.Contains("exhausted", r.WhyNoHandwork(who, at, chair)); r.StepDay();     // a chair is a day's work
+        for (int c = 0; c < Settler.ADay; c++)
+        {
+            Fill(who, Ware.Plank, 4 - who.Has(Ware.Plank));
+            Assert.Contains("bench", r.BeginHandwork(who, at, chair, 0)); for (int part = 0; part < 3; part++) for (int k = 0; k < chair.Parts[part].Needs; k++) r.StrikePiece(who, at, part, 1, 0);
+            Assert.Contains("made", r.FinishPiece(who, at, 0));
+        }
+        Assert.Equal(had + Settler.ADay, who.Has(Ware.Furniture)); Assert.Contains("exhausted", r.WhyNoHandwork(who, at, chair)); r.StepDay();     // Settler.ADay chairs fill the day's work
+        Fill(who, Ware.Plank, 4 - who.Has(Ware.Plank));
         Assert.Contains("bench", r.BeginHandwork(who, at, chair, 0)); for (int part = 0; part < 3; part++) for (int k = 0; k < 4; k++) r.StrikePiece(who, at, part, 3, 0);
-        Assert.Contains("fire", r.FinishPiece(who, at, 0)); Assert.Equal(had + 1, who.Has(Ware.Furniture)); Assert.True(who.Has(Ware.Plank) < 4);
+        Assert.Contains("fire", r.FinishPiece(who, at, 0)); Assert.Equal(had + Settler.ADay, who.Has(Ware.Furniture)); Assert.True(who.Has(Ware.Plank) < 4);
     }
 
     /// <summary>Bread is shaped cold and then only watched: taken out golden it is a batch, left in it is coal. Cloth, clothes and shoes come of the same bench work.</summary>

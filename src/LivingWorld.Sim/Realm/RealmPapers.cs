@@ -298,6 +298,7 @@ public sealed partial class Realm
     /// <summary>Pays a guard the toll. The guard writes the pass, and the coins go to the guard's household.</summary>
     public Spell BuyPass(Settler who, int guard)
     {
+        if (guard >= 0 && guard < Souls.Count && Souls[guard].Family is >= 0 and var gf && WhyExiled(who, Families[gf].Place) is { } exiled) return new(false, exiled);
         if (TollAsked(who, guard) is not { } toll) return new(false, "Nobody asks a toll of you here."); if (who.Papers.Count >= PapersAtMost) return new(false, "You carry as many papers as you can keep in order."); if (who.Coins < toll) return new(false, $"The toll is {toll:N0} coins. You have not got it.");
         var g = Souls[guard]; int place = Families[g.Family].Place; who.Pay(-toll); Families[g.Family].Coins += toll;
         who.TakePaper(new Paper { Id = ++_paperIds, Day = Day, Text = $"Let the bearer go about {Places[place].Name} for {PassDays} days. {g.Name}", Writer = -2 - guard, Hand = -2 - guard, Pass = place + 1, Skill = 1 }); who.Touch();
@@ -321,6 +322,7 @@ public sealed partial class Realm
     /// <summary>Pays a guard for a permit: a pass that also lets its bearer trade.</summary>
     public Spell BuyPermit(Settler who, int guard)
     {
+        if (guard >= 0 && guard < Souls.Count && Souls[guard].Family is >= 0 and var gf && WhyExiled(who, Families[gf].Place) is { } exiled) return new(false, exiled);
         if (PermitAsked(who, guard) is not { } asks) return new(false, "Nobody asks a permit of you here."); if (who.Papers.Count >= PapersAtMost) return new(false, "You carry as many papers as you can keep in order."); if (who.Coins < asks) return new(false, $"A permit is {asks:N0} coins. You have not got it.");
         var g = Souls[guard]; int place = Families[g.Family].Place; who.Pay(-asks); Families[g.Family].Coins += asks;
         who.TakePaper(new Paper { Id = ++_paperIds, Day = Day, Text = $"Let the bearer go about {Places[place].Name} and keep a stall there for {PassDays} days. {g.Name}", Writer = -2 - guard, Hand = -2 - guard, Pass = place + 1, Trades = true, Skill = 1 }); who.Touch();
@@ -332,6 +334,7 @@ public sealed partial class Realm
     /// </summary>
     public string? WhyNoStall(Settler who, int place)
     {
+        if (WhyExiled(who, place) is { } exiled) return exiled;
         if (place < 0 || place >= Places.Count || OfThePlace(who, place) || FearOfStrangers(Places[place]) <= AsksPassesAbove || GuardOf(place) is not (>= 0 and var guard)) return null;
         if (who.Papers.Where(p => p.Trades && p.Pass == place + 1 && Day - p.Day <= PassDays).OrderByDescending(p => p.Day).FirstOrDefault() is not { } permit) return "This place is wary of strangers just now: you need a permit to trade here. A guard sells one.";
         if (!permit.Forged || permit.Skill > ClerkSees) return null;
