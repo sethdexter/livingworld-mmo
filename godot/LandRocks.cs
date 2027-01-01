@@ -168,6 +168,20 @@ public partial class Land
                     root.AddChild(new MeshInstance3D { Mesh = hazeMesh, Position = ground + new Vector3(0, 0.45f, 0) });
                 }
 
+                // Timber-framed horizontal tunnel portal arch when linked to another excavation.
+                if (ex.TunnelToId != 0 && !ex.Collapsed)
+                {
+                    var portalVoid = new BoxMesh { Size = new Vector3(1.15f, 1.35f, 0.25f), Material = voidMat };
+                    var portalPost = new BoxMesh { Size = new Vector3(0.16f, 1.45f, 0.28f), Material = timberMat };
+                    var portalCap = new BoxMesh { Size = new Vector3(1.5f, 0.18f, 0.30f), Material = timberMat };
+                    var back = Vector3.Forward.Rotated(Vector3.Up, yaw) * (0.45f * len);
+                    var pSide = Vector3.Right.Rotated(Vector3.Up, yaw) * 0.62f;
+                    root.AddChild(new MeshInstance3D { Mesh = portalVoid, Position = ground + back + new Vector3(0, 0.72f, 0), Rotation = new Vector3(0, yaw, 0) });
+                    root.AddChild(new MeshInstance3D { Mesh = portalPost, Position = ground + back - pSide + new Vector3(0, 0.75f, 0), Rotation = new Vector3(0, yaw, 0) });
+                    root.AddChild(new MeshInstance3D { Mesh = portalPost, Position = ground + back + pSide + new Vector3(0, 0.75f, 0), Rotation = new Vector3(0, yaw, 0) });
+                    root.AddChild(new MeshInstance3D { Mesh = portalCap, Position = ground + back + new Vector3(0, 1.50f, 0), Rotation = new Vector3(0, yaw, 0) });
+                }
+
                 if (ex.Collapsed)
                 {
                     for (int j = 0; j < 4; j++)

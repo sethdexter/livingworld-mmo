@@ -286,4 +286,56 @@ public class ProvenanceAndExcavationTests
         a.Do(inspectId);
         Assert.True(Until(host, both, () => told != null && told.Contains("stone"), 4), told ?? "no inspection message");
     }
+
+    [Fact]
+    public void ProspectDriveTraverseAndSapTunnelWorkEndToEnd()
+    {
+        var r = new Realm(new RealmOptions { Seed = 7 });
+        var who = r.Settle(2000);
+        who.Take(Ware.Pick, 1);
+        who.Take(Ware.Hammer, 1);
+        who.Take(Ware.Axe, 1);
+        who.Take(Ware.Plank, 20);
+        Point a = new(r.Places[0].Centre.X + 20, r.Places[0].Centre.Y + 20);
+        for (int i = 0; i < 80 && r.Land.Wet(a); i++) a = new(a.X + 4, a.Y);
+        Point b = new(a.X + 12, a.Y);
+        for (int i = 0; i < 80 && r.Land.Wet(b); i++) b = new(b.X + 4, b.Y);
+
+        // Prospecting reads the ground without failing.
+        string prospect = r.ProspectGround(who, a);
+        Assert.Contains("sound the ground", prospect);
+
+        // Sink and shore two shafts 12+ m apart to depth 2 with 2+ props each.
+        Assert.True(r.DigExcavation(who, a).Done);
+        Assert.True(r.ShoreExcavation(who, a).Done);
+        Assert.True(r.DigExcavation(who, a).Done);
+        Assert.True(r.ShoreExcavation(who, a).Done);
+        r.StepDay();
+        Assert.True(r.DigExcavation(who, b).Done);
+        Assert.True(r.ShoreExcavation(who, b).Done);
+        Assert.True(r.DigExcavation(who, b).Done);
+        Assert.True(r.ShoreExcavation(who, b).Done);
+        r.StepDay();
+
+        // Drive tunnel linking A and B.
+        var driven = r.DriveTunnel(who, a);
+        Assert.True(driven.Done, driven.Say);
+        var exA = r.ExcavationAt(a)!;
+        var exB = r.ExcavationAt(b)!;
+        Assert.Equal(exB.Id, exA.TunnelToId);
+        Assert.Equal(exA.Id, exB.TunnelToId);
+
+        // Traverse from A to B.
+        var tr = r.TraverseTunnel(who, a);
+        Assert.True(tr.Done, tr.Say);
+        Assert.InRange(Map.Distance(tr.To, exB.At), 0, 0.1);
+
+        // Sieging/sapping collapses both ends.
+        var sap = r.SapTunnel(who, a, new List<int>());
+        Assert.True(sap.Done, sap.Say);
+        Assert.True(exA.Collapsed);
+        Assert.True(exB.Collapsed);
+        Assert.Equal(0, exA.Props);
+        Assert.Equal(0, exB.Props);
+    }
 }

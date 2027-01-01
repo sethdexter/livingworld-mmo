@@ -752,6 +752,10 @@ sealed partial class Dealings
             case "excbail": { var bailed = _realm.BailExcavation(Me, At); _word = bailed.Say; if (bailed.Done) Bend(Does.Knead); } break;
             case "excvent": { var vented = _realm.VentExcavation(Me, At); _word = vented.Say; if (vented.Done) Bend(Does.Knead); } break;
             case "excclear": { var cleared = _realm.ClearCollapse(Me, At); _word = cleared.Say; if (cleared.Done) Bend(Does.Mine); } break;
+            case "excprospect": { _word = _realm.ProspectGround(Me, At); Bend(Does.Knead); } break;
+            case "exctunnel": { var tun = _realm.DriveTunnel(Me, At); _word = tun.Say; if (tun.Done) Bend(Does.Mine); } break;
+            case "excenter": { var tr = _realm.TraverseTunnel(Me, At); _word = tr.Say; if (tr.Done) { Mounts = tr.To; MountsFacing = Facing; Open(""); } } break;
+            case "excsap": { var sap = _realm.SapTunnel(Me, At, Saw()); _word = sap.Say; if (sap.Done) Bend(Does.Mine); } break;
             case "penmanual": { var penned = _realm.PenManual(Me, (Job)N(1)); _word = penned.Say; if (penned.Done) { Hold(Palm.Paper); Bend(Does.Knead); } } break;
             case "study": { var studied = _realm.StudyManual(Me, N(1)); _word = studied.Say; if (studied.Done) { Hold(Palm.Paper); Bend(Does.Knead); } } break;
             case "apprentice": _word = StandsBy(N(1)) ? _realm.AskApprentice(Me, N(1)).Say : "They have gone."; break;
@@ -893,13 +897,17 @@ sealed partial class Dealings
                 if (ex.BadAir) knobs.Add(new("excvent", "Vent foul air", Me.DayLeft(_realm.Day) >= 0.08));
                 knobs.Add(new("excshore", $"Timber pit-props ({Realm.PropsPlanks} planks)", ex.Props < ex.Depth + 1 && Me.Has(Ware.Plank) >= Realm.PropsPlanks && Me.DayLeft(_realm.Day) >= 0.1));
                 knobs.Add(new("excdig", "Dig deeper", !ex.Flooded && ex.Depth < Realm.MaxExcavationDepth && hasDigTool && Me.DayLeft(_realm.Day) >= 0.25));
+                if (ex.TunnelToId > 0) knobs.Add(new("excenter", "Enter tunnel", !ex.Flooded && !ex.Collapsed));
+                else if (ex.Depth >= 2 && ex.Props >= 2) knobs.Add(new("exctunnel", $"Drive tunnel ({Realm.PropsPlanks} planks)", !ex.Flooded && hasDigTool && Me.Has(Ware.Plank) >= Realm.PropsPlanks && Me.DayLeft(_realm.Day) >= 0.3));
+                if (ex.Props > 0 || ex.TunnelToId > 0) knobs.Add(new("excsap", "Collapse pit-props (sap)", (Me.TorchLit && !Me.ByLantern) || Me.HasTool(Ware.Crowbar) || Me.HasTool(Ware.Axe) || Me.Owns(Arm.Axe)));
             }
-            rows.Add(new($"Excavation (depth {ex.Depth} of {Realm.MaxExcavationDepth}, {shoring}).{state}", knobs.ToArray()));
+            knobs.Add(new("excprospect", "Prospect ground", Me.DayLeft(_realm.Day) >= 0.08));
+            rows.Add(new($"Excavation (depth {ex.Depth} of {Realm.MaxExcavationDepth}, {shoring}{(ex.TunnelToId > 0 ? ", linked tunnel" : "")}).{state}", knobs.ToArray()));
         }
         else if (!_realm.Land.Wet(At) && (hasDigTool || _realm.ExcavationAt(At, Realm.ExcavationApart) == null))
         {
             if (hasDigTool && _realm.ExcavationAt(At, Realm.ExcavationApart) == null)
-                rows.Add(new(Faint("The ground here can be opened into a trench or shaft with a pick or a spade; deeper cuts want timber pit-props."), new Knob("excdig", "Sink an excavation", Me.DayLeft(_realm.Day) >= 0.25)));
+                rows.Add(new(Faint("The ground here can be opened into a trench or shaft with a pick or a spade; deeper cuts want timber pit-props."), new Knob("excdig", "Sink an excavation", Me.DayLeft(_realm.Day) >= 0.25), new Knob("excprospect", "Prospect ground", Me.DayLeft(_realm.Day) >= 0.08)));
         }
     }
     /// <summary>The household's work they are at just now, a spell at a time, and seen at it as they would be at their own.</summary>

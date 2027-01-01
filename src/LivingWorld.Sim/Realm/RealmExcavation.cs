@@ -7,6 +7,8 @@ public sealed class Excavation
     public Point At;
     public int Depth, Props, OwnerPlusOne;
     public bool Flooded, BadAir, Collapsed;
+    /// <summary>Id of a linked excavation connected by a horizontal underground tunnel (0 = none).</summary>
+    public int TunnelToId;
 }
 
 public sealed partial class Land
@@ -18,7 +20,7 @@ public sealed partial class Land
 
 public sealed partial class Realm
 {
-    public const double ExcavationReach = 3.5, ExcavationApart = 6.0, SubsidenceRadius = 10.0, FloodWetRadius = 18.0;
+    public const double ExcavationReach = 3.5, ExcavationApart = 6.0, SubsidenceRadius = 10.0, FloodWetRadius = 18.0, TunnelMinDist = 8.0, TunnelMaxDist = 45.0;
     public const int MaxExcavationDepth = 5, PropsPlanks = 2, CaveInHarm = 22, FiredampHarm = 28, BadAirChokeHarm = 12;
 
     List<Excavation>? _excavations;
@@ -39,12 +41,12 @@ public sealed partial class Realm
         for (int i = 0; same && i < src.Count; i++)
         {
             var a = src[i]; var b = dst[i];
-            same = a.Id == b.Id && a.Depth == b.Depth && a.Props == b.Props && a.Flooded == b.Flooded && a.BadAir == b.BadAir && a.Collapsed == b.Collapsed && Math.Abs(a.At.X - b.At.X) < 1e-3 && Math.Abs(a.At.Y - b.At.Y) < 1e-3;
+            same = a.Id == b.Id && a.Depth == b.Depth && a.Props == b.Props && a.Flooded == b.Flooded && a.BadAir == b.BadAir && a.Collapsed == b.Collapsed && a.TunnelToId == b.TunnelToId && Math.Abs(a.At.X - b.At.X) < 1e-3 && Math.Abs(a.At.Y - b.At.Y) < 1e-3;
         }
         if (same) return;
         dst.Clear();
         foreach (var e in src)
-            dst.Add(new Excavation { Id = e.Id, At = e.At, Depth = e.Depth, Props = e.Props, OwnerPlusOne = e.OwnerPlusOne, Flooded = e.Flooded, BadAir = e.BadAir, Collapsed = e.Collapsed });
+            dst.Add(new Excavation { Id = e.Id, At = e.At, Depth = e.Depth, Props = e.Props, OwnerPlusOne = e.OwnerPlusOne, Flooded = e.Flooded, BadAir = e.BadAir, Collapsed = e.Collapsed, TunnelToId = e.TunnelToId });
     }
 
     public Excavation? ExcavationAt(Point at, double within = ExcavationReach)
@@ -185,10 +187,11 @@ public sealed partial class Realm
         int stoneGot = who.Take(Ware.Stone, ex.Depth >= 2 ? 2 : 1);
         if (stoneGot > 0) RecordBatch(who, Ware.Stone, ex.At, stoneGot, depthBonus);
         int oreGot = 0;
-        if (ex.Depth >= 2 && (Land.At(ex.At) is >= 0 and var cell && Land.Rock[cell] > 70 || ex.Depth >= 3))
+        if (ex.Depth >= 2 && (Land.At(ex.At) is >= 0 and var cell && (Land.Rock[cell] > 70 || Land.Height[cell] > 65) || ex.Depth >= 3))
         {
-            oreGot = who.Take(Ware.Ore, ex.Depth >= 4 ? 2 : 1);
-            if (oreGot > 0) RecordBatch(who, Ware.Ore, ex.At, oreGot, depthBonus);
+            bool richVein = Land.At(ex.At) is >= 0 and var c2 && Land.Rock[c2] > 78;
+            oreGot = who.Take(Ware.Ore, ex.Depth >= 4 || richVein ? 2 : 1);
+            if (oreGot > 0) RecordBatch(who, Ware.Ore, ex.At, oreGot, depthBonus + (richVein ? 0.08f : 0f));
         }
         who.Practise(ex.Depth >= 2 ? Job.Miner : Job.Quarryman, Mastery.PerTree);
 
@@ -224,8 +227,131 @@ public sealed partial class Realm
         }
 
         SyncExcavationsLite();
+        PropagateTunnelHazards(ex);
         who.Touch();
         return new(true, string.Join(" ", notes));
+    }
+
+    Excavation? FindExcavation(int id) => id <= 0 || _excavations == null ? null : _excavations.FirstOrDefault(e => e.Id == id);
+
+    void PropagateTunnelHazards(Excavation ex)
+    {
+        if (ex.TunnelToId <= 0 || FindExcavation(ex.TunnelToId) is not { } partner || partner.Depth < 2 || partner.Collapsed) return;
+        bool changed = false;
+        if (ex.Flooded && !partner.Flooded) { partner.Flooded = true; changed = true; }
+        if (ex.BadAir && !partner.BadAir) { partner.BadAir = true; changed = true; }
+        if (partner.Flooded && !ex.Flooded) { ex.Flooded = true; changed = true; }
+        if (partner.BadAir && !ex.BadAir) { ex.BadAir = true; changed = true; }
+        if (changed) SyncExcavationsLite();
+    }
+
+    /// <summary>Reads the landscape and subsurface strata for ore, stone, clay, water seepage and gas risk.</summary>
+    public string ProspectGround(Settler who, Point at)
+    {
+        if (!_settlers.Contains(who)) return "You cannot read the ground here.";
+        if (who.DayLeft(Day) < 0.08 || Strength(who, 0.08) <= 0) return "You are too exhausted to prospect.";
+        int cell = Land.At(at);
+        if (cell < 0) return "There is nothing to read past the edge of the land.";
+        double eye = Math.Max(who.CraftSkill(Job.Miner), Math.Max(who.CraftSkill(Job.Quarryman), who.CraftSkill(Job.ClayDigger)));
+        bool skilled = Mastery.Level(eye) >= 1;
+        int rock = Land.Rock[cell], soil = Land.Soil[cell];
+        var kind = Land.KindAt(at);
+        string stone = rock > 78 ? "strong freestone and iron-bearing seams beneath" : rock > 55 ? "hard rock not far down" : "mostly loose earth and scree";
+        string clay = kind is Terrain.River or Terrain.Brook or Terrain.Marsh || soil > 65 ? " Thick clay lies in the damp bank." : "";
+        string risk = skilled
+            ? (NearWetGround(at) ? " Water will seep into any deep cut here." : " The ground reads dry enough to sink a shaft.") + (rock > 70 ? " Watch for pockets of firedamp below depth 2." : "")
+            : " Deeper hazards are hard to judge without more mining experience.";
+        who.Practise(Job.Miner, Mastery.PerFind * 0.5);
+        who.Touch();
+        return $"You sound the ground: {stone}.{clay}{risk}";
+    }
+
+    /// <summary>Links this excavation to the nearest unlinked excavation within 8..45 m (both Depth >= 2, Props >= 2).</summary>
+    public Spell DriveTunnel(Settler who, Point at)
+    {
+        if (!_settlers.Contains(who) || ExcavationAt(at) is not { } ex) return new(false, "There is no excavation here.");
+        if (ex.Collapsed || ex.Flooded) return new(false, "Clear and drain this working before driving a tunnel.");
+        if (ex.Depth < 2 || ex.Props < 2) return new(false, "A horizontal tunnel needs depth 2 and at least 2 sets of pit-props.");
+        if (ex.TunnelToId > 0) return new(false, "This shaft is already linked to another working.");
+        bool hasPick = who.HasTool(Ware.Pick) || who.Owns(Arm.Pick), hasSpade = who.HasTool(Ware.Spade);
+        if (!hasPick && !hasSpade) return new(false, "You need a pick or a spade to drive a tunnel.");
+        if (who.Has(Ware.Plank) < PropsPlanks) return new(false, $"Timbering the tunnel mouth takes {PropsPlanks} planks.");
+        var target = _excavations?.Where(e => e.Id != ex.Id && e.TunnelToId == 0 && e.Depth >= 2 && e.Props >= 2 && !e.Collapsed && !e.Flooded)
+            .Where(e => Map.Distance(e.At, ex.At) is >= TunnelMinDist and <= TunnelMaxDist)
+            .OrderBy(e => Map.Distance(e.At, ex.At)).FirstOrDefault();
+        if (target == null) return new(false, $"No other shored working (depth 2+, 2+ props) lies within {TunnelMinDist:0}-{TunnelMaxDist:0} m.");
+        var tool = hasPick ? Ware.Pick : Ware.Spade;
+        if (who.DayLeft(Day) < 0.3 || Strength(who, 0.35, tool) <= 0) return new(false, "You are too exhausted to drive the tunnel.");
+        who.Spend(Ware.Plank, PropsPlanks);
+        ex.TunnelToId = target.Id;
+        target.TunnelToId = ex.Id;
+        PropagateTunnelHazards(ex);
+        who.Practise(Job.Miner, Mastery.PerTree * 2);
+        SyncExcavationsLite();
+        who.Touch();
+        return new(true, $"You break through into the neighbouring shaft {Map.Distance(ex.At, target.At):0} m away and timber the passage.");
+    }
+
+    /// <summary>Moves a person underground from one linked excavation to its partner, applying gas/firedamp hazards if present.</summary>
+    public (bool Done, Point To, string Say) TraverseTunnel(Settler who, Point at)
+    {
+        if (!_settlers.Contains(who) || ExcavationAt(at) is not { } ex || ex.TunnelToId <= 0)
+            return (false, at, "There is no tunnel here to enter.");
+        var partner = FindExcavation(ex.TunnelToId);
+        if (partner == null) return (false, at, "The far end of this tunnel is lost.");
+        if (ex.Collapsed || partner.Collapsed) return (false, at, "The tunnel has caved in and is impassable.");
+        if (ex.Flooded || partner.Flooded) return (false, at, "Dark water blocks the tunnel passage.");
+        PropagateTunnelHazards(ex);
+        if (ex.BadAir || partner.BadAir)
+        {
+            if (who.TorchLit && !who.ByLantern)
+            {
+                ex.BadAir = false; partner.BadAir = false; who.TorchLit = false;
+                Hurt(who, FiredampHarm); SyncExcavationsLite(); who.Touch();
+                return (true, partner.At, "[color=#d08770]Firedamp flashes through the tunnel off your open torch! You stagger out the far shaft, scorched.[/color]");
+            }
+            Hurt(who, BadAirChokeHarm); who.Touch();
+            return (false, at, "[color=#c9a227]Foul gas fills the passage. Vent the shaft before crossing.[/color]");
+        }
+        return (true, partner.At, "You stoop through the timbered tunnel and climb out the far shaft.");
+    }
+
+    /// <summary>Deliberate siege sapping: knocks out or fires pit-props to collapse a working (and linked tunnel) and subside structures above.</summary>
+    public Deed SapTunnel(Settler who, Point at, List<int> witnesses)
+    {
+        if (!_settlers.Contains(who) || ExcavationAt(at) is not { } ex) return new(false, "There is no excavation here to sap.", 0, 0, 0, 0);
+        if (ex.Collapsed) return new(false, "The working has already collapsed.", 0, 0, 0, 0);
+        if (ex.Props <= 0 && ex.TunnelToId <= 0) return new(false, "There are no pit-props or tunnel timbers here to bring down.", 0, 0, 0, 0);
+        bool byTorch = who.TorchLit && !who.ByLantern;
+        bool hasTool = who.HasTool(Ware.Crowbar) || who.HasTool(Ware.Axe) || who.Owns(Arm.Axe);
+        if (!byTorch && !hasTool) return new(false, "You need a lit torch, crowbar, or axe to bring down the timbers.", 0, 0, 0, 0);
+
+        var partner = FindExcavation(ex.TunnelToId);
+        ex.Props = 0; ex.Collapsed = true;
+        int affected = InflictSubsidence(ex.At);
+        if (partner != null)
+        {
+            partner.Props = 0; partner.Collapsed = true;
+            double dist = Map.Distance(ex.At, partner.At);
+            int steps = Math.Max(2, (int)(dist / 6.0));
+            for (int i = 1; i <= steps; i++)
+            {
+                double t = i / (double)steps;
+                affected += InflictSubsidence(new Point(ex.At.X + (partner.At.X - ex.At.X) * t, ex.At.Y + (partner.At.Y - ex.At.Y) * t));
+            }
+        }
+        SyncExcavationsLite();
+        who.Touch();
+        string msg = affected > 0
+            ? $"[color=#d08770]The timbers give way! The ground sinks above the sap, cracking walls and straining structures ({affected} hit).[/color]"
+            : "The timbers give way and the working caves in.";
+        if (affected > 0)
+        {
+            var victim = _steads.FirstOrDefault(st => st.Keeper != who && st.Cells.Any(c => Map.Distance(c, ex.At) <= SubsidenceRadius || partner != null && Map.Distance(c, partner.At) <= SubsidenceRadius))?.Keeper;
+            if (victim != null && victim != who)
+                return Wronged(CrimeKind.Arson, who, victim, ex.At, 100 * affected, witnesses);
+        }
+        return new(true, msg, 0, 0, 0, 0);
     }
 
     /// <summary>Sets timber pit-props (`Props++`) using 2 planks to support deeper excavation against cave-ins and surface subsidence.</summary>
