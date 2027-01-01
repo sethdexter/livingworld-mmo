@@ -51,7 +51,12 @@ public sealed partial class Host
             else if (_o.Rules && !_o.Acclaimed && Realm.Places.Where(Gathering).OrderBy(s => LedInSight(s) ? 0 : 1).FirstOrDefault() is { } asked) { who = Realm.Settle(NewcomersCoins); at = Clear(asked.TaxCalls[0].At); _log($"rule: {Realm.RuleOf(asked.Id)} {Realm.Souls[asked.Collector].Name} calls at {asked.TaxCalls.Count} doors: {string.Join(", ", asked.TaxCalls.GroupBy(c => c.Said).Select(g => $"{g.Key} {g.Count()}"))}"); }
             else if (_o.Kin && Realm.SettleAsChild() is { } born) { who = born; at = ByAnother ?? Clear(Realm.HomeOf(Realm.KinOf(born)!)); }
             else { who = Realm.Settle(_o.Kin ? 0 : NewcomersCoins); at = ByAnother ?? Arrival(); }
-            Realm.GrowUp(who); if (_o.Rich && !_known.ContainsKey(secret)) Realm.Endow(who, 100_000);
+            Realm.GrowUp(who);
+            if (_o.Rich && !_known.ContainsKey(secret))
+            {
+                Realm.Endow(who, 100_000);
+                Realm.OutfitRich(who);
+            }
             if (_o.Acclaimed)
             {
                 // Guarded: newcomers are tried until one leads a place that can pay somebody who stands still by them.

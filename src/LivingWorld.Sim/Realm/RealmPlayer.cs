@@ -107,6 +107,8 @@ public sealed partial class Realm
     public Settler Settle(long coins = 0) { var who = new Settler(); who.Pay(Math.Max(0, coins)); CoinsBrought += Math.Max(0, coins); _settlers.Add(who); return who; }
     /// <summary>Money from nowhere, for a character that tries things out.</summary>
     public void Endow(Settler who, long coins) { who.Pay(coins); CoinsBrought += coins; }
+    /// <summary>Equips a rich test newcomer with hammer, horse, sword and shield, bow and arrows.</summary>
+    public void OutfitRich(Settler who) { who.Take(Ware.Hammer, 1); who.HasHorse = true; who.Gain(Arm.SwordAndShield); who.Gain(Arm.Bow); who.Arrows += 24; who.Touch(); }
     /// <summary>A dealing with a household: they know this one a little better, and its head and they have had a while of each other's company.</summary>
     void Know(Settler who, int family) { if (family < 0) return; who._dealings[family] = who.DealingsWith(family) + 1; if (PersonOf(who) is { } me && Head(Families[family]) is { } head) Together(me, head); }
     public Settlement? PlaceAt(Point p, double within = 60) => Places.Where(s => s.Living && Map.Distance(s.Centre, p) < s.Streets.Reach + within).OrderBy(s => Map.Distance(s.Centre, p)).FirstOrDefault();
