@@ -12,7 +12,7 @@ public partial class OnlineMain
 {
     Built _built = null!; BuildPanel _buildPanel = null!; bool _building; int _builtSeen = -1, _yard = -1; (int, int) _marksSeen; string _buildSaid = "";
     /// <summary>What the land has said of the spots pointed at, for the yard in hand, and when it was asked.</summary>
-    readonly Dictionary<(int X, int Z), (string? Why, double At, float Rent)> _sites = new(); (int X, int Z)? _toAsk; double _askedLast;
+    readonly Dictionary<(int X, int Z), (string? Why, double At, float Rent)> _sites = new(); (int X, int Z)? _toAsk; double _askedLast; string? _siteFor;
     /// <summary>How near a friend's house somebody has to stand for their hand to be on it and not on a house of their own.</summary>
     const float ByAHouse = 12;
 
@@ -42,7 +42,8 @@ public partial class OnlineMain
         if (_building)
         {
             if (_shots == null) { var mouse = GetViewport().GetMousePosition(); PointAt(_rig.Cam.ProjectRayOrigin(mouse), _rig.Cam.ProjectRayNormal(mouse)); }
-            if (_toAsk is { } cell && _time >= _askedLast + 0.15) { _askedLast = _time; _toAsk = null; _visit.AskSite(_yard, cell.X + 0.5f, cell.Z + 0.5f); }
+            if (_toAsk is { } cell && _time >= _askedLast + 0.15) { _askedLast = _time; _toAsk = null; _visit.AskSite(_yard, cell.X + 0.5f, cell.Z + 0.5f, _siteFor); }
+            string? kind = _built.Part?.Piece is { } inHand && Realm.IsWorkPiece(inHand) ? inHand : null; if (kind != _siteFor) { _siteFor = kind; _sites.Clear(); _built.AskAgain(); }
             var part = _built.Part; var s = _visit.Stands; _buildPanel.Wanted(HasBuildingJob && Marked() is { } next ? $"Marked for today: {Lots.PartOf(LivingWorld.Sim.Raising.InMenu(next.Piece))?.Label.ToLowerInvariant()}. Take one in hand" : null);
             bool tentIs = part?.Piece == "camp_tent"; string takes = part == null ? "" : part.Piece == "camp_tent" ? $"A tent takes {Realm.ClothForATent} lengths of cloth or {Realm.ClothForATent} hides, and {Realm.PolesForATent} logs for its poles. R turns it. A right click strikes it." : $"{part.Label} takes {part.Takes}.";
             // Nobody has to have all of it at once: what is lacking is brought to the outline.

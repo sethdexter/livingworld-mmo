@@ -83,7 +83,7 @@ public sealed class Visit : IDisposable
     /// <summary>Asks for what we put up last to come down again.</summary>
     public void TakeBack() => Ask(Hand.Undo, 0, 0, 0, 0, 0, 0);
     /// <summary>Asks whether a spot may be built on. The answer comes as <see cref="Site"/>.</summary>
-    public void AskSite(int yard, float x, float z) => Ask(Hand.May, yard, 0, x, z, 0, 0);
+    public void AskSite(int yard, float x, float z, string? piece = null) => Ask(Hand.May, yard, Math.Max(0, Array.IndexOf(Yards.Names, piece)), x, z, 0, 0);
     void Ask(Hand hand, int yard, int piece, float x, float z, int floor, int turns)
     {
         if (piece < 0) return; var w = new NetDataWriter(); w.Put((byte)Asks.Hand); w.Put((byte)hand); w.Put(yard); w.Put((ushort)piece); w.Put(x); w.Put(z); w.Put((byte)floor); w.Put((byte)((turns % 8 + 8) % 8)); Send(w, DeliveryMethod.ReliableOrdered);

@@ -75,6 +75,7 @@ public sealed partial class Host
             if (own == Own.Bed) Realm.MakeBed(keeper, at, of, piece.Turn); else if (own == Own.Bar) Realm.MakeBar(keeper, at, true, piece.Turn); else Realm.MakeChest(keeper, at, Thing.Holds(own) ?? Vessel.Chest, true, piece.Turn);
             Unmark(yard, lot, piece); _yards.Version++; _marksAt = 0; return own == Own.Bar ? "The bar is laid out. Some days of work are still to do." : $"{aim.Part.Label} is up.";
         }
+        if (Realm.IsWorkPiece(piece.Piece) && FinishWork(yard, lot, piece, keeper, at) is { } worked) return worked;
         if (_guests.Values.Any(o => Yards.Through(aim, o.At, o.Up))) return "All of it is there. Stand clear, and it goes up.";
         if ((yard.Lots.Refusal(aim) ?? Realm.InTheWay(aim) ?? Realm.WhyNotBuild(keeper, at)) is { } why) return why;
         Unmark(yard, lot, piece);
