@@ -8,7 +8,7 @@ public sealed partial class Streets
 {
     const int Fine = Treading.Fine;
     /// <summary>How near two houses may stand; the ground before a front that nobody may build on; and the furthest anybody is made to go round a new house.</summary>
-    const double Gap = 0.2, Forecourt = 2.6; const int GoesRound = 70;
+    const double Gap = 1.2, Forecourt = 2.6; const int GoesRound = 70;
 
     readonly Land _land; readonly Treading _tread; readonly int _seed;
     public Point Centre { get; }
