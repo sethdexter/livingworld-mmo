@@ -15,6 +15,8 @@ public sealed partial class Settler
     internal readonly List<string> _whileAsleep = new();
     /// <summary>The day they last woke with a shout, after which they sleep lightly.</summary>
     internal int StirredOn = -1;
+    /// <summary>The day they lay down asleep, or -1 while they are awake.</summary>
+    public int SleptSinceDay = -1;
     /// <summary>The hour of the land, counted from its first day, at which they lay down to sleep of their own will. Nought while they are up, or away.</summary>
     public double RestsFrom { get; internal set; }
     /// <summary>What this lying down has mended so far, and what lying down has mended since the last night: a night's worth is all a day gives.</summary>
@@ -26,8 +28,90 @@ public sealed partial class Settler
 /// <summary>How somebody's sleep is going, for their own eyes: how many hours of it, what it has mended and given back, how they stand now (the day's work left as a share of a day), and what is to be said of it.</summary>
 public readonly record struct Slumber(string Where, string Says, float Hours, byte Health, byte Mended, byte Work, byte Eased);
 
+/// <summary>One who died for good and still lies where they fell, for a day of the land.</summary>
+public sealed class FallenBody { public byte Figure; public ushort Seed; public Point At; public double Facing, UntilHour; }
+
 public sealed partial class Realm
 {
+    List<FallenBody>? _fallenBodies;
+    /// <summary>Records a body that died for good at the land's present hour, to lie where it fell for twenty-four hours.</summary>
+    public void AddFallenBody(byte figure, ushort seed, Point at, double facing, double hour) =>
+        (_fallenBodies ??= new()).Add(new FallenBody { Figure = figure, Seed = seed, At = at, Facing = facing, UntilHour = hour + 24.0 });
+    /// <summary>Clears bodies that have lain their twenty-four hours.</summary>
+    public void PruneFallenBodies(double hour) => _fallenBodies?.RemoveAll(b => hour > b.UntilHour);
+    /// <summary>Bodies still lying where they fell at this hour of the land.</summary>
+    public IReadOnlyList<FallenBody> ActiveFallenBodies(double hour) { PruneFallenBodies(hour); return (IReadOnlyList<FallenBody>?)_fallenBodies ?? Array.Empty<FallenBody>(); }
+
+    int _lastFedAsleepDay;
+    const string FedWhileAsleep = "You kept yourself fed while you were away.";
+    /// <summary>A sleeper away for a day or more looks after their own supper: from pack, home chest, or a nearby seller for coin.</summary>
+    internal void FeedAsleepDay()
+    {
+        if (_lastFedAsleepDay == Day + 1 || _settlers.Count == 0) return;
+        _lastFedAsleepDay = Day + 1;
+        foreach (var who in _settlers.ToArray()) FeedAsleep(who);
+    }
+    internal void FeedAsleep(Settler who)
+    {
+        if (who.LiesAt is not { } at || who.Health <= 0) return;
+        if (who.SleptSinceDay < 0) return;
+        int since = who.SleptSinceDay == 0 && who.LeftOn > 0 ? who.LeftOn : who.SleptSinceDay;
+        if (Day - since < 1) return;
+        bool fed = false; double need = who.Lodges ? 1 : 2;
+        void Note() { who.DaysHungry = 0; who.Touch(); if (!who._whileAsleep.Contains(FedWhileAsleep)) who._whileAsleep.Add(FedWhileAsleep); }
+        if (who.Lodges && who.Fed >= 0.99) who.Fed -= 1;
+        foreach (int w in EatOrder) while (who.Fed < need && w != (int)Ware.Flour && who.Spend((Ware)w, 1)) { who.Fed += Callings.Feeds[w]; fed = true; }
+        if (who.Fed < need && who.LiesAtHome)
+            foreach (var c in _chests)
+            {
+                if (who.Fed >= need) break;
+                if (c.Keeper != who || c.Locked && !Opens(who, c.Key, who)) continue;
+                foreach (int w in EatOrder)
+                    while (who.Fed < need && w != (int)Ware.Flour && c.Has((Ware)w) >= 1)
+                    { c.Books.Stock[w] = Math.Max(0, c.Books.Stock[w] - 1); who.Fed += Callings.Feeds[w]; fed = true; }
+            }
+        if (who.Fed < need && who.Coins > 0 && PlaceAt(at, 400) is { } s && !Shuns(s, who))
+        {
+            while (who.Fed < need && who.Coins > 0)
+            {
+                (Family? F, Booth? B, int W, int Ask) best = (null, null, -1, int.MaxValue);
+                foreach (int i in s.Families)
+                {
+                    var f = Families[i]; if (f.Gone || Shuns(f, who)) continue;
+                    double eats = Eats(f); bool farms = f.Fields.Count > 0;
+                    foreach (int w in EatOrder)
+                    {
+                        if (w == (int)Ware.Flour || (int)(f.Stock[w] - Keep(f, (Ware)w, eats, farms)) < 1 || Short(f, (Ware)w)) continue;
+                        int ask = f.Ask[w] > 0 ? f.Ask[w] : Math.Max(1, (int)Math.Ceiling(s.Market.Price[w]));
+                        if (ask <= who.Coins && ask < best.Ask) best = (f, null, w, ask);
+                    }
+                }
+                foreach (var b in _booths)
+                {
+                    if (!b.Manned || b.Place != s.Id || b.Keeper == who) continue;
+                    foreach (int w in EatOrder)
+                    {
+                        if (w == (int)Ware.Flour || b.Has((Ware)w) < 1) continue;
+                        int ask = Math.Max(1, b.Books.Ask[w] > 0 ? b.Books.Ask[w] : GoesFor(s.Market, (Ware)w));
+                        if (ask <= who.Coins && ask < best.Ask) best = (null, b, w, ask);
+                    }
+                }
+                if (best.W >= 0)
+                {
+                    var seat = Places[s.Market.Seat]; who.Pay(-best.Ask); long got = Levy(seat, best.Ask);
+                    if (best.F is { } f) { Sold(f, (Ware)best.W); f.Coins += got; f.Took += got; f.Stock[best.W] -= 1; Know(who, f.Id); }
+                    else if (best.B is { } b) { b.Books.Coins += got; b.Books.Took += got; b.Books.Stock[best.W] -= 1; }
+                    seat.Market.SoldToday[best.W] += 1; seat.Market.PaidToday[best.W] += best.Ask;
+                    who.Fed += Callings.Feeds[best.W]; fed = true; continue;
+                }
+                int plain = Math.Max(1, (int)Math.Ceiling(s.Market.Price[(int)Ware.Bread]));
+                if (who.Coins < plain) break;
+                who.Pay(-plain); Places[s.Market.Seat].Treasury += plain;
+                who.Fed += Callings.Feeds[(int)Ware.Bread]; fed = true;
+            }
+        }
+        if (fed || who.Fed >= 0.99 && (who.DaysHungry > 0 || who.Lodges)) Note();
+    }
     /// <summary>The chance that fingers at a sleeper's purse wake them, and at their pack, and how much likelier after they have been woken once that day.</summary>
     public const double StirsAtPurse = 0.25, StirsAtPack = 0.4, SleepsLightly = 1.6;
     /// <summary>How far from their own bed somebody will still go to it before lying down, in metres.</summary>
@@ -52,7 +136,7 @@ public sealed partial class Realm
     public string Rest(Settler who, Point at, double facing, double hour, Perch? bed = null)
     {
         if (!_settlers.Contains(who) || who.Health <= 0 || who.RestsFrom > 0) return ""; var (lies, abed, along) = bed is { } b ? (b.At, true, b.Facing) : WouldLie(who, at); var tent = abed ? null : TentFor(who, at);
-        who._whileAsleep.Clear(); who.LiesAt = tent is { } canvas ? BedrollIn(canvas) : lies; who.LiesFacing = tent?.Facing ?? along ?? facing; who.LiesUp = bed?.Up ?? 0; who.LiesAtHome = abed; who.LiesInATent = tent != null; who.RestsFrom = Math.Max(hour, 1e-6); who.RestGave = 0; who.RestEased = 0; who.Done.Add("lain"); who.Touch();
+        who._whileAsleep.Clear(); if (who.LiesAt == null) who.SleptSinceDay = Day; who.LiesAt = tent is { } canvas ? BedrollIn(canvas) : lies; who.LiesFacing = tent?.Facing ?? along ?? facing; who.LiesUp = bed?.Up ?? 0; who.LiesAtHome = abed; who.LiesInATent = tent != null; who.RestsFrom = Math.Max(hour, 1e-6); who.RestGave = 0; who.RestEased = 0; who.Done.Add("lain"); who.Touch();
         if (tent != null) return $"You lie down in {(TentOfTheirOwn(who) != null ? "your tent" : "your family's tent")}, and sleep. Fair sleep: it mends and gives back two thirds of what a bed does, and never past {RestedWithoutABed * 100:0} of 100. Z, or a step, gets you up.";
         return abed ? "You lie down in a bed, and sleep. Z, or a step, gets you up." : $"You lie down on the bare ground, and sleep. It is poor sleep: it mends and gives back a third of what a bed does, and never past {RestedWithoutABed * 100:0} of 100. Z, or a step, gets you up.";
     }
@@ -103,8 +187,8 @@ public sealed partial class Realm
     /// <summary>Somebody who plays goes away: they go to their own bed if it is near, or lie down where they are, and stay in the land.</summary>
     public Point LieDown(Settler who, Point at, double facing)
     {
-        if (who is { RestsFrom: > 0, LiesUp: > 0, LiesAt: { } abed }) { who.RestsFrom = 0; who.LeftOn = Day; Stands(who, abed); return abed; }      // already in a bed of the house they are in: they sleep on in it
-        who.LiesUp = 0; who.RestsFrom = 0; who._whileAsleep.Clear(); who.LiesAtHome = false; who.LiesInATent = false; if (who.LiesAt == null) who.LeftOn = Day;
+        if (who is { RestsFrom: > 0, LiesUp: > 0, LiesAt: { } abed }) { who.RestsFrom = 0; who.LeftOn = Day; if (who.SleptSinceDay < 0) who.SleptSinceDay = Day; Stands(who, abed); return abed; }      // already in a bed of the house they are in: they sleep on in it
+        who.LiesUp = 0; who.RestsFrom = 0; who._whileAsleep.Clear(); who.LiesAtHome = false; who.LiesInATent = false; if (who.LiesAt == null) { who.LeftOn = Day; who.SleptSinceDay = Day; }
         if (_berths.Where(b => b.Keeper == who || b.Guest == who && Spoken(b)).OrderBy(b => Map.Distance(b.At, at)).FirstOrDefault() is { } bed && Map.Distance(bed.At, at) < GoesHomeToSleep) { at = bed.Foot; facing = bed.Facing; who.LiesAtHome = true; }
         else if (KinOf(who) is { } kin && Roofed(kin) && Map.Distance(HomeOf(kin), at) < GoesHomeToSleep) { at = HomeOf(kin); who.LiesAtHome = true; }      // a son or daughter goes home to sleep
         else if (TentOf(who) is { } tent && Map.Distance(tent.At, at) < GoesHomeToSleep) { at = BedrollIn(tent); facing = tent.Facing; who.LiesInATent = true; }
@@ -114,7 +198,7 @@ public sealed partial class Realm
     /// <summary>They wake: whoever plays them is back. Says what befell them meanwhile.</summary>
     public string Wake(Settler who)
     {
-        string told = who._whileAsleep.Count == 0 ? "" : "While you slept: " + string.Join(" ", who._whileAsleep); if (who.RestsFrom <= 0 && KeptFor(who) is { Length: > 0 } kept) told = $"{told} {kept}".Trim(); who._whileAsleep.Clear(); who.LiesAt = null; who.LiesUp = 0; who.LiesAtHome = false; who.LiesInATent = false; return told;
+        string told = who._whileAsleep.Count == 0 ? "" : "While you slept: " + string.Join(" ", who._whileAsleep); if (who.RestsFrom <= 0 && KeptFor(who) is { Length: > 0 } kept) told = $"{told} {kept}".Trim(); who._whileAsleep.Clear(); who.LiesAt = null; who.SleptSinceDay = -1; who.LiesUp = 0; who.LiesAtHome = false; who.LiesInATent = false; return told;
     }
 
     /// <summary>

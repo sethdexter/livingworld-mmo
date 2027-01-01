@@ -46,10 +46,9 @@ public sealed partial class Host
         Realm.MovesOff(sleeper, thief.At); return "They scramble up and are gone into the dark.";
     }
 
-    /// <summary>Those who died for good and still lie where they fell, for a day of the land.
-    /// shortcut: a land that is shut and opened again has forgotten them; keep them with the land when there are graves.</summary>
-    readonly List<(long Key, Figure Figure, ushort Seed, Point At, double Facing, double Until)> _dead = new();
-    void LiesDead(long key, Figure figure, ushort seed, Point at, double facing) => _dead.Add((key, figure, seed, at, facing, _time + 24 * _o.SecondsPerHour));
+    /// <summary>Those who died for good and still lie where they fell, for a day of the land, kept with the land.</summary>
+    double FallenHour => Protocol.HourOf(_now) + _part;
+    void LiesDead(long _, Figure figure, ushort seed, Point at, double facing) => Realm.AddFallenBody((byte)figure, seed, at, facing, FallenHour);
 
     /// <summary>A blow that lands on a sleeper. Returns true if one was in the way of it.</summary>
     bool StrikesAsleep(Guest g, double toward, Weapon with)
