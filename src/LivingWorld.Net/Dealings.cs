@@ -543,7 +543,22 @@ sealed partial class Dealings
 
     /// <summary>They have died for good: what the page says of it, and who they are now.</summary>
     public void Dead() => Open("died");
-    Sheet DeathPage() => new("You have died", Me.DeathWord, new Line[] { new(_realm.WhoIs(Me) ?? "You are nobody's kin here.", new Knob("close", "Go on", true)) });
+    Sheet DeathPage()
+    {
+        var lines = new List<Line> { new(_realm.WhoIs(Me) ?? "You are nobody's kin here.", new Knob("close", "Go on", true)) };
+        if (Me.CanChooseRebirth)
+        {
+            var knobs = new List<Knob> { new("rebornchild", "Begin as a child of a village household", true) };
+            for (int i = 0; i < _realm.Settlers.Count; i++)
+            {
+                var f = _realm.Settlers[i];
+                if (f != Me && _realm.KinOf(f) is { Gone: false } kin && _realm.Places[kin.Place].Living && Realm.Roofed(kin))
+                    knobs.Add(new($"rebornkin:{i}", $"Join {_realm.PersonOf(f)?.Name ?? "friend"}'s household", true));
+            }
+            lines.Add(new("With no child of your own to carry on, choose where to begin again:", knobs.ToArray()));
+        }
+        return new("You have died", Me.DeathWord, lines.ToArray());
+    }
 
     /// <summary>What is about the things they carry, reached from the bag page.</summary>
     Sheet CarriedPage()
@@ -636,7 +651,7 @@ sealed partial class Dealings
         _turfOn = -9;
         switch (what)
         {
-            case "close": Open(""); return;
+            case "close": if (_page == "died") Me.CanChooseRebirth = false; Open(""); return;
             case "alight": if (_busy == Busy.Ride) { _busy = Busy.None; _rides = -1; _word = "You get down from the wagon."; } else if (_busy == Busy.Drive) { _busy = Busy.None; DrivesOn(); } return;
             case "climbout": _word = ClimbOut() ? "You get over the wall and drop down on the far side." : "You cannot do that now."; Open(""); return;
             case "mine": if (_page == "mine") Open(""); else Open("mine"); return;
@@ -756,6 +771,8 @@ sealed partial class Dealings
             case "exctunnel": { var tun = _realm.DriveTunnel(Me, At); _word = tun.Say; if (tun.Done) Bend(Does.Mine); } break;
             case "excenter": { var tr = _realm.TraverseTunnel(Me, At); _word = tr.Say; if (tr.Done) { Mounts = tr.To; MountsFacing = Facing; Open(""); } } break;
             case "excsap": { var sap = _realm.SapTunnel(Me, At, Saw()); _word = sap.Say; if (sap.Done) Bend(Does.Mine); } break;
+            case "rebornchild": { var rc = _realm.RebornAsVillageChild(Me); _word = rc.Say; if (rc.Done) Open(""); } break;
+            case "rebornkin": { int fi = N(1); if (fi >= 0 && fi < _realm.Settlers.Count) { var rk = _realm.RebornIntoFriendsKin(Me, _realm.Settlers[fi]); _word = rk.Say; if (rk.Done) Open(""); } } break;
             case "penmanual": { var penned = _realm.PenManual(Me, (Job)N(1)); _word = penned.Say; if (penned.Done) { Hold(Palm.Paper); Bend(Does.Knead); } } break;
             case "study": { var studied = _realm.StudyManual(Me, N(1)); _word = studied.Say; if (studied.Done) { Hold(Palm.Paper); Bend(Does.Knead); } } break;
             case "apprentice": _word = StandsBy(N(1)) ? _realm.AskApprentice(Me, N(1)).Say : "They have gone."; break;

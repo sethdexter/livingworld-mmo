@@ -151,7 +151,7 @@ sealed partial class Dealings
     {
         title = note = ""; if (_realm.PlaceAt(At) is not { } s) return false; var me = Me; var seat = _realm.Places[s.Market.Seat]; title = $"Guilds around {seat.Name}";
         note = "People of one craft keep a chest together when each of them is better off for it. It pays when somebody is sick or has no gear. They do not sell under each other, and they show each other how.";
-        foreach (var g in _realm.Guilds.Where(g => g.Market == s.Market.Id).OrderByDescending(g => _realm.GuildOf(me) == g).ThenByDescending(g => g.Fellows.Count))
+        foreach (var g in _realm.Guilds.Where(g => !g.Underhand && g.Market == s.Market.Id).OrderByDescending(g => _realm.GuildOf(me) == g).ThenByDescending(g => g.Fellows.Count))
         {
             var c = Callings.Of(g.Job)!; bool mine = _realm.GuildOf(me) == g; int years = (_realm.Day - g.Begun) / World.DaysPerYear;
             bool chartered = g.CharterPlacePlusOne > 0 && _realm.CharterIntact(g);
@@ -176,6 +176,22 @@ sealed partial class Dealings
             rows.Add(new(text, knobs.ToArray()));
         }
         if (rows.Count == 0) rows.Add(new("No craft here has a guild."));
+        if (_realm.GuildOf(me) is { Underhand: true } secret)
+        {
+            var knobs = new List<Knob>();
+            if (me.Coins >= 50) knobs.Add(new("pactput:50", "Put 50 in secret chest", true));
+            if (secret.Chest > 0) knobs.Add(new("pactdraw:50", $"Draw {Math.Min(50, secret.Chest):N0}", true));
+            knobs.Add(new("leaveguild", "Sever ties", true));
+            rows.Add(new($"Underhand fellowship (off the rolls): {secret.Fellows.Count} sworn fellows, [color=#e3a857]{secret.Chest:N0}[/color] in the secret chest. Guard the pact ledger well — laid before a hearing, it convicts.", knobs.ToArray()));
+        }
+        else if (_realm.GuildOf(me) == null)
+        {
+            var heldPact = me.Papers.FirstOrDefault(p => p.PactGuildPlusOne > 0);
+            if (heldPact != null)
+                rows.Add(new($"You hold underhand pact ledger #{heldPact.Id}.", new Knob($"joinpact:{heldPact.Id}", "Set your name to the pact", true)));
+            else if (me.Papers.Count < Realm.PapersAtMost && (me.Has(Ware.Hide) > 0 || me.Has(Ware.Cloth) > 0))
+                rows.Add(new("Bind an unregistered underhand fellowship off the public rolls (writes a secret pact ledger on hide or cloth).", new Knob("formpact", "Form underhand pact", true)));
+        }
         return true;
     }
     /// <summary>What a button on that page does. Null if it is none of these.</summary>
@@ -188,6 +204,10 @@ sealed partial class Dealings
             case "regcharter": { if (_realm.PlaceAt(At) is not { } s) return "There is no village here."; var res = _realm.RegisterCharter(Me, s.Id); if (res.Done) { Hold(Palm.Paper); Bend(Does.Serve); } return res.Say; }
             case "monopoly": { if (_realm.PlaceAt(At) is not { } s) return "There is no village here."; var res = _realm.GrantMonopoly(Me, s.Id); if (res.Done) { Hold(PaysWith); Bend(Does.Serve); } return res.Say; }
             case "revokecharter": { var res = _realm.RevokeCharter(Me, N(1)); if (res.Done) { Hold(Palm.Paper); Bend(Does.Serve); } return res.Say; }
+            case "formpact": { var partner = Near.Select(n => n.Deals.Me).FirstOrDefault(p => p != Me && _realm.Beside(Me, p) && _realm.GuildOf(p) == null); var (made, _, say) = _realm.FormUnderhandPact(Me, partner); if (made != null) { Hold(Palm.Paper); Bend(Does.Knead); } return say; }
+            case "joinpact": { if (Me.Papers.FirstOrDefault(p => p.Id == N(1)) is not { } pact) return "You hold no such pact ledger."; var res = _realm.JoinUnderhandPact(Me, pact); if (res.Done) { Hold(Palm.Paper); Bend(Does.Knead); } return res.Say; }
+            case "pactput": { var res = _realm.MoveUnderhandChest(Me, N(1)); if (res.Done) Hold(PaysWith); return res.Say; }
+            case "pactdraw": { var res = _realm.MoveUnderhandChest(Me, -N(1)); if (res.Done) Hold(PaysWith); return res.Say; }
             default: return null;
         }
     }

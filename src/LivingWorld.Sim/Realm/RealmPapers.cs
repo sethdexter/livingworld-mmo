@@ -25,6 +25,8 @@ public sealed partial class Paper
     public bool Trades;
     /// <summary>If it is a letter to be carried: whom it is for, plus one (0 if it is none), and what goes with it for the carrier.</summary>
     public int For; public long Fee;
+    /// <summary>If it is an underhand fellowship pact ledger: the guild id plus one (0 if none).</summary>
+    public int PactGuildPlusOne;
     public bool Forged => Writer != Hand;
 }
 

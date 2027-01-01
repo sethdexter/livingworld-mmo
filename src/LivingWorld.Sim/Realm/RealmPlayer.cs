@@ -74,6 +74,9 @@ public sealed partial class Wrong
     public required IReadOnlyList<int> Witnesses { get; init; } internal readonly HashSet<int> Knew = new();
     /// <summary>The places whose guards have been told, and those that were given a name. News goes with whoever travels.</summary>
     public readonly HashSet<int> Told = new(), Named = new(); public bool Settled { get; internal set; }
+    /// <summary>If a disguise framed a villager in place of the real culprit: their soul id plus one, and whether an alibi cleared them.</summary>
+    public int FramedSoulPlusOne;
+    public bool FrameCleared;
     /// <summary>
     /// The player it was done to has called it settled between the two of them (<see cref="Realm.Forgive"/>). Nothing is owed for the harm any
     /// more. It is only still remembered where people of the land saw it themselves: that is their village's matter, and its own fine stands.
@@ -375,10 +378,18 @@ public sealed partial class Realm
     {
         var v = Souls[victim]; int place = Families[v.Family].Place; if (kind == CrimeKind.Killing) saw.Remove(victim);
         var c = new Wrong { Kind = kind, By = who, Victim = victim, Family = v.Family, Day = Day, Place = place, Look = who.Look, Value = value, Witnesses = saw }; int guards = 0;
+        var framed = TakenFor(who); bool anyFooled = false;
         foreach (int id in saw)
         {
-            var p = Souls[id]; if (PutsANameTo(who, p)) c.Knew.Add(id);
+            var p = Souls[id];
+            if (framed != null && framed.Family != p.Family) anyFooled = true;
+            else if (PutsANameTo(who, p)) c.Knew.Add(id);
             if (p.Calling == Job.Guard) { guards++; c.Told.Add(place); if (c.Knew.Contains(id)) c.Named.Add(place); }
+        }
+        if (framed != null && anyFooled)
+        {
+            c.FramedSoulPlusOne = framed.Id + 1;
+            foreach (int id in saw) if (Souls[id].Family != framed.Family) Moves(Souls[id], framed.Id, -0.25);
         }
         _wrongs.Add(c); HeldAgainst(c); Catches(who, saw, kind, but: kind == CrimeKind.Robbery ? victim : -1);      // whoever has a purse asked of them has answered already
         who.Touch(); return new(true, saw.Count == 0 ? "Nobody saw." : guards > 0 ? "A guard saw you." : saw.Count == 1 ? "Somebody saw you." : $"{saw.Count} people saw you.", coins, goods, saw.Count, guards);

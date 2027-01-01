@@ -31,6 +31,8 @@ public sealed partial class Paper
 public sealed class Guild
 {
     public int Id, Market, Begun; public Job Job; public readonly List<Fellow> Fellows = new();
+    /// <summary>True for an unregistered/underhand fellowship kept off public guild rolls.</summary>
+    public bool Underhand;
     /// <summary>What is in the chest, and what each puts in every thirty days.</summary>
     public long Chest, Due;
     /// <summary>What they have agreed not to go below for what they make. Nought while there is no call for it.</summary>
@@ -153,6 +155,62 @@ public sealed partial class Realm
     const int Moon = 30;
 
     public Guild? GuildOf(Settler who) => _guilds.Find(g => g.Fellows.Exists(x => x.Who == who));
+
+    /// <summary>Forms an unregistered underhand fellowship off public rolls, issuing a physical pact ledger paper.</summary>
+    public (Guild? Made, Paper? Pact, string Say) FormUnderhandPact(Settler founder, Settler? partner = null)
+    {
+        if (!_settlers.Contains(founder) || GuildOf(founder) != null) return (null, null, "You are already in a fellowship.");
+        if (founder.Papers.Count >= PapersAtMost) return (null, null, "You carry as many papers as you can keep in order.");
+        if (!founder.Spend(Ware.Hide, 1) && !founder.Spend(Ware.Cloth, 1)) return (null, null, "You need a hide or length of cloth for the pact ledger.");
+        int place = PlaceAt(founder.Stood ?? Places[0].Centre, 400)?.Id ?? 0;
+        var g = new Guild { Id = GuildsBegun++, Market = Places[place].Market.Id, Begun = Day, Job = Job.None, Underhand = true };
+        g.Fellows.Add(new Fellow { Who = founder, Since = Day });
+        if (partner != null && partner != founder && _settlers.Contains(partner) && GuildOf(partner) == null)
+            g.Fellows.Add(new Fellow { Who = partner, Since = Day });
+        _guilds.Add(g);
+        int me = _settlers.IndexOf(founder);
+        string names = string.Join(", ", g.Fellows.Select(f => f.Who != null ? PersonOf(f.Who)?.Name ?? "a stranger" : "a household"));
+        var pact = new Paper
+        {
+            Id = ++_paperIds, Day = Day, Writer = me, Hand = me,
+            Seal = founder.Has(Ware.Quill) > 0 || HasDesk(founder) ? me : -1,
+            Life = founder.Lives, PactGuildPlusOne = g.Id + 1,
+            Text = $"Underhand pact: {names}."
+        };
+        founder.TakePaper(pact); founder.Touch(); partner?.Touch();
+        return (g, pact, "You bind an underhand fellowship off the public rolls and keep the pact ledger hidden.");
+    }
+
+    /// <summary>Joins an existing underhand fellowship using its physical pact ledger paper.</summary>
+    public Spell JoinUnderhandPact(Settler who, Paper pact)
+    {
+        if (!_settlers.Contains(who) || GuildOf(who) != null) return new(false, "You are already in a fellowship.");
+        if (pact.PactGuildPlusOne <= 0 || _guilds.FirstOrDefault(g => g.Id == pact.PactGuildPlusOne - 1 && g.Underhand) is not { } g)
+            return new(false, "That paper binds no underhand fellowship.");
+        if (g.Fellows.Any(f => f.Who == who)) return new(false, "Your name is already in the pact.");
+        g.Fellows.Add(new Fellow { Who = who, Since = Day });
+        string name = PersonOf(who)?.Name ?? "a stranger";
+        pact.Text = $"{pact.Text} Joined by {name}.";
+        who.Touch();
+        return new(true, "You set your name to the secret pact ledger.");
+    }
+    /// <summary>Moves coins into (`delta > 0`) or out of (`delta < 0`) an underhand fellowship's shared chest, conserving total coins.</summary>
+    public Spell MoveUnderhandChest(Settler who, long delta)
+    {
+        if (!_settlers.Contains(who) || GuildOf(who) is not { Underhand: true } g || g.Fellows.Find(x => x.Who == who) is not { } me)
+            return new(false, "You belong to no underhand fellowship.");
+        if (delta > 0)
+        {
+            long put = Math.Min(delta, who.Coins);
+            if (put <= 0) return new(false, "You carry no coin to put in.");
+            who.Pay(-put); g.Chest += put; me.Paid += put; who.Touch();
+            return new(true, $"You slip {put:N0} coins into the fellowship's secret chest ({g.Chest:N0} in all).");
+        }
+        long draw = Math.Min(-delta, g.Chest);
+        if (draw <= 0) return new(false, "The secret chest is empty.");
+        g.Chest -= draw; me.Had += draw; who.Pay(draw); who.Touch();
+        return new(true, $"You draw {draw:N0} coins from the fellowship's secret chest ({g.Chest:N0} left).");
+    }
     bool InTheCraft(Family f, Job job) => f.Members.Exists(i => Souls[i].Calling == job);
 
     /// <summary>What a coin is worth to them on a bad day beside what it is worth now. Those with a full purse can bear their own troubles.</summary>
@@ -173,7 +231,7 @@ public sealed partial class Realm
 
     void GuildsDay()
     {
-        foreach (var g in _guilds) { if (g.Monopoly && Day > g.MonopolyUntilDay) g.Monopoly = false; ChestPays(g); }
+        foreach (var g in _guilds) { if (g.Monopoly && Day > g.MonopolyUntilDay) g.Monopoly = false; if (!g.Underhand) ChestPays(g); }
         foreach (var m in Markets)
         {
             if ((Day + m.Id * 11) % Moon != 0) continue;
@@ -184,8 +242,8 @@ public sealed partial class Realm
                 foreach (int i in f.Members) { var p = Souls[i]; if (!p.Grown(Day)) continue; grown++; if (p.Sick) sick++; if (p.Calling != seen && Callings.Of(p.Calling) is { Craft: true, Makes.Length: > 0 }) { seen = p.Calling; if (!craft.TryGetValue(seen, out var all)) craft[seen] = all = new(); if (!all.Contains(f)) all.Add(f); } }
             }
             if (grown == 0) continue; double now = sick / (double)grown; m.Ailing = m.Ailing == 0 ? now : m.Ailing + 0.15 * (now - m.Ailing);
-            foreach (var g in _guilds.Where(g => g.Market == m.Id).ToList()) Meets(g, m);
-            foreach (var c in Callings.All) if (craft.TryGetValue(c.Job, out var them) && them.Count >= Enough) if (_guilds.Find(g => g.Market == m.Id && g.Job == c.Job) is { } guild) Welcomes(guild, them, c, m); else Begins(them, c, m, null, out _);
+            foreach (var g in _guilds.Where(g => g.Market == m.Id && !g.Underhand).ToList()) Meets(g, m);
+            foreach (var c in Callings.All) if (craft.TryGetValue(c.Job, out var them) && them.Count >= Enough) if (_guilds.Find(g => g.Market == m.Id && g.Job == c.Job && !g.Underhand) is { } guild) Welcomes(guild, them, c, m); else Begins(them, c, m, null, out _);
         }
     }
 
@@ -268,17 +326,24 @@ public sealed partial class Realm
     /// <summary>Why a guild will not have them, or null.</summary>
     public string? NotInGuild(Settler who, Guild g)
     {
+        if (g.Underhand) return "They meet off the rolls; only their pact ledger admits a fellow.";
         var c = Callings.Of(g.Job)!; if (GuildOf(who) is { } other) return other == g ? "You are one of them." : "You are in another guild already.";
         if (!OwnCrafts.Contains(c)) return "They only take families who live by it.";
         if (!_benches.Exists(x => x.Keeper == who && x.Lent < 0 && x.Job == g.Job && x.Gear.Ready && Places[x.Place].Market.Id == g.Market)) return $"They only take {c.Name}s who work here. You would need {c.KitName} of your own.";
         if (FineOn(who, Markets[g.Market].Seat) > 0) return "They will not have somebody the town is looking for."; return who.Coins < g.Due ? "You cannot pay what each puts in." : null;
     }
     public bool JoinGuild(Settler who, Guild g) { if (!_guilds.Contains(g) || NotInGuild(who, g) != null) return false; who.Pay(-g.Due); g.Chest += g.Due; g.Fellows.Add(new Fellow { Who = who, Since = Day, Paid = g.Due }); who.Touch(); return true; }
-    public bool LeaveGuild(Settler who) { if (GuildOf(who) is not { } g) return false; Out(g, g.Fellows.Find(x => x.Who == who)!); who.Touch(); return true; }
+    public bool LeaveGuild(Settler who)
+    {
+        if (GuildOf(who) is not { } g) return false;
+        Out(g, g.Fellows.Find(x => x.Who == who)!);
+        if (g.Underhand && g.Fellows.Count == 0) { Places[Markets[g.Market].Seat].Treasury += g.Chest; g.Chest = 0; _guilds.Remove(g); }
+        who.Touch(); return true;
+    }
     /// <summary>What the chest would give a played person now: half of new gear when theirs is worn out, once they have been in it for a round.</summary>
     public long GuildGives(Settler who)
     {
-        if (GuildOf(who) is not { } g || g.Fellows.Find(x => x.Who == who) is not { } me || Day - me.Since < Moon) return 0; var c = Callings.Of(g.Job)!; var m = Markets[g.Market]; if (who.Coins > Comfort * m.DaysPay * 2) return 0;
+        if (GuildOf(who) is not { Underhand: false } g || g.Fellows.Find(x => x.Who == who) is not { } me || Day - me.Since < Moon) return 0; var c = Callings.Of(g.Job)!; var m = Markets[g.Market]; if (who.Coins > Comfort * m.DaysPay * 2) return 0;
         return _benches.Exists(x => x.Keeper == who && x.Lent < 0 && x.Job == g.Job && x.Gear is { Ready: true, Worn: >= 0.9 }) && me.Had < me.Paid * 4 ? Math.Min(g.Chest, (long)(GearCosts(c, m) * 0.5)) : 0;
     }
     public long AskGuild(Settler who) { long n = GuildGives(who); if (n <= 0) return 0; var g = GuildOf(who)!; g.Chest -= n; g.Asked += n; g.PaidOut += n; GuildHelp += n; g.Fellows.Find(x => x.Who == who)!.Had += n; who.Pay(n); who.Touch(); return n; }
@@ -312,7 +377,7 @@ public sealed partial class Realm
     /// <summary>A guild fellow writes out and seals a physical charter for their guild on a hide or length of cloth.</summary>
     public Spell DraftCharter(Settler who)
     {
-        if (!_settlers.Contains(who) || GuildOf(who) is not { } g) return new(false, "You belong to no guild.");
+        if (!_settlers.Contains(who) || GuildOf(who) is not { Underhand: false } g) return new(false, "You belong to no craft guild.");
         if (who.Papers.Count >= PapersAtMost) return new(false, "You carry as many papers as you can keep in order.");
         if (!who.Spend(Ware.Hide, 1) && !who.Spend(Ware.Cloth, 1)) return new(false, "You have nothing to write on. A hide or length of cloth makes a sheet.");
         int me = _settlers.IndexOf(who); var c = Callings.Of(g.Job)!;
