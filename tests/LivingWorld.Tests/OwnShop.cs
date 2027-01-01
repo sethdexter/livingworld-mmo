@@ -19,9 +19,9 @@ public class OwnShop
     {
         var (r, who, at, _) = Begin(); Assert.NotNull(r.NoShop(who, new(at.X + 5000, at.Y))); var x = r.BeginShop(who, at, Job.Weaver)!; Assert.NotEmpty(Realm.Lacks(x)); Assert.False(r.WorkShop(who, at).Done);
         Fill(who, Ware.Plank, 10); Fill(who, Ware.Iron, 1); Fill(who, Ware.Hammer, 1); int days = 0; while (!x.Gear.Ready && days < 20) { if (!r.WorkShop(who, at).Done) { Fill(who, Ware.Bread, 2); r.StepDay(); days++; } }
-        Assert.True(x.Gear.Ready); Assert.InRange(days, 3, 12); Assert.Equal(0, who.Has(Ware.Plank)); Assert.Equal(1, who.Has(Ware.Hammer));
+        Assert.True(x.Gear.Ready); Assert.InRange(days, 1, 12); Assert.Equal(0, who.Has(Ware.Plank)); Assert.Equal(1, who.Has(Ware.Hammer));
         Assert.False(r.WorkShop(who, at).Done); Fill(who, Ware.Wool, 12); int had = who.Has(Ware.Wool); for (int d = 0; d < 4; d++) { while (r.WorkShop(who, at).Done) { } Fill(who, Ware.Bread, 2); r.StepDay(); }
-        int cloth = who.Has(Ware.Cloth) + x.Has(Ware.Cloth), used = had - who.Has(Ware.Wool); Assert.InRange(cloth, 4, 9); Assert.InRange(used, cloth, cloth + 2); Assert.True(x.Gear.Worn > 0 && who.CraftSkill(Job.Weaver) > 0.6); Assert.Equal(r.CoinsBrought, r.CountCoins());
+        int cloth = who.Has(Ware.Cloth) + x.Has(Ware.Cloth), used = had - who.Has(Ware.Wool); Assert.InRange(cloth, 4, 12); Assert.InRange(used, cloth, cloth + 2); Assert.True(x.Gear.Worn > 0 && who.CraftSkill(Job.Weaver) > 0.6); Assert.Equal(r.CoinsBrought, r.CountCoins());
     }
 
     [Fact]

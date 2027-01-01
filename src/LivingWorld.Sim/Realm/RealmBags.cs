@@ -96,7 +96,7 @@ public sealed partial class Settler
         return 0;
     }
     /// <summary>Whether what they would have after a trade goes into their bags.</summary>
-    internal bool Bagged(int[] gives, int[] gets) { if (!Squares) return true; Bags.Lay(k => (int)k < gives.Length ? Has(k) - gives[(int)k] + gets[(int)k] : InBag(k), On, out int over); return over == 0; }
+    internal bool Bagged(int[] gives, int[] gets, bool losesHorse = false) { if (!Squares) return true; Bags.Lay(k => (int)k < gives.Length ? Has(k) - gives[(int)k] + gets[(int)k] : InBag(k), losesHorse ? On & ~Slings.Saddlebags : On, out int over); return over == 0; }
     /// <summary>The weapons they have on them.</summary>
     public IEnumerable<Arm> Bears => _arms.Where(a => a != Arm.None);
     public bool RoomForArm => !Measured || _arms.Count < Bags.ArmsAtMost;
@@ -111,8 +111,8 @@ public sealed partial class Realm
     /// <summary>A weapon comes to somebody. With one in the hand and one on the back already, it lies at their feet.</summary>
     void GiveArm(Settler who, Point at, Arm arm, Mark mark)
     {
-        if (Gets(who, (arm, 100, 0), new() { mark })) return;
-        var s = new Spill { Of = who, At = at, Day = Day, Free = false }; s.Arms.Add((arm, 100, 0)); s.Marks.Add(mark); _spills.Add(s);
+        if (Gets(who, (arm, 100, 0), mark)) return;
+        var s = new Spill { Of = who, At = at, Day = Day, Free = false }; AddArm(s.Arms, s.Marks, ref s.ArmMarks, (arm, 100, 0), mark); _spills.Add(s);
     }
 
     /// <summary>Lays goods down at their feet, for themselves or anybody to take up. A beast is not laid down.</summary>
@@ -124,7 +124,7 @@ public sealed partial class Realm
     public bool LayDown(Settler who, Point at, Arm arm)
     {
         if (!_settlers.Contains(who) || arm == Arm.None || !who.Owns(arm)) return false; var s = new Spill { Of = who, At = at, Day = Day, Free = false };
-        if (who.Unmark(arm) is { } mark) s.Marks.Add(mark); s.Arms.Add(who.Lose(arm)); _spills.Add(s); who.Touch(); return true;
+        var mark = who.Unmark(arm); AddArm(s.Arms, s.Marks, ref s.ArmMarks, who.Lose(arm), mark); _spills.Add(s); who.Touch(); return true;
     }
     /// <summary>Sews a bag they have not got out of leather.</summary>
     public bool Sew(Settler who, Slings one) { if (!_settlers.Contains(who) || !Bags.Each.Contains(one) || who.On.HasFlag(one) || one == Slings.Saddlebags && !who.HasHorse || !who.Spend(Ware.Leather, Bags.Leather(one))) return false; who.Wear(one, true); who.Touch(); return true; }
@@ -150,7 +150,8 @@ public sealed partial class Realm
         worth = 0; var one = Bags.Of(c.Kind); if (!_settlers.Contains(who) || !_chests.Contains(c) || one == Slings.None) return "It is not there any more."; if (who.On.HasFlag(one)) return one == Slings.Saddlebags ? "Your horse has its saddlebags on." : $"You have a {Bags.Named(one)} on already."; if (one == Slings.Saddlebags && !who.HasHorse) return "You have no horse to put them on.";
         var price = Nearest(c.At).Market.Price; worth = (long)(Bags.Leather(one) * price[(int)Ware.Leather] + Enum.GetValues<Ware>().Sum(w => c.Has(w) * price[(int)w]) + (c.Arms.Count + 3 * c.Suits.Count) * price[(int)Ware.Iron]);
         _chests.Remove(c); who.Wear(one, true); foreach (var w in Enum.GetValues<Ware>()) if (c.Has(w) is > 0 and var n) Give(who, c.At, w, n);
-        foreach (var a in c.Arms) if (who.RoomInBag(Bags.As(a.Arm))) { who.Packed.Arms.Add(a); if (Pull(c.Marks, a.Arm) is { } m) who.Packed.Marks.Add(m); } else { var s = new Spill { Of = who, At = c.At, Day = Day, Free = false }; s.Arms.Add(a); _spills.Add(s); }
+        var cMarks = AlignMarks(c.Arms, c.Marks, ref c.ArmMarks);
+        for (int i = 0; i < c.Arms.Count; i++) { var a = c.Arms[i]; var m = cMarks[i]; if (who.RoomInBag(Bags.As(a.Arm))) AddArm(who.Packed.Arms, who.Packed.Marks, ref who.Packed.ArmMarks, a, m); else { var s = new Spill { Of = who, At = c.At, Day = Day, Free = false }; AddArm(s.Arms, s.Marks, ref s.ArmMarks, a, m); _spills.Add(s); } }
         foreach (var a in c.Suits) if (who.RoomInBag(Bags.As(a.Armour))) who.Packed.Suits.Add(a); else _spills.Add(new Spill { Of = who, At = c.At, Day = Day, Free = false, Armour = a.Armour, ArmourLeft = a.Left });
         if (c.Keeper != who) { c.Keeper.ChestLost = $"Somebody has gone off with the {c.Name} you left, and what was in it."; c.Keeper.ChestLostOn = Day; c.Keeper.Touch(); } who.Touch(); return null;
     }

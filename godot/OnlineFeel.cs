@@ -10,7 +10,7 @@ namespace LivingWorld.View;
 // much breath there is and whether a blow was slipped. The spring itself is shown at once, since waiting for word of it would be too late.
 public partial class OnlineMain
 {
-    Sounds _sounds = null!; double _springAt = -9, _springs, _heldAt = -9, _heldTo, _openedAt = -9; float _breath = 1, _shake, _strode; bool _winded; Vector3 _walkedFrom; readonly HashSet<int> _lifting = new();
+    Sounds _sounds = null!; double _springAt = -9, _springs, _heldAt = -9, _heldTo, _openedAt = -9; float _breath = 1, _shake, _strode; bool _winded; Vector3 _walkedFrom, _momentum; readonly HashSet<int> _lifting = new(); Label? _combatBar;
     StaticBody3D? _solid; Frame? _solidFor; Point _solidAt;
     void StandInTheWay()
     {
@@ -23,6 +23,8 @@ public partial class OnlineMain
     {
         AddChild(_sounds = new Sounds { Name = "Sounds" }); BeginFelling(); _hud.AddFeel(Picks); _visit.Aimed += () => _aimed = true; _aimed = true; _walkedFrom = _me.Feet;
         _visit.BodyTold += () => { _breath = _visit.Body.Breath; _openedAt = _time; };
+        _combatBar = new Label { Visible = false, HorizontalAlignment = HorizontalAlignment.Center, AnchorLeft = 0.5f, AnchorRight = 0.5f, AnchorTop = 1f, AnchorBottom = 1f, OffsetLeft = -240, OffsetRight = 240, OffsetTop = -44, OffsetBottom = -16 };
+        _hud.AddChild(_combatBar);
     }
 
     /// <summary>Springs the way the keys point, or else away from the nearest troll, or backwards.</summary>
@@ -67,7 +69,35 @@ public partial class OnlineMain
     void Feeling(float delta, ref Vector3 wish, ref bool run)
     {
         if (_time - _heldAt < 0.35 && !Rooted && !Springing) Strike(_heldTo);
-        if (Springing) { wish = new Vector3((float)Math.Cos(_springs), 0, -(float)Math.Sin(_springs)); run = true; _me.Swifter = (float)(Combat.SpringPace / Player.RunSpeed) - 1; _me.Slow = false; }
+        if (Springing) { wish = new Vector3((float)Math.Cos(_springs), 0, -(float)Math.Sin(_springs)); run = true; _me.Swifter = (float)(Combat.SpringPace / Player.RunSpeed) - 1; _me.Slow = false; _momentum = Vector3.Zero; }
+        else if (!Rooted && _me.Seat <= 0 && _me.Goal == null)
+        {
+            bool armed = _visit.Stands.Arm != Arm.None;
+            // Weighty inertia with a weapon drawn; snappy otherwise.
+            if (armed) { _momentum = _momentum.Lerp(wish, 1f - Mathf.Exp(-5.5f * delta)); wish = _momentum; }
+            else _momentum = wish;
+            // All living things on the same floor push off each other; tighter/firmer with a weapon drawn.
+            var push = Vector3.Zero;
+            var me = _me.Feet;
+            float humanMin = armed ? 0.95f : 0.7f, bigMin = armed ? 1.4f : 1.1f, cap = armed ? 1.1f : 0.85f;
+            foreach (var s in _visit.About.Values)
+            {
+                if (s.Does is Does.Fall or Does.Sleep || Mathf.Abs(me.Y - s.Up) > 1.8f) continue;
+                float dx = me.X - s.X, dz = me.Z - (-s.Y);
+                float min = s.Troll || s.Beast ? bigMin : humanMin;
+                float d2 = dx * dx + dz * dz;
+                if (d2 < min * min)
+                {
+                    float d = Mathf.Sqrt(d2);
+                    float nx, nz;
+                    if (d > 0.01f) { nx = dx / d; nz = dz / d; }
+                    else { float a = (s.Id % 8) * (Mathf.Pi / 4f); nx = Mathf.Cos(a); nz = Mathf.Sin(a); }
+                    push += new Vector3(nx, 0, nz) * ((min - d) / min);
+                }
+            }
+            if (push != Vector3.Zero) wish += push.LimitLength(cap);
+        }
+        else _momentum = wish;
         if (_breath > 0.45f) _winded = false;
         // A troll gives itself away as it lifts its club.
         foreach (var s in _visit.About.Values) if (s.Troll || s.Beast) { if (s.Does == Does.Strike) { if (_lifting.Add(s.Id)) _sounds.Play(s.Figure == LivingWorld.Net.Figure.Wolf ? Noise.Snarl : s.Beast ? Noise.Grunt : Noise.Growl, 0.9f, (float)Map.Distance(new(s.X, s.Y), MyPoint)); } else _lifting.Remove(s.Id); }
@@ -75,6 +105,17 @@ public partial class OnlineMain
         float went = _walkedFrom.DistanceTo(_me.Feet); _walkedFrom = _me.Feet; if (went < 3 && _me.Seat <= 0) _strode += went; if (_strode > 1.05f) { _strode = 0; _sounds.Play(Noise.Step, _sneak ? 0.15f : 0.55f); }
         _shake = _shake < 0.002f ? 0 : _shake * Mathf.Exp(-9 * delta); _rig.Cam.HOffset = _shake * Mathf.Sin((float)_time * 71) * _rig.Dist / 24; _rig.Cam.VOffset = _shake * Mathf.Sin((float)_time * 89 + 1) * _rig.Dist / 24;
         _hud.Body(_visit.Body.Health, _visit.Stands.Limps, _breath, _visit.Stands.Arm != Arm.None || _breath < 0.99f, Opening / (float)Combat.OpeningSeconds);
+        if (_combatBar != null)
+        {
+            bool armed = _visit.Stands.Arm != Arm.None && _downAt < 0 && !_held && !_speak.Visible;
+            _combatBar.Visible = armed;
+            if (armed)
+            {
+                string step = _time < _comboUntil ? $" ({_combo + 1}/3)" : "";
+                string breath = _breath < Combat.SpringBreath * 0.5f || _visit.Stands.Limps ? " [winded]" : "";
+                _combatBar.Text = $"[LMB] Strike{step}   ·   [RMB] Guard{(_guarding ? " *" : "")}   ·   [Space] Dodge{breath}";
+            }
+        }
     }
 
     /// <summary>For trying it without hands: stands by somebody who strikes at them, springs as the axe comes down, strikes back into the opening, and goes on until out of breath.</summary>

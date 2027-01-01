@@ -11,7 +11,7 @@ public sealed class Spill
     public required bool Free { get; init; }
     /// <summary>Papers lying with it. A heap kept from before has none.</summary>
     internal List<Paper>? Papers;
-    public long Coins { get; internal set; } List<Money>? _lots; internal List<Money> Lots => _lots ??= new(); [PerWare] internal readonly int[] Goods = new int[Callings.Wares]; internal int Blocks; internal readonly List<(Arm Arm, float Condition, int Mends)> Arms = new(); List<Mark>? _marks; internal List<Mark> Marks => _marks ??= new(); List<int>? _keys; internal List<int> Keys => _keys ??= new();
+    public long Coins { get; internal set; } List<Money>? _lots; internal List<Money> Lots => _lots ??= new(); [PerWare] internal readonly int[] Goods = new int[Callings.Wares]; internal int Blocks; internal readonly List<(Arm Arm, float Condition, int Mends)> Arms = new(); List<Mark>? _marks; internal List<Mark> Marks => _marks ??= new(); internal List<Mark?>? ArmMarks; List<int>? _keys; internal List<int> Keys => _keys ??= new();
     /// <summary>What state the clothes are in, or nought if there are none.</summary>
     public float Clothes { get; internal set; } internal int Mends;
     /// <summary>The armour stripped from them, and the blows it will still take.</summary>
@@ -29,9 +29,8 @@ public sealed class Spill
 
 public sealed partial class Settler
 {
-    static int GearOf(Arm arm) => (int)arm - 1;
-    internal (Arm, float, int) Lose(Arm arm) { if (Upkeep.Of(arm) == null) { _arms.Remove(arm); Version++; return (arm, 100, 0); } int g = GearOf(arm); var was = (arm, _condition[g], _mends[g]); _arms.Remove(arm); _condition[g] = 100; _mends[g] = 0; Version++; return was; }
-    internal void Gain(Arm arm, float condition, int mends) { Gain(arm); if (Upkeep.Of(arm) == null) return; _condition[GearOf(arm)] = condition; _mends[GearOf(arm)] = mends; }
+    internal (Arm, float, int) Lose(Arm arm) { if (Upkeep.Of(arm) is not { } gear) { _arms.Remove(arm); Version++; return (arm, 100, 0); } Widen(); int g = (int)gear; var was = (arm, _condition[g], _mends[g]); _arms.Remove(arm); _condition[g] = 100; _mends[g] = 0; Version++; return was; }
+    internal void Gain(Arm arm, float condition, int mends) { Gain(arm); if (Upkeep.Of(arm) is not { } gear) return; Widen(); _condition[(int)gear] = condition; _mends[(int)gear] = mends; }
     internal (float Condition, int Mends) Wears(float condition, int mends) { int c = (int)Gear.Clothes; var was = (_condition[c], _mends[c]); _condition[c] = condition; _mends[c] = mends; Version++; return was; }
     internal void Mends(int by) { if (Health is > 0 and < 100) { Health = Math.Min(100, Health + by); Version++; } }
 }
@@ -54,8 +53,9 @@ public sealed partial class Realm
         if (rule == Falls.Everything)
         {
             foreach (int k in who.Keys.ToArray()) if (who.DropKey(k)) s.Keys.Add(k); foreach (var p in who.Papers.ToArray()) if (who.DropPaper(p)) (s.Papers ??= new()).Add(p);
-            foreach (var arm in Enum.GetValues<Arm>()) if (arm != Arm.None && who.Owns(arm)) { if (who.Unmark(arm) is { } mark) s.Marks.Add(mark); s.Arms.Add(who.Lose(arm)); }
-            s.Arms.AddRange(who.Packed.Arms); s.Marks.AddRange(who.Packed.Marks); foreach (var (a, left) in who.Packed.Suits) _spills.Add(new Spill { Of = who, At = at, Day = Day, Free = free, Armour = a, ArmourLeft = left }); who.Packed.Arms.Clear(); who.Packed.Marks.Clear(); who.Packed.Suits.Clear();
+            foreach (var arm in Enum.GetValues<Arm>()) if (arm != Arm.None && who.Owns(arm)) { var mark = who.Unmark(arm); AddArm(s.Arms, s.Marks, ref s.ArmMarks, who.Lose(arm), mark); }
+            var pMarks = AlignMarks(who.Packed.Arms, who.Packed.Marks, ref who.Packed.ArmMarks); for (int i = 0; i < who.Packed.Arms.Count; i++) AddArm(s.Arms, s.Marks, ref s.ArmMarks, who.Packed.Arms[i], pMarks[i]);
+            foreach (var (a, left) in who.Packed.Suits) _spills.Add(new Spill { Of = who, At = at, Day = Day, Free = free, Armour = a, ArmourLeft = left }); who.Packed.Arms.Clear(); who.Packed.Marks.Clear(); who.Packed.ArmMarks?.Clear(); who.Packed.Suits.Clear();
             (s.Clothes, s.Mends) = who.Wears(0, 0); (s.Armour, s.ArmourLeft) = (who.Armour, who.ArmourLeft); who.Armour = Armour.None; who.ArmourLeft = 0; s.Arrows = who.Arrows; who.Arrows = 0; s.Pack = who.HasPack; who.HasPack = false;
         }
         if (s.Empty) return null; _spills.Add(s); return s;
@@ -81,7 +81,7 @@ public sealed partial class Realm
         if (s.Coins > 0) { got.Add($"{s.Coins:N0} coins"); who.Pocket(Draw(s.Lots, s.Coins)); s.Coins = 0; }
         if (s.Keys.Count > 0) { got.Add(s.Keys.Count == 1 ? "a key" : $"{s.Keys.Count} keys"); foreach (int k in s.Keys) who.TakeKey(k); s.Keys.Clear(); }
         if (s.Papers is { Count: > 0 } lying && who.Papers.Count < PapersAtMost) { int fit = Math.Min(lying.Count, PapersAtMost - who.Papers.Count); got.Add(fit == 1 ? "a paper" : $"{fit} papers"); foreach (var p in lying.ToArray()) if (who.Papers.Count < PapersAtMost) { who.TakePaper(p); lying.Remove(p); } }
-        foreach (var a in s.Arms.ToArray()) if (Gets(who, a, s.Marks)) { s.Arms.Remove(a); got.Add(Combat.Of(a.Arm).Name); value += (long)price[(int)Ware.Iron]; }
+        for (int i = 0; i < s.Arms.Count; i++) { var a = s.Arms[i]; if (Gets(who, a, AlignMarks(s.Arms, s.Marks, ref s.ArmMarks)[i])) { TakeArmAt(s.Arms, s.Marks, ref s.ArmMarks, i--); got.Add(Combat.Of(a.Arm).Name); value += (long)price[(int)Ware.Iron]; } }
         if (s.Pack && !who.HasPack) { who.HasPack = true; s.Pack = false; got.Add("a back pack"); }
         if (s.Arrows > 0) { who.Arrows += s.Arrows; got.Add($"{s.Arrows} arrows"); s.Arrows = 0; }
         if (s.Armour != Armour.None && Gets(who, (s.Armour, s.ArmourLeft))) { got.Add(Named(s.Armour)); value += (long)(3 * price[(int)Ware.Iron]); s.Armour = Armour.None; }
@@ -96,7 +96,7 @@ public sealed partial class Realm
     {
         if (!_settlers.Contains(who) || !_spills.Contains(s)) return ("", 0); string got = ""; long value = 0; var price = Nearest(s.At).Market.Price;
         if (w is { } ware) { if (s.Has(ware) > 0 && count > 0 && who.Take(ware, (int)Math.Min(count, s.Has(ware))) is > 0 and var n) { s.Goods[(int)ware] -= n; got = $"{n} {Named(ware)}"; value = (long)(n * price[(int)ware]); } }
-        else if (arm != Arm.None) { int i = s.Arms.FindIndex(a => a.Arm == arm); if (i >= 0 && Gets(who, s.Arms[i], s.Marks)) { s.Arms.RemoveAt(i); got = Combat.Of(arm).Name; value = (long)price[(int)Ware.Iron]; } }
+        else if (arm != Arm.None) { int i = s.Arms.FindIndex(a => a.Arm == arm); if (i >= 0 && Gets(who, s.Arms[i], AlignMarks(s.Arms, s.Marks, ref s.ArmMarks)[i])) { TakeArmAt(s.Arms, s.Marks, ref s.ArmMarks, i); got = Combat.Of(arm).Name; value = (long)price[(int)Ware.Iron]; } }
         else if (suit != Armour.None) { if (s.Armour == suit && Gets(who, (s.Armour, s.ArmourLeft))) { s.Armour = Armour.None; got = Named(suit); value = (long)(3 * price[(int)Ware.Iron]); } }
         else if (Math.Min(count, s.Coins) is > 0 and var coins) { who.Pocket(Draw(s.Lots, coins)); s.Coins -= coins; got = $"{coins:N0} coins"; value = coins; }
         if (s.Empty) _spills.Remove(s); return (got, value);

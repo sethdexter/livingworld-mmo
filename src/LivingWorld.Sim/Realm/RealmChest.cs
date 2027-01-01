@@ -45,6 +45,7 @@ public sealed partial class Chest
     internal readonly Family Books = new() { Id = -1 };
     internal readonly List<(Arm Arm, float Condition, int Mends)> Arms = new();
     List<Mark>? _marks; internal List<Mark> Marks => _marks ??= new();
+    internal List<Mark?>? ArmMarks;
     /// <summary>A smith has put a hasp and lock on it. A lock is broken with a tool and time, not with bare hands.</summary>
     public bool Locked { get; internal set; }
     /// <summary>The number of the key its lock opens to, or 0 for a lock from before there were keys.</summary>
@@ -174,7 +175,7 @@ public sealed partial class Realm
     public bool Unstow(Settler who, Point at, Arm arm) => Unstow(ChestOf(who, at), who, arm);
     public bool Unstow(Chest? c, Settler who, Arm arm)
     {
-        if (!Uses(who, c) || c.Arms.FindIndex(a => a.Arm == arm) is not (>= 0 and var i) || !Gets(who, c.Arms[i], c.Marks)) return false; var a = c.Arms[i]; c.Arms.RemoveAt(i); who.Touch(); Took(who, c, Combat.Of(a.Arm).Name); return true;
+        if (!Uses(who, c) || c.Arms.FindIndex(a => a.Arm == arm) is not (>= 0 and var i) || !Gets(who, c.Arms[i], AlignMarks(c.Arms, c.Marks, ref c.ArmMarks)[i])) return false; var a = c.Arms[i]; TakeArmAt(c.Arms, c.Marks, ref c.ArmMarks, i); who.Touch(); Took(who, c, Combat.Of(a.Arm).Name); return true;
     }
     /// <summary>Lets their friends use the chest they stand at, or no longer.</summary>
     public bool Share(Settler who, Point at, bool shared) { if (ChestOf(who, at) is not { } c) return false; c.Shared = shared; who.Touch(); return true; }
@@ -185,7 +186,7 @@ public sealed partial class Realm
     {
         if (!_settlers.Contains(who) || !Opens(who, c, false) || count <= 0) return ("", 0); var price = Nearest(c.At).Market.Price; string what; long value;
         if (w is { } ware) { int n = who.Take(ware, (int)Math.Min(count, c.Has(ware))); if (n <= 0) return ("", 0); c.Books.Stock[(int)ware] = Math.Max(0, c.Books.Stock[(int)ware] - n); (what, value) = (Counted(n, ware), (long)(n * price[(int)ware])); }
-        else if (arm != Arm.None) { if (c.Arms.FindIndex(a => a.Arm == arm) is not (>= 0 and var i) || !Gets(who, c.Arms[i], c.Marks)) return ("", 0); c.Arms.RemoveAt(i); (what, value) = (Combat.Of(arm).Name, (long)price[(int)Ware.Iron]); }
+        else if (arm != Arm.None) { if (c.Arms.FindIndex(a => a.Arm == arm) is not (>= 0 and var i) || !Gets(who, c.Arms[i], AlignMarks(c.Arms, c.Marks, ref c.ArmMarks)[i])) return ("", 0); TakeArmAt(c.Arms, c.Marks, ref c.ArmMarks, i); (what, value) = (Combat.Of(arm).Name, (long)price[(int)Ware.Iron]); }
         else if (suit != Armour.None) { if (c.Suits.FindIndex(a => a.Armour == suit) is not (>= 0 and var i) || !Gets(who, c.Suits[i])) return ("", 0); c.Suits.RemoveAt(i); (what, value) = (Named(suit), (long)(3 * price[(int)Ware.Iron])); }
         else { long n = Math.Min(count, c.Coins); if (n <= 0) return ("", 0); who.Pocket(LotsOf(c, n)); c.Books.Coins -= n; (what, value) = ($"{n:N0} coins", n); }
         Tell(c, "Somebody has been through your chest."); who.Touch(); return (what, value);
@@ -310,7 +311,7 @@ public sealed partial class Realm
             if (c.InWayOf != f.Id) { c.InWayOf = f.Id; c.InWaySince = Day; c.Keeper.Touch(); continue; }
             if (Day - c.InWaySince < RentHolds) continue;
             long coins = c.Coins; f.Coins += coins; c.Books.Coins = 0; for (int w = 0; w < Callings.Wares; w++) { f.Stock[w] += c.Books.Stock[w]; c.Books.Stock[w] = 0; }
-            f.Stock[(int)Ware.Iron] += c.Arms.Count + c.Suits.Count; c.Arms.Clear(); c.Suits.Clear(); c.Marks.Clear(); f.Stock[(int)Ware.Plank] += Math.Max(0, Holder.Of(c.Kind).Planks - 1); if (Bags.Of(c.Kind) is not Slings.None and var bag) f.Stock[(int)Ware.Leather] += Bags.Leather(bag); if (c.Kind == Vessel.Cart) c.Keeper.HasCart = false; _chests.Remove(c); ChestsCleared++;
+            f.Stock[(int)Ware.Iron] += c.Arms.Count + c.Suits.Count; c.Arms.Clear(); c.Suits.Clear(); c.Marks.Clear(); c.ArmMarks?.Clear(); f.Stock[(int)Ware.Plank] += Math.Max(0, Holder.Of(c.Kind).Planks - 1); if (Bags.Of(c.Kind) is not Slings.None and var bag) f.Stock[(int)Ware.Leather] += Bags.Leather(bag); if (c.Kind == Vessel.Cart) c.Keeper.HasCart = false; _chests.Remove(c); ChestsCleared++;
             c.Keeper.ChestLost = $"The {NameOf(f)} family{(PlaceAt(c.At, 400) is { } s ? $" of {s.Name}" : "")} broke up the {c.Name} you left on ground they use now. What was in it is theirs{(coins > 0 ? $", {coins:N0} coins with it" : "")}."; c.Keeper.ChestLostOn = Day; c.Keeper.Touch();
         }
     }
@@ -321,7 +322,7 @@ public sealed partial class Realm
         if (_chests.Count == 0) return; ChestsInTheWay();
         foreach (var c in _chests)
         {
-            for (int w = 0; w <= (int)Ware.Cheese; w++) c.Books.Stock[w] *= (float)(1 - (1 - Callings.Lasts[w]) / c.Keeps);
+            for (int w = 0; w < Callings.Wares; w++) if (Callings.Lasts[w] < 1) c.Books.Stock[w] *= (float)(1 - (1 - Callings.Lasts[w]) / c.Keeps);
             if (c.WordOn >= 0 && Day - c.WordOn > WordStays) { c.Word = ""; c.WordOn = -1; }
             if (c.Coins == 0 || SteadOf(c.Keeper) is not { } st) continue;
             // The village that holds what they built for the ground rent has the chest open before witnesses and counts out its due.
@@ -341,10 +342,6 @@ public sealed partial class Realm
         }
     }
 
-    /// <summary>What a burglar gets from a keeper who is away: one part in this many, and of coins at least so many.</summary>
-    public const int ShareTaken = 5, AtLeastTaken = 10;
-    /// <summary>Whether a chest whose keeper is away has been gone through today already. There is no second helping.</summary>
-    public bool PickedOver(Chest c) => false;     // no longer held to once a day; kept for the page that asks
     /// <summary>
     /// Somebody played goes through a chest that is not theirs: coins, weapons they have none of, and what they can carry. A lock costs them
     /// a crowbar's edge and a good part of the day. Whether anybody saw, and what follows, is for whoever called this to settle with <see cref="Wronged"/>.
@@ -352,7 +349,7 @@ public sealed partial class Realm
     /// <returns>What it was, in words, what it was worth, and whose.</returns>
     public (string What, long Value, Settler? Of) Rifle(Settler who, Point at, bool quiet = false)
     {
-        if (!_settlers.Contains(who) || ChestAt(at) is not { } c || c.Keeper == who) return ("", 0, null); if (PickedOver(c)) return ("", 0, c.Keeper);
+        if (!_settlers.Contains(who) || ChestAt(at) is not { } c || c.Keeper == who) return ("", 0, null);
         // Quietly: the lock is worked open, not broken. It may not give, it leaves scratches and no damage, and the chest's lock stays whole.
         if (quiet)
         {
@@ -363,16 +360,14 @@ public sealed partial class Realm
         }
         if (LockedOut(who, c.Keeper, c.At)) { if (!who.HasTool(Ware.Crowbar) || who.DayLeft(Day) < LockTakes - 0.01 || Strength(who, LockTakes) <= 0) return ("", 0, c.Keeper); Blunts(who, 0.3, Ware.Crowbar); foreach (var d in DoorsBefore(c.Keeper, c.At).OrderBy(d => Map.Distance(d.Middle, who.Stood ?? c.At)).Take(1)) { Forced(d, "The lock on your door was forced."); Harms(d, who, LockWorth(c.At)); } c.Keeper.Touch(); }
         if (!HoldsKey(who, c)) { if (!who.HasTool(Ware.Crowbar) || who.DayLeft(Day) < LockTakes - 0.01 || Strength(who, LockTakes) <= 0) return ("", 0, c.Keeper); Blunts(who, 0.3, Ware.Crowbar); c.Locked = false; if (c.HarmedBy != who) { c.HarmedBy = who; c.Harm = 0; } c.Harm += LockWorth(c.At); }
-        // From a keeper who is away only a little goes, and only once a day: a share of the coins, one weapon, part of the best ware, no keys.
-        bool little = false;     // the owner's choice of 27 Dec 2026: from a keeper who is away a thief takes whatever they can carry, as from anybody
-        long coins = little ? Math.Min(c.Coins, Math.Max(AtLeastTaken, c.Coins / ShareTaken)) : c.Coins;
-        var got = new List<string>(); long value = coins; var price = Nearest(c.At).Market.Price; int only = -1; if (little) { double top = 0; for (int w = 0; w < Callings.Wares; w++) if (c.Has((Ware)w) * price[w] > top) { top = c.Has((Ware)w) * price[w]; only = w; } }
+        long coins = c.Coins;
+        var got = new List<string>(); long value = coins; var price = Nearest(c.At).Market.Price;
         if (coins > 0) { got.Add($"{coins:N0} coins"); who.Pocket(LotsOf(c, coins)); c.Books.Coins -= coins; }
-        if (!little && c.Keys.Count > 0) { got.Add(c.Keys.Count == 1 ? "a key" : $"{c.Keys.Count} keys"); foreach (int k in c.Keys) who.TakeKey(k); c.Keys.Clear(); }
-        if (!little && c.Papers.Count > 0 && who.Papers.Count < PapersAtMost) { int fit = 0; foreach (var p in c.Papers.ToArray()) if (who.Papers.Count < PapersAtMost) { who.TakePaper(p); c.Papers.Remove(p); fit++; } got.Add(fit == 1 ? "a paper" : $"{fit} papers"); }
-        foreach (var a in c.Arms.ToArray()) if (Gets(who, a, c.Marks)) { c.Arms.Remove(a); got.Add(Combat.Of(a.Arm).Name); value += (long)price[(int)Ware.Iron]; if (little) break; }
-        if (!little) foreach (var a in c.Suits.ToArray()) if (Gets(who, a)) { c.Suits.Remove(a); got.Add(Named(a.Armour)); value += (long)(3 * price[(int)Ware.Iron]); }
-        for (int w = 0; w < Callings.Wares; w++) if ((!little || w == only) && c.Has((Ware)w) > 0 && who.Take((Ware)w, little ? Math.Max(1, c.Has((Ware)w) / ShareTaken) : c.Has((Ware)w)) is > 0 and var n) { c.Books.Stock[w] = Math.Max(0, c.Books.Stock[w] - n); got.Add($"{n} {Named((Ware)w)}"); value += (long)(n * price[w]); }
-        if (got.Count > 0) { Tell(c, "Somebody has been through your chest."); if (little) c.RifledOn = Day + 1; } who.Touch(); return (string.Join(", ", got), value, c.Keeper);
+        if (c.Keys.Count > 0) { got.Add(c.Keys.Count == 1 ? "a key" : $"{c.Keys.Count} keys"); foreach (int k in c.Keys) who.TakeKey(k); c.Keys.Clear(); }
+        if (c.Papers.Count > 0 && who.Papers.Count < PapersAtMost) { int fit = 0; foreach (var p in c.Papers.ToArray()) if (who.Papers.Count < PapersAtMost) { who.TakePaper(p); c.Papers.Remove(p); fit++; } got.Add(fit == 1 ? "a paper" : $"{fit} papers"); }
+        for (int i = 0; i < c.Arms.Count; i++) { var a = c.Arms[i]; if (Gets(who, a, AlignMarks(c.Arms, c.Marks, ref c.ArmMarks)[i])) { TakeArmAt(c.Arms, c.Marks, ref c.ArmMarks, i--); got.Add(Combat.Of(a.Arm).Name); value += (long)price[(int)Ware.Iron]; } }
+        foreach (var a in c.Suits.ToArray()) if (Gets(who, a)) { c.Suits.Remove(a); got.Add(Named(a.Armour)); value += (long)(3 * price[(int)Ware.Iron]); }
+        for (int w = 0; w < Callings.Wares; w++) if (c.Has((Ware)w) > 0 && who.Take((Ware)w, c.Has((Ware)w)) is > 0 and var n) { c.Books.Stock[w] = Math.Max(0, c.Books.Stock[w] - n); got.Add($"{n} {Named((Ware)w)}"); value += (long)(n * price[w]); }
+        if (got.Count > 0) Tell(c, "Somebody has been through your chest."); who.Touch(); return (string.Join(", ", got), value, c.Keeper);
     }
 }

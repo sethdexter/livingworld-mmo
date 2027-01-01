@@ -5,8 +5,7 @@ namespace LivingWorld.Sim;
 // is when it is struck, where and how hard, when it is taken from the fire and when it is quenched. Practice widens what the hand gets away with
 // and sharpens what the eye can tell; it does not make the choices.
 //
-// shortcut: the fire is the fuel in the recipe, burnt at the bench; tie it to a forge fire that is lit and fed once hearths at benches are built.
-// shortcut: a thing to fight with is one of its kind to whoever has it, so nobody can make a second; lift that when made things are each an object in a store.
+// shortcut: the fire is a lit campfire or hearth within reach, or else the fuel in the recipe burnt at the bench; benches have no forge fire of their own yet.
 
 /// <param name="Oven">Shaped cold and then baked: once it is in there it browns until it is taken out, and that is the end of it.</param>
 /// <param name="Count">How many of <paramref name="Gives"/> a faultless piece comes to.</param>
@@ -92,17 +91,17 @@ public sealed partial class Realm
     /// <summary>The share of a day's strength a piece takes: what as many would take of a day at the same bench. Weapons and armour take none.</summary>
     static double DayOf(Handwork h) => h.Gives is not { } w ? 0 : Callings.Making(w) is { } c ? c.Days : Math.Max(1, h.Count) / Callings.Of(h.Craft)!.DayFor(w).Makes.First(m => m.W == w).N;
     /// <summary>Why they cannot begin this here and now, or null.</summary>
-    public string? WhyNoHandwork(Settler who, Point at, Handwork h)
+    public string? WhyNoHandwork(Settler who, Point at, Handwork h, double hour = 12)
     {
         if (ShopAt(who, at) is not { } x || x.Job != h.Craft || !x.Gear.Ready) return $"That wants {Callings.Of(h.Craft)!.KitName} of your own, and you at it.";
-        if (h.Wears != Armour.None && who.Armour != Armour.None) return "You wear armour already."; if (who.Piece != null) return who.Piece.Carried ? "You carry a half-made piece. Work it or finish it first." : "You have a piece on a bench already."; if (h.Makes != Arm.None && who.Owns(h.Makes)) return "You have one already.";
-        if (!h.Oven && !who.HasTool(Callings.ToolsOf(h.Craft)[0])) return $"You need {ToolNamed(Callings.ToolsOf(h.Craft)[0])}."; if (h.Gives != null && who.DayLeft(Day) < 0.01) return "You are exhausted."; foreach (var (w, n) in h.Takes) if (who.Has(w) < n) return $"It takes {string.Join(" and ", h.Takes.Select(t => Counted(t.N, t.W)))}, and you carry {Counted(who.Has(w), w)}.";
+        if (h.Wears != Armour.None && who.Armour != Armour.None) return "You wear armour already."; if (who.Piece != null) return who.Piece.Carried ? "You carry a half-made piece. Work it or finish it first." : "You have a piece on a bench already."; if (h.Makes != Arm.None && who.Owns(h.Makes) && !who.RoomInBag(Bags.As(h.Makes))) return "You have one already.";
+        if (!h.Oven && !who.HasTool(Callings.ToolsOf(h.Craft)[0])) return $"You need {ToolNamed(Callings.ToolsOf(h.Craft)[0])}."; if (h.Gives != null && who.DayLeft(Day) < 0.01) return "You are exhausted."; Ware? lit = (h.Hot || h.Oven) && HasLitForgeFire(at, hour) ? h.Oven ? Ware.Log : Ware.Charcoal : null; foreach (var (w, n) in h.Takes) if (w != lit && who.Has(w) < n) return $"It takes {string.Join(" and ", h.Takes.Select(t => Counted(t.N, t.W)))}, and you carry {Counted(who.Has(w), w)}.";
         return null;
     }
     /// <summary>Takes the stock for a thing and lays the piece in the fire, cold.</summary>
-    public string BeginHandwork(Settler who, Point at, Handwork h, double now)
+    public string BeginHandwork(Settler who, Point at, Handwork h, double now, double hour = 12)
     {
-        if (WhyNoHandwork(who, at, h) is { } no) return no; foreach (var (w, n) in h.Takes) who.Spend(w, n); if (who.WorkedOn != Day) { who.WorkedOn = Day; who.Worked = 0; } Tires(who, Math.Min(Settler.ADay - who.Worked, DayOf(h)));
+        if (WhyNoHandwork(who, at, h, hour) is { } no) return no; Ware? lit = (h.Hot || h.Oven) && HasLitForgeFire(at, hour) ? h.Oven ? Ware.Log : Ware.Charcoal : null; foreach (var (w, n) in h.Takes) if (w != lit) who.Spend(w, n); if (who.WorkedOn != Day) { who.WorkedOn = Day; who.Worked = 0; } Tires(who, Math.Min(Settler.ADay - who.Worked, DayOf(h)));
         who.Piece = new Workpiece { Of = h, Done = new double[h.Parts.Length], At = now, InFire = h.Hot, Where = at }; who.Touch(); return h.Hot ? "The iron is in the fire. Watch its colour." : "The stock lies on the bench.";
     }
     /// <summary>Whether they stand at a bench of their own that this piece can be worked at. A piece that was carried there lies on it from now on.</summary>
@@ -158,7 +157,8 @@ public sealed partial class Realm
             // A faulty batch comes to fewer. What they cannot carry lies by the bench.
             int all = Math.Max(1, (int)Math.Round(Math.Max(1, h.Count) * (1 - flaw))), took = who.Take(ware, all); if (all > took && ShopAt(who, at) is { } bench) bench.Stock[(int)ware] += all - took;
             return (h.Count > 1 || Callings.Making(ware) != null ? $"You have made {Counted(all, ware)}." : $"You have made a {h.Name}.") + (took < all ? " What you cannot carry lies by the bench." : "") + shown + (learnt > 0 ? " Your hand is surer at this than it was." : ""); }
-        GiveArm(who, at, h.Makes, new Mark { Arm = h.Makes, Maker = PersonOf(who)?.Name ?? "an unknown hand", Place = PlaceAt(at)?.Id ?? -1, Day = Day, Flaw = flaw, Owner = who });
+        int madeAt = PlaceAt(at)?.Id ?? -1; var mark = new Mark { Arm = h.Makes, Maker = PersonOf(who)?.Name ?? "an unknown hand", Place = madeAt, Source = madeAt, Day = Day, Flaw = flaw, Bend = (float)Math.Clamp(lacks / need * 2, 0, 1), Owner = who };
+        if (who.Owns(h.Makes) && who.RoomInBag(Bags.As(h.Makes))) { AddArm(who.Packed.Arms, who.Packed.Marks, ref who.Packed.ArmMarks, (h.Makes, 100, 0), mark); who.Touch(); } else GiveArm(who, at, h.Makes, mark);
         Blunts(who, 0.5, Callings.ToolsOf(h.Craft)[0]); int level = who.Practise(h.Craft, Mastery.PerFind * 3 * times); who.Touch();
         return (h.Hot ? "It hisses in the trough. " : "") + $"You have made a {h.Name}." + shown + (level > 0 ? " Your hand is surer at this than it was." : "") + " Look it over to see what you make of it.";
     }

@@ -43,8 +43,8 @@ public class BuiltGround
     public void ABlockIsStoneAToolAndSomebodysTime()
     {
         var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(200); var s = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var who = r.Settle(5000);
-        Assert.False(r.DressStone(who).Done); who.Take(Ware.Stone, 30); int rough = who.Has(Stuff.Stone); Assert.False(r.DressStone(who).Done); who.Take(Ware.Hammer, 1);
-        int spells = 0; while (r.DressStone(who).Done) spells++; Assert.Equal(4, spells); int made = who.Has(Stuff.Block); Assert.InRange(made, 7, 10); Assert.Equal(rough - made, who.Has(Stuff.Stone));
+        Assert.False(r.DressStone(who).Done); who.Take(Ware.Stone, 40); int rough = who.Has(Stuff.Stone); Assert.False(r.DressStone(who).Done); who.Take(Ware.Hammer, 1);
+        int spells = 0; while (r.DressStone(who).Done) spells++; Assert.Equal(12, spells); int made = who.Has(Stuff.Block); Assert.InRange(made, 21, 30); Assert.Equal(rough - made, who.Has(Stuff.Stone));
         var offer = r.DressingOffer(who, s.Centre); Assert.NotNull(offer); long had = who.Coins; var p = r.Souls[offer!.Value.Who]; long theirs = r.Families[p.Family].Coins; int got = r.HaveDressed(who, s.Centre);
         Assert.Equal(offer.Value.Blocks, got); Assert.InRange(got, 3, 14); Assert.Equal(made + got, who.Has(Stuff.Block)); Assert.Equal(had - offer.Value.Price, who.Coins); Assert.Equal(theirs + offer.Value.Price, r.Families[p.Family].Coins);
         Assert.NotEqual(offer.Value.Who, r.DressingOffer(who, s.Centre)?.Who ?? -1); r.StepDay(); Assert.Equal(r.CoinsBrought, r.CountCoins());

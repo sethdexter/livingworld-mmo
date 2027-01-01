@@ -58,14 +58,19 @@ sealed partial class Dealings
                     var done = new Knob("hwdone", piece.Of.Hot ? "Quench it" : "Call it done", !piece.InFire); rows.Add(piece.Of.Oven ? new(_realm.PieceInWords(me, _clock), piece.InFire ? new Knob("hwdone", "Take it out", true) : new Knob("hwfire:1", "Put it in the oven", true)) : piece.Of.Hot ? new(_realm.PieceInWords(me, _clock), piece.InFire ? new Knob("hwfire:0", "Draw it out", true) : new Knob("hwfire:1", "Back in the fire", true), done) : new(_realm.PieceInWords(me, _clock), done));
                     if (!piece.Of.Oven || !piece.InFire) for (int k = 0; k < piece.Of.Parts.Length; k++) rows.Add(new($"{(piece.Of.Hot ? "Strike" : "Work")} the {piece.Of.Parts[k].Part}:", new Knob($"hwhit:{k}:1", piece.Of.Hot ? "lightly" : "with care", !piece.InFire), new Knob($"hwhit:{k}:2", piece.Of.Hot ? "firmly" : "steadily", !piece.InFire), new Knob($"hwhit:{k}:3", piece.Of.Hot ? "hard" : "fast", !piece.InFire)));
                 }
-                else if (made.Count > 0) rows.Add(new("Make a thing with your own hands. What you do to it and when decides what it is worth; nothing tells you but the look of the piece.", made.Select(t => new Knob($"hwbegin:{t.I}", $"{t.H.Name}: {string.Join(", ", t.H.Takes.Select(k => Realm.Counted(k.N, k.W)))}", _realm.WhyNoHandwork(me, at, t.H) == null)).ToArray()));
+                else if (made.Count > 0) rows.Add(new("Make a thing with your own hands. What you do to it and when decides what it is worth; nothing tells you but the look of the piece.", made.Select(t => new Knob($"hwbegin:{t.I}", $"{t.H.Name}: {string.Join(", ", t.H.Takes.Select(k => Realm.Counted(k.N, k.W)))}", _realm.WhyNoHandwork(me, at, t.H, Hour) == null)).ToArray()));
                 var lies = Enum.GetValues<Ware>().Where(w => !Callings.Service(w) && x.Has(w) > 0).ToList(); if (lies.Count > 0) rows.Add(new($"By the bench: {string.Join(", ", lies.Select(w => $"{Realm.Counted(x.Has(w), w)}"))}.", ("clearbench", "Take it", lies.Any(w => me.RoomFor(w) > 0))));
-                // Somebody else at the bench: what lies there for them, what is in the till, and what a day is worth to you.
-                var mine = c.Takes.Where(t => me.Has(t.W) > 0).ToList(); if (mine.Count > 0) rows.Add(new($"What lies by the bench is there for whoever works at it.", ("layby", $"Lay your {string.Join(" and ", mine.Select(t => Realm.Named(t.W)))} by the bench", true)));
-                long wants = _realm.HandAsks(x); string work = c.Takes.Length == 0 ? "" : _realm.WorkLaidBy(x) < 0.05 ? " Nothing lies by the bench for them to work with." : $" There is work for about {Math.Max(1, _realm.WorkLaidBy(x)):0} {(_realm.WorkLaidBy(x) < 1.5 ? "day" : "days")} by the bench.";
-                rows.Add(new($"In the till for wages: [color=#e3a857]{x.Till:N0}[/color].", ("benchtill:100", "Put in 100", me.Coins >= 100), ("benchtill:1000", "Put in 1,000", me.Coins >= 1000), ("benchtillout", "Take it out", x.Till > 0)));
-                rows.Add(x.Most > 0 ? new($"You give up to [color=#e3a857]{x.Most:N0}[/color] for a day's help here.{work}{(x.Word.Length > 0 ? $"\n{x.Word}" : "")}", ($"seekhand:{x.Most + Math.Max(1, x.Most / 5)}", "Offer more", true), ($"seekhand:{x.Most - Math.Max(1, x.Most / 5)}", "Offer less", x.Most > 1), ("seekhand:0", "Ask for nobody", true))
-                    : new($"Nobody works here but you. The readiest in the village would want about [color=#e3a857]{wants:N0}[/color] for a day.{work}", ("hands", "Let it be known in the village", true)));
+                // Somebody else at the bench: only when this place has shop status.
+                if (x.Shop)
+                {
+                    var mine = c.Takes.Where(t => me.Has(t.W) > 0).ToList(); if (mine.Count > 0) rows.Add(new($"What lies by the bench is there for whoever works at it.", ("layby", $"Lay your {string.Join(" and ", mine.Select(t => Realm.Named(t.W)))} by the bench", true)));
+                    long wants = _realm.HandAsks(x); string work = c.Takes.Length == 0 ? "" : _realm.WorkLaidBy(x) < 0.05 ? " Nothing lies by the bench for them to work with." : $" There is work for about {Math.Max(1, _realm.WorkLaidBy(x)):0} {(_realm.WorkLaidBy(x) < 1.5 ? "day" : "days")} by the bench.";
+                    rows.Add(new($"In the till for wages: [color=#e3a857]{x.Till:N0}[/color].", ("benchtill:100", "Put in 100", me.Coins >= 100), ("benchtill:1000", "Put in 1,000", me.Coins >= 1000), ("benchtillout", "Take it out", x.Till > 0)));
+                    rows.Add(x.Most > 0 ? new($"You give up to [color=#e3a857]{x.Most:N0}[/color] for a day's help here.{work}{(x.Word.Length > 0 ? $"\n{x.Word}" : "")}", ($"seekhand:{x.Most + Math.Max(1, x.Most / 5)}", "Offer more", true), ($"seekhand:{x.Most - Math.Max(1, x.Most / 5)}", "Offer less", x.Most > 1), ("seekhand:0", "Ask for nobody", true))
+                        : new($"Nobody works here but you. The readiest in the village would want about [color=#e3a857]{wants:N0}[/color] for a day.{work}", ("hands", "Let it be known in the village", true)));
+                    rows.Add(new("This place has shop status.", ("shopstatus:0", "Close shop", true)));
+                }
+                else rows.Add(new("This is a personal bench. Give it shop status to hire help.", ("shopstatus:1", "Open as a shop", true)));
                 if (_realm.GearFetches(x) is { } bid) rows.Add(new($"{_realm.Household(_realm.Families[bid.Family], true)} need {c.KitName}, and give [color=#e3a857]{bid.Price:N0}[/color] for yours.", ("benches", "Speak of it", true)));
             }
             if (_realm.Guilds.FirstOrDefault(g => g.Job == x.Job && g.Market == _realm.Places[x.Place].Market.Id) is { } guild) rows.Add(new(guild == _realm.GuildOf(me) ? $"You are in the {c.Name}s' guild." : $"The {c.Name}s here keep a guild.", ("guild", "See the guild", true)));
@@ -109,7 +114,7 @@ sealed partial class Dealings
         {
             case "beginshop": return _realm.BeginShop(me, at, (Job)N(1)) is { } b ? Realm.Lacks(b).Count == 0 ? "Everything is here. Now it has to be put together." : "The spot is yours. What you had with you is laid down." : "There is no room for it here.";
             case "callguild": { var (made, would, craft) = _realm.CallGuild(me, at); return made != null ? $"{would} of the {craft} families will keep a chest with you. The guild begins." : craft == 0 ? "Nobody else here follows the craft." : $"{(would == 0 ? "None" : $"Only {would}")} of the {craft} families would join. It takes three with you, and each has to be better off for it."; }
-            case "hwbegin": return N(1) >= 0 && N(1) < Realm.Handworks.Length ? _realm.BeginHandwork(me, at, Realm.Handworks[N(1)], _clock) : "There is no such thing.";
+            case "hwbegin": return N(1) >= 0 && N(1) < Realm.Handworks.Length ? _realm.BeginHandwork(me, at, Realm.Handworks[N(1)], _clock, Hour) : "There is no such thing.";
             case "hwfire": Bend(Does.Serve); return _realm.ToFire(me, at, N(1) == 1, _clock);
             case "hwhit": if (x != null) Bend(Folk.AtBench(x.Job)); return _realm.StrikePiece(me, at, N(1), N(2), _clock);
             case "hwtake": { if (N(1) < 0 || N(1) >= _realm.Settlers.Count) return ""; var (said, value) = _realm.TakePiece(me, _realm.Settlers[N(1)], at, _clock); return value > 0 ? said + " " + _realm.Wronged(CrimeKind.Theft, me, _realm.Settlers[N(1)], at, value, Saw()).Say : said; }
@@ -122,6 +127,7 @@ sealed partial class Dealings
             case "benchtill": return _realm.FillTill(me, at, N(1)) > 0 ? "It is in the till." : "You have not that much.";
             case "benchtillout": return _realm.FillTill(me, at, -(x?.Till ?? 0)) < 0 ? "You take it out again." : "The till is empty.";
             case "seekhand": return !_realm.SeekHand(me, at, N(1)) ? "That cannot be done here." : N(1) == 0 ? "You ask for nobody." : $"Word goes round that there is a day's work here for up to {N(1):N0}. Whoever wants it comes in the morning.";
+            case "shopstatus": { bool on = N(1) == 1; int booth = on ? (_realm.Booths.FirstOrDefault(b => b.Keeper == me && b.Stands && b.Plot is { } p && Map.Distance(p, at) <= Realm.AtTheBench)?.Id ?? -1) : -1; return _realm.SetShop(me, at, on, booth) ? (on ? "This place is now a shop." : "Shop status closed.") : "That cannot be done here."; }
             case "clearbench": return x != null && _realm.ClearBench(x) > 0 ? "It is in your pack." : "You cannot carry any more.";
             case "leaveshop": { bool lent = x is { Lent: >= 0 }; if (x != null) _realm.LeaveShop(x); return lent ? "You give it back." : "You leave it to whoever has a use for it."; }
         }
@@ -137,19 +143,43 @@ sealed partial class Dealings
         foreach (var g in _realm.Guilds.Where(g => g.Market == s.Market.Id).OrderByDescending(g => _realm.GuildOf(me) == g).ThenByDescending(g => g.Fellows.Count))
         {
             var c = Callings.Of(g.Job)!; bool mine = _realm.GuildOf(me) == g; int years = (_realm.Day - g.Begun) / World.DaysPerYear;
-            string text = $"{Large(c.Name)}s: {g.Fellows.Count} in it{(years > 0 ? $", for {years} {(years == 1 ? "year" : "years")}" : ", newly begun")}. [color=#e3a857]{g.Chest:N0}[/color] in the chest, and each puts in {g.Due:N0} every thirty days.{(g.Least >= 1 ? $" Nobody sells {Realm.Named(c.Makes[0].W)} for less than {Math.Ceiling(g.Least):0}." : "")}";
-            if (!mine) { rows.Add(new(text)); continue; }
-            rows.Add(new(text + " You are one of them.", ("leaveguild", "Leave it", true)));
+            bool chartered = g.CharterPlacePlusOne > 0 && _realm.CharterIntact(g);
+            string where = g.CharterPlacePlusOne > 0 ? _realm.Places[g.CharterPlacePlusOne - 1].Name : "";
+            string charter = chartered
+                ? $" Chartered at {where}{(_realm.HasMonopoly(g, g.CharterPlacePlusOne - 1) ? $" (monopoly for {Math.Max(1, g.MonopolyUntilDay - _realm.Day + 1)} more days)" : "")}."
+                : g.CharterPlacePlusOne > 0 ? $" Charter at {where} is missing." : "";
+            string text = $"{Large(c.Name)}s: {g.Fellows.Count} in it{(years > 0 ? $", for {years} {(years == 1 ? "year" : "years")}" : ", newly begun")}. [color=#e3a857]{g.Chest:N0}[/color] in the chest, and each puts in {g.Due:N0} every thirty days.{(g.Least >= 1 ? $" Nobody sells {Realm.Named(c.Makes[0].W)} for less than {Math.Ceiling(g.Least):0}." : "")}{charter}";
+            var knobs = new List<Knob>();
+            if (mine)
+            {
+                text += " You are one of them.";
+                knobs.Add(new("draftcharter", "Draft charter", me.Papers.Count < Realm.PapersAtMost && (me.Has(Ware.Hide) > 0 || me.Has(Ware.Cloth) > 0)));
+                if (me.Papers.Any(p => p.GuildCharterPlusOne == g.Id + 1) && (s.Leader >= 0 || s.ChestDay > 0))
+                    knobs.Add(new("regcharter", $"Register charter, {Realm.CharterFee:N0}", me.Coins >= Realm.CharterFee && !_realm.IsExiled(me, s.Id)));
+                if (g.CharterPlacePlusOne == s.Id + 1 && chartered && !_realm.HasMonopoly(g, s.Id) && (s.Leader >= 0 || s.ChestDay > 0))
+                    knobs.Add(new("monopoly", $"Petition monopoly, {Realm.MonopolyFee:N0}", me.Coins >= Realm.MonopolyFee && !_realm.IsExiled(me, s.Id)));
+                knobs.Add(new("leaveguild", "Leave it", true));
+            }
+            if (g.CharterPlacePlusOne > 0 && (_realm.LedBy(me) == _realm.Places[g.CharterPlacePlusOne - 1] || !chartered || me.Papers.Any(p => p.GuildCharterPlusOne == g.Id + 1 && p.Id != g.CharterId)))
+                knobs.Add(new($"revokecharter:{g.Id}", _realm.LedBy(me) == _realm.Places[g.CharterPlacePlusOne - 1] ? "Revoke charter" : "Dispute charter", true));
+            rows.Add(new(text, knobs.ToArray()));
         }
         if (rows.Count == 0) rows.Add(new("No craft here has a guild."));
         return true;
     }
     /// <summary>What a button on that page does. Null if it is none of these.</summary>
-    string? GuildDo(string what, Func<int, int> N) => what switch
+    string? GuildDo(string what, Func<int, int> N)
     {
-        "leaveguild" => _realm.LeaveGuild(Me) ? "You leave the guild. What you put in stays in the chest." : "",
-        _ => null
-    };
+        switch (what)
+        {
+            case "leaveguild": return _realm.LeaveGuild(Me) ? "You leave the guild. What you put in stays in the chest." : "";
+            case "draftcharter": { var res = _realm.DraftCharter(Me); if (res.Done) { Hold(Palm.Paper); Bend(Does.Serve); } return res.Say; }
+            case "regcharter": { if (_realm.PlaceAt(At) is not { } s) return "There is no village here."; var res = _realm.RegisterCharter(Me, s.Id); if (res.Done) { Hold(Palm.Paper); Bend(Does.Serve); } return res.Say; }
+            case "monopoly": { if (_realm.PlaceAt(At) is not { } s) return "There is no village here."; var res = _realm.GrantMonopoly(Me, s.Id); if (res.Done) { Hold(PaysWith); Bend(Does.Serve); } return res.Say; }
+            case "revokecharter": { var res = _realm.RevokeCharter(Me, N(1)); if (res.Done) { Hold(Palm.Paper); Bend(Does.Serve); } return res.Say; }
+            default: return null;
+        }
+    }
 
     // ---- against the trolls ----
 

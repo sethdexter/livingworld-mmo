@@ -26,7 +26,7 @@ public class Bagged
     [Fact] public void ABodyCarriesFortyKilosAndTwoWeaponsAndTheRestLiesAtTheirFeet()
     {
         using var host = new Host(new HostOptions { Port = 0, Years = 1, SecondsPerHour = 600, Opens = 12 }); using var a = new Visit("127.0.0.1", host.Port); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b };
-        Assert.True(SharedLand.Until(host, both, () => a.Bag != null && b.Bag != null, 40), a.Gone); var me = host.Realm.Settlers[a.Me - 1]; foreach (var w in Enum.GetValues<Ware>()) me.Spend(w, me.Has(w)); me.Measured = true; host.Realm.Bury(me, a.At, me.Coins);
+        Assert.True(SharedLand.Until(host, both, () => a.Bag != null && b.Bag != null, 40), a.Gone); var me = host.Realm.Settlers[a.Me - 1]; me.GiveArm(); foreach (var w in Enum.GetValues<Ware>()) me.Spend(w, me.Has(w)); me.Measured = true; host.Realm.Bury(me, a.At, me.Coins);
         Assert.Equal(4, me.Take(Ware.Log, 9)); Assert.Equal(40, me.Weight); Assert.Equal(0, me.RoomFor(Ware.Bread)); Assert.True(me.Spend(Ware.Log, 4)); Assert.Equal(6, me.Take(Ware.Pot, 9)); Assert.True(me.Spend(Ware.Pot, 6));     // six pots fill the squares, not the back
         me.Take(Ware.Log, 3); a.Do($"bag:lay:{(int)Ware.Log}:2"); a.Do($"bag:layarm:{(int)Arm.Axe}"); Assert.True(SharedLand.Until(host, both, () => a.Bag!.Has(Ware.Log) == 1 && a.Bag.Arms.Length == 0)); Assert.False(me.Owns(Arm.Axe));
         a.Do("use"); a.Do("use"); a.Do("use"); a.Do("use"); Assert.True(SharedLand.Until(host, both, () => a.Bag!.Has(Ware.Log) == 3 && a.Bag.Arms.Length == 1)); Assert.Empty(host.Realm.Spills);
@@ -39,7 +39,7 @@ public class Bagged
     [Fact] public void ABagComesOffWithWhatIsInItAndGoesOnAgainOnWhoeverTakesItUp()
     {
         using var host = new Host(new HostOptions { Port = 0, Years = 1, SecondsPerHour = 600, Opens = 12 }); using var a = new Visit("127.0.0.1", host.Port); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b };
-        Assert.True(SharedLand.Until(host, both, () => a.Bag != null && b.Bag != null, 40), a.Gone); var me = host.Realm.Settlers[a.Me - 1]; foreach (var w in Enum.GetValues<Ware>()) me.Spend(w, me.Has(w)); me.Measured = true; host.Realm.Bury(me, a.At, me.Coins);
+        Assert.True(SharedLand.Until(host, both, () => a.Bag != null && b.Bag != null, 40), a.Gone); var me = host.Realm.Settlers[a.Me - 1]; me.GiveArm(); foreach (var w in Enum.GetValues<Ware>()) me.Spend(w, me.Has(w)); me.Measured = true; host.Realm.Bury(me, a.At, me.Coins);
         // A weapon and armour go into the bags and come out of them.
         me.Take(Ware.Pot, 2); me.Take(Ware.Bread, 2); int axe = (int)Bags.As(Arm.Axe); a.Do($"bag:pack:{axe}"); Assert.True(SharedLand.Until(host, both, () => a.Bag!.Packed.Length == 1 && a.Bag.Arms.Length == 0)); Assert.False(me.Owns(Arm.Axe)); Assert.Equal(1, me.InBag(Bags.As(Arm.Axe)));
         // The satchel off, with a pot, the axe and nothing else, as its owner has it laid out.
@@ -57,7 +57,7 @@ public class Bagged
     [Fact] public void ACartSetDownStandsThereWithItsLoadForEverybodyToSeeAndIsTakenAlongAgain()
     {
         using var host = new Host(new HostOptions { Port = 0, Years = 1, SecondsPerHour = 600, Opens = 12 }); using var a = new Visit("127.0.0.1", host.Port); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b };
-        Assert.True(SharedLand.Until(host, both, () => a.Bag != null && b.Bag != null, 40), a.Gone); var me = host.Realm.Settlers[a.Me - 1]; foreach (var w in Enum.GetValues<Ware>()) me.Spend(w, me.Has(w)); me.Measured = true; host.Realm.Bury(me, a.At, me.Coins);
+        Assert.True(SharedLand.Until(host, both, () => a.Bag != null && b.Bag != null, 40), a.Gone); var me = host.Realm.Settlers[a.Me - 1]; me.GiveArm(); foreach (var w in Enum.GetValues<Ware>()) me.Spend(w, me.Has(w)); me.Measured = true; host.Realm.Bury(me, a.At, me.Coins);
         Assert.True(host.Realm.CartBuilt(me)); Assert.Equal(12, me.Take(Ware.Log, 12)); Assert.Equal(3, me.Take(Ware.Bread, 3)); Assert.True(SharedLand.Until(host, both, () => a.Bag!.Hauls && a.Bag.OnCart[(int)Ware.Log] == 12)); Assert.Equal(3, a.Bag!.Has(Ware.Bread));
         a.Do("bag:cart:unhitch"); Assert.True(SharedLand.Until(host, both, () => a.Bag!.Cart == CartIs.Here && b.Things.Any(t => t.Own == Own.Cart && t.Logs > 0 && Map.Distance(new(t.X, t.Y), a.At) < 6))); Assert.Equal(0, me.Has(Ware.Log)); Assert.Equal(12, host.Realm.CartOf(me)!.Has(Ware.Log)); Assert.True(me.Weight <= me.Limit);
         a.Do($"bag:unload:{(int)Ware.Log}:1"); a.Do($"bag:load:{(int)Ware.Bread}:3"); Assert.True(SharedLand.Until(host, both, () => a.Bag!.Has(Ware.Log) == 1 && a.Bag.OnCart[(int)Ware.Bread] == 3));

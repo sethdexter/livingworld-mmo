@@ -40,6 +40,7 @@ public sealed partial class Realm
     /// </summary>
     void CornToSowOn(Family f, Settlement s)
     {
+        FeedAsleepDay();
         if (f.Fields.Count == 0) return; double eats = Eats(f), days = Larder(f) / eats; if (!(days < 1.2 || days < 4 && f.Short > 0.2)) return;
         double unsown = 0; foreach (var x in f.Fields) if (x.Rough <= 0 && x.Sown < 1) unsown += x.Size * (1 - x.Sown); if (unsown < 0.02) return;
         int hands = 0; foreach (int i in f.Members) if (Souls[i] is var p && p.Grown(Day) && !p.Sick && (p.Calling == Job.Farmer || p.Spare == Job.Farmer)) hands++; if (hands == 0) return;
@@ -51,7 +52,7 @@ public sealed partial class Realm
     /// The pot is short this evening, after all they found and bought. Whoever holds ground is good for the meal: a neighbour gives what is
     /// lacking, against the harvest like seed corn. Returns what they were given, in measures of grain.
     /// </summary>
-    double BreadOnTrust(Family f, Settlement s, double lacks) => f.Fields.Count == 0 || lacks < 0.05 ? 0 : SeedOnTrust(f, s, lacks / Callings.Feeds[(int)Ware.Grain]);
+    double BreadOnTrust(Family f, Settlement s, double lacks) { FeedAsleepDay(); return f.Fields.Count == 0 || lacks < 0.05 ? 0 : SeedOnTrust(f, s, lacks / Callings.Feeds[(int)Ware.Grain]); }
 
     /// <summary>They are short of so much corn for the ground they are sowing. Returns how much of it they were given.</summary>
     double SeedOnTrust(Family f, Settlement s, double needs)

@@ -7,7 +7,7 @@ public class StallOfOnesOwn
 {
     static (Realm Land, Settler Me, Settlement Home, Bench? Oven) Baker(bool bench, int market = 0)
     {
-        var land = new Realm(new RealmOptions { Seed = 2 }); land.RunDays(World.DaysPerYear * 8);
+        var land = new Realm(new RealmOptions { Seed = 6 }); land.RunDays(World.DaysPerYear * 8);
         var home = land.Places.Where(p => p.Living && p.Market.Seat == p.Id).OrderByDescending(p => p.People).ElementAt(market); var me = land.Settle(2000); land.SetHeart(me, "stall"); me.Take(Ware.Hammer, 2); me.Take(Ware.Grain, 40);
         Bench? oven = null;
         if (bench)

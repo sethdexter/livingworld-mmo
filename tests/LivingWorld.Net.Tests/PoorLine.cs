@@ -53,7 +53,7 @@ public class PoorLine
         ann.Take(Ware.Bread, 9); Until(host, both, () => false, 1.5); Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("speak to whoever"))); a.Do("use"); Assert.True(Until(host, both, () => a.Page != null)); long hers = ann.Coins; Assert.True(Until(host, both, () => b.Stands.Prompt.Contains("speak to whoever"))); b.Do("use"); a.Do("coins:100"); Assert.True(Until(host, both, () => b.Page?.Box?.TheirCoins == 100 && a.Page?.Box?.Can == true, 5)); b.Do($"shake:{b.Page!.Box!.Stamp}"); Assert.True(Until(host, both, () => a.Page?.Box?.TheyShook == true, 5)); a.Do($"shake:{a.Page!.Box!.Stamp}"); Assert.True(Until(host, both, () => ann.Coins == hers - 100)); Until(host, both, () => false, 1.5); Assert.Equal(hers - 100, ann.Coins);
         var heard = new List<string>(); b.Said += (_, x) => heard.Add(x); for (int i = 0; i < 5; i++) { a.Say($"word {i}"); Until(host, both, () => false, 0.8); } Assert.True(Until(host, both, () => heard.Count == 5, 5)); Assert.Equal(new[] { "word 0", "word 1", "word 2", "word 3", "word 4" }, heard);
         // And a blow falls, once.
-        a.Do("close"); a.Do("arm"); Assert.True(Until(host, both, () => a.Stands.Arm == Arm.Axe)); a.Strike(0); Assert.True(Until(host, both, () => bob.Health < 100, 4)); int left = bob.Health; Until(host, both, () => false, 1.5); Assert.Equal(left, bob.Health);
+        a.Do("close"); ann.GiveArm(); a.Do("arm"); Assert.True(Until(host, both, () => a.Stands.Arm == Arm.Axe)); a.Strike(0); Assert.True(Until(host, both, () => bob.Health < 100, 4)); int left = bob.Health; Until(host, both, () => false, 1.5); Assert.Equal(left, bob.Health);
     }
 
     [Fact]

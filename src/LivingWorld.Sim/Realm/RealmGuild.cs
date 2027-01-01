@@ -21,6 +21,12 @@ public sealed partial class Market { /// <summary>How many of the grown people h
 /// <summary>Somebody in a guild: a family, or a played person, with what they have put in the chest and had out of it.</summary>
 public sealed class Fellow { public int Family = -1; public Settler? Who; public int Since; public long Paid, Had; }
 
+public sealed partial class Paper
+{
+    /// <summary>If it is a guild's charter: the guild's id plus one (0 if it is none).</summary>
+    public int GuildCharterPlusOne;
+}
+
 /// <summary>People of one craft around one market who keep a chest between them, and do not undersell each other.</summary>
 public sealed class Guild
 {
@@ -33,6 +39,10 @@ public sealed class Guild
     public double Best;
     /// <summary>What went out in the last thirty days, what was asked for, and what part of their goods found a buyer.</summary>
     public long PaidOut, Asked; internal double Offered, Sold;
+    /// <summary>The registered physical charter paper's id, the settlement where it stands registered (plus one; 0 = unregistered), and any local monopoly granted there.</summary>
+    public int CharterId, CharterPlacePlusOne;
+    public bool Monopoly;
+    public int MonopolyUntilDay;
 }
 
 /// <summary>
@@ -113,7 +123,7 @@ public sealed partial class Realm
         x.PaidOn = Day; who.Touch(); return x;
     }
     /// <summary>A bench that was lent goes back when its owners are gone or have sold it.</summary>
-    void LentBack() { foreach (var x in _benches.Where(x => x.Lent >= 0 && (Families[x.Lent].Gone || !Families[x.Lent].Gear.Contains(x.Gear))).ToList()) { ClearBench(x); _benches.Remove(x); } }
+    void LentBack() { foreach (var x in _benches.Where(x => x.Lent >= 0 && (Families[x.Lent].Gone || !Families[x.Lent].Gear.Contains(x.Gear))).ToList()) { SpillBench(x); _benches.Remove(x); } }
 
     /// <summary>
     /// Somebody with a workshop of their own asks the others of the craft whether they would keep a chest together. Each reckons as they would among
@@ -163,7 +173,7 @@ public sealed partial class Realm
 
     void GuildsDay()
     {
-        foreach (var g in _guilds) ChestPays(g);
+        foreach (var g in _guilds) { if (g.Monopoly && Day > g.MonopolyUntilDay) g.Monopoly = false; ChestPays(g); }
         foreach (var m in Markets)
         {
             if ((Day + m.Id * 11) % Moon != 0) continue;
@@ -272,10 +282,156 @@ public sealed partial class Realm
         return _benches.Exists(x => x.Keeper == who && x.Lent < 0 && x.Job == g.Job && x.Gear is { Ready: true, Worn: >= 0.9 }) && me.Had < me.Paid * 4 ? Math.Min(g.Chest, (long)(GearCosts(c, m) * 0.5)) : 0;
     }
     public long AskGuild(Settler who) { long n = GuildGives(who); if (n <= 0) return 0; var g = GuildOf(who)!; g.Chest -= n; g.Asked += n; g.PaidOut += n; GuildHelp += n; g.Fellows.Find(x => x.Who == who)!.Had += n; who.Pay(n); who.Touch(); return n; }
-    /// <summary>Whoever undersells the others is not one of them for long.</summary>
+    /// <summary>Whoever undersells the others is not one of them for long; and where a chartered guild holds a monopoly, strangers who stock its wares on a stall answer for it.</summary>
     void Undersells(Booth b)
     {
+        EnforceMonopoly(b);
         if (GuildOf(b.Keeper) is not { Least: > 0 } g || Places[b.Place].Market.Id != g.Market) return; var w = Callings.Of(g.Job)!.Makes[0].W; if (b.Has(w) < 1 || b.Ask(w) >= g.Least * 0.95) return;
         LeaveGuild(b.Keeper); Tell("guild", $"The {Callings.Of(g.Job)!.Name}s around {Places[b.Place].Name} put somebody out of their guild for selling under the others.");
+    }
+
+    // ---- guild charters & local monopolies ----
+
+    public const long CharterFee = 200, MonopolyFee = 500;
+    public const int MonopolyDays = 30;
+
+    Paper? FindPaper(int id)
+    {
+        if (id <= 0) return null;
+        foreach (var s in _settlers) foreach (var p in s.Papers) if (p.Id == id) return p;
+        foreach (var c in _chests) foreach (var p in c.Papers) if (p.Id == id) return p;
+        foreach (var sp in _spills) if (sp.Papers != null) foreach (var p in sp.Papers) if (p.Id == id) return p;
+        foreach (var w in Works) foreach (var p in w.Pinned) if (p.Id == id) return p;
+        return null;
+    }
+    /// <summary>Whether a registered guild's sealed charter paper still exists intact in the land.</summary>
+    public bool CharterIntact(Guild g) => g.CharterId > 0 && g.CharterPlacePlusOne > 0 && FindPaper(g.CharterId) is { } p && p.GuildCharterPlusOne == g.Id + 1 && p.Seal == p.Hand && !p.Forged;
+    /// <summary>Whether a guild currently holds a valid exclusive right to sell its craft's wares in a settlement.</summary>
+    public bool HasMonopoly(Guild g, int place) => g.CharterPlacePlusOne == place + 1 && g.Monopoly && Day <= g.MonopolyUntilDay && CharterIntact(g);
+
+    /// <summary>A guild fellow writes out and seals a physical charter for their guild on a hide or length of cloth.</summary>
+    public Spell DraftCharter(Settler who)
+    {
+        if (!_settlers.Contains(who) || GuildOf(who) is not { } g) return new(false, "You belong to no guild.");
+        if (who.Papers.Count >= PapersAtMost) return new(false, "You carry as many papers as you can keep in order.");
+        if (!who.Spend(Ware.Hide, 1) && !who.Spend(Ware.Cloth, 1)) return new(false, "You have nothing to write on. A hide or length of cloth makes a sheet.");
+        int me = _settlers.IndexOf(who); var c = Callings.Of(g.Job)!;
+        who.TakePaper(new Paper
+        {
+            Id = ++_paperIds, Day = Day, Writer = me, Hand = me, Seal = me, Life = who.Lives, Skill = 1,
+            GuildCharterPlusOne = g.Id + 1,
+            Text = $"Charter of the {c.Name}s' guild around {Places[Markets[g.Market].Seat].Name}, sealed by {Called(me)}."
+        });
+        who.Penned++; who.Touch();
+        return new(true, $"You write out and seal the charter of the {c.Name}s' guild.");
+    }
+
+    /// <summary>Presents a carried guild charter at a settlement with a leader or town chest, paying the fee into its chest to register it.</summary>
+    public Spell RegisterCharter(Settler who, int place)
+    {
+        if (!_settlers.Contains(who) || place < 0 || place >= Places.Count || Places[place] is not { Living: true } s) return new(false, "There is no village here.");
+        if (IsExiled(who, place)) return new(false, $"{s.Name} has cast you out, and will hear no charter from you.");
+        if (s.Leader < 0 && s.ChestDay <= 0) return new(false, $"{s.Name} has neither a leader nor a town chest to register a charter.");
+        if (who.Papers.FirstOrDefault(p => p.GuildCharterPlusOne > 0) is not { } paper || _guilds.Find(x => x.Id == paper.GuildCharterPlusOne - 1) is not { } g)
+            return new(false, "You carry no guild charter to present.");
+        if (s.Market.Id != g.Market) return new(false, $"That guild belongs to another market, not {s.Name}'s.");
+        if (GuildOf(who) != g) return new(false, "Only one of the guild's own fellows may register its charter.");
+        if (paper.Seal < 0 || paper.Seal != paper.Hand || paper.Forged && paper.Skill <= ClerkSees)
+            return new(false, "The charter lacks a true seal or its hand is seen through, and it is refused.");
+        if (g.CharterId == paper.Id && g.CharterPlacePlusOne == place + 1) return new(false, $"That charter is registered in {s.Name} already.");
+        if (who.Coins < CharterFee) return new(false, $"Registering a charter asks {CharterFee:N0} coins for the chest of {s.Name}.");
+        who.Pay(-CharterFee); s.Treasury += CharterFee;
+        g.CharterId = paper.Id; g.CharterPlacePlusOne = place + 1; g.Monopoly = false; g.MonopolyUntilDay = 0; who.Touch();
+        Tell("guild", $"The {Callings.Of(g.Job)!.Name}s' guild registers its sealed charter at {s.Name}.");
+        return new(true, $"You present the sealed charter and pay {CharterFee:N0} coins into the chest of {s.Name}. The {Callings.Of(g.Job)!.Name}s' guild is chartered here.");
+    }
+
+    /// <summary>Petitions the leader (or town chest) of the settlement where the guild is chartered for a thirty-day local monopoly on its wares.</summary>
+    public Spell GrantMonopoly(Settler who, int place)
+    {
+        if (!_settlers.Contains(who) || place < 0 || place >= Places.Count || Places[place] is not { Living: true } s) return new(false, "There is no village here.");
+        if (IsExiled(who, place)) return new(false, $"{s.Name} has cast you out.");
+        if (GuildOf(who) is not { } g || g.CharterPlacePlusOne != place + 1) return new(false, $"Your guild holds no charter registered in {s.Name}.");
+        if (!CharterIntact(g)) { g.CharterId = g.CharterPlacePlusOne = g.MonopolyUntilDay = 0; g.Monopoly = false; return new(false, "The sealed charter cannot be produced intact; the registration lapses."); }
+        if (s.Leader < 0 && s.ChestDay <= 0) return new(false, $"{s.Name} has nobody to grant a monopoly.");
+        if (HasMonopoly(g, place)) return new(false, $"Your guild already holds the sole right to sell its wares openly in {s.Name}.");
+        if (who.Coins < MonopolyFee) return new(false, $"A thirty-day monopoly in {s.Name} asks {MonopolyFee:N0} coins.");
+        who.Pay(-MonopolyFee);
+        long cut = s.Leader >= 0 && !IsPlayed(s.Leader) && Souls[s.Leader].Family is >= 0 and var lf && !Families[lf].Gone ? MonopolyFee / 5 : 0;
+        s.Treasury += MonopolyFee - cut; if (cut > 0) Families[Souls[s.Leader].Family].Coins += cut;
+        g.Monopoly = true; g.MonopolyUntilDay = Day + MonopolyDays; who.Touch();
+        var c = Callings.Of(g.Job)!; Tell("guild", $"{s.Name} grants the {c.Name}s' guild the sole right to sell its wares on stalls there for {MonopolyDays} days.");
+        return new(true, $"You pay {MonopolyFee:N0} coins, and {s.Name} grants the {c.Name}s' guild a {MonopolyDays}-day monopoly on stalls here.");
+    }
+
+    /// <summary>Revokes or disputes a guild's charter: the settlement's leader may revoke at will, and anybody may dispute a lost, torn, or forged charter (or rival forged paper).</summary>
+    public Spell RevokeCharter(Settler actor, int guildId)
+    {
+        if (!_settlers.Contains(actor) || _guilds.Find(x => x.Id == guildId) is not { CharterPlacePlusOne: > 0 } g) return new(false, "That guild holds no registered charter.");
+        int place = g.CharterPlacePlusOne - 1; var s = Places[place];
+        bool leader = LedBy(actor) == s;
+        bool lost = !CharterIntact(g);
+        bool disputed = actor.Papers.Any(p => p.GuildCharterPlusOne == g.Id + 1 && p.Id != g.CharterId);
+        if (!leader && !lost && !disputed) return new(false, $"Only who leads {s.Name} may revoke an intact charter without a rival paper.");
+        g.CharterId = 0; g.CharterPlacePlusOne = 0; g.Monopoly = false; g.MonopolyUntilDay = 0; actor.Touch();
+        var c = Callings.Of(g.Job)!; Tell("guild", $"The charter of the {c.Name}s' guild at {s.Name} is {(leader ? "revoked" : "struck down")}.");
+        return new(true, leader ? $"You revoke the charter and monopoly of the {c.Name}s' guild in {s.Name}." : lost ? $"With the sealed charter paper gone, the {c.Name}s' registration in {s.Name} falls." : $"Before two conflicting papers, {s.Name} sets the {c.Name}s' charter aside.");
+    }
+
+    /// <summary>The monopolist guild barring a non-guild stranger from openly selling a ware (or any of that craft's wares when null) on a stall in <paramref name="place"/>.</summary>
+    public Guild? MonopolyAgainst(Settler who, int place, Ware? ware = null)
+    {
+        if (place < 0 || place >= Places.Count || OfThePlace(who, place)) return null;
+        foreach (var g in _guilds)
+        {
+            if (!HasMonopoly(g, place) || GuildOf(who) == g) continue;
+            var makes = Callings.Of(g.Job)!.Makes;
+            if (ware == null || Array.Exists(makes, m => m.W == ware.Value)) return g;
+        }
+        return null;
+    }
+
+    /// <summary>Why a local guild monopoly refuses an outsider's stall or ware in <paramref name="place"/>, or null if permitted.</summary>
+    public string? WhyMonopolyBars(Settler who, int place, Ware? ware = null) =>
+        MonopolyAgainst(who, place, ware) is { } g
+            ? $"The {Callings.Of(g.Job)!.Name}s' guild holds the sole right to sell {(ware is { } w ? Named(w) : "their craft's wares")} on stalls in {Places[place].Name}; outsiders must deal hand to hand or pay the fine."
+            : null;
+
+    /// <summary>Stocks a ware on a stall unless a local guild monopoly bars the keeper from openly selling it there.</summary>
+    public Spell StockStall(Booth b, Ware w, int count)
+    {
+        if (!b.Stands) return new(false, "You have no stall standing here.");
+        if (IsExiled(b.Keeper, b.Place)) return new(false, $"{Places[b.Place].Name} has cast you out; you cannot keep a stall here.");
+        if (WhyMonopolyBars(b.Keeper, b.Place, w) is { } barred) return new(false, barred);
+        int n = Shelve(b, w, count);
+        return n > 0 ? new(true, $"You set out {n} {Named(w)}.") : new(false, "The stall will not hold any more.");
+    }
+
+    /// <summary>Enforces any active guild monopoly in <paramref name="b"/>'s settlement against monopolized wares stocked by a non-guild stranger: clears them from the counter and records a rule fine.</summary>
+    public bool EnforceMonopoly(Booth b)
+    {
+        if (!b.Stands || b.Place < 0 || b.Place >= Places.Count || OfThePlace(b.Keeper, b.Place)) return false;
+        var s = Places[b.Place]; bool hit = false; Guild? by = null; long worth = 0;
+        for (int i = 0; i < Callings.Wares; i++)
+        {
+            var w = (Ware)i; int has = b.Has(w); if (has <= 0 || MonopolyAgainst(b.Keeper, b.Place, w) is not { } g) continue;
+            by ??= g; hit = true; worth += (long)Math.Ceiling(has * s.Market.Price[i]);
+            int back = Unshelve(b, w, has), left = b.Has(w);
+            if (left > 0)
+            {
+                b.Books.Stock[i] = 0;
+                var sp = new Spill { Of = b.Keeper, At = b.Plot ?? s.Centre, Day = Day, Free = false }; sp.Goods[i] = left; _spills.Add(sp);
+            }
+        }
+        if (!hit) return false;
+        int witness = s.Leader >= 0 && Souls[s.Leader].Alive ? s.Leader : GuardOf(b.Place) is >= 0 and var gd ? gd : s.Families.SelectMany(f => Families[f].Members).FirstOrDefault(m => Souls[m].Alive, -1);
+        if (witness >= 0)
+        {
+            var c = new Wrong { Kind = CrimeKind.Rule, By = b.Keeper, Victim = witness, Family = Souls[witness].Family, Day = Day, Place = b.Place, Look = b.Keeper.Look, Value = Math.Max(10, worth / 2), Witnesses = new[] { witness } };
+            c.Knew.Add(witness); c.Told.Add(b.Place); c.Named.Add(b.Place); _wrongs.Add(c);
+        }
+        b.Keeper.Touch();
+        Tell("guild", $"The {Callings.Of(by!.Job)!.Name}s' guild clears an outsider's stall in {s.Name} under its monopoly.");
+        return true;
     }
 }

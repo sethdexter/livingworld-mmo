@@ -54,4 +54,30 @@ public class Dealing
         r.Drink(b, s.Centre); b.Lodges = true; Assert.Equal(0, r.GiveCoins(a, b, 10)); b.Lodges = false; Assert.Equal(10, r.GiveCoins(a, b, 10)); Assert.Equal(coins, r.CountCoins());
         var outsider = new Realm(new RealmOptions { Seed = 4, Trolls = false }).Settle(50); Assert.Equal(0, r.GiveCoins(outsider, a, 10)); Assert.Equal(0, r.GiveCoins(a, outsider, 10));
     }
+
+    [Fact]
+    public void SellHorseWithGoodsThatExceedFootLimitIsRejectedWithoutCoinLoss()
+    {
+        var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(3 * World.DaysPerYear);
+        var who = r.Settle(50_000); who.Measured = true;
+        typeof(Settler).GetProperty("HasHorse")!.SetValue(who, true);
+        var s = r.Places.Where(p => p.Living && p.Market.Seat == p.Id).OrderByDescending(p => p.People).First();
+        var at = s.Centre;
+        var bid = r.HorseFetches(who, at); Assert.NotNull(bid);
+        var f = r.Families[bid!.Value.Family];
+        var deal = r.Dealing(who, f.Id).FirstOrDefault(b => b.Sells && b.Count > 0 && Settler.Heft(b.What) > 0);
+        // Ensure household has enough heavy goods to tip who over foot limit while fitting with saddlebags.
+        var ware = deal.Count > 0 ? deal.What : Ware.Stone;
+        f.Stock[(int)ware] = Math.Max(f.Stock[(int)ware], 60);
+        if (f.Ask[(int)ware] == 0) f.Ask[(int)ware] = 10;
+        var offer = r.Trading(who, f.Id).First(b => b.Sells && b.What == ware && b.Count > 0);
+        double heft = Settler.Heft(ware);
+        int take = Math.Min(offer.Count, Math.Max(1, (int)Math.Ceiling((who.Limit - Settler.InTheBags - who.Weight + 1) / heft)));
+        // Load who just below foot limit so taking `take` stays inside saddlebags but fails once horse is sold.
+        while (who.Weight + take * heft <= who.Limit - Settler.InTheBags && who.Take(Ware.Stone, 1) == 1) { }
+        var swap = new Swap(); swap.Gets[(int)ware] = take; swap.Terms.Add($"sellhorse.{f.Id}"); swap.Coins = Math.Max(0, (long)take * offer.Price - bid.Value.Price);
+        long coins = r.CountCoins(), had = who.Coins;
+        Assert.Equal("You cannot carry all that.", r.Trade(who, f.Id, swap, at));
+        Assert.True(who.HasHorse); Assert.Equal(had, who.Coins); Assert.Equal(coins, r.CountCoins());
+    }
 }

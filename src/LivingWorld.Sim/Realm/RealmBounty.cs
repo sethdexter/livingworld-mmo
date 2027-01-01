@@ -25,8 +25,12 @@ public sealed partial class Realm
         var all = new List<(Settler, long, string)>();
         foreach (var who in _settlers)
         {
-            var mine = _wrongs.Where(c => c.By == who && !c.Settled && c.Named.Contains(place)).ToList(); if (mine.Count == 0) continue;
-            all.Add((who, PriceOn(who, place), string.Join(", ", mine.GroupBy(c => c.Kind).OrderByDescending(g => Justice.Weighs[(int)g.Key]).ThenBy(g => (int)g.Key).Select(g => g.Count() == 1 ? Justice.Names[(int)g.Key] : $"{Justice.Names[(int)g.Key]} {g.Count()} times"))));
+            var mine = _wrongs.Where(c => c.By == who && !c.Settled && c.Named.Contains(place)).ToList();
+            bool exiled = IsExiled(who, place);
+            if (mine.Count == 0 && !exiled) continue;
+            string crimes = string.Join(", ", mine.GroupBy(c => c.Kind).OrderByDescending(g => Justice.Weighs[(int)g.Key]).ThenBy(g => (int)g.Key).Select(g => g.Count() == 1 ? Justice.Names[(int)g.Key] : $"{Justice.Names[(int)g.Key]} {g.Count()} times"));
+            string reason = exiled ? (crimes.Length > 0 ? $"Exiled ({crimes})" : "Exiled") : crimes;
+            all.Add((who, PriceOn(who, place), reason));
         }
         return all.OrderByDescending(x => x.Item2).ToList();
     }
@@ -34,8 +38,8 @@ public sealed partial class Realm
     public string? WhyNotBringIn(Settler by, Settler who, int place)
     {
         if (!_settlers.Contains(by) || !_settlers.Contains(who) || by == who || place < 0 || place >= Places.Count || !Places[place].Living) return "There is nobody here to bring them to.";
-        var s = Places[place]; if (FineOn(who, place) <= 0) return $"{s.Name} is not looking for them.";
-        if (FineOn(by, place) > 0) return $"Nobody at {s.Name} will hear you while you are wanted here yourself.";
+        var s = Places[place]; if (FineOn(who, place) <= 0 && !IsExiled(who, place)) return $"{s.Name} is not looking for them.";
+        if (FineOn(by, place) > 0 || IsExiled(by, place)) return $"Nobody at {s.Name} will hear you while you are wanted here yourself.";
         if (who.Health > 0) return "They are on their feet. Nobody is brought in who can still walk away.";
         if (!Beside(by, who)) return "Stand by them to bring them in.";
         if (by.Stood is { } at && PlaceAt(at, 40) != s) return $"Bring them to {s.Name}. Out here there is nobody to take them.";

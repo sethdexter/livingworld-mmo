@@ -155,7 +155,9 @@ public sealed partial class Host : IDisposable
         if (_o.Wolves) Realm.Wolves = true; if (_o.Dark) Realm.DarkThings = true; if (_o.Travel) Realm.Coaches = true; Realm.DeathIsFinal = _o.DeathIsFinal; _self = Self(); _salt = SHA256.HashData(_self.ExportECPrivateKey()); _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000, BroadcastReceiveEnabled = true, UnconnectedMessagesEnabled = true };
         _ears.ConnectionRequestEvent += r =>
         {
-            if (_knocked.Count >= _o.MostPlayers) { Refuse(r, "The land is full."); return; }
+            int admitted = _guests.Count + _coming.Count;
+            if (admitted >= _o.MostPlayers) { Refuse(r, "The land is full."); return; }
+            if (_knocked.Count - admitted >= Math.Max(32, _o.MostPlayers * 2)) { Refuse(r, "The gate is busy. Try again in a moment."); return; }
             if (_wrong.TryGetValue(r.RemoteEndPoint.Address, out var bad) && bad.Times >= Guesses && _time < bad.At + ShutOut) { Refuse(r, "Too many wrong passwords. Try again in a minute."); return; }
             string? key = null; byte[]? theirs = null; try { key = r.Data.GetString(100); theirs = r.Data.GetBytesWithLength(); } catch (Exception) { }
             if (key != Protocol.Key || theirs is not { Length: > 0 and < 200 }) { Refuse(r, "This game and the land you want to join are different versions. You both need the same build."); return; }
@@ -176,7 +178,7 @@ public sealed partial class Host : IDisposable
     public void Step()
     {
         double now = _clock.Elapsed.TotalSeconds, delta = Math.Min(now - _last, 0.5); _last = now; _time = now;
-        _net.PollEvents(); if (_knocked.Count > _guests.Count) foreach (var (p, k) in _knocked) if (k.Who == null && _time > k.At + 10) { p.Disconnect(); break; }       // came to the gate and said nothing
+        _net.PollEvents(); if (_knocked.Count > _guests.Count) foreach (var (p, k) in _knocked.ToArray()) if (k.Who == null && _time > k.At + 10) p.Disconnect();       // came to the gate and said nothing
         _part += delta / _o.SecondsPerHour;
         if (!_hasReady && _next == null && _part > 0.4) _next = Task.Run(() => { var t = System.Diagnostics.Stopwatch.StartNew(); Frame f; lock (_gate) f = _frames.Next(); WorstHour = Math.Max(WorstHour, t.Elapsed.TotalMilliseconds); return f; });
         // The coming hour goes out as soon as it is known, so that every game has it when the hour turns.
@@ -224,6 +226,7 @@ public sealed partial class Host : IDisposable
         // Somebody whose line broke is back before the server has given up the old one. It has been silent for a while, or it would be another window.
         if (_knocked.FirstOrDefault(k => k.Value.Who == who).Key is { } old && old.TimeSinceLastPacket > 3000) { Drop(old, "they came back"); old.Disconnect(); }
         if (_knocked.Values.Any(k => k.Who == who)) { var w = new NetDataWriter(); w.Put("You are in this land already, from another window."); peer.Disconnect(w); return; }
+        if (_guests.Count + _coming.Count >= _o.MostPlayers) { var full = new NetDataWriter(); full.Put("The land is full."); peer.Disconnect(full); return; }
         _knocked[peer].Who = who; _coming.Enqueue(peer);
     }
 
@@ -304,15 +307,20 @@ public sealed partial class Host : IDisposable
     /// <summary>Whoever is in a river's deep water, as when the ice goes from under them or they come back after the thaw, is set on the nearest bank.</summary>
     void Thawed()
     {
-        foreach (var g in _guests.Values)
+        if (!Monitor.TryEnter(_gate)) return;
+        try
         {
-            if (g.Deals.Doing == Busy.Ride || Realm.Land.KindAt(g.At) != Terrain.River || !Protocol.Deep(Realm.Land, _now, g.At)) continue;
-            for (int i = 0; i < 16 * 200; i++)
+            foreach (var g in _guests.Values)
             {
-                double r = 2 + i / 16 * 2, a = i % 16 * Math.PI / 8; var p = new Point(g.At.X + r * Math.Cos(a), g.At.Y + r * Math.Sin(a));
-                if (Realm.Land.Wet(p) || Solid(p)) continue; g.At = p; g.Up = 0; Put(g); break;
+                if (g.Deals.Doing == Busy.Ride || Realm.Land.KindAt(g.At) != Terrain.River || !Protocol.Deep(Realm.Land, _now, g.At)) continue;
+                for (int i = 0; i < 16 * 200; i++)
+                {
+                    double r = 2 + i / 16 * 2, a = i % 16 * Math.PI / 8; var p = new Point(g.At.X + r * Math.Cos(a), g.At.Y + r * Math.Sin(a));
+                    if (Realm.Land.Wet(p) || Solid(p)) continue; g.At = p; g.Up = 0; Put(g); break;
+                }
             }
         }
+        finally { Monitor.Exit(_gate); }
     }
     readonly HouseWalls _houses = new(); readonly Queue<Settler> _riders = new(); Point _riderAt;       // the picture run's riders, until they come
     /// <summary>As high as anybody gets in the open, on a step or a stone; how far from the middle of a building of the land's it may still bear them; and how far from a piece somebody built.</summary>
@@ -323,7 +331,21 @@ public sealed partial class Host : IDisposable
     /// </summary>
     float Bears(Guest g, Point at, float up)
     {
-        if (up <= OnFoot) return Math.Max(0, up); if (_houses.Near(at) || _now.Works.Any(w => w.Standing > 0 && Map.Distance(w.Place.At, at) < WorkBears)) return up;
+        if (up <= OnFoot) return Math.Max(0, up);
+        float village = _houses.TopAt(at, _now);
+        foreach (var w in _now.Works)
+        {
+            if (w.Standing <= 0 || Map.Distance(w.Place.At, at) >= WorkBears) continue;
+            if (Rooms.OfPlan(w.Plan) is { } rooms) village = Math.Max(village, w.Standing >= w.Pieces && rooms.Covers(w.Place, at) && (rooms.Flight != null || rooms.Beds.Any(b => b.Y > 1)) ? Lots.Storey + 1.0f : 1.0f);
+            else village = Math.Max(village, 1.5f);
+        }
+        foreach (var run in _now.Wall)
+        {
+            if (run.Kind == 0 || run.Raised <= 0) continue;
+            double dx = run.B.X - run.A.X, dy = run.B.Y - run.A.Y, d2 = dx * dx + dy * dy, t = d2 < 1e-9 ? 0 : Math.Clamp(((at.X - run.A.X) * dx + (at.Y - run.A.Y) * dy) / d2, 0, 1);
+            if (Map.Distance(at, new(run.A.X + t * dx, run.A.Y + t * dy)) < 4) village = Math.Max(village, (run.Kind == 2 ? 9.6f : 4.2f) * run.Raised + 1.0f);
+        }
+        if (village > 0) village = Math.Min(village, g.Up + 1.5f);
         bool floor = false, stairs = false; float top = 0;
         foreach (var yard in _yards.All) foreach (var lot in yard.Lots.All)
         {
@@ -334,7 +356,8 @@ public sealed partial class Host : IDisposable
                 floor = true; top = Math.Max(top, p.Y + (climbs ? Lots.Storey : 0) + 1); stairs |= climbs && up > p.Y - 0.5f && !_yards.Between(at, spot, p.Y, false, g.Who);
             }
         }
-        return !floor ? OnFoot : Math.Min(up, stairs ? top : Math.Max(OnFoot, Math.Min(top, g.Up)));
+        float yardTop = !floor ? 0 : stairs ? top : Math.Max(OnFoot, Math.Min(top, g.Up));
+        return Math.Min(up, Math.Max(OnFoot, Math.Max(village, yardTop)));
     }
 
     void Hear(Guest g, NetDataReader from)
@@ -358,10 +381,25 @@ public sealed partial class Host : IDisposable
                 // "/write" before it is not said at all: it is written down, on a sheet, and is a paper in the writer's pack.
                 if (text.StartsWith("/write ")) { if (g.Wants.Count < 8) g.Wants.Enqueue(text); return; }      // seen to in Step with whatever else they asked for
                 int loud = 1; if (text.StartsWith("/w ")) { loud = 0; text = text[3..].Trim(); } else if (text.StartsWith("/y ")) { loud = 2; text = text[3..].Trim(); } if (text.Length == 0) return;
-                foreach (var o in _guests.Values)
+                lock (_gate)
                 {
-                    bool wall = o != g && _frames.WallBetween(o.At, g.At); if (wall && loud == 0 || Map.Distance(o.At, g.At) > Protocol.Carries(loud) * (wall ? 0.5 : 1)) continue;
-                    var w = new NetDataWriter(); w.Put((byte)Tells.Heard); w.Put(o == g ? 0 : NumberOf(o.Id, g.Id)); w.Put(o == g); w.Put((byte)loud); w.Put(wall ? Protocol.Broken(text, o.Id) : text); Send(o, w);
+                    _houses.Take(_now.Homes);
+                    bool ClosedDoorNear(Point p)
+                    {
+                        if (_houses.DoorBy(p, _now, 2.2) is { } hd && !_houses.Open.Contains(hd.Key)) return true;
+                        foreach (var y in _yards.All) foreach (var lot in y.Lots.All) foreach (var (_, bw) in _yards.DoorsOf(lot))
+                            if (bw.Door is { } d && Map.Distance(d, p) <= 2.2 && DoorAt(bw) is { Door: { Open: false, Broken: false } }) return true;
+                        return false;
+                    }
+                    foreach (var o in _guests.Values)
+                    {
+                        bool wall = o != g && (_frames.WallBetween(o.At, g.At) || _houses.Between(o.At, g.At, Math.Min(o.Up, g.Up)) || _yards.Between(o.At, g.At, Math.Min(o.Up, g.Up), true));
+                        bool eavesdrops = wall && (o.Deals.Low || o.Gait is Gait.Crouch or Gait.Sneak or Gait.Creep) && ClosedDoorNear(o.At);
+                        double range = eavesdrops ? (loud == 0 ? 2 * Protocol.Whispers : Protocol.Carries(loud)) : Protocol.Carries(loud) * (wall ? 0.5 : 1);
+                        if (wall && loud == 0 && !eavesdrops || Map.Distance(o.At, g.At) > range) continue;
+                        bool muffled = wall && !(eavesdrops && loud >= 1);
+                        var w = new NetDataWriter(); w.Put((byte)Tells.Heard); w.Put(o == g ? 0 : NumberOf(o.Id, g.Id)); w.Put(o == g); w.Put((byte)loud); w.Put(muffled ? Protocol.Broken(text, o.Id) : text); Send(o, w);
+                    }
                 }
                 return;
             case Asks.Do:
@@ -385,7 +423,8 @@ public sealed partial class Host : IDisposable
     {
         text = new string(text.Select(c => char.IsControl(c) ? ' ' : c).ToArray()).Trim(); if (text.Length == 0 || text.Length > Protocol.NoteAtMost) return;
         if (_time < g.NotedAt + 2) { g.Deals.Say("One at a time. Try again in a moment."); return; } g.NotedAt = _time;
-        int day = Math.Max(0, _now.Day); string where = Realm.Places.Where(p => p.Living).OrderBy(p => Map.Distance(p.Centre, g.At)).FirstOrDefault() is { } near ? $"{Map.Distance(near.Centre, g.At):0} m from {near.Name}" : "far from anybody";
+        int day = Math.Max(0, _now.Day); string where;
+        lock (_gate) where = Realm.Places.Where(p => p.Living).OrderBy(p => Map.Distance(p.Centre, g.At)).FirstOrDefault() is { } near ? $"{Map.Distance(near.Centre, g.At):0} m from {near.Name}" : "far from anybody";
         string line = FormattableString.Invariant($"{DateTime.Now:yyyy-MM-dd HH:mm}  player {g.Who + 1}, year {day / World.DaysPerYear + 1}, day {day % World.DaysPerYear + 1}, {_now.Hour}:00, {where} ({g.At.X:0}, {g.At.Y:0}), line {g.Peer.Ping} ms: {text}");
         try
         {
@@ -425,7 +464,7 @@ public sealed partial class Host : IDisposable
     void Save(bool wait)
     {
         if (_o.File == null) return;
-        if (wait) { _saving?.Wait(); if (_next != null) { _ready = _next.GetAwaiter().GetResult(); _next = null; _hasReady = true; } }
+        if (wait) { try { _saving?.Wait(); } catch (AggregateException) { } if (_next != null) { _ready = _next.GetAwaiter().GetResult(); _next = null; _hasReady = true; } }
         // Writing down a large land takes a third of a second. The gate is held for it, as for working out an hour: people walk on, and what they ask for waits.
         // This waits only until the gate is held, so that nothing happens between what the land says, who is known and what is built.
         string file = _o.File, book = Book(), deeds = Deeds(); var kept = new Kept { Land = _frames, Shown = _now, Ahead = _hasReady ? _ready : null, Part = _part, Seed = _o.Seed }; var held = new ManualResetEventSlim();

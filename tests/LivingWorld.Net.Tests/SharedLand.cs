@@ -115,7 +115,7 @@ public class SharedLand
         me.Take(Ware.Cloth, 1); me.Take(Ware.Clothes, 1); Assert.True(Until(host, both, () => Has("makehood", true) && Has("coat", true))); a.Do("makehood"); Assert.True(Until(host, both, () => Has("hood", true))); Assert.False(Mate(host, b, a)!.Value.Hooded); a.Do("hood"); Assert.True(Until(host, both, () => me.Hooded)); Assert.Equal(0, me.Has(Ware.Cloth));
         Assert.True(Until(host, both, () => a.Stands.Hooded && Mate(host, b, a) is { Hooded: true } m && Enum.IsDefined(m.Figure))); Assert.False(Mate(host, a, b)!.Value.Hooded);
         int seed = Mate(host, b, a)!.Value.Seed; a.Do("coat"); Assert.True(Until(host, both, () => Mate(host, b, a) is { } m && m.Seed != seed)); Assert.Equal(0, me.Has(Ware.Clothes));
-        me.Take(Ware.Clothes, 2); a.Do($"dressas:{(int)Job.Guard}"); Assert.True(Until(host, both, () => Mate(host, b, a) is { Figure: Figure.Guard })); a.Do("coat"); Assert.True(Until(host, both, () => Mate(host, b, a) is { } m && m.Figure != Figure.Guard)); Assert.Equal(0, me.Has(Ware.Clothes));
+        me.Take(Ware.Clothes, 2); Assert.True(Until(host, both, () => Has($"dressas:{(int)Job.Guard}", true))); a.Do($"dressas:{(int)Job.Guard}"); Assert.True(Until(host, both, () => Mate(host, b, a) is { Figure: Figure.Guard }), $"guard: dressed={me.DressedAs} clothes={me.Has(Ware.Clothes)} child={host.Realm.Child(me)} fig={Mate(host, b, a)?.Figure}"); a.Do("coat"); Assert.True(Until(host, both, () => Mate(host, b, a) is { } m && m.Figure != Figure.Guard), $"uncoat: dressed={me.DressedAs} clothes={me.Has(Ware.Clothes)} fig={Mate(host, b, a)?.Figure}"); Assert.Equal(0, me.Has(Ware.Clothes));
     }
 
     [Fact]

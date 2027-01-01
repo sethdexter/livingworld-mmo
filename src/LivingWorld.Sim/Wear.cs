@@ -1,7 +1,7 @@
 namespace LivingWorld.Sim;
 
-/// <summary>What a settler has that wears. The first six are in the order of <see cref="Arm"/>, without its None.</summary>
-public enum Gear { Spear, SwordAndShield, Maul, Axe, Pick, Hammer, Clothes }
+/// <summary>What a settler has that wears. The first six are in the order of <see cref="Arm"/>, without its None; the bows and the dagger come after the clothes so that kept lands keep their slots.</summary>
+public enum Gear { Spear, SwordAndShield, Maul, Axe, Pick, Hammer, Clothes, Bow, Longbow, Dagger }
 
 /// <summary>The numbers behind wear and mending.</summary>
 public static class Upkeep
@@ -27,10 +27,10 @@ public static class Upkeep
 
     // ---- settlers ----
 
-    public const int Kinds = 7;
-    public static readonly string[] Names = { "spear", "sword and shield", "maul", "axe", "pick", "hammer", "clothes" };
+    public const int Kinds = 10;
+    public static readonly string[] Names = { "spear", "sword and shield", "maul", "axe", "pick", "hammer", "clothes", "bow", "longbow", "dagger" };
     /// <summary>What one blow or stroke takes from each, out of a hundred. For clothes, what a day does.</summary>
-    public static readonly float[] PerStroke = { 0.35f, 0.3f, 0.25f, 0.25f, 0.3f, 0.2f, 0.8f };
+    public static readonly float[] PerStroke = { 0.35f, 0.3f, 0.25f, 0.25f, 0.3f, 0.2f, 0.8f, 0.3f, 0.3f, 0.2f };
     /// <summary>Things work as well as new until they are this worn. From there they get worse, down to this share at nought. They never stop working.</summary>
     public const float Dull = 30, Worst = 0.6f;
     /// <summary>What someone can do for their own things with a stone and a strip of leather, anywhere.</summary>
@@ -38,8 +38,8 @@ public static class Upkeep
     /// <summary>Each proper mending leaves a thing this much short of what it was, unless it is done by someone of this level in Making.</summary>
     public const float MendingLoses = 0.85f;
     public const int MasterLevel = 3;
-    // shortcut: a bow or a dagger does not wear or carry a maker's mark (kept lands hold seven slots); give it slots when made things are each their own thing.
-    public static Gear? Of(Arm arm) => arm is Arm.None or Arm.Bow or Arm.Longbow or Arm.Dagger ? null : (Gear)((int)arm - 1);
+    public static Gear? Of(Arm arm) => arm switch { Arm.None => null, Arm.Bow => Gear.Bow, Arm.Longbow => Gear.Longbow, Arm.Dagger => Gear.Dagger, _ => (Gear)((int)arm - 1) };
+    public static Arm ArmOf(Gear g) => g switch { Gear.Clothes => Arm.None, Gear.Bow => Arm.Bow, Gear.Longbow => Arm.Longbow, Gear.Dagger => Arm.Dagger, _ => (Arm)((int)g + 1) };
 }
 
 /// <summary>What a settler's things are like when it is written down.</summary>
@@ -47,13 +47,20 @@ public sealed record GearRecord(float[] Condition, int[] Mends);
 
 public sealed partial class Settler
 {
-    readonly float[] _condition = Enumerable.Repeat(100f, Upkeep.Kinds).ToArray();
-    readonly int[] _mends = new int[Upkeep.Kinds];
+    float[] _condition = Enumerable.Repeat(100f, Upkeep.Kinds).ToArray();
+    int[] _mends = new int[Upkeep.Kinds];
+
+    internal void Widen()
+    {
+        int was = _condition.Length; if (was < Upkeep.Kinds) { Array.Resize(ref _condition, Upkeep.Kinds); Array.Fill(_condition, 100f, was, Upkeep.Kinds - was); }
+        if (_mends.Length < Upkeep.Kinds) Array.Resize(ref _mends, Upkeep.Kinds);
+        if (_marks != null && _marks.Length < Upkeep.Kinds) Array.Resize(ref _marks, Upkeep.Kinds);
+    }
 
     /// <summary>From 100 for new down to nought.</summary>
-    public float Condition(Gear g) => _condition[(int)g];
+    public float Condition(Gear g) => (int)g < _condition.Length ? _condition[(int)g] : 100;
     /// <summary>The best it can be brought back to now.</summary>
-    public float Best(Gear g) => 100 * MathF.Pow(Upkeep.MendingLoses, _mends[(int)g]);
+    public float Best(Gear g) => 100 * MathF.Pow(Upkeep.MendingLoses, (int)g < _mends.Length ? _mends[(int)g] : 0);
     /// <summary>How well it does its work: 1, or less once it is dull. The pace of a stroke and the weight of a blow both follow it.</summary>
     public float Keenness(Gear g) => Condition(g) >= Upkeep.Dull ? 1 : Upkeep.Worst + (1 - Upkeep.Worst) * Condition(g) / Upkeep.Dull;
     public bool InRags => Condition(Gear.Clothes) < Upkeep.Rags;
@@ -64,7 +71,7 @@ public sealed partial class Settler
 
     internal bool Wear(Gear g, float by)
     {
-        float before = _condition[(int)g]; if (g != Gear.Clothes && MarkOf((Arm)((int)g + 1)) is { } mark) by *= 1 + Realm.FaultWears * mark.Flaw;
+        Widen(); float before = _condition[(int)g]; if (g != Gear.Clothes && MarkOf(Upkeep.ArmOf(g)) is { } mark) by *= 1 + Realm.FaultWears * mark.Flaw;
         _condition[(int)g] = Math.Max(0, before - Math.Max(0, by));
         return before >= Upkeep.Dull && _condition[(int)g] < Upkeep.Dull;
     }
@@ -72,7 +79,7 @@ public sealed partial class Settler
     /// <summary>Makes do: an edge put on with a stone, a tear drawn together. It costs nothing and is never as good as mending. False if it is better than that already.</summary>
     public bool PatchUp(Gear g)
     {
-        float to = Math.Min(Upkeep.ByHand, Best(g));
+        Widen(); float to = Math.Min(Upkeep.ByHand, Best(g));
         if (Condition(g) >= to) return false;
         _condition[(int)g] = to; Version++;
         return true;
@@ -83,14 +90,14 @@ public sealed partial class Settler
 
     internal void Mend(Gear g, bool master)
     {
-        if (!master) _mends[(int)g]++;
+        Widen(); if (!master) _mends[(int)g]++;
         _condition[(int)g] = Best(g); Version++;
     }
 
     /// <summary>Puts a new one in the place of an old one: a tool from the pack, or a bolt of cloth for clothes. False without one.</summary>
     public bool Renew(Gear g)
     {
-        if (!Spend(g == Gear.Clothes ? Stuff.Cloth : Stuff.Tool, 1)) return false;
+        Widen(); if (!Spend(g == Gear.Clothes ? Stuff.Cloth : Stuff.Tool, 1)) return false;
         _condition[(int)g] = 100; _mends[(int)g] = 0;
         return true;
     }
@@ -99,7 +106,7 @@ public sealed partial class Settler
     /// <summary>Reads things back. The record may be old or damaged, so nothing in it is taken on trust.</summary>
     public void Restore(GearRecord? kept)
     {
-        if (kept == null) return;
+        if (kept == null) return; Widen();
         for (int i = 0; i < Upkeep.Kinds; i++)
         {
             _mends[i] = Math.Clamp(i < (kept.Mends?.Length ?? 0) ? kept.Mends![i] : 0, 0, 100);

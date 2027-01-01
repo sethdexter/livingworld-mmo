@@ -569,6 +569,11 @@ public partial class Land : Node3D
             if (_kit.Has(stall)) Prop(stall).Put(At(counter.At, counter.Facing), (uint)counter.Family % Wonk.Seeds, Size, Kit.AllBuilt, 2);
         }
         OnCounters();
+        if (!ReferenceEquals(_frame.Wall, _wallShown) || !ReferenceEquals(_frame.Gates, _gatesShown))
+        {
+            _wallShown = _frame.Wall; _gatesShown = _frame.Gates;
+            Palisades();
+        }
         Masonry(Size);
         foreach (var batch in _props.Values) batch.Upload();
 
@@ -654,11 +659,6 @@ public partial class Land : Node3D
         {
             _crossingsShown = _frame.Crossings;
             Bridges();
-        }
-        if (!ReferenceEquals(_frame.Wall, _wallShown) || !ReferenceEquals(_frame.Gates, _gatesShown))
-        {
-            _wallShown = _frame.Wall; _gatesShown = _frame.Gates;
-            Palisades(); _propsStale = true;
         }
         if (!ReferenceEquals(_frame.Camps, _campsShown))
         {

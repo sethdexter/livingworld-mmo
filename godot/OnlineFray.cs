@@ -9,7 +9,7 @@ namespace LivingWorld.View;
 // Blows, as a guest of a server. This says which way the player strikes and shows what the server says came of it: who is hit, and who falls, is never decided here.
 public partial class OnlineMain
 {
-    double _swungAt = -9, _reelAt = -9, _downAt = -1; Arm _swung; bool _held, _posed, _guarding; Moves? _folk;
+    double _swungAt = -9, _reelAt = -9, _downAt = -1, _comboUntil = -9; int _combo; Arm _swung; bool _held, _posed, _guarding; Moves? _folk;
 
     static Tool ToolOf(Arm arm) => arm switch { Arm.Spear => Tool.Spear, Arm.SwordAndShield => Tool.Sword, Arm.Maul => Tool.Maul, Arm.Axe => Tool.Axe, Arm.Pick => Tool.Pick, Arm.Hammer => Tool.Hammer, _ => Tool.None };
     static (Clip Clip, float Share) SwingOf(Arm arm) => arm switch { Arm.Spear => (Clip.Thrust, 1), Arm.SwordAndShield => (Clip.Attack, 1), Arm.Pick => (Clip.Mine, 1), Arm.Hammer => (Clip.Hammer, 0.5f), Arm.Bow or Arm.Longbow => (Clip.Draw, 1), Arm.Dagger => (Clip.Thrust, 1), _ => (Clip.Chop, 1) };
@@ -33,7 +33,10 @@ public partial class OnlineMain
         if (arm is Arm.Bow or Arm.Longbow && _visit.Stands.Arrows == 0) { _visit.Strike((float)toward); return; }
         // One asked for a moment too soon follows as soon as it can, and without the breath for it there is none.
         if (Swinging || Springing || _breath < _visit.Body.Costs * 0.5f) { if (_heldAt < 0 || _time - _heldAt > 0.35) _heldAt = _time; _heldTo = toward; if (!Swinging && !Springing) OutOfBreath(); return; }
-        _heldAt = -9; _breath = Mathf.Max(0, _breath - _visit.Body.Costs); _sounds.Play(Noise.Swish, 0.7f, pitch: arm == Arm.Maul ? 0.7f : arm is Arm.Axe or Arm.Pick ? 0.85f : 1.1f);
+        _heldAt = -9; _breath = Mathf.Max(0, _breath - _visit.Body.Costs);
+        _combo = arm == _swung && _time < _comboUntil ? (_combo + 1) % 3 : 0; _comboUntil = _time + _visit.Body.Seconds + 0.9;
+        float basePitch = arm == Arm.Maul ? 0.7f : arm is Arm.Axe or Arm.Pick ? 0.85f : 1.1f;
+        _sounds.Play(Noise.Swish, _combo == 2 ? 0.85f : 0.7f, pitch: basePitch + _combo * 0.08f);
         _swung = arm; _swungAt = _time; _me.Goal = null; _me.Face(_me.Feet + new Vector3((float)Math.Cos(toward), 0, (float)-Math.Sin(toward))); _visit.Strike((float)toward);
     }
     void Feel(Blow what)
@@ -43,7 +46,7 @@ public partial class OnlineMain
         {
             case Blow.Struck: _hud.Wince(0.6f); if (!Swinging) _reelAt = _time; break;
             case Blow.Caught: _hud.Wince(0.2f); break;
-            case Blow.Down: _downAt = _time; _swungAt = _reelAt = -9; _me.Goal = null; break;
+            case Blow.Down: _downAt = _time; _swungAt = _reelAt = _comboUntil = -9; _combo = 0; _me.Goal = null; break;
             case Blow.Held: _held = true; _roped = false; if (_me != null) _me.Goal = null; break;
             case Blow.Roped: _roped = true; break;
             case Blow.Freed: _held = false; if (_downAt >= 0) { _downAt = -1; _me.Rest(); } break;      // also said on coming back after the line broke, when they lay there

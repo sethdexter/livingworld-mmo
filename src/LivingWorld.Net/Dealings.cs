@@ -21,6 +21,8 @@ public enum Own : byte { None, Chest, Bed, Hearth, Bar, Door, Fire, Ashes, Barre
 /// <summary>Something of a player's that stands on the ground: the gear of a workshop as far as it is built, or, with no craft, a heap of grain and logs, or something of their home.</summary>
 public readonly record struct Thing(Job Craft, float X, float Y, float Built, int Grain, int Logs, Own Own = Own.None)
 {
+    /// <summary>A commercial bench carries its shop flag in Logs, which is otherwise unused for benches.</summary>
+    public bool IsShop => Craft != Job.None && Own == LivingWorld.Net.Own.None && Logs != 0;
     /// <summary>What lies half made on a workshop's bench goes in the place of the grain: which of <see cref="Realm.Handworks"/>, how much is done, whether it is in the fire, and in sixteen steps how hot or brown it is.</summary>
     public static int Lay((int Which, double Done, bool InFire, double Heat)? piece) => piece is not { Which: >= 0 } p ? 0 : p.Which + 1 | (int)(p.Done * 100) << 8 | (p.InFire ? 1 << 15 : 0) | (int)(p.Heat * 15) << 16;
     /// <summary>The same, read again. Null where no piece lies.</summary>
@@ -76,7 +78,7 @@ sealed partial class Dealings
     void PaperRows(List<Line> lines)
     {
         lines.Add(new(Faint(Me.Papers.Count == 0 ? "You carry no papers. Type /write and then the words to write one; it takes a length of cloth for the sheet." : "Papers you carry. Type /write and then the words to write another.")));
-        foreach (var p in Me.Papers) lines.Add(new(_realm.Reads(Me, p), new Knob($"compare:{p.Id}", "Lay it beside another in that hand", Me.Papers.Any(q => q != p && q.Hand == p.Hand)), new Knob($"redeem:{p.Id}", "Take it to the clerk", _realm.Honours(p) is { } stall && _realm.PlaceAt(At)?.Id == stall.Place), new Knob($"tear:{p.Id}", "Tear it up", true), new Knob($"forgedebt:{p.Id}", "Write another promise like it", p.Owes > 0 && Me.Has(Ware.Cloth) > 0), new Knob($"copyhand:{p.Id}", _copying == p.Id ? "The next you write is in this hand" : "Write the next in this hand", p.Hand >= 0 && p.Hand != _realm.Settlers.ToList().IndexOf(Me) && _copying != p.Id), new Knob($"forgeslip:{p.Id}", "Write another slip like it", p.Releases >= 0 && p.Count > 0 && p.Hand != _realm.Settlers.ToList().IndexOf(Me) && Me.Has(Ware.Cloth) > 0), new Knob($"forgewill:{p.Id}", "Write a will in this hand that names you", p.Hand >= 0 && p.Hand != _realm.Settlers.ToList().IndexOf(Me) && Me.Has(Ware.Cloth) > 0), new Knob($"forgepass:{p.Id}", "Write another pass like it", p.Pass > 0 && Me.Has(Ware.Cloth) > 0)));
+        foreach (var p in Me.Papers) lines.Add(new(_realm.Reads(Me, p), new[] { new Knob($"study:{p.Id}", $"Study {Callings.NameOf(p.ManualCraft)} notes", p.ManualCraft != Job.None && (!Me.StudiedManualDay.TryGetValue(p.ManualCraft, out int studied) || studied != _realm.Day + 1) && Me.CraftSkill(p.ManualCraft) < Math.Max(Mastery.Least, p.ManualSkill - Realm.ManualMargin) - 1e-6 && Me.DayLeft(_realm.Day) >= Realm.StudyWork - 1e-4), new Knob($"compare:{p.Id}", "Lay it beside another in that hand", Me.Papers.Any(q => q != p && q.Hand == p.Hand)), new Knob($"redeem:{p.Id}", "Take it to the clerk", _realm.Honours(p) is { } stall && _realm.PlaceAt(At)?.Id == stall.Place), new Knob($"tear:{p.Id}", "Tear it up", true), new Knob($"forgedebt:{p.Id}", "Write another promise like it", p.Owes > 0 && Me.Has(Ware.Cloth) > 0), new Knob($"copyhand:{p.Id}", _copying == p.Id ? "The next you write is in this hand" : "Write the next in this hand", p.Hand >= 0 && p.Hand != _realm.Settlers.ToList().IndexOf(Me) && _copying != p.Id), new Knob($"forgeslip:{p.Id}", "Write another slip like it", p.Releases >= 0 && p.Count > 0 && p.Hand != _realm.Settlers.ToList().IndexOf(Me) && Me.Has(Ware.Cloth) > 0), new Knob($"forgewill:{p.Id}", "Write a will in this hand that names you", p.Hand >= 0 && p.Hand != _realm.Settlers.ToList().IndexOf(Me) && Me.Has(Ware.Cloth) > 0), new Knob($"forgepass:{p.Id}", "Write another pass like it", p.Pass > 0 && Me.Has(Ware.Cloth) > 0) }.Concat(WritPaperKnobs(p)).ToArray()));
     }
     /// <summary>Gives up what they were busy with.</summary>
     public void Stop() => _busy = Busy.None;
@@ -165,8 +167,11 @@ sealed partial class Dealings
         if (OnGround() is { } on) return (on.Works ? Hand.Ground : Hand.Nothing, 0, null, on.Prompt);
         if (_realm.HearthOf(Me, At) is { } own && Faces(own.At)) return (Hand.Home, 0, null, "F  see to your hearth");
         if (_realm.TentFor(Me, At) != null) return _realm.TentOfTheirOwn(Me) != null ? (Hand.Tent, 0, null, "Z  lie down in your tent  ·  F  see to it") : (Hand.Nothing, 0, null, "Z  lie down in your family's tent");
+        if (_realm.StandingStoneAt(At) != null) return (Hand.Nothing, 0, null, "H  look at the standing stone");
+        if (_realm.ExcavationAt(At) != null) return (Hand.Nothing, 0, null, "H  work the excavation");
         if (_realm.SeamAt(At) != null) return (Hand.Rock, 1, null, "F  mine ore");
         if (_realm.RockAt(At) != null) return (Hand.Rock, 0, null, "F  break stone");
+        if (_realm.ClayPitAt(At) != null) return (Hand.Rock, 2, null, "F  dig clay");
         if (AtWater()) return (Hand.Water, 0, null, "F  fish  ·  P  pick what grows");
         if (WoodBy()) return (Hand.Tree, 0, null, "H  hunt  ·  P  pick what grows" + (Me.Has(Ware.Log) > 0 ? "  ·  U  split logs into planks" : ""));
         return (Hand.Nothing, 0, null, "");
@@ -278,9 +283,10 @@ sealed partial class Dealings
     /// <summary>The page that is open, as it stands now. Null if there is none, or if whoever it was with is out of reach.</summary>
     public Sheet? Write()
     {
+        _offered.Clear();
         if (_page == "") return null; var parts = _page.Split(':'); int id = parts.Length > 1 ? int.Parse(parts[1]) : -1;
         var sheet = parts[0] switch { "stopped" => StoppedPage(id), "trade" => Trade(id), "chest" => ChestPage(id), "store" => StorePage(id), "spill" => SpillPage(), "wares" => WaresPage(), "heap" => HeapPage(), "tent" => TentPage(), "beasts" => _frames.HerdAt(At, 4, Now) == id ? new Sheet($"The {_realm.NameOf(_realm.Families[id])} family's animals", "Each one of them, the oldest first.", new Line[] { new(_realm.TellsHerd(_realm.Families[id].Animals, 20)) }) : null, "home" => HomePage(), "lodge" => LodgePage(), "ruin" => RuinPage(), "mark" => MarkPage(), "bunk" => BunkPage(), "bar" => BarPage(), "door" => DoorPage(), "barred" => BarredPage(id), "evening" => EveningPage(), "booth" => Theirs(id), "hand" => Hands(id), "asleep" => AsleepPage(id), "fire" => FirePage(), "coach" => CoachPage(), "board" => BoardPage(id), "taxchest" => TaxChestPage(id), "heard" => HeardPage(), "person" => Person(id), "jobs" => Jobs(), "asking" => AskPage(), "wanted" => WantedPage(), "beds" => Beds(), "horses" => Asked(Talk.Horses, "Horses in ", ""), "oxen" => Asked(Talk.Oxen, "Oxen in ", "Those who share your field lend you theirs for a day."), "benches" => Asked(Talk.Benches, "Workshops in ", "A bench is hired for the day. A kit is yours for good, and is set up where you stand."), "hands" => Asked(Talk.Hands, "Who would work for you in ", "Whoever could do with the work, those who ask least first."), "crafts" => Asked(Talk.Crafts, "Work done for you in ", "Whoever does it puts their own work down for it."), "strip" => Asked(Talk.Land, "Land by ", ""), "debts" => Tells ? Asked(Talk.Debts, "What you owe in ", "") : null, "stall" => Stall(), "mine" => MyPage(), "carried" => CarriedPage(), "here" => HerePage(), "died" => DeathPage(), "purse" => PursePage(), "land" => Of(LandPage), "shop" => Of(ShopPage), "guild" => Tells || _realm.ShopAt(Me, At) != null ? Of(GuildPage) is { } g ? g with { Box = Village(Talk.Guilds) } : null : null, "muster" => Tells ? Of(MusterPage) is { } m ? m with { Box = Village(Talk.March) } : null : null, _ => null };
-        if (sheet == null) { Unlay(); _page = ""; _offered.Clear(); return null; }
+        if (sheet == null) { Unlay(); _page = ""; return null; }
         foreach (var l in sheet.Lines) foreach (var k in l.Knobs) if (k.Can) _offered.Add(k.Id);
         return InKind(sheet);
     }
@@ -296,6 +302,7 @@ sealed partial class Dealings
     Sheet? Trade(int family)
     {
         if (family < 0 || family >= _realm.Families.Count || _realm.Families[family] is not { Gone: false } f || !Within(family)) return null;
+        Me.AtPost = -1;
         string title = $"The {_realm.NameOf(f)} family of {_realm.Places[f.Place].Name}"; var lines = new List<Line>();
         // At a door nobody answers unless one of them is in. Their stall, or one of them close by out of doors, is dealt with as ever.
         if (!KnockAnyHour && KeeperOf(family) < 0 && !f.Members.Any(i => Grown(i) && _frames.Where(i, Part, Now) is { Indoors: false } by && Map.Distance(by.At, At) < TalkReach) && _frames.AtHome(f, Part, Now) < 0)
@@ -422,6 +429,12 @@ sealed partial class Dealings
             lines.Insert(0, new("You are a priest.", rites.ToArray()));
         }
         AskInRow(lines, id); PlaceRow(lines, id); RoadRows(lines, id); HireRows(lines, id);
+        if (!shuns && _realm.IsMasterCraftsperson(id))
+        {
+            bool bound = Me.ApprenticedToPlusOne == p.Family + 1 && Me.ApprenticeCraft == p.Calling;
+            if (bound) lines.Add(new($"You are apprenticed to {p.Name} in a {Callings.NameOf(p.Calling)}'s work ({Me.ApprenticeDays} {(Me.ApprenticeDays == 1 ? "day" : "days")} served).", new Knob($"serveapprentice:{id}", "Put in a day's apprentice service", Me.ApprenticeServedDay != _realm.Day + 1 && Me.DayLeft(_realm.Day) >= Realm.ApprenticeWork - 1e-4)));
+            else lines.Add(new($"{p.Name} is {Mastery.InWords(p.SkillAt(p.Calling))} at a {Callings.NameOf(p.Calling)}'s work, and could take an apprentice.", new Knob($"apprentice:{id}", $"Ask to apprentice in {Callings.NameOf(p.Calling)}'s work", true)));
+        }
         if (_realm.PersonOf(Me) is { Spouse: < 0 } mine && mine.Years(_realm.Day) >= World.OfAge && p.Spouse < 0 && p.Woman != mine.Woman && p.Years(_realm.Day) >= World.OfAge) lines.Add(new(_realm.WhyNotWed(Me, id) is { } why ? Faint(why) : "You are close enough to ask.", new Knob($"wed:{id}", "Ask them to marry you", _realm.WhyNotWed(Me, id) == null)));
         if (_realm.ChildOf(Me, p)) lines.Add(new(p.RaisedBy > 0 && _realm.Day - p.RaisedOn < Realm.RaisedFor ? $"You have taken them in. In {Realm.RaisedFor - (_realm.Day - p.RaisedOn)} days they count as your own." : p.Years(_realm.Day) < Realm.LivesOnFrom ? $"Your child. From {Realm.LivesOnFrom} on you could live on as them." : _realm.LivesOnAs(Me) == p ? "Your child. If you died, you would live on as them." : "Your child.", new Knob($"heir:{id}", "Name them to live on as", Me.Chosen != id + 1)));
         else if (_realm.WhyNotAdopt(Me, p) is var no && no == null) lines.Add(new("They have no mother or father living.", new Knob($"adopt:{id}", "Take them in as your own", true)));
@@ -508,7 +521,18 @@ sealed partial class Dealings
         if (Me.Keys.Count > 0) lines.Add(new($"You carry {(Me.Keys.Count == 1 ? "a key" : $"{Me.Keys.Count} keys")}: to {string.Join(", to ", Me.Keys.Select(k => _realm.KeyTo(Me, k)))}. A lock opens to whoever holds its key. Whoever robs you asleep or dead has them."));
         lines.Add(Guise());
         lines.Add(new(Me.PassesFor > 0 && Me.PassesFor <= _realm.Souls.Count ? $"You are dressed as {_realm.Souls[Me.PassesFor - 1].Name}, and are taken for them while your hands are empty. Their own household is not fooled." : Me.DressedAs != Job.None ? $"You are dressed as a {Me.DressedAs.ToString().ToLowerInvariant()}, and are taken for one while your hands are empty." : "A set of clothes can be made over to pass as a kind of person.", Realm.Guises.Select(k => new Knob($"dressas:{(int)k}", $"As a {k.ToString().ToLowerInvariant()}", Me.Has(Ware.Clothes) > 0 && Me.DressedAs != k)).ToArray()));
-        PaperRows(lines); if (Me.Has(Ware.Herb) >= Realm.PoisonHerbs) lines.Add(new(Faint("Herbs steeped strong make a dose of poison."), new Knob("brewpoison", "Steep a dose", true)));
+        PaperRows(lines);
+        WritComposerRows(lines);
+        var knownCrafts = Enum.GetValues<Job>().Where(j => j != Job.None && Mastery.Level(Me.CraftSkill(j)) >= Realm.ManualLevel).OrderByDescending(j => Me.CraftSkill(j)).ToList();
+        if (knownCrafts.Count > 0)
+        {
+            bool hasSheet = (Me.Has(Ware.Hide) > 0 || Me.Has(Ware.Cloth) > 0) && Me.Papers.Count < Realm.PapersAtMost;
+            lines.Add(new("Set down a trade manual on a hide or length of cloth for a craft you know well:", knownCrafts.Select(j => new Knob($"penmanual:{(int)j}", $"Pen {Callings.NameOf(j)} manual", hasSheet)).ToArray()));
+        }
+        var inspectable = new[] { Ware.Log, Ware.Plank, Ware.Stone, Ware.Ore, Ware.Iron, Ware.Clay, Ware.Hide, Ware.Leather, Ware.Wool, Ware.Cloth, Ware.Grain }.Where(w => Me.Has(w) > 0).ToList();
+        if (inspectable.Count > 0)
+            lines.Add(new("Raw and dressed stock carries its own grain, temper and provenance:", inspectable.Select(w => new Knob($"inspectstock:{(int)w}", $"Inspect {Realm.Named(w)}", true)).ToArray()));
+        if (Me.Has(Ware.Herb) >= Realm.PoisonHerbs) lines.Add(new(Faint("Herbs steeped strong make a dose of poison."), new Knob("brewpoison", "Steep a dose", true)));
         return new("On you", $"{Me.Coins:N0} coins on you.", lines.ToArray());
     }
 
@@ -518,7 +542,7 @@ sealed partial class Dealings
     Sheet HerePage()
     {
         var lines = new List<Line>(); bool byTent = _realm.TentOfTheirOwn(Me) is { } pitched && Map.Distance(pitched.At, At) < Realm.StrikesWithin; 
-        bool door = _realm.DoorOf(Me, At) != null; if (!door) WearRows(lines, true); StoneRows(lines); CheerRows(lines); FireRows(lines); if (!byTent) TentRows(lines);
+        bool door = _realm.DoorOf(Me, At) != null; if (!door) WearRows(lines, true); StoneRows(lines); StandingStoneRows(lines); ExcavationRows(lines); FaithRows(lines); ArsonRows(lines); CheerRows(lines); FireRows(lines); if (!byTent) TentRows(lines);
         if (Nearest() is Own.Bed or Own.Bar) { HomeRows(lines); ChestRows(lines); } else { ChestRows(lines); HomeRows(lines); }
         if (!door) WearRows(lines, false);
         return new("Here", "What can be made, lit and built where you stand.", lines.ToArray());
@@ -686,6 +710,23 @@ sealed partial class Dealings
             case "letter": _word = StandsBy(N(1)) ? _realm.WriteLetter(Me, N(1)) : "They have gone."; Bend(Does.Knead); break;
             case "deed": _word = StandsBy(N(1)) ? _realm.WriteDeed(Me, N(1)) : "They have gone."; Bend(Does.Knead); break;
             case "clerk": _word = StandsBy(N(1)) ? _realm.AskClerk(Me, N(1)) : "They have gone."; break;
+            case "stonevision": { var vis = _realm.SeekVision(Me, At); _word = vis.Say; if (vis.Done) Bend(Does.Knead); } break;
+            case "stonepry": { var pried = _realm.PryStandingStone(Me, At); _word = pried.Say; if (pried.Done) Bend(Does.Knead); } break;
+            case "stoneraise": { var raised = _realm.RaiseRitualStone(Me, At); _word = raised.Say; if (raised.Done) Bend(Does.Knead); } break;
+            case "inspectstock": _word = _realm.InspectBatch(Me, (Ware)N(1)); Bend(Does.Knead); break;
+            case "excdig": { var dug = _realm.DigExcavation(Me, At); _word = dug.Say; if (dug.Done) Bend(Does.Mine); } break;
+            case "excshore": { var shored = _realm.ShoreExcavation(Me, At); _word = shored.Say; if (shored.Done) Bend(Does.Hammer); } break;
+            case "excbail": { var bailed = _realm.BailExcavation(Me, At); _word = bailed.Say; if (bailed.Done) Bend(Does.Knead); } break;
+            case "excvent": { var vented = _realm.VentExcavation(Me, At); _word = vented.Say; if (vented.Done) Bend(Does.Knead); } break;
+            case "excclear": { var cleared = _realm.ClearCollapse(Me, At); _word = cleared.Say; if (cleared.Done) Bend(Does.Mine); } break;
+            case "penmanual": { var penned = _realm.PenManual(Me, (Job)N(1)); _word = penned.Say; if (penned.Done) { Hold(Palm.Paper); Bend(Does.Knead); } } break;
+            case "study": { var studied = _realm.StudyManual(Me, N(1)); _word = studied.Say; if (studied.Done) { Hold(Palm.Paper); Bend(Does.Knead); } } break;
+            case "apprentice": _word = StandsBy(N(1)) ? _realm.AskApprentice(Me, N(1)).Say : "They have gone."; break;
+            case "serveapprentice":
+                if (!StandsBy(N(1))) { _word = "They have gone."; break; }
+                var served = _realm.ServeApprentice(Me, N(1)); _word = served.Say;
+                if (served.Done) Bend(Folk.AtBench(Me.ApprenticeCraft) is Does.Hammer ? Does.Hammer : Does.Knead);
+                break;
             case "writ": _word = StandsBy(N(1)) ? _realm.ServeWrit(Me, N(1)) : "They have gone."; Bend(Does.Serve); break;
             case "deliver": _word = StandsBy(N(1)) ? _realm.GiveLetter(Me, N(1)) : "They have gone."; Bend(Does.Serve); break;
             case "bless": _word = StandsBy(N(1)) ? _realm.Bless(Me, N(1)) : "They have gone."; Bend(Does.Serve); break;
@@ -710,13 +751,18 @@ sealed partial class Dealings
                 break;
             case "grocer": if (stall != null && _realm.FitGrocer(stall)) _word = "Your shelves and barrels are in. You are a grocer."; break;
             case "till": if (stall != null) _realm.MoveCoins(stall, N(1) == -1 ? -stall.Till : N(1)); break;
-            case "shelve": if (stall != null && _realm.Shelve(stall, (Ware)N(1), N(2)) == 0) _word = "The stall will not hold any more."; break;
+            case "shelve": if (stall != null) { if (_realm.WhyMonopolyBars(Me, stall.Place, (Ware)N(1)) is { } barred) _word = barred; else if (_realm.Shelve(stall, (Ware)N(1), N(2)) == 0) _word = "The stall will not hold any more."; } break;
             case "back": if (stall != null) _realm.Unshelve(stall, (Ware)N(1), stall.Has((Ware)N(1))); break;
             case "ask": if (stall != null) _realm.SetAsk(stall, (Ware)N(1), N(2)); break;
             case "bid": if (stall != null) _realm.SetBid(stall, (Ware)N(1), N(2), N(3)); break;
             case "shut": if (stall != null) { _realm.CloseBooth(stall); Open(""); } break;
             case "mark": _word = MarkDo(w) ?? _word; break;
-            default: _word = MoneyDo(w[0], N, At) ?? WagonDo(w[0], N) ?? LandDo(w[0], N, At) ?? ShopDo(w[0], N, At) ?? GuildDo(w[0], N) ?? MusterDo(w[0], N, At) ?? StoneDo(w[0], N, At) ?? ChestDo(w[0], N, At) ?? HomeDo(w[0], N, At) ?? CoachDo(w[0], N) ?? BarDo(w[0], N, At) ?? DoorDo(w[0], N, At) ?? LawDo(w[0], At) ?? _word; break;
+            default:
+                var pieceBefore = Me.Piece;
+                _word = MoneyDo(w[0], N, At) ?? WagonDo(w[0], N) ?? LandDo(w[0], N, At) ?? ShopDo(w[0], N, At) ?? GuildDo(w[0], N) ?? MusterDo(w[0], N, At) ?? StoneDo(w[0], N, At) ?? ChestDo(w[0], N, At) ?? HomeDo(w[0], N, At) ?? CoachDo(w[0], N) ?? BarDo(w[0], N, At) ?? DoorDo(w[0], N, At) ?? LawDo(w[0], At) ?? FaithTrialDo(w[0], N, At) ?? WritDo(w[0], N, At) ?? _word;
+                if (w[0] == "hwdone" && pieceBefore is { Of.Makes: not Arm.None } finished && Me.Piece == null)
+                    _realm.StampCraftedProvenance(Me, finished.Of.Makes, finished.Of.Takes.Length > 0 ? finished.Of.Takes[0].W : null);
+                break;
         } }
     }
 
@@ -767,7 +813,7 @@ sealed partial class Dealings
     /// <summary>They stand over somebody with their weapon raised, for all to see, for so long.</summary>
     public void Stands(int ms) => Bend(Does.Chop, ms);
     void Bend(Does work, int ms = 1600) { _hands = work; _handsAt = At; _handsUntil = Environment.TickCount64 + ms; }
-    static Palm HeldFor(string knob) => knob switch { "redeem" or "pin" or "unpin" or "givepaper" or "tear" or "compare" or "paperput" or "papertake" or "forgepass" or "forgeslip" or "forgewill" or "will" or "slip" or "scribe" or "books" or "letter" or "deliver" or "records" or "deed" or "writ" => Palm.Paper, "buyright" or "buyleave" or "pass" or "permit" or "bribe" => Palm.Coins, "dose" or "brewpoison" or "physic" or "dress" => Palm.Vial, _ => Palm.Nothing };
+    static Palm HeldFor(string knob) => knob switch { "redeem" or "pin" or "unpin" or "givepaper" or "tear" or "compare" or "paperput" or "papertake" or "forgepass" or "forgeslip" or "forgewill" or "will" or "slip" or "scribe" or "books" or "letter" or "deliver" or "records" or "deed" or "writ" or "penmanual" or "study" or "serveapprentice" => Palm.Paper, "buyright" or "buyleave" or "pass" or "permit" or "bribe" => Palm.Coins, "dose" or "brewpoison" or "physic" or "dress" => Palm.Vial, _ => Palm.Nothing };
     public List<int> Saw(Stir? how = null)
     {
         var saw = new List<int>(); var tread = how ?? Stirs;
@@ -781,6 +827,48 @@ sealed partial class Dealings
         _word = $"You take {what}." + (s.Of == Me || s.Free ? "" : " " + _realm.Wronged(CrimeKind.Theft, Me, s.Of, At, value, Saw()).Say);
     }
 
+    void StandingStoneRows(List<Line> rows)
+    {
+        if (_realm.StandingStoneAt(At) is { } stone)
+        {
+            bool canVision = Me.Health > Realm.VisionBloodCost + 5 && (Me.LastVisionDayPlusOne <= 0 || _realm.Day - (Me.LastVisionDayPlusOne - 1) >= Realm.VisionCooldownDays);
+            bool hasTool = Me.HasTool(Ware.Pick) || Me.Owns(Arm.Pick) || Me.HasTool(Ware.Crowbar);
+            var knobs = new List<Knob> { new("stonevision", "Pay blood for a vision", canVision) };
+            if (!stone.Ritual) knobs.Add(new("stonepry", "Pry a carved stone loose", hasTool && Me.DayLeft(_realm.Day) >= 0.2));
+            rows.Add(new(stone.Ritual ? "A carved ritual stone stands upright here, cold to the touch." : "An ancient ring of weathered monoliths rises from the earth here. Those who bleed into the groove sometimes see what is coming; disturbing the stones drains the land around them.", knobs.ToArray()));
+        }
+        if (Me.StoneShards > 0)
+            rows.Add(new($"You carry {(Me.StoneShards == 1 ? "a carved fragment" : $"{Me.StoneShards} carved fragments")} of a standing stone.", new Knob("stoneraise", "Set up a ritual stone here", !_realm.Land.Wet(At) && _realm.StandingStoneAt(At, 8) == null && Me.DayLeft(_realm.Day) >= 0.15)));
+    }
+
+    void ExcavationRows(List<Line> rows)
+    {
+        bool hasDigTool = Me.HasTool(Ware.Pick) || Me.Owns(Arm.Pick) || Me.HasTool(Ware.Spade);
+        if (_realm.ExcavationAt(At) is { } ex)
+        {
+            string state = ex.Collapsed ? " [color=#d08770]Caved in with fallen rock.[/color]"
+                : (ex.Flooded ? " [color=#5e8fb8]Flooded with seeping water.[/color]" : "") + (ex.BadAir ? " [color=#c9a227]Foul gas lingers down in the cut.[/color]" : "");
+            string shoring = ex.Props > 0 ? $"{ex.Props} {(ex.Props == 1 ? "set" : "sets")} of timber pit-props" : "unshored earth walls";
+            var knobs = new List<Knob>();
+            if (ex.Collapsed)
+            {
+                knobs.Add(new("excclear", "Clear fallen rock", hasDigTool && Me.DayLeft(_realm.Day) >= 0.2));
+            }
+            else
+            {
+                if (ex.Flooded) knobs.Add(new("excbail", Me.Has(Ware.Pot) > 0 ? "Bail water with pot" : "Bail standing water", Me.DayLeft(_realm.Day) >= (Me.Has(Ware.Pot) > 0 ? 0.10 : 0.23)));
+                if (ex.BadAir) knobs.Add(new("excvent", "Vent foul air", Me.DayLeft(_realm.Day) >= 0.08));
+                knobs.Add(new("excshore", $"Timber pit-props ({Realm.PropsPlanks} planks)", ex.Props < ex.Depth + 1 && Me.Has(Ware.Plank) >= Realm.PropsPlanks && Me.DayLeft(_realm.Day) >= 0.1));
+                knobs.Add(new("excdig", "Dig deeper", !ex.Flooded && ex.Depth < Realm.MaxExcavationDepth && hasDigTool && Me.DayLeft(_realm.Day) >= 0.25));
+            }
+            rows.Add(new($"Excavation (depth {ex.Depth} of {Realm.MaxExcavationDepth}, {shoring}).{state}", knobs.ToArray()));
+        }
+        else if (!_realm.Land.Wet(At) && (hasDigTool || _realm.ExcavationAt(At, Realm.ExcavationApart) == null))
+        {
+            if (hasDigTool && _realm.ExcavationAt(At, Realm.ExcavationApart) == null)
+                rows.Add(new(Faint("The ground here can be opened into a trench or shaft with a pick or a spade; deeper cuts want timber pit-props."), new Knob("excdig", "Sink an excavation", Me.DayLeft(_realm.Day) >= 0.25)));
+        }
+    }
     /// <summary>The household's work they are at just now, a spell at a time, and seen at it as they would be at their own.</summary>
     Undertaking? _beside;
     Job AtTrade => _beside?.Job is { Kind: TaskKind.Craft } j ? (Job)j.Target : _realm.ShopAt(Me, At)?.Job ?? Job.None;
@@ -828,7 +916,7 @@ sealed partial class Dealings
             case Hand.Herd: Begin(Busy.Mind, now, SpellSeconds); break;
             case Hand.Ground: Till(now); break;
             case Hand.Water: Begin(Busy.Fish, now, SeekSeconds); break;
-            case Hand.Rock: BeginMining(id == 1, now); break;
+            case Hand.Rock: BeginMining(id, now); break;
             case Hand.Tree: _word = "There is nothing left here worth felling."; break;     // a tree is asked for by itself: see TreeDo
         }
     }

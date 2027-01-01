@@ -62,6 +62,15 @@ sealed class HouseWalls
     {
         for (int x = In(p.X - Reach); x <= In(p.X + Reach); x++) for (int y = In(p.Y - Reach); y <= In(p.Y + Reach); y++) if (_near.TryGetValue((x, y), out var some)) foreach (int i in some) if (Map.Distance(_homes[i].Place.At, p) < Reach) return true; return false;
     }
+    /// <summary>Highest height a nearby house can bear at a spot: upper floors only inside multi-storey homes.</summary>
+    public float TopAt(Point p, Frame now)
+    {
+        Take(now.Homes); float top = 0;
+        for (int x = In(p.X - Reach); x <= In(p.X + Reach); x++) for (int y = In(p.Y - Reach); y <= In(p.Y + Reach); y++)
+            if (_near.TryGetValue((x, y), out var some)) foreach (int i in some) if (Map.Distance(_homes[i].Place.At, p) < Reach)
+                top = Math.Max(top, _homes[i].Design.Storeys > 1 && Inside(i, p, now) ? (_homes[i].Design.Storeys - 1) * Lots.Storey + 1.0f : 1.0f);
+        return top;
+    }
     /// <summary>Whether a wall of a house stands between two spots, or a door that is shut.</summary>
     public bool Between(Point a, Point b, double up, bool doors = true)
     {

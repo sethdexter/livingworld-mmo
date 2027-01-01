@@ -214,7 +214,8 @@ public sealed partial class RealmFrames
             if (e.Faces is { } to) b.Facing = (float)Math.Atan2(to.Y - b.At.Y, to.X - b.At.X);
             if (seen && b.Hidden && Place(w.Id, b, when) is { } place)
             {
-                float from = (float)Math.Clamp(when - hour, 0, 1); w.Nooks ??= new();
+                double ready = w.Nooks is { Count: > 0 } prev ? prev[^1].From + (prev.Count > 1 && !prev[^1].Enters ? Map.Distance(prev[^2].At, prev[^1].At) * PerMetre : 0) : 0;
+                float from = (float)Math.Clamp(Math.Max(when - hour, ready), 0, 1); w.Nooks ??= new();
                 if (begun && Doorway(b.At) is { } door) { w.Nooks.Add(new Nook(from, door.Sill, Perch.Floor, 0, Pose.None, false, true)); Crosses(door.Roof, w.Nooks, from, door.Sill, Perch.Floor, place); }
                 else if (w.Nooks.Count > 0 && Doorway(b.At) is { } same) Crosses(same.Roof, w.Nooks, from, w.Nooks[^1].At, w.Nooks[^1].Up, place);
                 else { if (begun && Realm.Souls[w.Id].Clan >= 0) w.Nooks.Add(new Nook(from, b.At, 0, b.Facing, Pose.None, false, true)); w.Nooks.Add(place with { From = from }); }

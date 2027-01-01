@@ -11,6 +11,8 @@ public sealed partial class Paper
     public int Id, Day; public string Text = "";
     /// <summary>Who wrote it and whose hand it is in, as settlers' numbers. They differ on a forgery.</summary>
     public int Writer = -1, Hand = -1;
+    /// <summary>Whose wax seal is pressed on it (settler number), or -1 if unsealed. Copying a hand does not copy the seal.</summary>
+    public int Seal = -1;
     /// <summary>How well a copied hand was done, 0 to 1.</summary>
     public float Skill;
     /// <summary>If it is a will: whom it names, as a settler's number, and which of the testator's lives it was written in. Otherwise -1.</summary>
@@ -150,8 +152,9 @@ public sealed partial class Realm
         if (who.Papers.Count >= PapersAtMost) return new(false, "You carry as many papers as you can keep in order."); int me = _settlers.IndexOf(who), hand = me;
         // A copy can be made from a copy, and is no better than it. A hand from a life that has ended is nobody's now.
         if (copying != null) { if (!who.Papers.Contains(copying) || copying.Hand == me || copying.Hand < 0 || copying.Hand >= _settlers.Count || copying.Life != _settlers[copying.Hand].Lives) return new(false, "You need a paper in their own hand to copy from."); hand = copying.Hand; }
-        if (!who.Spend(Ware.Cloth, 1)) return new(false, "You have nothing to write on. A length of cloth makes a sheet.");
-        who.TakePaper(new Paper { Id = ++_paperIds, Day = Day, Text = text, Writer = me, Hand = hand, Life = _settlers[hand].Lives, Skill = (float)Math.Min(HandOf(who.Penned), copying is { Forged: true } ? copying.Skill : 1) }); who.Penned++; if (copying != null) who.Forgings++; who.Touch();
+        if (!who.Spend(Ware.Hide, 1) && !who.Spend(Ware.Cloth, 1)) return new(false, "You have nothing to write on. A hide or length of cloth makes a sheet.");
+        bool sealed_ = copying == null && (who.Has(Ware.Quill) > 0 || HasDesk(who));
+        who.TakePaper(new Paper { Id = ++_paperIds, Day = Day, Text = text, Writer = me, Hand = hand, Seal = sealed_ ? me : -1, Life = _settlers[hand].Lives, Skill = (float)Math.Min(HandOf(who.Penned), copying is { Forged: true } ? copying.Skill : 1) }); who.Penned++; if (copying != null) who.Forgings++; who.Touch();
         return new(true, hand == me ? "You write it out. It is a paper now, and whoever holds it can read it." : $"You write it out in {Called(hand)}'s hand, as well as you can.");
     }
     public bool TearUp(Settler who, int id) { if (who.Papers.FirstOrDefault(p => p.Id == id) is not { } p || !who.DropPaper(p)) return false; who.Touch(); return true; }
@@ -170,7 +173,8 @@ public sealed partial class Realm
     public string Reads(Settler reader, Paper p)
     {
         int me = _settlers.IndexOf(reader); bool seen = SeesThrough(reader, p);
-        return $"{(p.Hand == me && !p.Forged ? "In your own hand" : p.Writer == me ? $"In {Called(p.Hand)}'s hand, by you" : $"In {Called(p.Hand)}'s hand")}, {(Day - p.Day <= 0 ? "written today" : Day - p.Day == 1 ? "a day old" : $"{Day - p.Day} days old")}: \u201c{p.Text}\u201d" + (seen && p.Writer != me ? " The hand is not quite theirs: somebody copied it." : "");
+        string seal = p.Seal >= 0 ? $" Sealed in wax by {Called(p.Seal)}." : "";
+        return $"{(p.Hand == me && !p.Forged ? "In your own hand" : p.Writer == me ? $"In {Called(p.Hand)}'s hand, by you" : $"In {Called(p.Hand)}'s hand")}, {(Day - p.Day <= 0 ? "written today" : Day - p.Day == 1 ? "a day old" : $"{Day - p.Day} days old")}: \u201c{p.Text}\u201d" + ManualLine(p) + WritLine(p) + seal + (seen && p.Writer != me ? " The hand is not quite theirs: somebody copied it." : "");
     }
 
     /// <summary>
@@ -213,6 +217,7 @@ public sealed partial class Realm
     public string Compare(Settler reader, Paper doubtful, Paper sample)
     {
         if (!reader.Papers.Contains(doubtful) || !reader.Papers.Contains(sample) || doubtful == sample || doubtful.Hand != sample.Hand) return "There is nothing to lay beside it.";
+        if ((doubtful.Seal == doubtful.Hand) != (sample.Seal == sample.Hand)) return "One bears their wax seal and the other does not.";
         double copied = Math.Min(doubtful.Forged ? doubtful.Skill : 1, sample.Forged ? sample.Skill : 1);
         return doubtful.Writer != sample.Writer && (SeesThrough(reader, doubtful) || SeesThrough(reader, sample) || (float)(HandOf(reader.Penned) + SampleHelps) > (float)copied) ? "Side by side they are not the same hand. One of them was copied; which, the papers do not say." : "Side by side they are the same hand, as far as you can tell.";
     }
@@ -262,7 +267,7 @@ public sealed partial class Realm
         return (TownPlan.Along(path, out_), TownPlan.Along(path, Math.Min(TownPlan.Length(path), out_ + 12)));
     }
 
-    public bool Curfew(Settler who, int guard, double hour) => AfterDark(hour) && _settlers.Contains(who) && guard >= 0 && guard < Souls.Count && Souls[guard] is { Alive: true, Calling: Job.Guard, Family: >= 0 } g && Families[g.Family].Place is var place && FearOfStrangers(Places[place]) > CurfewAbove && !OfThePlace(who, place) && !(who.CurfewSeen == NightOf(hour) && who.CurfewSeenAt == place + 1);
+    public bool Curfew(Settler who, int guard, double hour) => AfterDark(hour) && _settlers.Contains(who) && guard >= 0 && guard < Souls.Count && Souls[guard] is { Alive: true, Calling: Job.Guard, Family: >= 0 } g && Families[g.Family].Place is var place && FearOfStrangers(Places[place]) > CurfewAbove && !OfThePlace(who, place) && SafeConductFor(who, place) == null && !(who.CurfewSeen == NightOf(hour) && who.CurfewSeenAt == place + 1);
     /// <summary>One night is one night across midnight: the small hours belong to the evening before.</summary>
     int NightOf(double hour) => Day + (hour < 5 ? 1 : 2);
     /// <summary>They were told, and are still out. It is held against them, once a night.</summary>
@@ -272,7 +277,7 @@ public sealed partial class Realm
         Wronged(CrimeKind.Rule, who, guard, 0, 0, 0, new List<int> { guard }); return new(false, "You were told. That will be held against you.");
     }
     /// <summary>Whether that guard would have them put their weapon up: a wary place, somebody not of it with a weapon in hand, not already dealt with today.</summary>
-    public bool BansArms(Settler who, int guard) => who.ArmInHand && _settlers.Contains(who) && guard >= 0 && guard < Souls.Count && Souls[guard] is { Alive: true, Calling: Job.Guard, Family: >= 0 } g && Families[g.Family].Place is var place && FearOfStrangers(Places[place]) > AsksPassesAbove && !OfThePlace(who, place) && !(who.ArmsSeen == Day + 1 && who.ArmsSeenAt == place + 1);
+    public bool BansArms(Settler who, int guard) => who.ArmInHand && _settlers.Contains(who) && guard >= 0 && guard < Souls.Count && Souls[guard] is { Alive: true, Calling: Job.Guard, Family: >= 0 } g && Families[g.Family].Place is var place && FearOfStrangers(Places[place]) > AsksPassesAbove && !OfThePlace(who, place) && SafeConductFor(who, place) == null && !(who.ArmsSeen == Day + 1 && who.ArmsSeenAt == place + 1);
     /// <summary>They were told, and still have it out. It is held against them, once a day.</summary>
     public Spell ArmedStill(Settler who, int guard)
     {
@@ -289,10 +294,11 @@ public sealed partial class Realm
         long pays = Math.Min(Toll, Math.Max(0, from.Coins)); from.Coins -= pays; to.Coins += pays; return true;
     }
     /// <summary>The newest pass they carry for a place that has not run out.</summary>
-    public Paper? PassFor(Settler who, int place) => who.Papers.Where(p => p.Pass == place + 1 && Day - p.Day <= PassDays).OrderByDescending(p => p.Day).FirstOrDefault();
+    public Paper? PassFor(Settler who, int place) => SafeConductFor(who, place) ?? who.Papers.Where(p => p.Pass == place + 1 && Day - p.Day <= PassDays).OrderByDescending(p => p.Day).FirstOrDefault();
     /// <summary>Pays a guard the toll. The guard writes the pass, and the coins go to the guard's household.</summary>
     public Spell BuyPass(Settler who, int guard)
     {
+        if (guard >= 0 && guard < Souls.Count && Souls[guard].Family is >= 0 and var gf && WhyExiled(who, Families[gf].Place) is { } exiled) return new(false, exiled);
         if (TollAsked(who, guard) is not { } toll) return new(false, "Nobody asks a toll of you here."); if (who.Papers.Count >= PapersAtMost) return new(false, "You carry as many papers as you can keep in order."); if (who.Coins < toll) return new(false, $"The toll is {toll:N0} coins. You have not got it.");
         var g = Souls[guard]; int place = Families[g.Family].Place; who.Pay(-toll); Families[g.Family].Coins += toll;
         who.TakePaper(new Paper { Id = ++_paperIds, Day = Day, Text = $"Let the bearer go about {Places[place].Name} for {PassDays} days. {g.Name}", Writer = -2 - guard, Hand = -2 - guard, Pass = place + 1, Skill = 1 }); who.Touch();
@@ -316,6 +322,7 @@ public sealed partial class Realm
     /// <summary>Pays a guard for a permit: a pass that also lets its bearer trade.</summary>
     public Spell BuyPermit(Settler who, int guard)
     {
+        if (guard >= 0 && guard < Souls.Count && Souls[guard].Family is >= 0 and var gf && WhyExiled(who, Families[gf].Place) is { } exiled) return new(false, exiled);
         if (PermitAsked(who, guard) is not { } asks) return new(false, "Nobody asks a permit of you here."); if (who.Papers.Count >= PapersAtMost) return new(false, "You carry as many papers as you can keep in order."); if (who.Coins < asks) return new(false, $"A permit is {asks:N0} coins. You have not got it.");
         var g = Souls[guard]; int place = Families[g.Family].Place; who.Pay(-asks); Families[g.Family].Coins += asks;
         who.TakePaper(new Paper { Id = ++_paperIds, Day = Day, Text = $"Let the bearer go about {Places[place].Name} and keep a stall there for {PassDays} days. {g.Name}", Writer = -2 - guard, Hand = -2 - guard, Pass = place + 1, Trades = true, Skill = 1 }); who.Touch();
@@ -327,6 +334,7 @@ public sealed partial class Realm
     /// </summary>
     public string? WhyNoStall(Settler who, int place)
     {
+        if (WhyExiled(who, place) is { } exiled) return exiled;
         if (place < 0 || place >= Places.Count || OfThePlace(who, place) || FearOfStrangers(Places[place]) <= AsksPassesAbove || GuardOf(place) is not (>= 0 and var guard)) return null;
         if (who.Papers.Where(p => p.Trades && p.Pass == place + 1 && Day - p.Day <= PassDays).OrderByDescending(p => p.Day).FirstOrDefault() is not { } permit) return "This place is wary of strangers just now: you need a permit to trade here. A guard sells one.";
         if (!permit.Forged || permit.Skill > ClerkSees) return null;

@@ -5,6 +5,48 @@ Newest first. Every build sent to `game-build` adds its entry here. Times are UK
 ## Next build
 - Fixed: grocers' barrels and shelves floated in the air above their stalls.
 
+## Version 88: 1 January 2027, 09:56
+- **Modular issuable papers (`On you`)**: Compose and issue structured papers from standard clauses — *receipts, contracts, chest/store releases, title deeds*, and (for village leaders, clerks and guards) *safe-conducts, arrest warrants and bounty vouchers* — made out either **to bearer** (an intercepted bearer release or bounty voucher lets a thief collect!) or **to a named person**, in **coins or wares**, with optional **expiry terms** and **torn counterfoil stubs** (`Stub #`) that expose even skilled forged copies at redemption or trial. Overdue contracts can also be enforced at a village hearing.
+
+## Version 87, second build: 1 January 2027, 03:43
+- Click-to-move walking skips combat inertia and body-push separation so clicking to a door or stall walks smoothly without drifting off path.
+
+## Version 87: 1 January 2027, 03:05
+**Craft, materials and workshops**
+- Bows, longbows and daggers now wear and keep their maker's mark, and you can craft extra weapons of a kind you already carry into your bag. Stowed weapons keep their own marks without swapping histories in chests or bags.
+- Mined, felled and dug stock remembers where it came from and local batch quality; mixing regions blends quality and clears origin, and experienced craftspeople can inspect stock (`On you`) and pass provenance into made weapons.
+- Hot smithing and baking draw heat from a lit campfire or hearth beside the bench without burning charcoal or logs from your pack.
+- Craftspeople (level 4+) can pen physical trade manuals (`On you`) for others to study, and you can apprentice under skilled villager masters for faster bench learning and a master's manual after three days of service.
+
+**Excavations, standing stones and the frontier**
+- Dig 3D excavations (`Here` page, spade or pick) down five levels, shore them with timber pit-props (2 planks), bail floodwater near rivers or storms, watch for deep bad air (open torches flash firedamp; horn lanterns warn safely), and beware unshored cave-ins and subsidence under nearby buildings.
+- Seven 3.6 m standing stone circles stand on high ground: pay blood (`Here` page) for an omen drawn from real coming storms, raids or village shortages, or pry shards with a pick/crowbar to raise a ritual stone elsewhere (draining soil fertility and wild game around the disturbed stone).
+- Hungry wolf packs migrate when game is hunted out, and strong troll clans crown warlords who seize undefended bridges, mines and ruins until driven out.
+
+**Guilds, law, faiths and daily life**
+- Guilds can draft wax-sealed charters, register them with a village leader, and petition 30-day local monopolies (driving rival trade underground to face-to-face).
+- Repeat or severe offenders face village exile (`Looked for` page) until double-fine restitution is paid; formal trials examine witnesses, handwriting and wax seals; and a lit torch lets an arsonist set structures ablaze (`Here` page).
+- Proclaim rival faiths and tithes at an altar or candle table (`Here` page), preach to convert households, gather 7-day tithes, and face village bans.
+- Crouching or sneaking at a closed doorway lets you eavesdrop on whispers and talk inside; guarded villages collect traveller tolls even with no player nearby; fallen player bodies persist across restarts for 24 hours; and multi-day offline sleepers keep themselves fed.
+- Combat inertia, 3-step combo rhythm with bottom ability bar, and living-body collision sliding.
+
+## Version 86: 1 January 2027, 01:36
+- Fixed: hiring workers for one shop no longer activates and charges a second shop of the same craft in the same village.
+
+## Version 85: 1 January 2027, 01:02
+- Fixed: ordering a bow in the trade box crashed and disconnected the player; combining weapon orders and material purchases could double-spend the maker's stock.
+- Fixed: closing or returning a bench deleted leftover materials that couldn't fit in your pack instead of dropping them on the ground.
+- Fixed: talking to a household at their door could carry over permission from a worker you spoke to earlier.
+
+## Version 84, second build: 1 January 2027, 00:02
+- Fixed: two households in the same village whose eldest shared both first name and surname were called by the exact same household name.
+
+## Version 84: 31 December 2026, 23:43
+- Fixed: grocer shelves, barrels, and wares on market stalls floated in the sky (terrain height was added twice).
+
+## Version 83: 31 December 2026, 23:12
+- **Shop status**: Any bench you build can be used by yourself for crafting. To hire workers or run it as a business, open it as a shop from its page (or bind it to a market stall you own). Closing the shop or the stall refunds the wage till.
+
 ## Version 82, third build: 31 December 2026, 17:44
 - Stone walls, towers and gatehouses have new castle models. A wall still going up rises out of the ground.
 - Lower graphics card use: the game is capped at 60 frames a second, edge smoothing and shadows are a step lighter.

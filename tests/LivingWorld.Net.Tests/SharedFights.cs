@@ -12,6 +12,7 @@ public class SharedFights
         var host = new Host(new HostOptions { Port = 0, Years = 1, Falls = falls }); var a = new Visit("127.0.0.1", host.Port); Assert.True(Until(host, new[] { a }, () => a.Now != null, 40)); var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b };
         Assert.True(Until(host, both, () => Met(host, a, b) && a.Stands.Purse != "", 40));
         var field = Field(host); Place(host, a, field); Place(host, b, new(field.X + apart, field.Y));
+        host.Realm.Settlers[0].GiveArm(); host.Realm.Settlers[1].GiveArm();
         a.Do("arm"); Assert.True(Until(host, both, () => a.Stands.Arm == Arm.Axe && Mate(host, a, b) is { } m && Math.Abs(m.X - field.X - apart) < 0.03)); return (host, a, b, both, host.Realm.Settlers[0], host.Realm.Settlers[1]);
     }
     [Fact]

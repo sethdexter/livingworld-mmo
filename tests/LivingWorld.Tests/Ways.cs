@@ -22,7 +22,7 @@ public class Ways
                 {
                     bool two = here.Exists(o => o != f && r.NameOf(o) == r.NameOf(f)); string said = r.Household(f), first = r.Household(f, true);
                     if (!two) { Assert.Equal($"the {r.NameOf(f)} family", said); Assert.Equal($"The {r.NameOf(f)} family", first); continue; }
-                    shared++; Assert.Equal($"{r.Head(f)!.Name}'s household", said); Assert.Equal(said, first);
+                    shared++; bool sameHead = here.Exists(o => o != f && r.NameOf(o) == r.NameOf(f) && r.Head(o)?.Name == r.Head(f)?.Name); Assert.Equal(sameHead ? $"{r.Head(f)!.Name}'s household ({f.Id + 1})" : $"{r.Head(f)!.Name}'s household", said); Assert.Equal(said, first);
                     Assert.All(here.Where(o => o != f && r.NameOf(o) == r.NameOf(f)), o => Assert.NotEqual(said, r.Household(o)));
                 }
             }

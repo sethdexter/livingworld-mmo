@@ -4,6 +4,12 @@ Set-Location (Split-Path $PSScriptRoot -Parent)
 if (Get-Process LivingWorld* -ErrorAction SilentlyContinue) { Write-Host 'The game is running. Close it and run this again. Nothing was changed.' -ForegroundColor Yellow; exit 2 }
 git pull --ff-only origin main
 if ($LASTEXITCODE) { Write-Host 'The code was not pulled (see above). Going on with the game.' -ForegroundColor Yellow }
+# Show everything since the last update, even if the commits reached this copy some other way than this pull.
+New-Item -ItemType Directory -Force build | Out-Null
+$last = if (Test-Path build\lastcode.txt) { (Get-Content build\lastcode.txt).Trim() } else { 'HEAD~5' }
+git log --color=always --format='%C(yellow)%h%Creset %ad %s' --date=format:'%d %b %H:%M' "$last..HEAD"
+git diff --color=always --stat "$last" HEAD
+git rev-parse HEAD | Set-Content build\lastcode.txt
 git fetch origin game-build
 if ($LASTEXITCODE) { Write-Host 'Could not fetch the game from git. Nothing was changed.' -ForegroundColor Red; exit 5 }
 $newest = (git show FETCH_HEAD:sums.txt | Where-Object { $_ -match 'LivingWorld-windows' }) -split '\s+' | Select-Object -First 1

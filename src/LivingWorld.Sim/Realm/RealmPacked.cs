@@ -19,6 +19,7 @@ public static partial class Bags
 public sealed class Rack
 {
     internal readonly List<(Arm Arm, float Condition, int Mends)> Arms = new(); internal readonly List<Mark> Marks = new(); internal readonly List<(Armour Armour, int Left)> Suits = new();
+    internal List<Mark?>? ArmMarks;
     public IEnumerable<(Arm Arm, int Condition)> Weapons => Arms.Select(a => (a.Arm, (int)Math.Clamp(a.Condition, 0, 100))); public IEnumerable<(Armour Armour, int Left)> Armours => Suits;
     public int Has(Ware gear) => Bags.ArmOf(gear) is not Arm.None and var a ? Arms.Count(x => x.Arm == a) : Suits.Count(x => x.Armour == Bags.ArmourOf(gear));
     public double Weight => Arms.Count * Bags.GearWeighs(Bags.As(Arm.Axe)) + Suits.Sum(s => Bags.GearWeighs(Bags.As(s.Armour)));
@@ -37,10 +38,10 @@ public sealed partial class Settler
 public sealed partial class Realm
 {
     /// <summary>A weapon comes to somebody: on their body if there is a place for it, else into a bag. False if there is room in neither.</summary>
-    static bool Gets(Settler who, (Arm Arm, float Condition, int Mends) a, List<Mark> marks)
+    static bool Gets(Settler who, (Arm Arm, float Condition, int Mends) a, Mark? m)
     {
-        if (!who.Owns(a.Arm) && who.RoomForArm) { who.Gain(a.Arm, a.Condition, a.Mends); who.SetMark(a.Arm, Pull(marks, a.Arm)); return true; }
-        if (!who.Measured || !who.RoomInBag(Bags.As(a.Arm))) return false; who.Packed.Arms.Add(a); if (Pull(marks, a.Arm) is { } m) who.Packed.Marks.Add(m); who.Touch(); return true;
+        if (!who.Owns(a.Arm) && who.RoomForArm) { who.Gain(a.Arm, a.Condition, a.Mends); who.SetMark(a.Arm, m); return true; }
+        if (!who.Measured || !who.RoomInBag(Bags.As(a.Arm))) return false; AddArm(who.Packed.Arms, who.Packed.Marks, ref who.Packed.ArmMarks, a, m); who.Touch(); return true;
     }
     static bool Gets(Settler who, (Armour Armour, int Left) a)
     {
@@ -51,7 +52,7 @@ public sealed partial class Realm
     public bool Pack(Settler who, Ware gear)
     {
         if (!_settlers.Contains(who) || !who.RoomInBag(gear)) return false;
-        if (Bags.ArmOf(gear) is not Arm.None and var a) { if (!who.Owns(a)) return false; if (who.Unmark(a) is { } m) who.Packed.Marks.Add(m); who.Packed.Arms.Add(who.Lose(a)); }
+        if (Bags.ArmOf(gear) is not Arm.None and var a) { if (!who.Owns(a)) return false; var m = who.Unmark(a); AddArm(who.Packed.Arms, who.Packed.Marks, ref who.Packed.ArmMarks, who.Lose(a), m); }
         else { if (who.Armour == Armour.None || Bags.As(who.Armour) != gear) return false; who.Packed.Suits.Add((who.Armour, who.ArmourLeft)); who.Armour = Armour.None; who.ArmourLeft = 0; }
         who.Touch(); return true;
     }
@@ -62,9 +63,9 @@ public sealed partial class Realm
         if (!_settlers.Contains(who)) return false; var r = who.Packed;
         if (Bags.ArmOf(gear) is not Arm.None and var a)
         {
-            int i = r.Arms.FindIndex(x => x.Arm == a); if (i < 0 || who.Owns(a)) return false; var it = r.Arms[i]; r.Arms.RemoveAt(i);
-            if (!who.RoomForArm && !(for_ != Arm.None ? Pack(who, Bags.As(for_)) : who.Bears.ToArray().Any(x => Pack(who, Bags.As(x))))) { r.Arms.Insert(i, it); return false; }
-            who.Gain(it.Arm, it.Condition, it.Mends); who.SetMark(a, Pull(r.Marks, a));
+            int i = r.Arms.FindIndex(x => x.Arm == a); if (i < 0 || who.Owns(a)) return false; var it = r.Arms[i]; var m = TakeArmAt(r.Arms, r.Marks, ref r.ArmMarks, i);
+            if (!who.RoomForArm && !(for_ != Arm.None ? Pack(who, Bags.As(for_)) : who.Bears.ToArray().Any(x => Pack(who, Bags.As(x))))) { AlignMarks(r.Arms, r.Marks, ref r.ArmMarks).Insert(i, m); r.Arms.Insert(i, it); if (m != null) r.Marks.Add(m); return false; }
+            who.Gain(it.Arm, it.Condition, it.Mends); who.SetMark(a, m);
         }
         else
         {
@@ -78,7 +79,7 @@ public sealed partial class Realm
     public bool LayPacked(Settler who, Point at, Ware gear)
     {
         if (!_settlers.Contains(who)) return false; var r = who.Packed; int i = Bags.ArmOf(gear) != Arm.None ? r.Arms.FindIndex(x => Bags.As(x.Arm) == gear) : r.Suits.FindIndex(x => Bags.As(x.Armour) == gear); if (i < 0) return false;
-        var s = new Spill { Of = who, At = at, Day = Day, Free = false }; if (Bags.ArmOf(gear) is not Arm.None and var a) { s.Arms.Add(r.Arms[i]); r.Arms.RemoveAt(i); if (Pull(r.Marks, a) is { } m) s.Marks.Add(m); } else { (s.Armour, s.ArmourLeft) = r.Suits[i]; r.Suits.RemoveAt(i); }
+        var s = new Spill { Of = who, At = at, Day = Day, Free = false }; if (Bags.ArmOf(gear) is not Arm.None) { var it = r.Arms[i]; AddArm(s.Arms, s.Marks, ref s.ArmMarks, it, TakeArmAt(r.Arms, r.Marks, ref r.ArmMarks, i)); } else { (s.Armour, s.ArmourLeft) = r.Suits[i]; r.Suits.RemoveAt(i); }
         _spills.Add(s); who.Touch(); return true;
     }
     /// <summary>Puts a weapon or armour into a chest or a bag that lies there: out of their own bag, or off the body.</summary>
@@ -86,14 +87,14 @@ public sealed partial class Realm
     {
         if (!Uses(who, c) || !c.Shuts && Bags.Of(c.Kind) == Slings.None || c.Weight + Bags.GearWeighs(gear) > c.Room || !c.RoomFor(gear)) return false;
         if (!worn) { if (!MovePacked(who, c, gear)) return false; }
-        else if (Bags.ArmOf(gear) is not Arm.None and var a) { if (!who.Owns(a)) return false; if (who.Unmark(a) is { } m) c.Marks.Add(m); c.Arms.Add(who.Lose(a)); }
+        else if (Bags.ArmOf(gear) is not Arm.None and var a) { if (!who.Owns(a)) return false; var m = who.Unmark(a); AddArm(c.Arms, c.Marks, ref c.ArmMarks, who.Lose(a), m); }
         else { if (who.Armour == Armour.None || Bags.As(who.Armour) != gear) return false; c.Suits.Add((who.Armour, who.ArmourLeft)); who.Armour = Armour.None; who.ArmourLeft = 0; }
         who.Touch(); return true;
     }
     static bool MovePacked(Settler who, Chest c, Ware gear)
     {
         var r = who.Packed; int i = Bags.ArmOf(gear) != Arm.None ? r.Arms.FindIndex(x => Bags.As(x.Arm) == gear) : r.Suits.FindIndex(x => Bags.As(x.Armour) == gear); if (i < 0) return false;
-        if (Bags.ArmOf(gear) is not Arm.None and var a) { c.Arms.Add(r.Arms[i]); r.Arms.RemoveAt(i); if (Pull(r.Marks, a) is { } m) c.Marks.Add(m); } else { c.Suits.Add(r.Suits[i]); r.Suits.RemoveAt(i); } return true;
+        if (Bags.ArmOf(gear) is not Arm.None) { var it = r.Arms[i]; AddArm(c.Arms, c.Marks, ref c.ArmMarks, it, TakeArmAt(r.Arms, r.Marks, ref r.ArmMarks, i)); } else { c.Suits.Add(r.Suits[i]); r.Suits.RemoveAt(i); } return true;
     }
     /// <summary>Armour out of a chest, onto the body or into a bag.</summary>
     public bool TakeSuit(Chest? c, Settler who, Armour a)

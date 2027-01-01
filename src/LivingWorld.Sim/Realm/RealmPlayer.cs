@@ -196,14 +196,14 @@ public sealed partial class Realm
             int cold = (int)((Season >= 2 ? 8 : 4) - f.Stock[(int)Ware.Log]); if (cold >= 3) Add(new(TaskKind.Bring, Profession.Resources, s.Id, f.Id, Ware.Log, cold, Fetched(Ware.Log, cold, 1 + f.Cold), door, -1, 5, $"{cold} logs for the hearth of {name}{(Season == 3 ? ", who are cold" : "")}."), f.Coins);
             double eats = Eats(f); if (Larder(f) < eats * 1.5) { int n = (int)Math.Ceiling(eats * 4 / Callings.Feeds[(int)Ware.Grain]); Add(new(TaskKind.Bring, Profession.Food, s.Id, f.Id, Ware.Grain, n, Fetched(Ware.Grain, n, 1 + f.Hunger + 0.5 * f.Short), door, -1, 3, $"{n} grain for {name}, whose larder is bare."), f.Coins); }
             DayWork(f, s, ask, door, name, j => Add(j, f.Coins));
-            // The thing they have gone without the longest of what nobody here has to sell.
-            int none = -1; foreach (int w in Callings.Goods) if (!Callings.Service((Ware)w) && m.OnSale[w] < 1 && f.Due[w] - f.Stock[w] is >= 1 and var due && (none < 0 || due > f.Due[none] - f.Stock[none])) none = w;
-            if (none >= 0) { var w = (Ware)none; int n = (int)Math.Min(3, f.Due[none] - f.Stock[none]); Add(new(TaskKind.Bring, Profession.Transportation, s.Id, f.Id, w, n, Fetched(w, n, 1), door, -1, 8, $"{Counted(n, w)} for {name}, who have gone without. There {(n == 1 ? "is" : "are")} none to be had here."), f.Coins); }
+            // Up to two things they have gone without the longest of what nobody here has to sell.
+            var lacking = Callings.Goods.Where(w => !Callings.Service((Ware)w) && m.OnSale[w] < 1 && f.Due[w] - f.Stock[w] >= 1).OrderByDescending(w => f.Due[w] - f.Stock[w]).Take(2);
+            foreach (int none in lacking) { var w = (Ware)none; int n = (int)Math.Min(3, f.Due[none] - f.Stock[none]); Add(new(TaskKind.Bring, Profession.Transportation, s.Id, f.Id, w, n, Fetched(w, n, 1), door, -1, 8, $"{Counted(n, w)} for {name}, who have gone without. There {(n == 1 ? "is" : "are")} none to be had here."), f.Coins); }
             foreach (int k in f.Members)
             {
                 var p = Souls[k];
                 if (p.Sick) Add(new(TaskKind.Tend, Profession.Medical, s.Id, f.Id, Ware.Herb, 1, (long)(m.DaysPay * (0.2 + 0.6 * (1 - p.Health)) * (0.5 + Math.Min(1.5, f.Coins / (2 * Comfort * m.DaysPay))) + m.Price[(int)Ware.Herb]), door, p.Id, 2, $"{p.Name} lies sick. Herbs, and somebody who knows them."), f.Coins);
-                if (Callings.Of(p.Calling) is { Takes.Length: > 0 } c) foreach (var (t, need) in c.Takes) if (f.Stock[(int)t] < need && m.Made[(int)t] + m.OnSale[(int)t] < need) { int n = Math.Max(1, (int)Math.Min(need * 3, 250 / Math.Max(1, Callings.Weighs[(int)t]))); Add(new(TaskKind.Bring, Callings.Food(t) ? Profession.Food : Profession.Transportation, s.Id, f.Id, t, n, Fetched(t, n, 1.25), door, -1, 8, $"{n} {Named(t)} for {p.Name}, {c.Name}. There is none to be had here."), f.Coins); }
+                if (Callings.Of(p.Calling) is { Takes.Length: > 0 } c) foreach (var (t, need) in c.Takes) if (f.Stock[(int)t] < need && m.OnSale[(int)t] < need) { int n = Math.Max(1, (int)Math.Min(need * 3, 250 / Math.Max(1, Callings.Weighs[(int)t]))); Add(new(TaskKind.Bring, Callings.Food(t) ? Profession.Food : Profession.Transportation, s.Id, f.Id, t, n, Fetched(t, n, 1.25), door, -1, 8, $"{n} {Named(t)} for {p.Name}, {c.Name}. There is none to be had here."), f.Coins); }
                 foreach (int kin in new[] { p.Mother, p.Father })
                     if (kin >= 0 && Souls[kin] is { Alive: true } q && q.Family >= 0 && Families[q.Family] is { Gone: false } g && g.Place != s.Id && Own(p.Id, Day / 5, 32) < 0.35)
                     { double far = Map.Distance(s.Centre, Places[g.Place].Centre); Add(new(TaskKind.Letter, Profession.Communication, s.Id, f.Id, Ware.Writing, 1, (long)Math.Ceiling(ask * (0.1 + 2 * far / (Walk * WorkHours))), Roofed(g) ? g.Home!.Pitch.Door : HomeOf(g), g.Id, 6, $"A letter from {p.Name} to {q.Name} in {Places[g.Place].Name}, {far / 1000:0.0} km."), f.Coins); break; }
@@ -363,7 +363,9 @@ public sealed partial class Realm
         b.Books.Stock[(int)Ware.Plank] += StallPlanks;
         for (int w = 0; w < Callings.Wares; w++) { var what = (Ware)w; Unshelve(b, what, b.Has(what)); left.Goods[w] = b.Has(what); b.Books.Stock[w] = 0; }
         if (left.Goods.Any(n => n > 0)) _spills.Add(left);
-        b.Stands = b.AtCounter = false; b.Clerk = -1; b.Keeper.Touch();
+        b.Stands = b.AtCounter = false; b.Clerk = -1;
+        foreach (var x in _benches) if (x.ShopBooth == b.Id) { x.Shop = false; x.ShopBooth = -1; x.Most = 0; if (x.Till > 0) { x.Keeper.Pay(x.Till); x.Till = 0; } }
+        b.Keeper.Touch();
     }
 
     // ---- the law ----
