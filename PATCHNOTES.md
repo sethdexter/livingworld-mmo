@@ -2,6 +2,9 @@
 
 Newest first. Every build sent to `game-build` adds its entry here. Times are UK.
 
+## Version 87, second build: 1 January 2027, 03:43
+- Click-to-move walking skips combat inertia and body-push separation so clicking to a door or stall walks smoothly without drifting off path.
+
 ## Version 87: 1 January 2027, 03:05
 **Craft, materials and workshops**
 - Bows, longbows and daggers now wear and keep their maker's mark, and you can craft extra weapons of a kind you already carry into your bag. Stowed weapons keep their own marks without swapping histories in chests or bags.
