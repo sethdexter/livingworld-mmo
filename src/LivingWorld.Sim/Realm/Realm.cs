@@ -68,7 +68,9 @@ public sealed partial class Realm
     public string Household(Family f, bool first = false)
     {
         string name = NameOf(f); bool two = f.Place >= 0 && f.Place < Places.Count && Places[f.Place].Families.Any(i => i != f.Id && !Families[i].Gone && NameOf(Families[i]) == name);
-        return two && Head(f) is { } head ? $"{head.Name}'s household" : $"{(first ? "The" : "the")} {name} family";
+        if (!two || Head(f) is not { } head) return $"{(first ? "The" : "the")} {name} family";
+        bool sameHead = Places[f.Place].Families.Any(i => i != f.Id && !Families[i].Gone && NameOf(Families[i]) == name && Head(Families[i])?.Name == head.Name);
+        return sameHead ? $"{head.Name}'s household ({f.Id + 1})" : $"{head.Name}'s household";
     }
 
     /// <summary>Good places to stop for people with carts: water to drink, soil to plough, wood to burn. They do not know of each other.</summary>

@@ -2,6 +2,9 @@
 
 Newest first. Every build sent to `game-build` adds its entry here. Times are UK.
 
+## Version 84, second build: 1 January 2027, 00:02
+- Fixed: two households in the same village whose eldest shared both first name and surname were called by the exact same household name.
+
 ## Version 84: 31 December 2026, 23:43
 - Fixed: grocer shelves, barrels, and wares on market stalls floated in the sky (terrain height was added twice).
 

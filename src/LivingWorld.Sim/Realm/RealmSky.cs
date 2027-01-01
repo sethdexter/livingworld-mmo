@@ -101,7 +101,7 @@ public sealed partial class Realm
         }
     }
 
-    /// <summary>Whether they are the oldest in their village who works the land or minds beasts: the one who reads the sky for the rest.</summary>
+    /// <summary>Whether they are among the three oldest in their village who work the land or mind beasts: those who read the sky for the rest.</summary>
     public bool ReadsSkies(Soul p) => OnTheLand(p) && Places[Families[p.Family].Place].Families.SelectMany(i => Families[i].Members).Select(i => Souls[i]).Where(OnTheLand).OrderBy(q => q.BornDay).Take(3).Contains(p);
     static bool OnTheLand(Soul p) => p is { Alive: true, Sick: false, Calling: Job.Farmer or Job.Herder };
 

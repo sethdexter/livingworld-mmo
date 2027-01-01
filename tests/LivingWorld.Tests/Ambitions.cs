@@ -10,16 +10,19 @@ public class Longer
     public void A_roof_of_ones_own_goes_from_timber_to_a_night_at_home_and_can_be_lost()
     {
         var land = new Realm(new RealmOptions { Seed = 1 }); land.RunDays(60); var s = land.Places.First(p => p.Living); var me = land.Settle(500); var at = s.Centre;
-        Assert.All(land.Ambitions(me, at), a => { Assert.Equal(0, a.Steps); Assert.NotNull(a.Next); }); Assert.Equal(6, land.Ambitions(me, at).Count);
+        Assert.All(land.Ambitions(me, at), a => { Assert.Equal(0, a.Steps); Assert.NotNull(a.Next); }); Assert.Equal(9, land.Ambitions(me, at).Count);
         me.Take(Ware.Plank, Realm.PlanksForAHut / 2); var roof = Of(land, me, at, "roof"); Assert.Equal(0, roof.Steps); Assert.InRange(roof.Part, 0.05, 0.15); me.Take(Ware.Plank, Realm.PlanksForAHut); Assert.Equal(1, Of(land, me, at, "roof").Steps);
-        Point c = default; for (int i = 0; i < 900; i++) { double w = s.Streets.Reach + 30 + i * 0.2; var p = new Point(Math.Round((at.X + w * Math.Cos(i * 2.4)) / 2) * 2 + 1, Math.Round((at.Y + w * Math.Sin(i * 2.4)) / 2) * 2 + 1); if (land.WhyNotBuild(me, p) == null) { c = p; break; } }
-        (Point, Point)[] sides = { (c, new(c.X + 2, c.Y)), (c, new(c.X - 2, c.Y)), (c, new(c.X, c.Y + 2)), (c, new(c.X, c.Y - 2)) };
-        land.SetBuilt(me, new[] { c }, sides[..3], null, Array.Empty<Point>()); Assert.Equal("Four walls and a door", Of(land, me, at, "roof").Next!.Value.What);
-        land.SetBuilt(me, new[] { c }, sides[..3], sides[3..], Array.Empty<Point>()); Assert.Equal("A roof over it", Of(land, me, at, "roof").Next!.Value.What);
-        land.SetBuilt(me, new[] { c }, sides[..3], sides[3..], new[] { c }); Assert.Equal("A bed in it", Of(land, me, at, "roof").Next!.Value.What);
-        me.Take(Ware.Hammer, 1); me.Take(Ware.Cloth, 2); me.Take(Ware.Plank, 6); Assert.Null(land.WhyNoBed(me, c)); Assert.NotNull(land.MakeBed(me, c)); Assert.Equal("A night slept at home", Of(land, me, at, "roof").Next!.Value.What);
+        Point c = default; for (int i = 0; i < 900; i++) { double w = s.Streets.Reach + 30 + i * 0.2; var p = new Point(Math.Round((at.X + w * Math.Cos(i * 2.4)) / 2) * 2 + 1, Math.Round((at.Y + w * Math.Sin(i * 2.4)) / 2) * 2 + 1); if (land.WhyNotBuild(me, p) == null && land.WhyNotBuild(me, new(p.X, p.Y + 2)) == null) { c = p; break; } }
+        var d = new Point(c.X, c.Y + 2);
+        var floor = new[] { c, d };
+        (Point, Point)[] walls = { (c, new(c.X + 2, c.Y)), (c, new(c.X - 2, c.Y)), (d, new(d.X + 2, d.Y)), (d, new(d.X - 2, d.Y)), (d, new(d.X, d.Y + 2)) };
+        (Point, Point)[] door = { (c, new(c.X, c.Y - 2)) };
+        land.SetBuilt(me, floor, walls, null, Array.Empty<Point>()); Assert.Equal("Four walls and a door", Of(land, me, at, "roof").Next!.Value.What);
+        land.SetBuilt(me, floor, walls, door, Array.Empty<Point>()); Assert.Equal("A roof over it", Of(land, me, at, "roof").Next!.Value.What);
+        land.SetBuilt(me, floor, walls, door, floor); Assert.Equal("A bed in it", Of(land, me, at, "roof").Next!.Value.What);
+        me.Take(Ware.Hammer, 1); me.Take(Ware.Cloth, 2); me.Take(Ware.Plank, 6); Assert.Null(land.WhyNoBed(me, d)); Assert.NotNull(land.MakeBed(me, d)); Assert.Equal("A night slept at home", Of(land, me, at, "roof").Next!.Value.What);
         // The roof comes off again, and it says so.
-        land.SetBuilt(me, new[] { c }, sides[..3], sides[3..], Array.Empty<Point>()); Assert.Equal("A roof over it", Of(land, me, at, "roof").Next!.Value.What);
+        land.SetBuilt(me, floor, walls, door, Array.Empty<Point>()); Assert.Equal("A roof over it", Of(land, me, at, "roof").Next!.Value.What);
     }
 
     [Fact]
