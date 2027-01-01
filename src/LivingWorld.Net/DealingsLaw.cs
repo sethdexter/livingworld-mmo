@@ -27,7 +27,7 @@ sealed partial class Dealings
     /// <summary>What the village somebody stands in holds against them by name, if their face shows and this one may bring them in there. Null if it holds nothing, or it is not to be seen.</summary>
     internal (Settlement Place, long Price, string For)? SoughtHere(Settler who, Point at)
     {
-        if (who == Me || who.Hooded || _realm.PlaceAt(at, InTheVillage) is not { } s || _realm.FineOn(Me, s.Id) > 0) return null;
+        if (who == Me || who.Hooded || _realm.PlaceAt(at, InTheVillage) is not { } s || _realm.FineOn(Me, s.Id) > 0 || _realm.IsExiled(Me, s.Id)) return null;
         foreach (var w in _realm.WantedIn(s.Id)) if (w.Who == who) return (s, w.Price, w.For);
         return null;
     }
@@ -36,8 +36,20 @@ sealed partial class Dealings
     Sheet? WantedPage()
     {
         if (Hears() is not { } s) return null; var rows = new List<Line>(); var all = _realm.WantedIn(s.Id);
-        foreach (var (who, price, what) in all) rows.Add(new(who == Me ? $"You, for {what}. {s.Name} holds {Coin(_realm.FineOn(Me, s.Id))} coins against you." : $"A stranger, for {what}. {Worth(price)}"));
-        return new($"Looked for at {s.Name}", all.Count == 0 ? $"{s.Name} is looking for nobody." : $"Whoever strikes one of them down in {s.Name} has brought them in, and has done no wrong. The village gives its own part of what they pay. Those they harmed have their loss back first, so somebody with an empty purse is worth nothing. F beside somebody shows whether it is they, unless they hide their face.{(_realm.FineOn(Me, s.Id) > 0 ? "\n" + Faint("While you are looked for here yourself you can bring nobody in.") : "")}", rows.ToArray());
+        foreach (var (who, price, what) in all)
+        {
+            if (who == Me)
+            {
+                bool exiled = _realm.IsExiled(Me, s.Id); long cost = _realm.ExileRestitution(Me, s.Id);
+                string text = exiled
+                    ? $"You, {what}. {s.Name} holds {Coin(_realm.FineOn(Me, s.Id))} coins against you, and asks {Coin(cost)} coins in restitution to lift your exile."
+                    : $"You, for {what}. {s.Name} holds {Coin(_realm.FineOn(Me, s.Id))} coins against you.";
+                rows.Add(exiled ? new(text, new Knob("liftexile", $"Pay {cost:N0} restitution", !Me.Hooded && Me.Coins >= cost)) : new(text));
+                continue;
+            }
+            rows.Add(new($"A stranger, {(_realm.IsExiled(who, s.Id) ? what : $"for {what}")}. {Worth(price)}"));
+        }
+        return new($"Looked for at {s.Name}", all.Count == 0 ? $"{s.Name} is looking for nobody." : $"Whoever strikes one of them down in {s.Name} has brought them in, and has done no wrong. The village gives its own part of what they pay. Those they harmed have their loss back first, so somebody with an empty purse is worth nothing. F beside somebody shows whether it is they, unless they hide their face.{(_realm.FineOn(Me, s.Id) > 0 || _realm.IsExiled(Me, s.Id) ? "\n" + Faint("While you are looked for here yourself you can bring nobody in.") : "")}", rows.ToArray());
     }
 
     /// <summary>Those who have owned up to this one, to their face. It stands for as long as this one is in the land.</summary>
@@ -63,5 +75,16 @@ sealed partial class Dealings
     }
 
     /// <summary>What a button for that does. Null if it is none of these.</summary>
-    string? LawDo(string what, Point at) => what == "tellof" ? Hears() == null ? "There is nobody here to tell." : _realm.TellOf(Me, at).Say : null;
+    string? LawDo(string what, Point at)
+    {
+        if (what == "tellof") return Hears() == null ? "There is nobody here to tell." : _realm.TellOf(Me, at).Say;
+        if (what == "liftexile")
+        {
+            if (Hears() is not { } s) return "There is nobody here to hear you.";
+            var res = _realm.LiftExile(Me, s.Id);
+            if (res.Done) { Hold(Palm.Coins); Bend(Does.Serve); }
+            return res.Say;
+        }
+        return null;
+    }
 }

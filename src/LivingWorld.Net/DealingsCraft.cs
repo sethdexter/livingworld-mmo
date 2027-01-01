@@ -143,19 +143,43 @@ sealed partial class Dealings
         foreach (var g in _realm.Guilds.Where(g => g.Market == s.Market.Id).OrderByDescending(g => _realm.GuildOf(me) == g).ThenByDescending(g => g.Fellows.Count))
         {
             var c = Callings.Of(g.Job)!; bool mine = _realm.GuildOf(me) == g; int years = (_realm.Day - g.Begun) / World.DaysPerYear;
-            string text = $"{Large(c.Name)}s: {g.Fellows.Count} in it{(years > 0 ? $", for {years} {(years == 1 ? "year" : "years")}" : ", newly begun")}. [color=#e3a857]{g.Chest:N0}[/color] in the chest, and each puts in {g.Due:N0} every thirty days.{(g.Least >= 1 ? $" Nobody sells {Realm.Named(c.Makes[0].W)} for less than {Math.Ceiling(g.Least):0}." : "")}";
-            if (!mine) { rows.Add(new(text)); continue; }
-            rows.Add(new(text + " You are one of them.", ("leaveguild", "Leave it", true)));
+            bool chartered = g.CharterPlacePlusOne > 0 && _realm.CharterIntact(g);
+            string where = g.CharterPlacePlusOne > 0 ? _realm.Places[g.CharterPlacePlusOne - 1].Name : "";
+            string charter = chartered
+                ? $" Chartered at {where}{(_realm.HasMonopoly(g, g.CharterPlacePlusOne - 1) ? $" (monopoly for {Math.Max(1, g.MonopolyUntilDay - _realm.Day + 1)} more days)" : "")}."
+                : g.CharterPlacePlusOne > 0 ? $" Charter at {where} is missing." : "";
+            string text = $"{Large(c.Name)}s: {g.Fellows.Count} in it{(years > 0 ? $", for {years} {(years == 1 ? "year" : "years")}" : ", newly begun")}. [color=#e3a857]{g.Chest:N0}[/color] in the chest, and each puts in {g.Due:N0} every thirty days.{(g.Least >= 1 ? $" Nobody sells {Realm.Named(c.Makes[0].W)} for less than {Math.Ceiling(g.Least):0}." : "")}{charter}";
+            var knobs = new List<Knob>();
+            if (mine)
+            {
+                text += " You are one of them.";
+                knobs.Add(new("draftcharter", "Draft charter", me.Papers.Count < Realm.PapersAtMost && (me.Has(Ware.Hide) > 0 || me.Has(Ware.Cloth) > 0)));
+                if (me.Papers.Any(p => p.GuildCharterPlusOne == g.Id + 1) && (s.Leader >= 0 || s.ChestDay > 0))
+                    knobs.Add(new("regcharter", $"Register charter, {Realm.CharterFee:N0}", me.Coins >= Realm.CharterFee && !_realm.IsExiled(me, s.Id)));
+                if (g.CharterPlacePlusOne == s.Id + 1 && chartered && !_realm.HasMonopoly(g, s.Id) && (s.Leader >= 0 || s.ChestDay > 0))
+                    knobs.Add(new("monopoly", $"Petition monopoly, {Realm.MonopolyFee:N0}", me.Coins >= Realm.MonopolyFee && !_realm.IsExiled(me, s.Id)));
+                knobs.Add(new("leaveguild", "Leave it", true));
+            }
+            if (g.CharterPlacePlusOne > 0 && (_realm.LedBy(me) == _realm.Places[g.CharterPlacePlusOne - 1] || !chartered || me.Papers.Any(p => p.GuildCharterPlusOne == g.Id + 1 && p.Id != g.CharterId)))
+                knobs.Add(new($"revokecharter:{g.Id}", _realm.LedBy(me) == _realm.Places[g.CharterPlacePlusOne - 1] ? "Revoke charter" : "Dispute charter", true));
+            rows.Add(new(text, knobs.ToArray()));
         }
         if (rows.Count == 0) rows.Add(new("No craft here has a guild."));
         return true;
     }
     /// <summary>What a button on that page does. Null if it is none of these.</summary>
-    string? GuildDo(string what, Func<int, int> N) => what switch
+    string? GuildDo(string what, Func<int, int> N)
     {
-        "leaveguild" => _realm.LeaveGuild(Me) ? "You leave the guild. What you put in stays in the chest." : "",
-        _ => null
-    };
+        switch (what)
+        {
+            case "leaveguild": return _realm.LeaveGuild(Me) ? "You leave the guild. What you put in stays in the chest." : "";
+            case "draftcharter": { var res = _realm.DraftCharter(Me); if (res.Done) { Hold(Palm.Paper); Bend(Does.Serve); } return res.Say; }
+            case "regcharter": { if (_realm.PlaceAt(At) is not { } s) return "There is no village here."; var res = _realm.RegisterCharter(Me, s.Id); if (res.Done) { Hold(Palm.Paper); Bend(Does.Serve); } return res.Say; }
+            case "monopoly": { if (_realm.PlaceAt(At) is not { } s) return "There is no village here."; var res = _realm.GrantMonopoly(Me, s.Id); if (res.Done) { Hold(PaysWith); Bend(Does.Serve); } return res.Say; }
+            case "revokecharter": { var res = _realm.RevokeCharter(Me, N(1)); if (res.Done) { Hold(Palm.Paper); Bend(Does.Serve); } return res.Say; }
+            default: return null;
+        }
+    }
 
     // ---- against the trolls ----
 
