@@ -49,6 +49,7 @@ sealed partial class Dealings
             }
             rows.Add(new($"A stranger, {(_realm.IsExiled(who, s.Id) ? what : $"for {what}")}. {Worth(price)}"));
         }
+        TrialRows(rows, s);
         return new($"Looked for at {s.Name}", all.Count == 0 ? $"{s.Name} is looking for nobody." : $"Whoever strikes one of them down in {s.Name} has brought them in, and has done no wrong. The village gives its own part of what they pay. Those they harmed have their loss back first, so somebody with an empty purse is worth nothing. F beside somebody shows whether it is they, unless they hide their face.{(_realm.FineOn(Me, s.Id) > 0 || _realm.IsExiled(Me, s.Id) ? "\n" + Faint("While you are looked for here yourself you can bring nobody in.") : "")}", rows.ToArray());
     }
 

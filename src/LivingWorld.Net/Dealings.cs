@@ -541,7 +541,7 @@ sealed partial class Dealings
     Sheet HerePage()
     {
         var lines = new List<Line>(); bool byTent = _realm.TentOfTheirOwn(Me) is { } pitched && Map.Distance(pitched.At, At) < Realm.StrikesWithin; 
-        bool door = _realm.DoorOf(Me, At) != null; if (!door) WearRows(lines, true); StoneRows(lines); StandingStoneRows(lines); ExcavationRows(lines); CheerRows(lines); FireRows(lines); if (!byTent) TentRows(lines);
+        bool door = _realm.DoorOf(Me, At) != null; if (!door) WearRows(lines, true); StoneRows(lines); StandingStoneRows(lines); ExcavationRows(lines); FaithRows(lines); ArsonRows(lines); CheerRows(lines); FireRows(lines); if (!byTent) TentRows(lines);
         if (Nearest() is Own.Bed or Own.Bar) { HomeRows(lines); ChestRows(lines); } else { ChestRows(lines); HomeRows(lines); }
         if (!door) WearRows(lines, false);
         return new("Here", "What can be made, lit and built where you stand.", lines.ToArray());
@@ -750,7 +750,7 @@ sealed partial class Dealings
                 break;
             case "grocer": if (stall != null && _realm.FitGrocer(stall)) _word = "Your shelves and barrels are in. You are a grocer."; break;
             case "till": if (stall != null) _realm.MoveCoins(stall, N(1) == -1 ? -stall.Till : N(1)); break;
-            case "shelve": if (stall != null && _realm.Shelve(stall, (Ware)N(1), N(2)) == 0) _word = "The stall will not hold any more."; break;
+            case "shelve": if (stall != null) { if (_realm.WhyMonopolyBars(Me, stall.Place, (Ware)N(1)) is { } barred) _word = barred; else if (_realm.Shelve(stall, (Ware)N(1), N(2)) == 0) _word = "The stall will not hold any more."; } break;
             case "back": if (stall != null) _realm.Unshelve(stall, (Ware)N(1), stall.Has((Ware)N(1))); break;
             case "ask": if (stall != null) _realm.SetAsk(stall, (Ware)N(1), N(2)); break;
             case "bid": if (stall != null) _realm.SetBid(stall, (Ware)N(1), N(2), N(3)); break;
@@ -758,7 +758,7 @@ sealed partial class Dealings
             case "mark": _word = MarkDo(w) ?? _word; break;
             default:
                 var pieceBefore = Me.Piece;
-                _word = MoneyDo(w[0], N, At) ?? WagonDo(w[0], N) ?? LandDo(w[0], N, At) ?? ShopDo(w[0], N, At) ?? GuildDo(w[0], N) ?? MusterDo(w[0], N, At) ?? StoneDo(w[0], N, At) ?? ChestDo(w[0], N, At) ?? HomeDo(w[0], N, At) ?? CoachDo(w[0], N) ?? BarDo(w[0], N, At) ?? DoorDo(w[0], N, At) ?? LawDo(w[0], At) ?? _word;
+                _word = MoneyDo(w[0], N, At) ?? WagonDo(w[0], N) ?? LandDo(w[0], N, At) ?? ShopDo(w[0], N, At) ?? GuildDo(w[0], N) ?? MusterDo(w[0], N, At) ?? StoneDo(w[0], N, At) ?? ChestDo(w[0], N, At) ?? HomeDo(w[0], N, At) ?? CoachDo(w[0], N) ?? BarDo(w[0], N, At) ?? DoorDo(w[0], N, At) ?? LawDo(w[0], At) ?? FaithTrialDo(w[0], N, At) ?? _word;
                 if (w[0] == "hwdone" && pieceBefore is { Of.Makes: not Arm.None } finished && Me.Piece == null)
                     _realm.StampCraftedProvenance(Me, finished.Of.Makes, finished.Of.Takes.Length > 0 ? finished.Of.Takes[0].W : null);
                 break;
