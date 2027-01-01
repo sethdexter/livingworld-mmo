@@ -74,6 +74,12 @@ sealed partial class Dealings
             string accusedLabel = named && _realm.PersonOf(them) is { } person ? person.Name : forgedPaper != null ? $"whoever penned paper #{forgedPaper.Id}" : "the suspected wrongdoer";
             rows.Add(new($"Call a hearing in {s.Name} against {accusedLabel} to weigh witnesses, handwriting, and wax seals.", knobs.ToArray()));
         }
+        foreach (int soulId in _realm.Wrongs.Where(c => !c.FrameCleared && c.FramedSoulPlusOne > 0 && (c.Place == s.Id || c.Told.Contains(s.Id))).Select(c => c.FramedSoulPlusOne - 1).Distinct())
+        {
+            if (soulId < 0 || soulId >= _realm.Souls.Count) continue;
+            string name = _realm.Souls[soulId].Name;
+            rows.Add(new($"{name} stands accused by witness sight in {s.Name}, though their kin say otherwise.", new Knob($"clearframed:{s.Id}:{soulId}", $"Clear framed villager: {name}", true)));
+        }
     }
 
     internal void ArsonRows(List<Line> rows)
@@ -133,6 +139,12 @@ sealed partial class Dealings
                 Bend(Does.Serve, 4000);
                 var res = _realm.HoldTrial(Me, _realm.Settlers[idx], s.Id, paper);
                 if (res.Convicted && res.Paid > 0 && paper == null) Hold(PaysWith);
+                return res.Say;
+            }
+            case "clearframed":
+            {
+                var res = _realm.ClearFramedAtTrial(Me, N(1), N(2));
+                if (res.Done) Bend(Does.Serve);
                 return res.Say;
             }
             case "arson":

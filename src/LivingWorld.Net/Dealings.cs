@@ -543,7 +543,22 @@ sealed partial class Dealings
 
     /// <summary>They have died for good: what the page says of it, and who they are now.</summary>
     public void Dead() => Open("died");
-    Sheet DeathPage() => new("You have died", Me.DeathWord, new Line[] { new(_realm.WhoIs(Me) ?? "You are nobody's kin here.", new Knob("close", "Go on", true)) });
+    Sheet DeathPage()
+    {
+        var lines = new List<Line> { new(_realm.WhoIs(Me) ?? "You are nobody's kin here.", new Knob("close", "Go on", true)) };
+        if (Me.CanChooseRebirth)
+        {
+            var knobs = new List<Knob> { new("rebornchild", "Begin as a child of a village household", true) };
+            for (int i = 0; i < _realm.Settlers.Count; i++)
+            {
+                var f = _realm.Settlers[i];
+                if (f != Me && _realm.KinOf(f) is { Gone: false } kin && _realm.Places[kin.Place].Living && Realm.Roofed(kin))
+                    knobs.Add(new($"rebornkin:{i}", $"Join {_realm.PersonOf(f)?.Name ?? "friend"}'s household", true));
+            }
+            lines.Add(new("With no child of your own to carry on, choose where to begin again:", knobs.ToArray()));
+        }
+        return new("You have died", Me.DeathWord, lines.ToArray());
+    }
 
     /// <summary>What is about the things they carry, reached from the bag page.</summary>
     Sheet CarriedPage()
@@ -752,6 +767,8 @@ sealed partial class Dealings
             case "excbail": { var bailed = _realm.BailExcavation(Me, At); _word = bailed.Say; if (bailed.Done) Bend(Does.Knead); } break;
             case "excvent": { var vented = _realm.VentExcavation(Me, At); _word = vented.Say; if (vented.Done) Bend(Does.Knead); } break;
             case "excclear": { var cleared = _realm.ClearCollapse(Me, At); _word = cleared.Say; if (cleared.Done) Bend(Does.Mine); } break;
+            case "rebornchild": { var rc = _realm.RebornAsVillageChild(Me); _word = rc.Say; if (rc.Done) Open(""); } break;
+            case "rebornkin": { int fi = N(1); if (fi >= 0 && fi < _realm.Settlers.Count) { var rk = _realm.RebornIntoFriendsKin(Me, _realm.Settlers[fi]); _word = rk.Say; if (rk.Done) Open(""); } } break;
             case "penmanual": { var penned = _realm.PenManual(Me, (Job)N(1)); _word = penned.Say; if (penned.Done) { Hold(Palm.Paper); Bend(Does.Knead); } } break;
             case "study": { var studied = _realm.StudyManual(Me, N(1)); _word = studied.Say; if (studied.Done) { Hold(Palm.Paper); Bend(Does.Knead); } } break;
             case "apprentice": _word = StandsBy(N(1)) ? _realm.AskApprentice(Me, N(1)).Say : "They have gone."; break;

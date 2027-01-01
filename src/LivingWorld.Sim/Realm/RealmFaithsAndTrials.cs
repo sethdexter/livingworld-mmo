@@ -36,6 +36,25 @@ public sealed partial class Realm
     public IReadOnlyList<Faith> Faiths => _faiths ??= new();
 
     public Faith? FaithById(int id) => _faiths?.Find(f => f.Id == id);
+
+    /// <summary>Clears a villager who was framed by a disguise at a hearing, restoring their reputation and warning the place of an impostor.</summary>
+    public Spell ClearFramedAtTrial(Settler actor, int place, int soulId)
+    {
+        if (!_settlers.Contains(actor) || place < 0 || place >= Places.Count || soulId < 0 || soulId >= Souls.Count)
+            return new(false, "There is no such hearing here.");
+        var framed = _wrongs.Where(c => !c.FrameCleared && c.FramedSoulPlusOne == soulId + 1 && (c.Place == place || c.Told.Contains(place))).ToList();
+        if (framed.Count == 0) return new(false, $"{Souls[soulId].Name} stands under no false accusation here.");
+        foreach (var c in framed)
+        {
+            c.FrameCleared = true;
+            c.Told.Add(place);
+            foreach (int id in c.Witnesses)
+                if (id >= 0 && id < Souls.Count && Souls[id].Family != Souls[soulId].Family)
+                    Moves(Souls[id], soulId, 0.25);
+        }
+        actor.Touch();
+        return new(true, $"{Souls[soulId].Name} is cleared by alibi. {Places[place].Name} watches for an impostor.");
+    }
     public Faith? FaithOf(Settler who) => who.FaithIdPlusOne > 0 ? FaithById(who.FaithIdPlusOne - 1) : null;
     public Faith? FaithOf(Family f) => f.FaithIdPlusOne > 0 ? FaithById(f.FaithIdPlusOne - 1) : null;
     public bool IsFaithBanned(Faith faith, int place) => faith.Banned || faith.BannedIn.Contains(place);
@@ -399,6 +418,21 @@ public sealed partial class Realm
             {
                 paperForgeryExposed = true;
                 if (paperNote.Length == 0) paperNote = "The clerk lays the writing to the light and exposes a forged hand.";
+            }
+            if (evidence.PactGuildPlusOne > 0 && _guilds.FirstOrDefault(g => g.Id == evidence.PactGuildPlusOne - 1 && g.Underhand) is { } pactGuild
+                && (pactGuild.Fellows.Any(fl => fl.Who == accused) || evidence.Writer == accusedIdx || evidence.Hand == accusedIdx))
+            {
+                long fine = Permit * 2;
+                int wit = s.Leader >= 0 && Souls[s.Leader].Alive ? s.Leader : GuardOf(place) is >= 0 and var gd ? gd : s.Families.SelectMany(f => Families[f].Members).First(id => Souls[id].Alive);
+                var conspiracy = new Wrong
+                {
+                    Kind = CrimeKind.Rule, By = accused, Victim = -1, Family = -1, Harmed = prosecutor,
+                    HarmedSaw = true, HarmedSawFace = true, Day = Day, Place = place, Look = accused.Look,
+                    Value = Math.Max(25, fine), Witnesses = new[] { wit },
+                };
+                conspiracy.Knew.Add(wit); conspiracy.Told.Add(place); conspiracy.Named.Add(place);
+                _wrongs.Add(conspiracy); provenWrongs.Add(conspiracy);
+                paperNote = "The secret pact ledger exposes an unregistered underhand fellowship.";
             }
         }
 

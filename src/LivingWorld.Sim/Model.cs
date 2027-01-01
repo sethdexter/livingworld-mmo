@@ -111,7 +111,7 @@ public sealed class TrollCamp
 /// <summary>A fight, kept so it can be shown. It happened at the start of the hour after <paramref name="Hour"/>.</summary>
 public sealed record Battle(int Day, int Hour, Site Site, List<int> Trolls, List<int> Defenders, List<int> Fallen, bool TrollsWon);
 
-public sealed record WorldEvent(int Day, int Hour, string Kind, string Text);
+public sealed record WorldEvent(int Day, int Hour, string Kind, string Text, int Hops = 0);
 
 public sealed class DayStats
 {

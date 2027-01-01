@@ -31,6 +31,8 @@ public sealed partial class Paper
 public sealed class Guild
 {
     public int Id, Market, Begun; public Job Job; public readonly List<Fellow> Fellows = new();
+    /// <summary>True for an unregistered/underhand fellowship kept off public guild rolls.</summary>
+    public bool Underhand;
     /// <summary>What is in the chest, and what each puts in every thirty days.</summary>
     public long Chest, Due;
     /// <summary>What they have agreed not to go below for what they make. Nought while there is no call for it.</summary>
@@ -153,6 +155,44 @@ public sealed partial class Realm
     const int Moon = 30;
 
     public Guild? GuildOf(Settler who) => _guilds.Find(g => g.Fellows.Exists(x => x.Who == who));
+
+    /// <summary>Forms an unregistered underhand fellowship off public rolls, issuing a physical pact ledger paper.</summary>
+    public (Guild? Made, Paper? Pact, string Say) FormUnderhandPact(Settler founder, Settler? partner = null)
+    {
+        if (!_settlers.Contains(founder) || GuildOf(founder) != null) return (null, null, "You are already in a fellowship.");
+        if (!founder.Spend(Ware.Hide, 1) && !founder.Spend(Ware.Cloth, 1)) return (null, null, "You need a hide or length of cloth for the pact ledger.");
+        int place = PlaceAt(founder.Stood ?? Places[0].Centre, 400)?.Id ?? 0;
+        var g = new Guild { Id = _guilds.Count, Market = Places[place].Market.Seat, Begun = Day, Job = Job.None, Underhand = true };
+        g.Fellows.Add(new Fellow { Who = founder, Since = Day });
+        if (partner != null && partner != founder && _settlers.Contains(partner) && GuildOf(partner) == null)
+            g.Fellows.Add(new Fellow { Who = partner, Since = Day });
+        _guilds.Add(g);
+        int me = _settlers.IndexOf(founder);
+        string names = string.Join(", ", g.Fellows.Select(f => f.Who != null ? PersonOf(f.Who)?.Name ?? "a stranger" : "a household"));
+        var pact = new Paper
+        {
+            Id = ++_paperIds, Day = Day, Writer = me, Hand = me,
+            Seal = founder.Has(Ware.Quill) > 0 || HasDesk(founder) ? me : -1,
+            Life = founder.Lives, PactGuildPlusOne = g.Id + 1,
+            Text = $"Underhand pact: {names}."
+        };
+        founder.TakePaper(pact); founder.Touch(); partner?.Touch();
+        return (g, pact, "You bind an underhand fellowship off the public rolls and keep the pact ledger hidden.");
+    }
+
+    /// <summary>Joins an existing underhand fellowship using its physical pact ledger paper.</summary>
+    public Spell JoinUnderhandPact(Settler who, Paper pact)
+    {
+        if (!_settlers.Contains(who) || GuildOf(who) != null) return new(false, "You are already in a fellowship.");
+        if (pact.PactGuildPlusOne <= 0 || _guilds.FirstOrDefault(g => g.Id == pact.PactGuildPlusOne - 1 && g.Underhand) is not { } g)
+            return new(false, "That paper binds no underhand fellowship.");
+        if (g.Fellows.Any(f => f.Who == who)) return new(false, "Your name is already in the pact.");
+        g.Fellows.Add(new Fellow { Who = who, Since = Day });
+        string name = PersonOf(who)?.Name ?? "a stranger";
+        pact.Text = $"{pact.Text} Joined by {name}.";
+        who.Touch();
+        return new(true, "You set your name to the secret pact ledger.");
+    }
     bool InTheCraft(Family f, Job job) => f.Members.Exists(i => Souls[i].Calling == job);
 
     /// <summary>What a coin is worth to them on a bad day beside what it is worth now. Those with a full purse can bear their own troubles.</summary>

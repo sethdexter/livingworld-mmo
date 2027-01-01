@@ -20,6 +20,8 @@ public sealed partial class Settler
     /// <summary>The player they have asked to marry them, until that one asks them too.</summary>
     public Settler? Asked { get; internal set; }
     public string DeathWord { get; internal set; } = "";
+    /// <summary>Whether the player died with no child heir and may choose to restart as a village child or friend's kin.</summary>
+    public bool CanChooseRebirth;
     /// <summary>Which of their children they have named to live on as, counted from one so that a land kept from before has none.</summary>
     public int Chosen { get; internal set; }
     internal void Afresh() { Poisoned = false; PoisonedNights = 0; PassesFor = 0; DressedAs = Job.None; Crafts.Clear(); Arms.Clear(); _packed = null; Array.Clear(_practice); Doses = 0; HasHood = false; TorchLit = false; Riding = false; Bed = -1; BedCosts = 0; _dealings.Clear(); WordKept.Clear(); WordBroken.Clear(); Slain.Clear(); WolvesFor.Clear(); BoarKilled = WolvesKilled = TrollsKilled = 0; Liftings = Pickings = Forgings = Findings = 0; Done.Clear(); HeartOn = ""; Asked = null; Chosen = 0; Verdict = null; Piece = null; Dress(Look + 1, false); WoundedUntil = 0; WoundCare = 0; Sore = LivingWorld.Sim.Wound.None; LostLimbs = 0; BledNights = 0; Armour = Armour.None; ArmourLeft = 0; Arrows = 0; Bleeds = Splinted = false; DaysHungry = 0; Fed = 2; ComeRound(); Mends(100); }
@@ -108,14 +110,60 @@ public sealed partial class Realm
     {
         // Somebody who came as a grown stranger is no person of the land, and has nobody to live on as.
         var p = PersonOf(who); string name = p?.Name ?? "The stranger you were"; var at = who.LiesAt ?? who.Stood ?? (p != null ? HomeOf(Families[p.Family]) : Places[0].Centre); var child = LivesOnAs(who); var heir = HeirOf(who); LeavesAll(who);
+        if (heir == null && child == null)
+        {
+            foreach (var h in _holdings.Where(x => x.Keeper == who).ToList())
+            {
+                foreach (var strip in h.Strips.ToList()) GiveUp(strip);
+                if (h.Books.Coins > 0) { Places[h.Place].Treasury += h.Books.Coins; h.Books.Coins = 0; }
+                var poor = Places[h.Place].Families.Select(i => Families[i]).Where(f => !f.Gone).OrderBy(f => f.Coins).FirstOrDefault();
+                if (poor != null)
+                {
+                    poor.Herd += h.Books.Herd; h.Books.Herd = 0;
+                    for (int w = 0; w < Callings.Wares; w++) { poor.Stock[w] += h.Books.Stock[w]; h.Books.Stock[w] = 0; }
+                }
+                _holdings.Remove(h);
+            }
+        }
         Fall(who, at, Falls.Everything, false); (_wouldHaveDied ??= new()).Add($"Year {Day / World.DaysPerYear + 1}, day {Day % World.DaysPerYear + 1}: {name} died of {of}");
-        who.Soul = -1; if (p != null) { p.Played = false; Die(p, "of " + of); } bool willed = heir != null; if (heir == null && child == null) { heir = new Settler { Lodges = true }; _settlers.Add(heir); } int left = heir != null ? PassOn(who, heir) : 0; if (!willed && child == null && left == 0) _settlers.Remove(heir!); Owing(who, willed ? heir : null, child != null); who.Heir = null; who.Lives++; who.Afresh(); who.LiesAt = null; who.LiesAtHome = who.LiesInATent = false; who.RestsFrom = 0;
+        who.Soul = -1; if (p != null) { p.Played = false; Die(p, "of " + of); } bool willed = heir != null; if (heir == null && child == null) { heir = new Settler { Lodges = true }; _settlers.Add(heir); } int left = heir != null ? PassOn(who, heir) : 0; if (!willed && child == null && left == 0) _settlers.Remove(heir!); Owing(who, willed ? heir : null, child != null); who.Heir = null; who.Lives++; who.Afresh(); who.LiesAt = null; who.LiesAtHome = who.LiesInATent = false; who.RestsFrom = 0; who.CanChooseRebirth = child == null;
         var next = child ?? BornInto(); if (next == null) { who.Reborn = at; who.DeathWord = $"{name} is dead, of {of}. No household can take you in now, so you walk on as a stranger."; return; }
         next.Played = true; who.Soul = next.Id; who.Reborn = HomeOf(Families[next.Family]); Stands(who, who.Reborn.Value); who.Stood = who.Reborn; foreach (var (job, skill) in next.Skills) who.Crafts[job] = skill;
         // Whoever was away when it happened lies asleep in the new life's bed until they are back.
         if (who.Lodges) { who.LiesAt = who.Reborn; who.LiesAtHome = true; who.LeftOn = Day; }
         who.DeathWord = $"{name} is dead, of {of}. " + (child != null ? $"You live on as {next.Name}, {(next.Woman ? "her" : "his")} {(next.Woman ? "daughter" : "son")}, who is {next.Years(Day)}." : $"You begin again as {next.Name}, a man of {next.Years(Day)} in {Places[Families[next.Family].Place].Name}, with nothing.") + (willed ? " What you kept went to whoever your will named." : child == null ? left > 0 ? " What you kept stands empty." : "" : " What you kept is theirs.");
         who.Touch();
+    }
+
+    /// <summary>Switches a newly dead player with no heir into an unplayed village child (aged 8-13).</summary>
+    public Spell RebornAsVillageChild(Settler who)
+    {
+        if (!_settlers.Contains(who) || !who.CanChooseRebirth) return new(false, "You cannot choose a new birth now.");
+        var kid = Souls.FirstOrDefault(s => s.Alive && !s.Played && s.Clan < 0 && s.Family >= 0 && !Families[s.Family].Gone && s.Years(Day) is >= 8 and <= 13);
+        if (kid == null) return new(false, "There is no unplayed village child to take up.");
+        if (PersonOf(who) is { } old) old.Played = false;
+        kid.Played = true; who.Soul = kid.Id; who.Reborn = HomeOf(Families[kid.Family]); Stands(who, who.Reborn.Value); who.Stood = who.Reborn;
+        who.Crafts.Clear(); who.CanChooseRebirth = false;
+        who.DeathWord = $"You begin again as {kid.Name}, a child of {kid.Years(Day)} in {Places[Families[kid.Family].Place].Name}.";
+        who.Touch();
+        return new(true, who.DeathWord);
+    }
+
+    /// <summary>Places a newly dead player with no heir into a living friend's household as younger kin.</summary>
+    public Spell RebornIntoFriendsKin(Settler who, Settler friend)
+    {
+        if (!_settlers.Contains(who) || !who.CanChooseRebirth) return new(false, "You cannot choose a new birth now.");
+        if (friend == who || KinOf(friend) is not { Gone: false } kin || !Places[kin.Place].Living || !Roofed(kin))
+            return new(false, "That friend has no roofed household to take you in.");
+        if (PersonOf(who) is { } old) old.Played = false;
+        int id = Souls.Count; bool woman = _rng.Unit() < 0.5;
+        var next = new Soul { Id = id, Name = $"{(woman ? "Maren" : "Tomas")} {NameOf(kin)}", Family = kin.Id, Woman = woman, BornDay = Day - 15 * World.DaysPerYear, Alive = true, Played = true, Seed = _rng.Next(1 << 30) };
+        Souls.Add(next); kin.Members.Add(id);
+        who.Soul = next.Id; who.Reborn = HomeOf(kin); Stands(who, who.Reborn.Value); who.Stood = who.Reborn;
+        who.Crafts.Clear(); who.CanChooseRebirth = false;
+        who.DeathWord = $"You are taken in by the {NameOf(kin)} household as {next.Name}, aged {next.Years(Day)}.";
+        who.Touch();
+        return new(true, who.DeathWord);
     }
     /// <summary>What ends with a life: their band, guild, march, hired guards and errands, and what the law had against them.</summary>
     void LeavesAll(Settler who)
