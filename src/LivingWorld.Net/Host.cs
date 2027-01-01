@@ -381,10 +381,25 @@ public sealed partial class Host : IDisposable
                 // "/write" before it is not said at all: it is written down, on a sheet, and is a paper in the writer's pack.
                 if (text.StartsWith("/write ")) { if (g.Wants.Count < 8) g.Wants.Enqueue(text); return; }      // seen to in Step with whatever else they asked for
                 int loud = 1; if (text.StartsWith("/w ")) { loud = 0; text = text[3..].Trim(); } else if (text.StartsWith("/y ")) { loud = 2; text = text[3..].Trim(); } if (text.Length == 0) return;
-                lock (_gate) foreach (var o in _guests.Values)
+                lock (_gate)
                 {
-                    bool wall = o != g && _frames.WallBetween(o.At, g.At); if (wall && loud == 0 || Map.Distance(o.At, g.At) > Protocol.Carries(loud) * (wall ? 0.5 : 1)) continue;
-                    var w = new NetDataWriter(); w.Put((byte)Tells.Heard); w.Put(o == g ? 0 : NumberOf(o.Id, g.Id)); w.Put(o == g); w.Put((byte)loud); w.Put(wall ? Protocol.Broken(text, o.Id) : text); Send(o, w);
+                    _houses.Take(_now.Homes);
+                    bool ClosedDoorNear(Point p)
+                    {
+                        if (_houses.DoorBy(p, _now, 2.2) is { } hd && !_houses.Open.Contains(hd.Key)) return true;
+                        foreach (var y in _yards.All) foreach (var lot in y.Lots.All) foreach (var (_, bw) in _yards.DoorsOf(lot))
+                            if (bw.Door is { } d && Map.Distance(d, p) <= 2.2 && DoorAt(bw) is { Door: { Open: false, Broken: false } }) return true;
+                        return false;
+                    }
+                    foreach (var o in _guests.Values)
+                    {
+                        bool wall = o != g && (_frames.WallBetween(o.At, g.At) || _houses.Between(o.At, g.At, Math.Min(o.Up, g.Up)) || _yards.Between(o.At, g.At, Math.Min(o.Up, g.Up), true));
+                        bool eavesdrops = wall && (o.Deals.Low || o.Gait is Gait.Crouch or Gait.Sneak or Gait.Creep) && ClosedDoorNear(o.At);
+                        double range = eavesdrops ? (loud == 0 ? 2 * Protocol.Whispers : Protocol.Carries(loud)) : Protocol.Carries(loud) * (wall ? 0.5 : 1);
+                        if (wall && loud == 0 && !eavesdrops || Map.Distance(o.At, g.At) > range) continue;
+                        bool muffled = wall && !(eavesdrops && loud >= 1);
+                        var w = new NetDataWriter(); w.Put((byte)Tells.Heard); w.Put(o == g ? 0 : NumberOf(o.Id, g.Id)); w.Put(o == g); w.Put((byte)loud); w.Put(muffled ? Protocol.Broken(text, o.Id) : text); Send(o, w);
+                    }
                 }
                 return;
             case Asks.Do:

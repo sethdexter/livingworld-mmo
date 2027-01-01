@@ -167,6 +167,7 @@ sealed partial class Dealings
         if (OnGround() is { } on) return (on.Works ? Hand.Ground : Hand.Nothing, 0, null, on.Prompt);
         if (_realm.HearthOf(Me, At) is { } own && Faces(own.At)) return (Hand.Home, 0, null, "F  see to your hearth");
         if (_realm.TentFor(Me, At) != null) return _realm.TentOfTheirOwn(Me) != null ? (Hand.Tent, 0, null, "Z  lie down in your tent  ·  F  see to it") : (Hand.Nothing, 0, null, "Z  lie down in your family's tent");
+        if (_realm.StandingStoneAt(At) != null) return (Hand.Nothing, 0, null, "H  look at the standing stone");
         if (_realm.SeamAt(At) != null) return (Hand.Rock, 1, null, "F  mine ore");
         if (_realm.RockAt(At) != null) return (Hand.Rock, 0, null, "F  break stone");
         if (_realm.ClayPitAt(At) != null) return (Hand.Rock, 2, null, "F  dig clay");
@@ -536,7 +537,7 @@ sealed partial class Dealings
     Sheet HerePage()
     {
         var lines = new List<Line>(); bool byTent = _realm.TentOfTheirOwn(Me) is { } pitched && Map.Distance(pitched.At, At) < Realm.StrikesWithin; 
-        bool door = _realm.DoorOf(Me, At) != null; if (!door) WearRows(lines, true); StoneRows(lines); CheerRows(lines); FireRows(lines); if (!byTent) TentRows(lines);
+        bool door = _realm.DoorOf(Me, At) != null; if (!door) WearRows(lines, true); StoneRows(lines); StandingStoneRows(lines); CheerRows(lines); FireRows(lines); if (!byTent) TentRows(lines);
         if (Nearest() is Own.Bed or Own.Bar) { HomeRows(lines); ChestRows(lines); } else { ChestRows(lines); HomeRows(lines); }
         if (!door) WearRows(lines, false);
         return new("Here", "What can be made, lit and built where you stand.", lines.ToArray());
@@ -704,6 +705,9 @@ sealed partial class Dealings
             case "letter": _word = StandsBy(N(1)) ? _realm.WriteLetter(Me, N(1)) : "They have gone."; Bend(Does.Knead); break;
             case "deed": _word = StandsBy(N(1)) ? _realm.WriteDeed(Me, N(1)) : "They have gone."; Bend(Does.Knead); break;
             case "clerk": _word = StandsBy(N(1)) ? _realm.AskClerk(Me, N(1)) : "They have gone."; break;
+            case "stonevision": { var vis = _realm.SeekVision(Me, At); _word = vis.Say; if (vis.Done) Bend(Does.Knead); } break;
+            case "stonepry": { var pried = _realm.PryStandingStone(Me, At); _word = pried.Say; if (pried.Done) Bend(Does.Knead); } break;
+            case "stoneraise": { var raised = _realm.RaiseRitualStone(Me, At); _word = raised.Say; if (raised.Done) Bend(Does.Knead); } break;
             case "penmanual": { var penned = _realm.PenManual(Me, (Job)N(1)); _word = penned.Say; if (penned.Done) { Hold(Palm.Paper); Bend(Does.Knead); } } break;
             case "study": { var studied = _realm.StudyManual(Me, N(1)); _word = studied.Say; if (studied.Done) { Hold(Palm.Paper); Bend(Does.Knead); } } break;
             case "apprentice": _word = StandsBy(N(1)) ? _realm.AskApprentice(Me, N(1)).Say : "They have gone."; break;
@@ -807,6 +811,19 @@ sealed partial class Dealings
         _word = $"You take {what}." + (s.Of == Me || s.Free ? "" : " " + _realm.Wronged(CrimeKind.Theft, Me, s.Of, At, value, Saw()).Say);
     }
 
+    void StandingStoneRows(List<Line> rows)
+    {
+        if (_realm.StandingStoneAt(At) is { } stone)
+        {
+            bool canVision = Me.Health > Realm.VisionBloodCost + 5 && (Me.LastVisionDayPlusOne <= 0 || _realm.Day - (Me.LastVisionDayPlusOne - 1) >= Realm.VisionCooldownDays);
+            bool hasTool = Me.HasTool(Ware.Pick) || Me.Owns(Arm.Pick) || Me.HasTool(Ware.Crowbar);
+            var knobs = new List<Knob> { new("stonevision", "Pay blood for a vision", canVision) };
+            if (!stone.Ritual) knobs.Add(new("stonepry", "Pry a carved stone loose", hasTool && Me.DayLeft(_realm.Day) >= 0.2));
+            rows.Add(new(stone.Ritual ? "A carved ritual stone stands upright here, cold to the touch." : "An ancient ring of weathered monoliths rises from the earth here. Those who bleed into the groove sometimes see what is coming; disturbing the stones drains the land around them.", knobs.ToArray()));
+        }
+        if (Me.StoneShards > 0)
+            rows.Add(new($"You carry {(Me.StoneShards == 1 ? "a carved fragment" : $"{Me.StoneShards} carved fragments")} of a standing stone.", new Knob("stoneraise", "Set up a ritual stone here", !_realm.Land.Wet(At) && _realm.StandingStoneAt(At, 8) == null && Me.DayLeft(_realm.Day) >= 0.15)));
+    }
     /// <summary>The household's work they are at just now, a spell at a time, and seen at it as they would be at their own.</summary>
     Undertaking? _beside;
     Job AtTrade => _beside?.Job is { Kind: TaskKind.Craft } j ? (Job)j.Target : _realm.ShopAt(Me, At)?.Job ?? Job.None;

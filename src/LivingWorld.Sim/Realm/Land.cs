@@ -136,6 +136,7 @@ public sealed partial class Land
             Seams.Add(new Seam { At = at, Ore = ore, Left = ore ? 6000 + 60_000 * Math.Pow(rng.Unit(), 2) : 8000 + 120_000 * Math.Pow(rng.Unit(), 2) });
             Seams[^1].Initial = Seams[^1].Left;
         }
+        PlaceStandingStones();
     }
 
     public static IEnumerable<int> Beside(int c)
