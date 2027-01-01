@@ -69,31 +69,30 @@ public partial class OnlineMain
     void Feeling(float delta, ref Vector3 wish, ref bool run)
     {
         if (_time - _heldAt < 0.35 && !Rooted && !Springing) Strike(_heldTo);
-        if (Springing) { wish = new Vector3((float)Math.Cos(_springs), 0, -(float)Math.Sin(_springs)); run = true; _me.Swifter = (float)(Combat.SpringPace / Player.RunSpeed) - 1; _me.Slow = false; _momentum = wish; }
+        if (Springing) { wish = new Vector3((float)Math.Cos(_springs), 0, -(float)Math.Sin(_springs)); run = true; _me.Swifter = (float)(Combat.SpringPace / Player.RunSpeed) - 1; _me.Slow = false; _momentum = Vector3.Zero; }
         else if (!Rooted && _me.Seat <= 0)
         {
             bool armed = _visit.Stands.Arm != Arm.None;
             // Weighty inertia with a weapon drawn; snappy otherwise.
             if (armed) { _momentum = _momentum.Lerp(wish, 1f - Mathf.Exp(-5.5f * delta)); wish = _momentum; }
             else _momentum = wish;
-            // All living things push off each other; tighter/firmer with a weapon drawn.
+            // All living things on the same floor push off each other; tighter/firmer with a weapon drawn.
             var push = Vector3.Zero;
             var me = _me.Feet;
             float humanMin = armed ? 0.95f : 0.7f, bigMin = armed ? 1.4f : 1.1f, cap = armed ? 1.1f : 0.85f;
             foreach (var s in _visit.About.Values)
             {
-                if (s.Does is Does.Fall or Does.Sleep) continue;
+                if (s.Does is Does.Fall or Does.Sleep || Mathf.Abs(me.Y - s.Up) > 1.8f) continue;
                 float dx = me.X - s.X, dz = me.Z - (-s.Y);
                 float min = s.Troll || s.Beast ? bigMin : humanMin;
                 float d2 = dx * dx + dz * dz;
-                if (d2 < min * min && d2 > 0.0001f)
+                if (d2 < min * min)
                 {
                     float d = Mathf.Sqrt(d2);
-                    float nx = dx / d, nz = dz / d;
+                    float nx, nz;
+                    if (d > 0.01f) { nx = dx / d; nz = dz / d; }
+                    else { float a = (s.Id % 8) * (Mathf.Pi / 4f); nx = Mathf.Cos(a); nz = Mathf.Sin(a); }
                     push += new Vector3(nx, 0, nz) * ((min - d) / min);
-                    // Hard body-block: strip the inward component so fighters slide around, never through, each other.
-                    float into = wish.X * nx + wish.Z * nz;
-                    if (into < 0) wish -= new Vector3(nx, 0, nz) * into;
                 }
             }
             if (push != Vector3.Zero) wish += push.LimitLength(cap);
@@ -113,7 +112,7 @@ public partial class OnlineMain
             if (armed)
             {
                 string step = _time < _comboUntil ? $" ({_combo + 1}/3)" : "";
-                string breath = _breath < _visit.Body.Costs * 0.5f ? " [winded]" : "";
+                string breath = _breath < Combat.SpringBreath * 0.5f || _visit.Stands.Limps ? " [winded]" : "";
                 _combatBar.Text = $"[LMB] Strike{step}   ·   [RMB] Guard{(_guarding ? " *" : "")}   ·   [Space] Dodge{breath}";
             }
         }

@@ -34,7 +34,7 @@ public partial class OnlineMain
         // One asked for a moment too soon follows as soon as it can, and without the breath for it there is none.
         if (Swinging || Springing || _breath < _visit.Body.Costs * 0.5f) { if (_heldAt < 0 || _time - _heldAt > 0.35) _heldAt = _time; _heldTo = toward; if (!Swinging && !Springing) OutOfBreath(); return; }
         _heldAt = -9; _breath = Mathf.Max(0, _breath - _visit.Body.Costs);
-        _combo = _time < _comboUntil ? (_combo + 1) % 3 : 0; _comboUntil = _time + _visit.Body.Seconds + 0.9;
+        _combo = arm == _swung && _time < _comboUntil ? (_combo + 1) % 3 : 0; _comboUntil = _time + _visit.Body.Seconds + 0.9;
         float basePitch = arm == Arm.Maul ? 0.7f : arm is Arm.Axe or Arm.Pick ? 0.85f : 1.1f;
         _sounds.Play(Noise.Swish, _combo == 2 ? 0.85f : 0.7f, pitch: basePitch + _combo * 0.08f);
         _swung = arm; _swungAt = _time; _me.Goal = null; _me.Face(_me.Feet + new Vector3((float)Math.Cos(toward), 0, (float)-Math.Sin(toward))); _visit.Strike((float)toward);
@@ -46,7 +46,7 @@ public partial class OnlineMain
         {
             case Blow.Struck: _hud.Wince(0.6f); if (!Swinging) _reelAt = _time; break;
             case Blow.Caught: _hud.Wince(0.2f); break;
-            case Blow.Down: _downAt = _time; _swungAt = _reelAt = -9; _me.Goal = null; break;
+            case Blow.Down: _downAt = _time; _swungAt = _reelAt = _comboUntil = -9; _combo = 0; _me.Goal = null; break;
             case Blow.Held: _held = true; _roped = false; if (_me != null) _me.Goal = null; break;
             case Blow.Roped: _roped = true; break;
             case Blow.Freed: _held = false; if (_downAt >= 0) { _downAt = -1; _me.Rest(); } break;      // also said on coming back after the line broke, when they lay there
