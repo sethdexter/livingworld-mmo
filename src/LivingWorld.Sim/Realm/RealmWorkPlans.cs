@@ -5,8 +5,8 @@ namespace LivingWorld.Sim;
 public sealed partial class Realm
 {
     public static bool IsStallPiece(string piece) => piece is "market_stall_red" or "market_stall_green";
-    /// <summary>Every piece of the build menu's work section, and the stalls.</summary>
-    public static bool IsWorkPiece(string piece) => IsStallPiece(piece) || Lots.PartOf(piece)?.Group == "Work";
+    /// <summary>Every piece of the build menu's work section, the stalls, and notice boards.</summary>
+    public static bool IsWorkPiece(string piece) => IsStallPiece(piece) || piece == NoticeBoard || Lots.PartOf(piece)?.Group == "Work";
 
     /// <summary>The craft a work piece is the bench of, for whoever plans it: their own calling first. Null for a piece that is no workshop.</summary>
     public static Job? ShopJob(Settler who, string piece)
