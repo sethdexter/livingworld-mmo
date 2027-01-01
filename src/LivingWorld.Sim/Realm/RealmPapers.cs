@@ -152,8 +152,9 @@ public sealed partial class Realm
         if (who.Papers.Count >= PapersAtMost) return new(false, "You carry as many papers as you can keep in order."); int me = _settlers.IndexOf(who), hand = me;
         // A copy can be made from a copy, and is no better than it. A hand from a life that has ended is nobody's now.
         if (copying != null) { if (!who.Papers.Contains(copying) || copying.Hand == me || copying.Hand < 0 || copying.Hand >= _settlers.Count || copying.Life != _settlers[copying.Hand].Lives) return new(false, "You need a paper in their own hand to copy from."); hand = copying.Hand; }
-        if (!who.Spend(Ware.Cloth, 1)) return new(false, "You have nothing to write on. A length of cloth makes a sheet.");
-        who.TakePaper(new Paper { Id = ++_paperIds, Day = Day, Text = text, Writer = me, Hand = hand, Seal = copying == null ? me : -1, Life = _settlers[hand].Lives, Skill = (float)Math.Min(HandOf(who.Penned), copying is { Forged: true } ? copying.Skill : 1) }); who.Penned++; if (copying != null) who.Forgings++; who.Touch();
+        if (!who.Spend(Ware.Hide, 1) && !who.Spend(Ware.Cloth, 1)) return new(false, "You have nothing to write on. A hide or length of cloth makes a sheet.");
+        bool sealed_ = copying == null && (who.Has(Ware.Quill) > 0 || HasDesk(who));
+        who.TakePaper(new Paper { Id = ++_paperIds, Day = Day, Text = text, Writer = me, Hand = hand, Seal = sealed_ ? me : -1, Life = _settlers[hand].Lives, Skill = (float)Math.Min(HandOf(who.Penned), copying is { Forged: true } ? copying.Skill : 1) }); who.Penned++; if (copying != null) who.Forgings++; who.Touch();
         return new(true, hand == me ? "You write it out. It is a paper now, and whoever holds it can read it." : $"You write it out in {Called(hand)}'s hand, as well as you can.");
     }
     public bool TearUp(Settler who, int id) { if (who.Papers.FirstOrDefault(p => p.Id == id) is not { } p || !who.DropPaper(p)) return false; who.Touch(); return true; }
