@@ -70,7 +70,7 @@ public partial class OnlineMain
     {
         if (_time - _heldAt < 0.35 && !Rooted && !Springing) Strike(_heldTo);
         if (Springing) { wish = new Vector3((float)Math.Cos(_springs), 0, -(float)Math.Sin(_springs)); run = true; _me.Swifter = (float)(Combat.SpringPace / Player.RunSpeed) - 1; _me.Slow = false; _momentum = Vector3.Zero; }
-        else if (!Rooted && _me.Seat <= 0)
+        else if (!Rooted && _me.Seat <= 0 && _me.Goal == null)
         {
             bool armed = _visit.Stands.Arm != Arm.None;
             // Weighty inertia with a weapon drawn; snappy otherwise.
