@@ -19,7 +19,7 @@ public partial class Land
         foreach (var counter in _frame.Counters)
         {
             // Each ware for sale has its own stretch of the counter, on a little stepped rack, and no more pieces are laid out than there are to sell.
-            var wares = new List<(string Of, int Count)>(); for (int k = 0; k < 4; k++) { int slot = (int)(counter.On >> 16 * k & 0xffff); if (slot >> 8 > 0 && Things.NameOf((Ware)(slot & 255)) is var of && Things.Known(of)) wares.Add((of, slot >> 8)); }
+            var wares = new List<(string Of, int Count)>(); for (int k = 0; k < 4; k++) { int slot = (int)(counter.On >> 16 * k & 0xffff); if (slot >> 8 > 0) { string of = Things.NameOf((Ware)(slot & 255)); if (!Things.Known(of)) of = "bundle"; if (Things.Known(of)) wares.Add((of, slot >> 8)); } }
             var seed = (uint)counter.Family;
             // A grocer's: shelves behind whoever serves, a barrel at each end.
             if (counter.Grocer) foreach (var (of, x, z) in new[] { ("cloth_shelf", 0f, -1.25f), ("barrel", -1.5f, -0.3f), ("barrel", 1.5f, -0.3f) })

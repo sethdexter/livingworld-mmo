@@ -152,7 +152,12 @@ sealed partial class Dealings
         if (_realm.FireBy(At, Math.Min(near, PersonReach)) is { } fire && Faces(fire.At, PersonReach)) return (Hand.Fire, fire.Id, null, _realm.Burns(fire, Hour) ? "F  sit down by the fire" : "F  look at the dead fire");
         foreach (var f in Fallen) if (f.Who != Me && Map.Distance(f.At, At) < near && Faces(f.At, PersonReach)) return (Hand.Sleeper, _realm.Settlers.ToList().IndexOf(f.Who), null, "F  bend over whoever lies struck down here");
         foreach (var abed in Asleep) if (abed != Me && abed.LiesAt is { } liesAt && Map.Distance(liesAt, At) < near && Faces(liesAt, PersonReach)) return (Hand.Sleeper, _realm.Settlers.ToList().IndexOf(abed), null, "F  bend over whoever lies asleep here");
-        if (who >= 0) return (plays ? Hand.Player : Hand.Person, who, null, "F  speak to whoever stands here");
+        if (who >= 0)
+        {
+            if (!plays && (who >= _realm.Souls.Count || !_realm.Souls[who].Alive)) return (Hand.Nothing, 0, null, "");
+            string label = plays ? "person" : Callings.Of(_realm.Souls[who].Calling)?.Name ?? "person";
+            return (plays ? Hand.Player : Hand.Person, who, null, $"F  speak to the {label}");
+        }
         if (_realm.BoardBy(At) is { } board && Faces(board.Place.At, 2.4)) return (Hand.Board, board.Id, null, "F  read the notice board");
         if (TaxChestHere() is { } keeps && Faces(keeps.ChestAt, 2)) return (Hand.TaxChest, keeps.Id, null, $"F  look at the chest of {keeps.Name}");
         // A house that is lived in has a door to knock at, also while it is being added to.
