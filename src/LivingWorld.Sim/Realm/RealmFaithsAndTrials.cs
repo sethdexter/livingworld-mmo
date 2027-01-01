@@ -359,10 +359,30 @@ public sealed partial class Realm
                 sealMismatchExposed = true;
                 paperNote = "The wax seal on the paper does not match the hand it claims.";
             }
-            else if (tiedToAccused && evidence.Wills >= 0 && evidence.Seal < 0 && evidence.Forged)
+            else if (tiedToAccused && (evidence.Wills >= 0 || evidence.WritKind is WritKind.SafeConduct or WritKind.Warrant or WritKind.BountySlip or WritKind.Deed) && evidence.Seal < 0 && evidence.Forged)
             {
                 sealMismatchExposed = true;
                 paperNote = "The paper lacks the claimed writer's wax seal.";
+            }
+            if (tiedToAccused && evidence.StubNumber > 0 && prosecutor.Papers.FirstOrDefault(st => st.IsStub && st.StubNumber == evidence.StubNumber) is { } heldStub && !MatchesStub(evidence, heldStub))
+            {
+                paperForgeryExposed = true;
+                paperNote = $"The paper fails to fit torn counterfoil stub #{evidence.StubNumber}.";
+            }
+            if (tiedToAccused && !evidence.Forged && evidence.WritKind == WritKind.Contract && !evidence.Redeemed && IsWritExpired(evidence) && evidence.Hand == accusedIdx && WritAppliesTo(evidence, prosecutor))
+            {
+                long worth = WritWorth(evidence, s);
+                int wit = s.Leader >= 0 && Souls[s.Leader].Alive ? s.Leader : GuardOf(place) is >= 0 and var gd ? gd : s.Families.SelectMany(f => Families[f].Members).First(id => Souls[id].Alive);
+                var breach = new Wrong
+                {
+                    Kind = CrimeKind.Rule, By = accused, Victim = -1, Family = -1, Harmed = prosecutor,
+                    HarmedSaw = true, HarmedSawFace = true, Day = Day, Place = place, Look = accused.Look,
+                    Value = Math.Max(25, worth), Witnesses = new[] { wit },
+                };
+                breach.Knew.Add(wit); breach.Told.Add(place); breach.Named.Add(place);
+                _wrongs.Add(breach); provenWrongs.Add(breach);
+                evidence.Redeemed = true;
+                paperNote = "The overdue signed contract stands unpaid past its term.";
             }
             if (tiedToAccused && evidence.Forged && (evidence.Skill <= eye || sealMismatchExposed))
             {
@@ -386,7 +406,8 @@ public sealed partial class Realm
         // Convicted! Ensure forgery/seal fraud creates a concrete Wrong if not already in provenWrongs.
         if ((paperForgeryExposed || sealMismatchExposed) && provenWrongs.Count == 0)
         {
-            long fraudValue = evidence!.Releases == CoinSlip ? evidence.Count
+            long fraudValue = evidence!.WritKind != WritKind.None ? WritWorth(evidence, s)
+                : evidence.Releases == CoinSlip ? evidence.Count
                 : evidence.Releases >= 0 && evidence.Releases < Callings.Wares ? (long)Math.Ceiling(evidence.Count * s.Market.Price[evidence.Releases])
                 : Permit;
             int witness = s.Leader >= 0 && Souls[s.Leader].Alive ? s.Leader : GuardOf(place) is >= 0 and var gd ? gd : s.Families.SelectMany(f => Families[f].Members).First(id => Souls[id].Alive);

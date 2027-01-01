@@ -174,7 +174,7 @@ public sealed partial class Realm
     {
         int me = _settlers.IndexOf(reader); bool seen = SeesThrough(reader, p);
         string seal = p.Seal >= 0 ? $" Sealed in wax by {Called(p.Seal)}." : "";
-        return $"{(p.Hand == me && !p.Forged ? "In your own hand" : p.Writer == me ? $"In {Called(p.Hand)}'s hand, by you" : $"In {Called(p.Hand)}'s hand")}, {(Day - p.Day <= 0 ? "written today" : Day - p.Day == 1 ? "a day old" : $"{Day - p.Day} days old")}: \u201c{p.Text}\u201d" + ManualLine(p) + seal + (seen && p.Writer != me ? " The hand is not quite theirs: somebody copied it." : "");
+        return $"{(p.Hand == me && !p.Forged ? "In your own hand" : p.Writer == me ? $"In {Called(p.Hand)}'s hand, by you" : $"In {Called(p.Hand)}'s hand")}, {(Day - p.Day <= 0 ? "written today" : Day - p.Day == 1 ? "a day old" : $"{Day - p.Day} days old")}: \u201c{p.Text}\u201d" + ManualLine(p) + WritLine(p) + seal + (seen && p.Writer != me ? " The hand is not quite theirs: somebody copied it." : "");
     }
 
     /// <summary>
@@ -267,7 +267,7 @@ public sealed partial class Realm
         return (TownPlan.Along(path, out_), TownPlan.Along(path, Math.Min(TownPlan.Length(path), out_ + 12)));
     }
 
-    public bool Curfew(Settler who, int guard, double hour) => AfterDark(hour) && _settlers.Contains(who) && guard >= 0 && guard < Souls.Count && Souls[guard] is { Alive: true, Calling: Job.Guard, Family: >= 0 } g && Families[g.Family].Place is var place && FearOfStrangers(Places[place]) > CurfewAbove && !OfThePlace(who, place) && !(who.CurfewSeen == NightOf(hour) && who.CurfewSeenAt == place + 1);
+    public bool Curfew(Settler who, int guard, double hour) => AfterDark(hour) && _settlers.Contains(who) && guard >= 0 && guard < Souls.Count && Souls[guard] is { Alive: true, Calling: Job.Guard, Family: >= 0 } g && Families[g.Family].Place is var place && FearOfStrangers(Places[place]) > CurfewAbove && !OfThePlace(who, place) && SafeConductFor(who, place) == null && !(who.CurfewSeen == NightOf(hour) && who.CurfewSeenAt == place + 1);
     /// <summary>One night is one night across midnight: the small hours belong to the evening before.</summary>
     int NightOf(double hour) => Day + (hour < 5 ? 1 : 2);
     /// <summary>They were told, and are still out. It is held against them, once a night.</summary>
@@ -277,7 +277,7 @@ public sealed partial class Realm
         Wronged(CrimeKind.Rule, who, guard, 0, 0, 0, new List<int> { guard }); return new(false, "You were told. That will be held against you.");
     }
     /// <summary>Whether that guard would have them put their weapon up: a wary place, somebody not of it with a weapon in hand, not already dealt with today.</summary>
-    public bool BansArms(Settler who, int guard) => who.ArmInHand && _settlers.Contains(who) && guard >= 0 && guard < Souls.Count && Souls[guard] is { Alive: true, Calling: Job.Guard, Family: >= 0 } g && Families[g.Family].Place is var place && FearOfStrangers(Places[place]) > AsksPassesAbove && !OfThePlace(who, place) && !(who.ArmsSeen == Day + 1 && who.ArmsSeenAt == place + 1);
+    public bool BansArms(Settler who, int guard) => who.ArmInHand && _settlers.Contains(who) && guard >= 0 && guard < Souls.Count && Souls[guard] is { Alive: true, Calling: Job.Guard, Family: >= 0 } g && Families[g.Family].Place is var place && FearOfStrangers(Places[place]) > AsksPassesAbove && !OfThePlace(who, place) && SafeConductFor(who, place) == null && !(who.ArmsSeen == Day + 1 && who.ArmsSeenAt == place + 1);
     /// <summary>They were told, and still have it out. It is held against them, once a day.</summary>
     public Spell ArmedStill(Settler who, int guard)
     {
@@ -294,7 +294,7 @@ public sealed partial class Realm
         long pays = Math.Min(Toll, Math.Max(0, from.Coins)); from.Coins -= pays; to.Coins += pays; return true;
     }
     /// <summary>The newest pass they carry for a place that has not run out.</summary>
-    public Paper? PassFor(Settler who, int place) => who.Papers.Where(p => p.Pass == place + 1 && Day - p.Day <= PassDays).OrderByDescending(p => p.Day).FirstOrDefault();
+    public Paper? PassFor(Settler who, int place) => SafeConductFor(who, place) ?? who.Papers.Where(p => p.Pass == place + 1 && Day - p.Day <= PassDays).OrderByDescending(p => p.Day).FirstOrDefault();
     /// <summary>Pays a guard the toll. The guard writes the pass, and the coins go to the guard's household.</summary>
     public Spell BuyPass(Settler who, int guard)
     {
