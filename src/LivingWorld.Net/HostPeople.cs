@@ -172,7 +172,7 @@ public sealed partial class Host
                     int stoneTotal = Realm.Land.StandingStones.Count + Realm.RaisedStones.Count;
                     var exList = Realm.Excavations;
                     int totalTracked = seams.Count + stoneTotal + exList.Count;
-                    static float PackExcState(Excavation e) => (e.Depth & 0xF) | ((e.Props & 0xF) << 4) | (e.Flooded ? 256 : 0) | (e.BadAir ? 512 : 0) | (e.Collapsed ? 1024 : 0);
+                    static float PackExcState(Excavation e) => (e.Depth & 0xF) | ((e.Props & 0xF) << 4) | (e.Flooded ? 256 : 0) | (e.BadAir ? 512 : 0) | (e.Collapsed ? 1024 : 0) | (e.TunnelToId > 0 ? 2048 : 0);
                     for (int i = 0; i < Realm.Land.StandingStones.Count; i++)
                     {
                         float intact = Realm.RemovedStones.Contains(i) ? 0f : 1f;
@@ -197,7 +197,7 @@ public sealed partial class Host
                         changes.Put((ushort)(0x4000 | i));
                         changes.Put((float)ex.At.X); changes.Put((float)ex.At.Y);
                         changes.Put((byte)((ex.Depth & 0xF) | ((ex.Props & 0xF) << 4)));
-                        changes.Put((byte)((ex.Flooded ? 1 : 0) | (ex.BadAir ? 2 : 0) | (ex.Collapsed ? 4 : 0)));
+                        changes.Put((byte)((ex.Flooded ? 1 : 0) | (ex.BadAir ? 2 : 0) | (ex.Collapsed ? 4 : 0) | (ex.TunnelToId > 0 ? 8 : 0)));
                     }
                     if (g.SeamLeft == null || g.SeamLeft.Length < totalTracked) Array.Resize(ref g.SeamLeft, totalTracked);
                     for (int i = 0; i < Realm.Land.StandingStones.Count; i++) g.SeamLeft[seams.Count + i] = Realm.RemovedStones.Contains(i) ? 0f : 1f;

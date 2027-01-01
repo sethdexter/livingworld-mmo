@@ -193,7 +193,7 @@ public sealed class Visit : IDisposable
                     {
                         int ei = idx & 0x3FFF; var pt = new Point(from.GetFloat(), from.GetFloat());
                         byte dp = from.GetByte(), fl = from.GetByte();
-                        var ex = new Excavation { Id = ei + 1, At = pt, Depth = dp & 0xF, Props = (dp >> 4) & 0xF, Flooded = (fl & 1) != 0, BadAir = (fl & 2) != 0, Collapsed = (fl & 4) != 0 };
+                        var ex = new Excavation { Id = ei + 1, At = pt, Depth = dp & 0xF, Props = (dp >> 4) & 0xF, Flooded = (fl & 1) != 0, BadAir = (fl & 2) != 0, Collapsed = (fl & 4) != 0, TunnelToId = (fl & 8) != 0 ? -1 : 0 };
                         while (Land.Excavations.Count <= ei) Land.Excavations.Add(new Excavation());
                         Land.Excavations[ei] = ex;
                     }
