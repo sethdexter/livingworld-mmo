@@ -22,7 +22,7 @@ public sealed partial class Host
     /// <summary>A work piece that is all there: a stall or a workshop stands in its place. Null for one that is no workshop, which goes up like any piece.</summary>
     string? FinishWork(Yard yard, Lot lot, Laid piece, Settler keeper, Point at)
     {
-        if (WhyNotWork(keeper, piece.Piece, at) is { } why) return why; string said;
+        if ((Realm.WhyNotBuild(keeper, at, Realm.IsStallPiece(piece.Piece)) ?? Realm.WhyNoWorkPlan(keeper, piece.Piece, at)) is { } why) return why; string said;
         if (Realm.IsStallPiece(piece.Piece)) { if (!Realm.StallStands(keeper, at, piece.Turn)) return "No stall could stand there."; said = "The stall stands."; }
         else if (Realm.ShopJob(keeper, piece.Piece) is { } job) { if (Realm.BeginShop(keeper, at, job) == null) return "No workshop could stand there."; said = $"{Lots.PartOf(piece.Piece)!.Label} stands as a workshop."; }
         else return null;

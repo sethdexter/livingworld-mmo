@@ -70,7 +70,7 @@ public static class Callings
         new(Job.Tailor, "tailor", Haunt.Home, 0, L((Ware.Clothes, 2)), L((Ware.Cloth, 2)), 0, "tailor_table") { Kit = L((Ware.Plank, 4), (Ware.Iron, 1)), KitDays = 1, KitName = "a cutting table" },
         new(Job.Tanner, "tanner", Haunt.Home, 0, L((Ware.Leather, 5)), L((Ware.Hide, 5)), 0, "tanning_vat") { Kit = L((Ware.Plank, 10), (Ware.Stone, 4)), KitDays = 3, KitName = "tanning vats" },
         new(Job.Shoemaker, "shoemaker", Haunt.Home, 0, L((Ware.Shoes, 3)), L((Ware.Leather, 2.4)), 0, "workbench") { Kit = L((Ware.Plank, 3), (Ware.Iron, 1)), KitDays = 1, KitName = "a last and a bench" },
-        new(Job.Chandler, "chandler", Haunt.Home, 0, L((Ware.Candle, 20)), L((Ware.Tallow, 14)), 0, "market_scales") { Kit = L((Ware.Pot, 4), (Ware.Plank, 3)), KitDays = 1, KitName = "candle moulds", Also = L((Ware.Lantern, 2)), AlsoTakes = L((Ware.Iron, 1), (Ware.Hide, 1)) },
+        new(Job.Chandler, "chandler", Haunt.Home, 0, L((Ware.Candle, 20)), L((Ware.Tallow, 14)), 0, "candle_table") { Kit = L((Ware.Pot, 4), (Ware.Plank, 3)), KitDays = 1, KitName = "candle moulds", Also = L((Ware.Lantern, 2)), AlsoTakes = L((Ware.Iron, 1), (Ware.Hide, 1)) },
         new(Job.Joiner, "joiner", Haunt.Home, 0, L((Ware.Furniture, 1)), L((Ware.Plank, 3.5)), 0, "workbench") { Kit = L((Ware.Plank, 4), (Ware.Iron, 3)), KitDays = 2, KitName = "a joiner's bench" },
         new(Job.Builder, "builder", Haunt.Round, 0, L((Ware.Building, 1)), L(), 0, "mason_bench"),
         new(Job.Healer, "healer", Haunt.Home, 0, L((Ware.Healing, 5)), L((Ware.Herb, 2)), 0, "herb_rack"),

@@ -75,7 +75,7 @@ public sealed partial class Host
         if (Realm.IsWorkPiece(part.Piece)) return WorkPlan(g, yard, aim);
         if (own != Own.None)
         {
-            if (aim.Floor > 0) return "That stands on the ground floor."; if (own == Own.Tent && plan.Refusal(aim) is { } pitch) return pitch; if (own == Own.Tent || part.Planks + part.Blocks + part.Many == 0 || me.CanPutUp(part) || own == Own.Bed && me.Has(Stuff.Plank) >= part.Planks && me.Has(Ware.Hide) >= part.Many) return g.Deals.Furnish(own, own == Own.Tent ? new(w.X, -w.Z) : at, aim.Turn);
+            if (aim.Floor > 0) return "That stands on the ground floor."; if (own == Own.Tent && plan.Refusal(aim) is { } pitch) return pitch; if (part.Planks + part.Blocks + part.Many == 0 || me.CanPutUp(part) || own == Own.Bed && me.Has(Stuff.Plank) >= part.Planks && me.Has(Ware.Hide) >= part.Many) return g.Deals.Furnish(own, own == Own.Tent ? new(w.X, -w.Z) : at, aim.Turn);
             // Nobody has to have all of it at once. It is marked out on the very spot.
             if ((WhyNot(own, Realm.Settlers[yard.Keeper], at, aim.Turn) ?? plan.Refusal(aim)) is { } no) return no; if (own != Own.Hearth && part.Planks > 0 && !me.HasTool(Ware.Hammer)) return "You need a hammer to make one.";
             var laid = Mark(g, yard, aim); return Bring(g, yard, laid.Lot, laid.Piece) ?? $"Marked out. {Still(yard, laid.Lot, laid.Piece)} Anybody may bring some.";
