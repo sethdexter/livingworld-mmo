@@ -2,6 +2,10 @@
 
 Newest first. Every build sent to `game-build` adds its entry here. Times are UK.
 
+## Version 90: 1 January 2027, 17:38
+- **3D workstation framing, shaping angles and hidden stress flaws**: Working a piece by hand at an anvil, loom, oven or bench now swings the camera in over the workpiece. Choose your tool angle (`Flat & steady`, `Draw / cut fast`, or `True the line`) to trade shaping speed against visible crookedness (`Bend`), while overheating, cold-hammering and bad quenching stay concealed (`Flaw`) inside even a straight, polished blade — until an opening blow or hard parry suddenly chips a flawed edge while a visibly crooked, sound piece holds firm.
+- **Landscape prospecting, connected underground tunnels and siege sapping**: Sound the strata (`F` → `Read the ground`) to judge rock, iron seams, damp clay, water seepage and deep firedamp risk before digging. Two shored excavations (depth 2+, 2+ pit-props, 8–45 m apart) can now be linked with a timbered underground tunnel (`Drive tunnel`, visible as a 3D portal arch in the cut) that propagates floodwater and gas and lets players cross unseen (`Enter tunnel`), or be deliberately collapsed (`Sap timbers`) with a torch, axe or crowbar to subside walls and buildings overhead.
+
 ## Version 89: 1 January 2027, 17:12
 - **Swapped `Tab` and `I` keys**: `Tab` now opens and closes your inventory/bags, and `I` toggles nearby hints and the bottom key strip.
 - **Dedicated `Issue a paper` desk (`Tab` → `Hood, clothes, keys and papers` → `Issue a paper...`)**: Replaced the single-line cycling knobs with a multi-row paper desk (kind, bearer vs named person or known village fugitive for arrest warrants, coin/ware denomination, amount steps, expiry term, and counterfoil stub), and pruned irrelevant disabled buttons off carried papers.
