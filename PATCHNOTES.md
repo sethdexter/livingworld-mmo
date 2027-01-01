@@ -2,6 +2,12 @@
 
 Newest first. Every build sent to `game-build` adds its entry here. Times are UK.
 
+## Version 89: 1 January 2027, 17:12
+- **Swapped `Tab` and `I` keys**: `Tab` now opens and closes your inventory/bags, and `I` toggles nearby hints and the bottom key strip.
+- **Dedicated `Issue a paper` desk (`Tab` → `Hood, clothes, keys and papers` → `Issue a paper...`)**: Replaced the single-line cycling knobs with a multi-row paper desk (kind, bearer vs named person or known village fugitive for arrest warrants, coin/ware denomination, amount steps, expiry term, and counterfoil stub), and pruned irrelevant disabled buttons off carried papers.
+- **Standing stones, excavations and `Here` menu**: Standing stones and excavations now prompt and open directly on `F`, `B` labels the `Here` button clearly (`Here: doors, fire, chests, shrines and ground`), and court hearings name known suspects instead of raw settler numbers without exposing hooded strangers.
+- **Fixes**: Chest coin releases now transfer physical coin/silver lots cleanly; street guards verify wax seals and counterfoil stubs on safe-conducts; proclaiming a faith checks distance to your candle table or chapel; faiths gather 7-day tithes autonomously as days pass; and loading a saved land immediately syncs standing-stone drain and 3D excavations.
+
 ## Version 88: 1 January 2027, 09:56
 - **Modular issuable papers (`On you`)**: Compose and issue structured papers from standard clauses — *receipts, contracts, chest/store releases, title deeds*, and (for village leaders, clerks and guards) *safe-conducts, arrest warrants and bounty vouchers* — made out either **to bearer** (an intercepted bearer release or bounty voucher lets a thief collect!) or **to a named person**, in **coins or wares**, with optional **expiry terms** and **torn counterfoil stubs** (`Stub #`) that expose even skilled forged copies at redemption or trial. Overdue contracts can also be enforced at a village hearing.
 

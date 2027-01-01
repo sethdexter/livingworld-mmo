@@ -38,7 +38,7 @@ public partial class BuildPanel : PanelContainer
         box.AddChild(_groups);
         box.AddChild(_pieces);
         box.AddChild(_says);
-        var here = new Button { Text = "Doors, fire, bed and chests here", FocusMode = FocusModeEnum.None }; here.Pressed += () => Here?.Invoke(); box.AddChild(here);
+        var here = new Button { Text = "Here: doors, fire, chests, shrines and ground", FocusMode = FocusModeEnum.None }; here.Pressed += () => Here?.Invoke(); box.AddChild(here);
         AddChild(box);
     }
 

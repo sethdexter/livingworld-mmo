@@ -70,7 +70,9 @@ sealed partial class Dealings
             var knobs = new List<Knob> { new($"trial:{i}:0", "Bring to trial", true) };
             foreach (var p in Me.Papers.Take(3))
                 knobs.Add(new($"trial:{i}:{p.Id}", $"Trial with paper #{p.Id}", true));
-            rows.Add(new($"Call a hearing in {s.Name} against settler #{i + 1} to weigh witnesses, handwriting, and wax seals.", knobs.ToArray()));
+            bool named = _realm.IsExiled(them, s.Id) || _realm.Wrongs.Any(c => c.By == them && !c.Settled && c.Named.Contains(s.Id)) || Knows(them).Count > 0 || !them.Hooded && Near.Any(n => n.Deals.Me == them);
+            string accusedLabel = named && _realm.PersonOf(them) is { } person ? person.Name : forgedPaper != null ? $"whoever penned paper #{forgedPaper.Id}" : "the suspected wrongdoer";
+            rows.Add(new($"Call a hearing in {s.Name} against {accusedLabel} to weigh witnesses, handwriting, and wax seals.", knobs.ToArray()));
         }
     }
 

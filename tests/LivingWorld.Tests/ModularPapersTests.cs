@@ -131,4 +131,60 @@ public class ModularPapersTests
         Assert.True(verdict.Done && verdict.Convicted);
         Assert.Equal(kept.CoinsBrought, kept.CountCoins());
     }
+
+    [Fact]
+    public void CoinReleaseMovesChestLotsUnsealedForgedSafeConductFailsStreetCheckAndFaithsAutoTitheAfterSevenDays()
+    {
+        var (r, s, floor, chest, owner) = SetupStore();
+        var bearer = r.Settle(100);
+        var forger = r.Settle(500);
+
+        // 1. Coin release transfers physical Money lots out of chest.Lots cleanly.
+        r.SortPurse(owner, floor);
+        Assert.Equal(200, r.MoveCoins(owner, floor, 200));
+        Assert.Equal(200, chest.Coins);
+        owner.Take(Ware.Cloth, 2);
+        Assert.True(r.IssueWrit(owner, WritKind.Release, floor, bearer, -1, 150, validDays: 5, tearStub: false, targetId: chest.Id).Done);
+        var coinRel = owner.Papers.Last(p => p.WritKind == WritKind.Release);
+        Assert.True(r.HandPaper(owner, bearer, coinRel.Id));
+        long bearerBefore = bearer.Coins;
+        Assert.True(r.PresentWrit(bearer, coinRel.Id, floor).Done);
+        Assert.Equal(bearerBefore + 150, bearer.Coins);
+        Assert.Equal(50, chest.Coins);
+        Assert.Equal(150, bearer.Purse.Sum(l => l.Count));
+        Assert.Equal(r.CoinsBrought, r.CountCoins());
+
+        // 2. Unsealed forged safe-conduct (even by a practised hand) is rejected by SafeConductFor just as by PresentWrit.
+        owner.GiveArm();
+        long fund = r.WatchPays(s) * 10 + 500;
+        s.Treasury += fund; r.CoinsBrought += fund;
+        r.StandGuard(owner, s);
+        Assert.True(r.IssueWrit(owner, WritKind.SafeConduct, s.Centre, null, validDays: 10, tearStub: true).Done);
+        var realSc = owner.Papers.Single(p => p.WritKind == WritKind.SafeConduct && !p.IsStub);
+        for (int i = 0; i < 16; i++) { forger.Take(Ware.Cloth, 1); Assert.True(r.Write(forger, "practice").Done); r.TearUp(forger, forger.Papers[^1].Id); }
+        Assert.True(r.HandPaper(owner, forger, realSc.Id));
+        forger.Take(Ware.Cloth, 1);
+        Assert.True(r.ForgeWrit(forger, realSc.Id).Done);
+        var fakeSc = forger.Papers.Single(p => p.Forged);
+        Assert.True(r.HandPaper(forger, owner, realSc.Id)); // forger keeps only the unsealed forged copy
+        Assert.Null(r.SafeConductFor(forger, s.Id));
+
+        // 3. FoundFaith checks distance to the priest's candle table, and StepDay autonomously collects 7-day tithes.
+        Point tableSpot = default;
+        for (int i = 0; i < 500; i++)
+        {
+            var pt = new Point(s.Centre.X + (8 + i * 0.2) * Math.Cos(i * 2.4), s.Centre.Y + (8 + i * 0.2) * Math.Sin(i * 2.4));
+            if (r.BeginShop(owner, pt, Job.Priest) is { } b) { b.Gear.Ready = true; tableSpot = pt; break; }
+        }
+        Assert.NotEqual(default, tableSpot);
+        Assert.Null(r.FoundFaith(owner, new Point(tableSpot.X + 200, tableSpot.Y + 200), "Far Creed", "rite", 8).Made);
+        var (faith, _) = r.FoundFaith(owner, tableSpot, "Hearthward", "tending the ember", 8);
+        Assert.NotNull(faith);
+        foreach (int fid in s.Families.Where(i => !r.Families[i].Gone).Take(3))
+            r.Families[fid].FaithIdPlusOne = faith!.Id + 1;
+        Assert.Equal(0, faith!.Coffer);
+        r.RunDays(8);
+        Assert.True(faith.Coffer > 0);
+        Assert.Equal(r.CoinsBrought, r.CountCoins());
+    }
 }

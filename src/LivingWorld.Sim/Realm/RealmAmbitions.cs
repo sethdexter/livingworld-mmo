@@ -172,7 +172,7 @@ public sealed partial class Realm
             {
                 new("A tent pitched", $"B, then Tent under Street: it takes {ClothForATent} lengths of cloth or {ClothForATent} hides, and {PolesForATent} logs for its poles, and goes up two steps in front of you on free ground. Everybody sees it stand there.", who.Done.Contains("tent")),
                 new("A quarter of an hour asleep in it", $"Stand by your tent and press Z. A tent mends {TentMendsAnHour:0} an hour, {TentMendsADay} a day at most, and never past {RestedWithoutABed * 100:0} of 100.", who.Done.Contains("tented")),
-                new("Struck, and carried on", "B by your tent, then Doors, fire, bed and chests here, and strike it: the cloth and the poles are in your pack again.", who.Done.Contains("struck")),
+                new("Struck, and carried on", "B by your tent, then Here: doors, fire, chests, shrines and ground, and strike it: the cloth and the poles are in your pack again.", who.Done.Contains("struck")),
             }));
         }
         void Unseen()

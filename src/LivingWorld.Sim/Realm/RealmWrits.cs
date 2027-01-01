@@ -64,9 +64,13 @@ public sealed partial class Realm
     public bool HoldsAuthority(Settler who, Settlement s) =>
         LedBy(who) == s || ClerkOf(who, s) || who.GuardsAt == s.Id + 1;
 
+    bool HasMismatchedIssuerStub(Paper p) =>
+        p.StubNumber > 0 && p.Hand >= 0 && p.Hand < _settlers.Count &&
+        _settlers[p.Hand].Papers.Any(s => s.IsStub && s.StubNumber == p.StubNumber && !MatchesStub(p, s));
+
     /// <summary>Whether <paramref name="who"/> carries an unexpired, genuine-or-unexposed safe-conduct for <paramref name="place"/>.</summary>
     public Paper? SafeConductFor(Settler who, int place) =>
-        who.Papers.Where(p => p.WritKind == WritKind.SafeConduct && !p.IsStub && !p.Redeemed && p.WritPlacePlusOne == place + 1 && !IsWritExpired(p) && WritAppliesTo(p, who) && (!p.Forged || p.Skill > ClerkSees))
+        who.Papers.Where(p => p.WritKind == WritKind.SafeConduct && !p.IsStub && !p.Redeemed && p.WritPlacePlusOne == place + 1 && !IsWritExpired(p) && WritAppliesTo(p, who) && (!p.Forged || p.Seal == p.Hand && !HasMismatchedIssuerStub(p) && p.Skill > ClerkSees))
            .OrderByDescending(p => p.Day).FirstOrDefault();
 
     public long WritWorth(Paper p, Settlement? s)
@@ -269,7 +273,7 @@ public sealed partial class Realm
         if (!WritAppliesTo(p, bearer)) return new(false, $"This {WritTitle(p.WritKind)} is made out to {Called(p.SubjectSettlerPlusOne - 1)}, not to you.");
 
         var issuer = p.Hand >= 0 && p.Hand < _settlers.Count ? _settlers[p.Hand] : null;
-        bool issuerHoldsStub = p.StubNumber > 0 && issuer != null && issuer.Papers.Any(s => s.IsStub && s.StubNumber == p.StubNumber && !MatchesStub(p, s));
+        bool issuerHoldsStub = HasMismatchedIssuerStub(p);
         bool officialNeedsSeal = p.WritKind is WritKind.SafeConduct or WritKind.Warrant or WritKind.BountySlip or WritKind.Deed;
 
         switch (p.WritKind)
@@ -299,8 +303,7 @@ public sealed partial class Realm
                 if (p.WritWarePlusOne <= 0)
                 {
                     long paid = Math.Min(p.WritAmount, chest.Coins);
-                    chest.Books.Coins -= paid;
-                    bearer.Pay(paid);
+                    if (paid > 0) { bearer.Pocket(LotsOf(chest, paid)); chest.Books.Coins -= paid; }
                     bearer.Touch(); issuer.Touch();
                     return new(true, paid == 0 ? "The release is honoured and filed, though no coin remains in the chest." : $"The release is honoured: you take {paid:N0} coins from the chest.");
                 }

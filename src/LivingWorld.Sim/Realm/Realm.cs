@@ -221,7 +221,7 @@ public sealed partial class Realm
         foreach (var m in Markets) { Trade(m); HorseFair(m); }
         CoinageDay();
         Trolls(); if (Options.Trolls) MustersDay();
-        GuildsDay(); ByresDay(); GrudgesDay(); Clues();
+        GuildsDay(); FaithsDay(); ByresDay(); GrudgesDay(); Clues();
         if (DayOfYear == 90) foreach (var f in Families) if (!f.Gone) LookBack(f);
         Thieves();
         foreach (var f in Families) if (!f.Gone) { Pilfer(f); Evening(f); }

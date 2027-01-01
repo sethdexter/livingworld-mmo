@@ -77,8 +77,8 @@ public class StandingStonesAndEavesdropTests
 
         ann.Take(Ware.Pick, 1);
         Place(host, a, new Point(stone.X + 1.0, stone.Y));
-        Until(host, both, () => false, 0.3);
-        a.Do("here");
+        Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("F  look at the standing stone"), 4));
+        a.Do("use");
         Assert.True(Until(host, both, () => a.Page?.Lines.SelectMany(l => l.Knobs).Any(k => k.Id == "stonepry" && k.Can) == true, 4));
         a.Do("stonepry");
         Assert.True(Until(host, both, () => b.Land.RemovedStandingStones.Contains(0) && a.About.Count >= 0, 4));

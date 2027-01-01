@@ -44,7 +44,7 @@ public sealed partial class Realm
     public (Faith? Made, string Say) FoundFaith(Settler founder, Point at, string name, string rite, int tithePercent = 5)
     {
         if (!_settlers.Contains(founder)) return (null, "");
-        if (TableOf(founder) == null && ChapelBy(at) == null)
+        if (!AtAltarOrShrine(founder, at))
             return (null, "Stand at your priest's candle table or a chapel to found a faith.");
         name = name.Replace('[', '(').Replace(']', ')').Trim();
         rite = rite.Replace('[', '(').Replace(']', ')').Trim();
@@ -158,6 +158,17 @@ public sealed partial class Realm
             total += GatherFaithTithe(faith, null).Sum;
         }
         return total;
+    }
+
+    /// <summary>Autonomous 7-day tithe collection during <see cref="StepDay"/> for faiths whose 7-day cycle has elapsed.</summary>
+    internal void FaithsDay()
+    {
+        if (_faiths == null || _faiths.Count == 0) return;
+        foreach (var faith in _faiths)
+        {
+            int since = faith.TithedOn >= 0 ? faith.TithedOn : faith.BegunDay;
+            if (Day - since >= ServiceEvery) GatherFaithTithe(faith, null);
+        }
     }
 
     (long Sum, int Houses) GatherFaithTithe(Faith faith, int? onlyPlace)

@@ -18,7 +18,7 @@ public sealed partial class Realm
 
     /// <summary>Whether <paramref name="who"/> stands at a priest's candle table of their own or beside a finished chapel/shrine.</summary>
     public bool AtAltarOrShrine(Settler who, Point at) =>
-        TableOf(who) is { } t && Map.Distance(t.At, at) <= AtTheBench + 2 || TableOf(who) != null && ChapelBy(at) != null || ChapelBy(at) != null;
+        TableOf(who) is { } t && Map.Distance(t.At, at) <= AtTheBench + 2 || ChapelBy(at) != null;
 
     long Offering(Bench table, Family f, double share)
     {
