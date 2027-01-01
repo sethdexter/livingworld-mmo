@@ -2,6 +2,9 @@
 
 Newest first. Every build sent to `game-build` adds its entry here. Times are UK.
 
+## Version 86: 1 January 2027, 01:36
+- Fixed: hiring workers for one shop no longer activates and charges a second shop of the same craft in the same village.
+
 ## Version 85: 1 January 2027, 01:02
 - Fixed: ordering a bow in the trade box crashed and disconnected the player; combining weapon orders and material purchases could double-spend the maker's stock.
 - Fixed: closing or returning a bench deleted leftover materials that couldn't fit in your pack instead of dropping them on the ground.
