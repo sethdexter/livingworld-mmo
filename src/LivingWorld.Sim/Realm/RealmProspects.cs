@@ -27,11 +27,11 @@ public sealed partial class Realm
     public List<Prospect> Prospects(Settler who, Point at, int hour, int most = 5)
     {
         var all = new List<Prospect>(); if (!_settlers.Contains(who)) return all;
-        var near = Places.Where(s => s.Living && Map.Distance(s.Centre, at) < s.Streets.Reach + Hears).OrderBy(s => Map.Distance(s.Centre, at)).Take(3).ToList();
+        var near = Places.Where(s => s.Living && Map.Distance(s.Centre, at) < s.Streets.Reach + 60).OrderBy(s => Map.Distance(s.Centre, at)).Take(1).ToList();
         if (near.Count == 0 && Places.Where(s => s.Living).OrderBy(s => Map.Distance(s.Centre, at)).FirstOrDefault() is { } far) return new() { new($"place.{far.Id}", ProspectKind.Need, $"Find your way to {far.Name}", $"{far.People} people live there. Nobody is nearer.", far.Centre, 0, 0, Map.Distance(far.Centre, at)) };
         if (near.Count == 0) return all;
-        var here = near[0]; var open = here.Families.Select(i => Families[i]).Where(f => !f.Gone && f.Members.Count > 0 && !Shuns(f, who)).ToList();
-        Needs(); Craft(); if (StallAsks(who, at) is { } booth) Put("stall.best", ProspectKind.Need, booth.What, booth.Why, booth.To, who.HeartOn == "stall" ? 4.6 : 3, booth.Pay); foreach (var s in near) Work(s); Fights();
+        var here = near[0]; var open = here.Families.Select(i => Families[i]).Where(f => !f.Gone && f.Members.Count > 0 && !Shuns(f, who) && who.DealingsWith(f.Id) > 0).ToList();
+        Needs(); Craft(); if (StallAsks(who, at) is { } booth) Put("stall.best", ProspectKind.Need, booth.What, booth.Why, booth.To, who.HeartOn == "stall" ? 4.6 : 3, booth.Pay); if (open.Count > 0 || who.Papers.Count > 0) { foreach (var s in near) Work(s); Fights(); }
         var needs = all.Where(a => a.Kind == ProspectKind.Need).OrderByDescending(a => a.Worth).Take(2).ToList(); var fight = all.Where(a => a.Kind == ProspectKind.Fight).OrderByDescending(a => a.Worth).Take(1).ToList(); var gain = all.Where(a => a.Kind == ProspectKind.Gain).OrderByDescending(a => a.Worth).Take(1).ToList();
         // Not three of a kind: of work of one sort for one village only the best is worth a line.
         var work = all.Where(a => a.Kind == ProspectKind.Work).GroupBy(a => string.Join('.', a.Id.Split('.')[..3])).Select(g => g.MaxBy(a => a.Worth)!).OrderByDescending(a => a.Worth).Take(Math.Max(1, most - needs.Count - gain.Count - fight.Count));
