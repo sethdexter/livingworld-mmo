@@ -87,7 +87,11 @@ public partial class OnlineMain
                 if (d2 < min * min && d2 > 0.0001f)
                 {
                     float d = Mathf.Sqrt(d2);
-                    push += new Vector3(dx / d, 0, dz / d) * ((min - d) / min);
+                    float nx = dx / d, nz = dz / d;
+                    push += new Vector3(nx, 0, nz) * ((min - d) / min);
+                    // Hard body-block: strip the inward component so fighters slide around, never through, each other.
+                    float into = wish.X * nx + wish.Z * nz;
+                    if (into < 0) wish -= new Vector3(nx, 0, nz) * into;
                 }
             }
             if (push != Vector3.Zero) wish += push.LimitLength(cap);
