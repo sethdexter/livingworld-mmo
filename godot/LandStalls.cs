@@ -24,7 +24,7 @@ public partial class Land
             // A grocer's: shelves behind whoever serves, a barrel at each end.
             if (counter.Grocer) foreach (var (of, x, z) in new[] { ("cloth_shelf", 0f, -1.25f), ("barrel", -1.5f, -0.3f), ("barrel", 1.5f, -0.3f) })
                 if (_kit.Has(of)) { var t = At(counter.At, counter.Facing) * new Transform3D(Basis.Identity, new Vector3(x, 0, z)); Prop(of).Put(t, seed % Wonk.Seeds, 34, Kit.AllBuilt, 2); }
-            if (wares.Count == 0) continue; var stall = new Wonk((int)(seed % Wonk.Seeds), 2, 3); var stands = At(counter.At, counter.Facing);
+            if (wares.Count == 0) continue; var stall = new Wonk((int)(seed % Wonk.Seeds), 2, 3); var stands = At(counter.At, counter.Facing); stands.Origin = Rise.Up(stands.Origin);
             float wide = 2.1f / wares.Count;
             for (int s = 0; s < wares.Count; s++)
             {

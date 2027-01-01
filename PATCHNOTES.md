@@ -4,6 +4,7 @@ Newest first. Every build sent to `game-build` adds its entry here. Times are UK
 
 ## Next build
 - Fixed: grocers' barrels and shelves floated in the air above their stalls.
+- Fixed: goods on market counters were drawn under the ground on hills.
 
 ## Version 88: 1 January 2027, 09:56
 - **Modular issuable papers (`On you`)**: Compose and issue structured papers from standard clauses — *receipts, contracts, chest/store releases, title deeds*, and (for village leaders, clerks and guards) *safe-conducts, arrest warrants and bounty vouchers* — made out either **to bearer** (an intercepted bearer release or bounty voucher lets a thief collect!) or **to a named person**, in **coins or wares**, with optional **expiry terms** and **torn counterfoil stubs** (`Stub #`) that expose even skilled forged copies at redemption or trial. Overdue contracts can also be enforced at a village hearing.
