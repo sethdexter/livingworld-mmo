@@ -62,12 +62,17 @@ public sealed partial class Realm
     bool CanLead(Settlement s, Soul p) => p is { Alive: true, Clan: < 0, Family: >= 0 } && Families[p.Family].Place == s.Id && p.Years(Day) >= World.OfAge;
     bool IsPlayed(int soul) => soul >= 0 && _settlers.Exists(w => w.Soul == soul);
 
+    public const int VoteDays = 3;
+
     void RuleDay(Settlement s)
     {
         if (s.Leader >= 0 && !CanLead(s, Souls[s.Leader])) { s.Follows.Clear(); Leads(s); }
-        if ((Day + s.Id) % 10 == 3) { Follow(s); Leads(s); LeavesOverTax(s); Leads(s); }
+        if ((Day + s.Id) % VoteDays == 0)
+        {
+            Follow(s); Leads(s); LeavesOverTax(s); Leads(s);
+            if (s.Leader >= 0 && !IsPlayed(s.Leader) && !NotThere(s.Leader)) SetsTax(s);
+        }
         StewardDay(s);
-        if (s.Leader >= 0 && (Day + s.Id) % 30 == 13 && !IsPlayed(s.Leader) && !NotThere(s.Leader)) SetsTax(s);
         if (Day % 7 == (MarketDay(s.Market) + 3) % 7) CollectsTax(s);
         if (s.Leader >= 0 && s.HouseTax > 0) SetsDownAChest(s); SeesToTheHall(s); HelpsThemselves(s);
         ExileDay(s);

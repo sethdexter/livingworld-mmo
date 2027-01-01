@@ -2,7 +2,9 @@
 
 Newest first. Every build sent to `game-build` adds its entry here. Times are UK.
 
-## Version 91: 1 January 2027, 17:52
+## Version 91: 1 January 2027, 17:58
+- **Market stalls in the `Work` build menu (`B` → `Work` → `Stall, red` / `Stall, green`)**: Restored red and green market stalls directly into the `Work` build tab so you can mark out and raise a stall on any village market square.
+- **Dynamic 3-day village leadership votes & policy updates**: Village households now hold leadership votes, review over-tax emigration, and let NPC leaders adjust taxes, rights, building permits, and stewards every **3 days** (`VoteDays = 3`) instead of waiting 10–30 days.
 - **Oral gossip drift vs verbatim papers**: News passed aloud from household to household (`Gossip`) now drifts and inflates numbers after two or more retellings (`They say...` / `Rumour makes it that...`), while physical letters and papers preserve their words verbatim.
 - **Disguise impersonation framing & alibi clearing**: Committing a witnessed crime while dressed as a villager (`Dress like them`) now pins initial suspicion and witness ill-will on the impersonated villager until a hearing (`Clear framed villager`) verifies their alibi, clears their name, and warns the village to watch for an impostor.
 - **Underhand fellowships & secret pact ledgers**: Players can bind an unregistered underhand fellowship off the public guild rolls (`Guilds` page → `Form underhand pact`), writing a physical pact ledger on hide or cloth, recruiting fellows who sign it, and sharing a secret chest — at the risk of conviction if that pact ledger is ever seized and laid before a village trial.

@@ -42,7 +42,7 @@ public sealed partial class Realm
     /// <summary>A household hears that whoever leads helped themselves, and thinks the less of them.</summary>
     void HearsOfTaking(Family f, WorldEvent e)
     {
-        foreach (var s in Places) foreach (var t in s.Takings) if (e.Equals(t.Told) && f.Place == s.Id && t.Known.Add(f.Id) && Souls[t.Who].Family != f.Id && Head(f) is { } head) Moves(head, t.Who, -t.Harm);
+        foreach (var s in Places) foreach (var t in s.Takings) if (t.Told != null && SameEvent(e, t.Told) && f.Place == s.Id && t.Known.Add(f.Id) && Souls[t.Who].Family != f.Id && Head(f) is { } head) Moves(head, t.Who, -t.Harm);
     }
 
     /// <summary>The chest somebody stands at, if any.</summary>

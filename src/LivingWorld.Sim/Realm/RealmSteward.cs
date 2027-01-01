@@ -37,7 +37,7 @@ public sealed partial class Realm
         if (s.Leader < 0) { s.Steward = -1; s.HeldFrom = -1; return; }
         if (s.Steward >= 0 && !CanLead(s, Souls[s.Steward])) s.Steward = -1;
         // A villager who leads leaves the place to whoever they think most of.
-        if (s.Steward < 0 && !IsPlayed(s.Leader) && (Day + s.Id) % 30 == 14 && Able(s).Where(p => p.Id != s.Leader && !p.Played && !IsPlayed(p.Id) && CanLead(s, p) && Agrees(p, s.Leader)).OrderByDescending(p => FeelingAbout(Souls[s.Leader], p.Id)).FirstOrDefault() is { } best) s.Steward = best.Id;
+        if (s.Steward < 0 && !IsPlayed(s.Leader) && (Day + s.Id) % VoteDays == 1 && Able(s).Where(p => p.Id != s.Leader && !p.Played && !IsPlayed(p.Id) && CanLead(s, p) && Agrees(p, s.Leader)).OrderByDescending(p => FeelingAbout(Souls[s.Leader], p.Id)).FirstOrDefault() is { } best) s.Steward = best.Id;
         if (!NotThere(s.Leader)) { s.HeldFrom = -1; return; }
         if (s.HeldFrom < 0) { s.HeldFrom = Day; s.HeldChest = s.Treasury; s.Unkept = 0; if (Keeping(s) >= 0 && IsPlayed(s.Leader)) Tell("rule", $"{Souls[s.Steward].Name} keeps {s.Name} for {Souls[s.Leader].Name}, who is away."); }
         if (Keeping(s) < 0 || Turns(s)) s.Unkept++;
