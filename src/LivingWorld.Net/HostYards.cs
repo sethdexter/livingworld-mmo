@@ -72,7 +72,7 @@ public sealed partial class Host
         if (part.Piece == "cart" && (_o.FreeBuilding || me.CanPutUp(part))) { if (!_o.FreeBuilding) me.PutUp(part); return Realm.CartBuilt(me) ? $"You have a cart, by the shafts. It holds {Settler.ByHandOnTheCart} kg more. I sets it down." : "You have a cart. I: your cart."; }
         // What is marked out here already is what they mean: they lay down what they have for it.
         var own = Homely(part.Piece); if (MarkAt(yard, aim) is { } there) return Bring(g, yard, there.Lot, there.Piece) ?? Still(yard, there.Lot, there.Piece);
-        if (Realm.IsWorkPiece(part.Piece)) return WorkPlan(g, yard, aim);
+        if (own == Own.None && Realm.IsWorkPiece(part.Piece)) return WorkPlan(g, yard, aim);
         if (own != Own.None)
         {
             if (aim.Floor > 0) return "That stands on the ground floor."; if (own == Own.Tent && plan.Refusal(aim) is { } pitch) return pitch; if (own == Own.Tent || part.Planks + part.Blocks + part.Many == 0 || me.CanPutUp(part) || own == Own.Bed && me.Has(Stuff.Plank) >= part.Planks && me.Has(Ware.Hide) >= part.Many) return g.Deals.Furnish(own, own == Own.Tent ? new(w.X, -w.Z) : at, aim.Turn);
