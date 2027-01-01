@@ -10,7 +10,7 @@ namespace LivingWorld.View;
 // much breath there is and whether a blow was slipped. The spring itself is shown at once, since waiting for word of it would be too late.
 public partial class OnlineMain
 {
-    Sounds _sounds = null!; double _springAt = -9, _springs, _heldAt = -9, _heldTo, _openedAt = -9; float _breath = 1, _shake, _strode; bool _winded; Vector3 _walkedFrom; readonly HashSet<int> _lifting = new();
+    Sounds _sounds = null!; double _springAt = -9, _springs, _heldAt = -9, _heldTo, _openedAt = -9; float _breath = 1, _shake, _strode; bool _winded; Vector3 _walkedFrom, _momentum; readonly HashSet<int> _lifting = new();
     StaticBody3D? _solid; Frame? _solidFor; Point _solidAt;
     void StandInTheWay()
     {
@@ -67,7 +67,32 @@ public partial class OnlineMain
     void Feeling(float delta, ref Vector3 wish, ref bool run)
     {
         if (_time - _heldAt < 0.35 && !Rooted && !Springing) Strike(_heldTo);
-        if (Springing) { wish = new Vector3((float)Math.Cos(_springs), 0, -(float)Math.Sin(_springs)); run = true; _me.Swifter = (float)(Combat.SpringPace / Player.RunSpeed) - 1; _me.Slow = false; }
+        if (Springing) { wish = new Vector3((float)Math.Cos(_springs), 0, -(float)Math.Sin(_springs)); run = true; _me.Swifter = (float)(Combat.SpringPace / Player.RunSpeed) - 1; _me.Slow = false; _momentum = wish; }
+        else if (!Rooted && _me.Seat <= 0)
+        {
+            bool armed = _visit.Stands.Arm != Arm.None;
+            // Weighty inertia with a weapon drawn; snappy otherwise.
+            if (armed) { _momentum = _momentum.Lerp(wish, 1f - Mathf.Exp(-5.5f * delta)); wish = _momentum; }
+            else _momentum = wish;
+            // All living things push off each other; tighter/firmer with a weapon drawn.
+            var push = Vector3.Zero;
+            var me = _me.Feet;
+            float humanMin = armed ? 0.95f : 0.7f, bigMin = armed ? 1.4f : 1.1f, cap = armed ? 1.1f : 0.85f;
+            foreach (var s in _visit.About.Values)
+            {
+                if (s.Does is Does.Fall or Does.Sleep) continue;
+                float dx = me.X - s.X, dz = me.Z - (-s.Y);
+                float min = s.Troll || s.Beast ? bigMin : humanMin;
+                float d2 = dx * dx + dz * dz;
+                if (d2 < min * min && d2 > 0.0001f)
+                {
+                    float d = Mathf.Sqrt(d2);
+                    push += new Vector3(dx / d, 0, dz / d) * ((min - d) / min);
+                }
+            }
+            if (push != Vector3.Zero) wish += push.LimitLength(cap);
+        }
+        else _momentum = wish;
         if (_breath > 0.45f) _winded = false;
         // A troll gives itself away as it lifts its club.
         foreach (var s in _visit.About.Values) if (s.Troll || s.Beast) { if (s.Does == Does.Strike) { if (_lifting.Add(s.Id)) _sounds.Play(s.Figure == LivingWorld.Net.Figure.Wolf ? Noise.Snarl : s.Beast ? Noise.Grunt : Noise.Growl, 0.9f, (float)Map.Distance(new(s.X, s.Y), MyPoint)); } else _lifting.Remove(s.Id); }
