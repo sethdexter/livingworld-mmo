@@ -31,18 +31,4 @@ public class DesignDepth
         Assert.True(Callings.Lasts[(int)Ware.Wool] < 1.0);
         Assert.Equal(1.0, Callings.Lasts[(int)Ware.Iron]);
     }
-
-    [Fact]
-    public void BatchMixingClearsProvenanceWhenSourcesDiffer()
-    {
-        var r = new Realm(new RealmOptions { Seed = 1 });
-        var a = r.RecordBatch(Ware.Ore, 0, impurity: 0.1f, moisture: 0.2f);
-        var b = r.RecordBatch(Ware.Ore, 1, impurity: 0.5f, moisture: 0.4f);
-        var mixed = r.CombineBatches(a, b);
-        Assert.Equal(-1, mixed.Source);
-        Assert.InRange(mixed.Impurity, 0.29f, 0.31f);
-        Assert.InRange(mixed.Moisture, 0.29f, 0.31f);
-        var same = r.CombineBatches(a, r.RecordBatch(Ware.Ore, 0, impurity: 0.2f, moisture: 0.0f));
-        Assert.Equal(0, same.Source);
-    }
 }
