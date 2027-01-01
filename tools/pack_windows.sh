@@ -11,6 +11,8 @@ mkdir -p out/windows out/pack
 test -s out/windows/LivingWorld.exe
 # The figures from before they had elbows and knees, kept to switch back to with a double click.
 printf '@echo off\r\nstart "" "%%~dp0LivingWorld.exe" -- --straight-limbs\r\n' > "out/windows/Straight limbs.cmd"
+# Rich test start with coins, hammer, horse, sword and shield, bow and arrows.
+printf '@echo off\r\nstart "" "%%~dp0LivingWorld.exe" -- --rich\r\n' > "out/windows/Play Rich.cmd"
 # Two players in one land on one computer: a server without a window, and two games that join it.
 {
   printf '@echo off\r\n'

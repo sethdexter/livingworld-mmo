@@ -726,6 +726,8 @@ sealed partial class Dealings
             case "redeem": _word = _realm.Redeem(Me, N(1), At).Say; break;
             case "pin": _word = _realm.Pin(Me, BoardHere(N(1)), N(2)) ? "You pin it up." : "It cannot be pinned up here."; break;
             case "unpin": _word = _realm.Unpin(Me, BoardHere(N(1)), N(2)) ? "You take it down." : "It cannot be taken down."; break;
+            case "hauldrop": int dropped = _realm.DropHaul(Me, N(2)); _word = dropped > 0 ? $"You deliver {dropped}." : "Nothing to deliver."; break;
+            case "haulcancel": _word = _realm.CancelHaul(Me, N(2)) ? "Order cancelled and escrow refunded." : "Cannot cancel that order."; break;
             case "tear": _word = _realm.TearUp(Me, N(1)) ? "You tear it up." : "You have no such paper."; break;
             case "copyhand": _copying = Me.Papers.Any(p => p.Id == N(1)) ? N(1) : 0; _word = _copying == 0 ? "You have no such paper." : "You study the hand. The next paper you write will be in it."; break;
             case "givepaper": if (Near.FirstOrDefault(n => n.Id == N(1)).Deals is { } taker && _realm.Beside(Me, taker.Me) && _realm.HandPaper(Me, taker.Me, N(2))) { _word = "You hand it over."; taker.Say("You are handed a paper. It is in your pack."); } else _word = "They cannot take it."; Open(""); break;

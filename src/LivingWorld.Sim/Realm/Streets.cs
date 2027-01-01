@@ -146,7 +146,7 @@ public sealed partial class Streets
     /// The market place: open ground round the well, wider on some sides than on others, and no wider than the stalls and the
     /// people at them need. With no market it is only room to draw water. Where houses already stand it cannot grow, and the stalls stand along the lanes.
     /// </summary>
-    public double SquareAt(double bearing) => (4.5 + Math.Sqrt(16 * Stalls / Math.PI)) * (1 + 0.2 * Math.Sin(2 * bearing + 6 * World.Own(_seed, 2, 90)) + 0.13 * Math.Sin(3 * bearing + 6 * World.Own(_seed, 3, 90)));
+    public double SquareAt(double bearing) => (12.0 + Math.Sqrt(16 * Stalls / Math.PI)) * (1 + 0.2 * Math.Sin(2 * bearing + 6 * World.Own(_seed, 2, 90)) + 0.13 * Math.Sin(3 * bearing + 6 * World.Own(_seed, 3, 90)));
     double FromSquare(Point p) => Map.Distance(p, Centre) - SquareAt(Math.Atan2(p.Y - Centre.Y, p.X - Centre.X));
 
     static (int, int) Square(Point p) => ((int)Math.Floor(p.X / 16), (int)Math.Floor(p.Y / 16));
@@ -225,10 +225,10 @@ public sealed partial class Streets
             Pitch by; bool shares = false; Pitch pitch;
             if (_all.Count == 0 || rng.Chance(_all.Count < 12 ? 0.35 : 0.04))
             {
-                // Somewhere by the square, or a little way off, facing in as people do. Early comers leave each other room, not knowing how many will follow.
-                double a = 2 * Math.PI * rng.Unit(), r = SquareAt(a) + 4 + 16 * rng.Unit() * rng.Unit();
+                // Along the four street lines out from the square, facing the street.
+                double a = rng.Next(4) * (Math.PI / 2), r = SquareAt(a) + 4 + 16 * rng.Unit();
                 var at = new Point(Centre.X + r * Math.Cos(a), Centre.Y + r * Math.Sin(a));
-                pitch = new Pitch(new Plot(at, a + Math.PI + (rng.Unit() - 0.5) * 0.7, r), wide >= Architect.Widest ? -wide / 2 : -2 + rng.Next(Architect.Widest - wide + 1), wide, deep);
+                pitch = new Pitch(new Plot(at, a + Math.PI, r), wide >= Architect.Widest ? -wide / 2 : -2 + rng.Next(Architect.Widest - wide + 1), wide, deep);
             }
             else
             {

@@ -15,6 +15,9 @@ sealed partial class Dealings
         foreach (var rule in rules) rows.Add(new(rule));
         rows.Add(new(Faint(board.Pinned.Count == 0 ? "Nobody has pinned anything up." : "Pinned up, for anybody to read or take down:")));
         foreach (var p in board.Pinned) rows.Add(new(_realm.Reads(Me, p), new Knob($"unpin:{id}:{p.Id}", "Take it down", Me.Papers.Count < Realm.PapersAtMost)));
+        var hauls = _realm.Hauls.Where(h => h.Place == place.Id).ToList();
+        rows.Add(new(Faint(hauls.Count == 0 ? "No hauling orders posted." : "Hauling orders:")));
+        foreach (var h in hauls) rows.Add(new($"{h.Needed} {Realm.Named(h.Ware)} needed, {h.PayEach:N0} each.", new Knob($"hauldrop:{id}:{h.Id}", "Deliver", Me.Has(h.Ware) > 0), h.PostedBy == Me.Soul ? new Knob($"haulcancel:{id}:{h.Id}", "Cancel", true) : new Knob($"hauldrop:{id}:{h.Id}", "Take on", false)));
         if (Me.Papers.Count > 0) rows.Add(new(Faint("Papers you carry:")));
         foreach (var p in Me.Papers) rows.Add(new(_realm.Reads(Me, p), new Knob($"pin:{id}:{p.Id}", "Pin it up", board.Pinned.Count < Realm.BoardHolds)));
         return new($"The notice board of {place.Name}", "Anybody may read it, pin a paper up or take one down.", rows.ToArray());
