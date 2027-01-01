@@ -181,7 +181,7 @@ public sealed partial class Realm
             {
                 new("Gone low", "C crouches, and C again stands up: in the dark you are seen from less far. R sneaks, crouched or standing: you are heard from less far. Mail and plate are heard whatever you do.", who.Done.Contains("low")),
                 new("At somebody's back, unnoticed", "Sneak with R, and come within two steps of somebody from behind.", who.Done.Contains("crept")),
-                new("A hood up", "I, then Hood, clothes, keys and papers: cut a hood of a length of cloth and put it up: from afar nobody knows your face.", Once("hood", who.Hooded)),
+                new("A hood up", "Tab, then Hood, clothes, keys and papers: cut a hood of a length of cloth and put it up: from afar nobody knows your face.", Once("hood", who.Hooded)),
                 new("Something taken from a household, unseen", "It is theft, and whoever sees or hears it will say so. Their chest is under their roof: crouch and sneak, at an hour when they sleep or are out, F at it.", who.Done.Contains("stole")),
             }));
         }
