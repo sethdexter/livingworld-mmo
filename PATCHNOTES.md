@@ -2,6 +2,13 @@
 
 Newest first. Every build sent to `game-build` adds its entry here. Times are UK.
 
+## Version 89: 1 January 2027, 16:06
+- **Stalls and workshops as blueprints (`B` menu):** Stalls and every work-section piece can now be marked out as blue outlines and raised with materials like houses. Where a village requires leave to build, you need the paper in your bag (the menu names who sells it and the price). Finished stall plans open as stalls on the market square; finished workshop plans open as benches.
+- **Market stalls:** Stocked wares that do not yet have their own 3D model now show as a bundle on the counter tray instead of appearing empty.
+- **Speaking to people:** Replaces the generic "speak to whoever stands here" prompt with the person's role (for example, "F  speak to the smith"), and no longer prompts on invalid or dead villagers.
+- **Controls:** `Tab` now opens your bags and `I` toggles hints.
+- **Updater:** `Update the game.cmd` now always shows the yellow commit log and coloured file summary since your last update, even when `main` was already pulled.
+
 ## Version 88: 1 January 2027, 09:56
 - **Modular issuable papers (`On you`)**: Compose and issue structured papers from standard clauses — *receipts, contracts, chest/store releases, title deeds*, and (for village leaders, clerks and guards) *safe-conducts, arrest warrants and bounty vouchers* — made out either **to bearer** (an intercepted bearer release or bounty voucher lets a thief collect!) or **to a named person**, in **coins or wares**, with optional **expiry terms** and **torn counterfoil stubs** (`Stub #`) that expose even skilled forged copies at redemption or trial. Overdue contracts can also be enforced at a village hearing.
 
