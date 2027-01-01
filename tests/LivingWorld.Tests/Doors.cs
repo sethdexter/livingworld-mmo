@@ -23,7 +23,7 @@ public class Doors
     {
         foreach (int seed in new[] { 1, 2, 3, 4 })
         {
-            var r = Grown(seed, 4 * World.DaysPerYear + 2); var who = r.Settle(50_000);
+            var r = Grown(seed, 4 * World.DaysPerYear + 2); var who = r.Settle(10_000);
             foreach (var place in r.Places.Where(p => p.Living && (!market || p.Market.Seat == p.Id)).OrderByDescending(p => p.People))
             {
                 Point[] patch; try { patch = Nine(r, who, place); } catch (Xunit.Sdk.XunitException) { continue; }

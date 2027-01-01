@@ -17,8 +17,8 @@ public sealed class Mark
 public sealed partial class Settler
 {
     Mark?[]? _marks;   // a land kept from before has none: what was owned then has no history
-    public Mark? MarkOf(Arm arm) => Upkeep.Of(arm) == null ? null : (_marks ??= new Mark?[Upkeep.Kinds])[(int)arm - 1];
-    internal void SetMark(Arm arm, Mark? m) { if (Upkeep.Of(arm) != null) (_marks ??= new Mark?[Upkeep.Kinds])[(int)arm - 1] = m; }
+    public Mark? MarkOf(Arm arm) => Upkeep.Of(arm) is { } g && _marks != null && (int)g < _marks.Length ? _marks[(int)g] : null;
+    internal void SetMark(Arm arm, Mark? m) { if (Upkeep.Of(arm) is not { } g) return; _marks ??= new Mark?[Upkeep.Kinds]; if (_marks.Length < Upkeep.Kinds) Array.Resize(ref _marks, Upkeep.Kinds); _marks[(int)g] = m; }
     internal Mark? Unmark(Arm arm) { var m = MarkOf(arm); SetMark(arm, null); return m; }
 }
 
@@ -31,8 +31,21 @@ public sealed partial class Realm
     /// <summary>How much sooner a thing with a fault through it wears: three times as fast at the worst.</summary>
     public const float FaultWears = 2;
 
-    // shortcut: two things of one kind in one chest can swap histories, since they are matched by kind; give each a number when chests hold many.
     internal static Mark? Pull(List<Mark> marks, Arm arm) { int i = marks.FindIndex(m => m.Arm == arm); if (i < 0) return null; var m = marks[i]; marks.RemoveAt(i); return m; }
+    internal static List<Mark?> AlignMarks(List<(Arm Arm, float Condition, int Mends)> arms, List<Mark> marks, ref List<Mark?>? aligned)
+    {
+        if (aligned == null) { aligned = new(arms.Count); foreach (var a in arms) aligned.Add(Pull(marks, a.Arm)); }
+        else while (aligned.Count < arms.Count) aligned.Add(Pull(marks, arms[aligned.Count].Arm));
+        return aligned;
+    }
+    internal static void AddArm(List<(Arm Arm, float Condition, int Mends)> arms, List<Mark> marks, ref List<Mark?>? aligned, (Arm Arm, float Condition, int Mends) a, Mark? m)
+    {
+        AlignMarks(arms, marks, ref aligned).Add(m); arms.Add(a); if (m != null) marks.Add(m);
+    }
+    internal static Mark? TakeArmAt(List<(Arm Arm, float Condition, int Mends)> arms, List<Mark> marks, ref List<Mark?>? aligned, int i)
+    {
+        var list = AlignMarks(arms, marks, ref aligned); var m = list[i]; list.RemoveAt(i); arms.RemoveAt(i); if (m != null) marks.Remove(m); return m;
+    }
 
     /// <summary>The mark a maker leaves: the surer the hand, the less can be wrong with it. No two days' work is quite alike.</summary>
     Mark Made(Soul maker, Family f, Arm arm, Settler whom)

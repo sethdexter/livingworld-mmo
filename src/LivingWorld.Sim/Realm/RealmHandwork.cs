@@ -95,7 +95,7 @@ public sealed partial class Realm
     public string? WhyNoHandwork(Settler who, Point at, Handwork h)
     {
         if (ShopAt(who, at) is not { } x || x.Job != h.Craft || !x.Gear.Ready) return $"That wants {Callings.Of(h.Craft)!.KitName} of your own, and you at it.";
-        if (h.Wears != Armour.None && who.Armour != Armour.None) return "You wear armour already."; if (who.Piece != null) return who.Piece.Carried ? "You carry a half-made piece. Work it or finish it first." : "You have a piece on a bench already."; if (h.Makes != Arm.None && who.Owns(h.Makes)) return "You have one already.";
+        if (h.Wears != Armour.None && who.Armour != Armour.None) return "You wear armour already."; if (who.Piece != null) return who.Piece.Carried ? "You carry a half-made piece. Work it or finish it first." : "You have a piece on a bench already."; if (h.Makes != Arm.None && who.Owns(h.Makes) && !who.RoomInBag(Bags.As(h.Makes))) return "You have one already.";
         if (!h.Oven && !who.HasTool(Callings.ToolsOf(h.Craft)[0])) return $"You need {ToolNamed(Callings.ToolsOf(h.Craft)[0])}."; if (h.Gives != null && who.DayLeft(Day) < 0.01) return "You are exhausted."; foreach (var (w, n) in h.Takes) if (who.Has(w) < n) return $"It takes {string.Join(" and ", h.Takes.Select(t => Counted(t.N, t.W)))}, and you carry {Counted(who.Has(w), w)}.";
         return null;
     }
@@ -158,8 +158,8 @@ public sealed partial class Realm
             // A faulty batch comes to fewer. What they cannot carry lies by the bench.
             int all = Math.Max(1, (int)Math.Round(Math.Max(1, h.Count) * (1 - flaw))), took = who.Take(ware, all); if (all > took && ShopAt(who, at) is { } bench) bench.Stock[(int)ware] += all - took;
             return (h.Count > 1 || Callings.Making(ware) != null ? $"You have made {Counted(all, ware)}." : $"You have made a {h.Name}.") + (took < all ? " What you cannot carry lies by the bench." : "") + shown + (learnt > 0 ? " Your hand is surer at this than it was." : ""); }
-        int madeAt = PlaceAt(at)?.Id ?? -1;
-        GiveArm(who, at, h.Makes, new Mark { Arm = h.Makes, Maker = PersonOf(who)?.Name ?? "an unknown hand", Place = madeAt, Source = madeAt, Day = Day, Flaw = flaw, Bend = (float)Math.Clamp(lacks / need * 2, 0, 1), Owner = who });
+        int madeAt = PlaceAt(at)?.Id ?? -1; var mark = new Mark { Arm = h.Makes, Maker = PersonOf(who)?.Name ?? "an unknown hand", Place = madeAt, Source = madeAt, Day = Day, Flaw = flaw, Bend = (float)Math.Clamp(lacks / need * 2, 0, 1), Owner = who };
+        if (who.Owns(h.Makes) && who.RoomInBag(Bags.As(h.Makes))) { AddArm(who.Packed.Arms, who.Packed.Marks, ref who.Packed.ArmMarks, (h.Makes, 100, 0), mark); who.Touch(); } else GiveArm(who, at, h.Makes, mark);
         Blunts(who, 0.5, Callings.ToolsOf(h.Craft)[0]); int level = who.Practise(h.Craft, Mastery.PerFind * 3 * times); who.Touch();
         return (h.Hot ? "It hisses in the trough. " : "") + $"You have made a {h.Name}." + shown + (level > 0 ? " Your hand is surer at this than it was." : "") + " Look it over to see what you make of it.";
     }
