@@ -56,10 +56,14 @@ sealed partial class Dealings
         if (_busy == Busy.Mine)
         {
             _busy = Busy.None;
+            Ware mined = _dig == 2 ? Ware.Clay : _dig == 1 ? Ware.Ore : Ware.Stone;
+            int before = Me.Has(mined);
             _word = _dig == 2 ? _realm.DigsClay(Me, At) : _dig == 1 ? _realm.Mines(Me, At, Saw()) : _realm.Quarries(Me, At, Saw());
+            if (Me.Has(mined) - before is > 0 and var got) _realm.RecordBatch(Me, mined, At, got);
             return;
         }
         _busy = Busy.None; int had = Me.Has(Ware.Log); var (logs, level) = _realm.BringDown(Me, _tree, Realm.LogsOf(_treeSize)); if (logs == 0) { Barren = true; _word = "There is nothing left here worth felling."; return; }
+        if (Me.Has(Ware.Log) - had is > 0 and var addedLogs) _realm.RecordBatch(Me, Ware.Log, _tree, addedLogs);
         Downed = true; Bettered = level > 0; _word = $"The tree comes down. {logs} {(logs == 1 ? "log" : "logs")}." + (Me.Has(Ware.Log) - had is var took && took < logs ? took <= 0 ? " You cannot carry any more. They lie here." : $" You take up {took}. The rest lie here." : "") + (level > 0 ? $" You are getting better with an axe in the woods: {Mastery.InWords(Me.CraftSkill(Job.Woodcutter))} (level {level})." : "") + _realm.Poached(Me, _tree, Right.Wood, Saw());
     }
 }
