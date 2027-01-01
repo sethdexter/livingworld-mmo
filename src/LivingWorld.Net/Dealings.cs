@@ -168,6 +168,7 @@ sealed partial class Dealings
         if (_realm.HearthOf(Me, At) is { } own && Faces(own.At)) return (Hand.Home, 0, null, "F  see to your hearth");
         if (_realm.TentFor(Me, At) != null) return _realm.TentOfTheirOwn(Me) != null ? (Hand.Tent, 0, null, "Z  lie down in your tent  ·  F  see to it") : (Hand.Nothing, 0, null, "Z  lie down in your family's tent");
         if (_realm.StandingStoneAt(At) != null) return (Hand.Nothing, 0, null, "H  look at the standing stone");
+        if (_realm.ExcavationAt(At) != null) return (Hand.Nothing, 0, null, "H  work the excavation");
         if (_realm.SeamAt(At) != null) return (Hand.Rock, 1, null, "F  mine ore");
         if (_realm.RockAt(At) != null) return (Hand.Rock, 0, null, "F  break stone");
         if (_realm.ClayPitAt(At) != null) return (Hand.Rock, 2, null, "F  dig clay");
@@ -527,6 +528,9 @@ sealed partial class Dealings
             bool hasSheet = (Me.Has(Ware.Hide) > 0 || Me.Has(Ware.Cloth) > 0) && Me.Papers.Count < Realm.PapersAtMost;
             lines.Add(new("Set down a trade manual on a hide or length of cloth for a craft you know well:", knownCrafts.Select(j => new Knob($"penmanual:{(int)j}", $"Pen {Callings.NameOf(j)} manual", hasSheet)).ToArray()));
         }
+        var inspectable = new[] { Ware.Log, Ware.Plank, Ware.Stone, Ware.Ore, Ware.Iron, Ware.Clay, Ware.Hide, Ware.Leather, Ware.Wool, Ware.Cloth, Ware.Grain }.Where(w => Me.Has(w) > 0).ToList();
+        if (inspectable.Count > 0)
+            lines.Add(new("Raw and dressed stock carries its own grain, temper and provenance:", inspectable.Select(w => new Knob($"inspectstock:{(int)w}", $"Inspect {Realm.Named(w)}", true)).ToArray()));
         if (Me.Has(Ware.Herb) >= Realm.PoisonHerbs) lines.Add(new(Faint("Herbs steeped strong make a dose of poison."), new Knob("brewpoison", "Steep a dose", true)));
         return new("On you", $"{Me.Coins:N0} coins on you.", lines.ToArray());
     }
@@ -537,7 +541,7 @@ sealed partial class Dealings
     Sheet HerePage()
     {
         var lines = new List<Line>(); bool byTent = _realm.TentOfTheirOwn(Me) is { } pitched && Map.Distance(pitched.At, At) < Realm.StrikesWithin; 
-        bool door = _realm.DoorOf(Me, At) != null; if (!door) WearRows(lines, true); StoneRows(lines); StandingStoneRows(lines); CheerRows(lines); FireRows(lines); if (!byTent) TentRows(lines);
+        bool door = _realm.DoorOf(Me, At) != null; if (!door) WearRows(lines, true); StoneRows(lines); StandingStoneRows(lines); ExcavationRows(lines); CheerRows(lines); FireRows(lines); if (!byTent) TentRows(lines);
         if (Nearest() is Own.Bed or Own.Bar) { HomeRows(lines); ChestRows(lines); } else { ChestRows(lines); HomeRows(lines); }
         if (!door) WearRows(lines, false);
         return new("Here", "What can be made, lit and built where you stand.", lines.ToArray());
@@ -708,6 +712,12 @@ sealed partial class Dealings
             case "stonevision": { var vis = _realm.SeekVision(Me, At); _word = vis.Say; if (vis.Done) Bend(Does.Knead); } break;
             case "stonepry": { var pried = _realm.PryStandingStone(Me, At); _word = pried.Say; if (pried.Done) Bend(Does.Knead); } break;
             case "stoneraise": { var raised = _realm.RaiseRitualStone(Me, At); _word = raised.Say; if (raised.Done) Bend(Does.Knead); } break;
+            case "inspectstock": _word = _realm.InspectBatch(Me, (Ware)N(1)); Bend(Does.Knead); break;
+            case "excdig": { var dug = _realm.DigExcavation(Me, At); _word = dug.Say; if (dug.Done) Bend(Does.Mine); } break;
+            case "excshore": { var shored = _realm.ShoreExcavation(Me, At); _word = shored.Say; if (shored.Done) Bend(Does.Hammer); } break;
+            case "excbail": { var bailed = _realm.BailExcavation(Me, At); _word = bailed.Say; if (bailed.Done) Bend(Does.Knead); } break;
+            case "excvent": { var vented = _realm.VentExcavation(Me, At); _word = vented.Say; if (vented.Done) Bend(Does.Knead); } break;
+            case "excclear": { var cleared = _realm.ClearCollapse(Me, At); _word = cleared.Say; if (cleared.Done) Bend(Does.Mine); } break;
             case "penmanual": { var penned = _realm.PenManual(Me, (Job)N(1)); _word = penned.Say; if (penned.Done) { Hold(Palm.Paper); Bend(Does.Knead); } } break;
             case "study": { var studied = _realm.StudyManual(Me, N(1)); _word = studied.Say; if (studied.Done) { Hold(Palm.Paper); Bend(Does.Knead); } } break;
             case "apprentice": _word = StandsBy(N(1)) ? _realm.AskApprentice(Me, N(1)).Say : "They have gone."; break;
@@ -746,7 +756,12 @@ sealed partial class Dealings
             case "bid": if (stall != null) _realm.SetBid(stall, (Ware)N(1), N(2), N(3)); break;
             case "shut": if (stall != null) { _realm.CloseBooth(stall); Open(""); } break;
             case "mark": _word = MarkDo(w) ?? _word; break;
-            default: _word = MoneyDo(w[0], N, At) ?? WagonDo(w[0], N) ?? LandDo(w[0], N, At) ?? ShopDo(w[0], N, At) ?? GuildDo(w[0], N) ?? MusterDo(w[0], N, At) ?? StoneDo(w[0], N, At) ?? ChestDo(w[0], N, At) ?? HomeDo(w[0], N, At) ?? CoachDo(w[0], N) ?? BarDo(w[0], N, At) ?? DoorDo(w[0], N, At) ?? LawDo(w[0], At) ?? _word; break;
+            default:
+                var pieceBefore = Me.Piece;
+                _word = MoneyDo(w[0], N, At) ?? WagonDo(w[0], N) ?? LandDo(w[0], N, At) ?? ShopDo(w[0], N, At) ?? GuildDo(w[0], N) ?? MusterDo(w[0], N, At) ?? StoneDo(w[0], N, At) ?? ChestDo(w[0], N, At) ?? HomeDo(w[0], N, At) ?? CoachDo(w[0], N) ?? BarDo(w[0], N, At) ?? DoorDo(w[0], N, At) ?? LawDo(w[0], At) ?? _word;
+                if (w[0] == "hwdone" && pieceBefore is { Of.Makes: not Arm.None } finished && Me.Piece == null)
+                    _realm.StampCraftedProvenance(Me, finished.Of.Makes, finished.Of.Takes.Length > 0 ? finished.Of.Takes[0].W : null);
+                break;
         } }
     }
 
@@ -823,6 +838,35 @@ sealed partial class Dealings
         }
         if (Me.StoneShards > 0)
             rows.Add(new($"You carry {(Me.StoneShards == 1 ? "a carved fragment" : $"{Me.StoneShards} carved fragments")} of a standing stone.", new Knob("stoneraise", "Set up a ritual stone here", !_realm.Land.Wet(At) && _realm.StandingStoneAt(At, 8) == null && Me.DayLeft(_realm.Day) >= 0.15)));
+    }
+
+    void ExcavationRows(List<Line> rows)
+    {
+        bool hasDigTool = Me.HasTool(Ware.Pick) || Me.Owns(Arm.Pick) || Me.HasTool(Ware.Spade);
+        if (_realm.ExcavationAt(At) is { } ex)
+        {
+            string state = ex.Collapsed ? " [color=#d08770]Caved in with fallen rock.[/color]"
+                : (ex.Flooded ? " [color=#5e8fb8]Flooded with seeping water.[/color]" : "") + (ex.BadAir ? " [color=#c9a227]Foul gas lingers down in the cut.[/color]" : "");
+            string shoring = ex.Props > 0 ? $"{ex.Props} {(ex.Props == 1 ? "set" : "sets")} of timber pit-props" : "unshored earth walls";
+            var knobs = new List<Knob>();
+            if (ex.Collapsed)
+            {
+                knobs.Add(new("excclear", "Clear fallen rock", hasDigTool && Me.DayLeft(_realm.Day) >= 0.2));
+            }
+            else
+            {
+                if (ex.Flooded) knobs.Add(new("excbail", Me.Has(Ware.Pot) > 0 ? "Bail water with pot" : "Bail standing water", Me.DayLeft(_realm.Day) >= (Me.Has(Ware.Pot) > 0 ? 0.10 : 0.23)));
+                if (ex.BadAir) knobs.Add(new("excvent", "Vent foul air", Me.DayLeft(_realm.Day) >= 0.08));
+                knobs.Add(new("excshore", $"Timber pit-props ({Realm.PropsPlanks} planks)", ex.Props < ex.Depth + 1 && Me.Has(Ware.Plank) >= Realm.PropsPlanks && Me.DayLeft(_realm.Day) >= 0.1));
+                knobs.Add(new("excdig", "Dig deeper", !ex.Flooded && ex.Depth < Realm.MaxExcavationDepth && hasDigTool && Me.DayLeft(_realm.Day) >= 0.25));
+            }
+            rows.Add(new($"Excavation (depth {ex.Depth} of {Realm.MaxExcavationDepth}, {shoring}).{state}", knobs.ToArray()));
+        }
+        else if (!_realm.Land.Wet(At) && (hasDigTool || _realm.ExcavationAt(At, Realm.ExcavationApart) == null))
+        {
+            if (hasDigTool && _realm.ExcavationAt(At, Realm.ExcavationApart) == null)
+                rows.Add(new(Faint("The ground here can be opened into a trench or shaft with a pick or a spade; deeper cuts want timber pit-props."), new Knob("excdig", "Sink an excavation", Me.DayLeft(_realm.Day) >= 0.25)));
+        }
     }
     /// <summary>The household's work they are at just now, a spell at a time, and seen at it as they would be at their own.</summary>
     Undertaking? _beside;

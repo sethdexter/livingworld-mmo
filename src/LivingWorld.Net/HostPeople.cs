@@ -170,31 +170,39 @@ public sealed partial class Host
                         (g.SeamLeft ??= new float[seams.Count])[i] = left;
                     }
                     int stoneTotal = Realm.Land.StandingStones.Count + Realm.RaisedStones.Count;
+                    var exList = Realm.Excavations;
+                    int totalTracked = seams.Count + stoneTotal + exList.Count;
+                    static float PackExcState(Excavation e) => (e.Depth & 0xF) | ((e.Props & 0xF) << 4) | (e.Flooded ? 256 : 0) | (e.BadAir ? 512 : 0) | (e.Collapsed ? 1024 : 0);
                     for (int i = 0; i < Realm.Land.StandingStones.Count; i++)
                     {
                         float intact = Realm.RemovedStones.Contains(i) ? 0f : 1f;
-                        if (g.SeamLeft != null && g.SeamLeft.Length >= seams.Count + stoneTotal && g.SeamLeft[seams.Count + i] == intact) continue;
+                        if (g.SeamLeft != null && g.SeamLeft.Length >= seams.Count + i + 1 && g.SeamLeft[seams.Count + i] == intact) continue;
                         if (changes == null) { changes = new NetDataWriter(); changes.Put((byte)Tells.Seams); }
                         changes.Put((ushort)(0x8000 | i)); changes.Put(intact);
                     }
                     for (int i = 0; i < Realm.RaisedStones.Count; i++)
                     {
                         var rs = Realm.RaisedStones[i];
-                        if (g.SeamLeft != null && g.SeamLeft.Length >= seams.Count + stoneTotal && g.SeamLeft[seams.Count + Realm.Land.StandingStones.Count + i] == (float)rs.X) continue;
+                        int slot = seams.Count + Realm.Land.StandingStones.Count + i;
+                        if (g.SeamLeft != null && g.SeamLeft.Length > slot && g.SeamLeft[slot] == (float)rs.X) continue;
                         if (changes == null) { changes = new NetDataWriter(); changes.Put((byte)Tells.Seams); }
                         changes.Put((ushort)(0xC000 | i)); changes.Put((float)rs.X); changes.Put((float)rs.Y);
                     }
-                    if (g.SeamLeft == null || g.SeamLeft.Length < seams.Count + stoneTotal)
+                    for (int i = 0; i < exList.Count && i < 0x3FFF; i++)
                     {
-                        Array.Resize(ref g.SeamLeft, seams.Count + stoneTotal);
-                        for (int i = 0; i < Realm.Land.StandingStones.Count; i++) g.SeamLeft[seams.Count + i] = Realm.RemovedStones.Contains(i) ? 0f : 1f;
-                        for (int i = 0; i < Realm.RaisedStones.Count; i++) g.SeamLeft[seams.Count + Realm.Land.StandingStones.Count + i] = (float)Realm.RaisedStones[i].X;
+                        var ex = exList[i]; float packed = PackExcState(ex) + 1f;
+                        int slot = seams.Count + stoneTotal + i;
+                        if (g.SeamLeft != null && g.SeamLeft.Length > slot && g.SeamLeft[slot] == packed) continue;
+                        if (changes == null) { changes = new NetDataWriter(); changes.Put((byte)Tells.Seams); }
+                        changes.Put((ushort)(0x4000 | i));
+                        changes.Put((float)ex.At.X); changes.Put((float)ex.At.Y);
+                        changes.Put((byte)((ex.Depth & 0xF) | ((ex.Props & 0xF) << 4)));
+                        changes.Put((byte)((ex.Flooded ? 1 : 0) | (ex.BadAir ? 2 : 0) | (ex.Collapsed ? 4 : 0)));
                     }
-                    else
-                    {
-                        for (int i = 0; i < Realm.Land.StandingStones.Count; i++) g.SeamLeft[seams.Count + i] = Realm.RemovedStones.Contains(i) ? 0f : 1f;
-                        for (int i = 0; i < Realm.RaisedStones.Count; i++) g.SeamLeft[seams.Count + Realm.Land.StandingStones.Count + i] = (float)Realm.RaisedStones[i].X;
-                    }
+                    if (g.SeamLeft == null || g.SeamLeft.Length < totalTracked) Array.Resize(ref g.SeamLeft, totalTracked);
+                    for (int i = 0; i < Realm.Land.StandingStones.Count; i++) g.SeamLeft[seams.Count + i] = Realm.RemovedStones.Contains(i) ? 0f : 1f;
+                    for (int i = 0; i < Realm.RaisedStones.Count; i++) g.SeamLeft[seams.Count + Realm.Land.StandingStones.Count + i] = (float)Realm.RaisedStones[i].X;
+                    for (int i = 0; i < exList.Count && i < 0x3FFF; i++) g.SeamLeft[seams.Count + stoneTotal + i] = PackExcState(exList[i]) + 1f;
                     if (changes != null) Send(g, changes);
                     if (d.Downed) { d.Downed = false; Tell(g, Blow.TreeDown);
                         // Everybody near sees that same tree fall, whoever felled it.
