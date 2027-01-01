@@ -2748,3 +2748,4 @@ print({k: (v['pieces'], v['triangles'], v['lod_triangles']) for k, v in plans.it
 # Carts, wagons and coaches are made by vehicles.py beside this file; it replaces the four older props of the same names.
 import subprocess
 subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'vehicles.py'), os.path.abspath(__file__), OUT], check=True)
+subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'trade_stations.py'), OUT], check=True)
