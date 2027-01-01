@@ -31,7 +31,7 @@ public class Asleep
         for (int i = 0; i < 12 && sleeper.Coins > 0 && sleeper.LiesAt is { } still && Map.Distance(still, lies) < 0.1; i++)
         {
             told = ""; if (b.Page == null) { b.Do("use"); Assert.True(SharedLand.Until(host, new[] { b }, () => b.Page != null)); }
-            int notes = sleeper.WhileAsleep.Count; b.Do($"rifle:0:purse"); Assert.True(SharedLand.Until(host, new[] { b }, () => sleeper.WhileAsleep.Count > notes && told != ""), $"nothing came of it: told '{told}', page {b.Page?.Title}, lines {string.Join(" | ", b.Page?.Lines.Select(l => l.Text + string.Join(",", l.Knobs.Select(k => k.Id + k.Can))) ?? Array.Empty<string>())}, coins {sleeper.Coins}/{thief.Coins}"); woke |= sleeper.WhileAsleep[^1].Contains("woke");
+            int notes = sleeper.WhileAsleep.Count; b.Do($"rifle:0:purse"); Assert.True(SharedLand.Until(host, new[] { b }, () => sleeper.WhileAsleep.Count > notes && told != ""), $"nothing came of it: told '{told}', page {b.Page?.Title}, lines {string.Join(" | ", b.Page?.Lines.Select(l => l.Text + string.Join(",", l.Knobs.Select(k => k.Id + k.Can))) ?? Array.Empty<string>())}, coins {sleeper.Coins}/{thief.Coins}"); woke |= sleeper.WhileAsleep.Any(s => s.Contains("woke"));
             // A woken sleeper shuts the page: the next try waits until this game has heard of it, or it would press a button that is gone.
             if (told.StartsWith("They wake")) Assert.True(SharedLand.Until(host, new[] { b }, () => b.Page == null));
         }
