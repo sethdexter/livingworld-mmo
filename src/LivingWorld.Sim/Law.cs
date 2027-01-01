@@ -1,6 +1,6 @@
 namespace LivingWorld.Sim;
 
-public enum CrimeKind { Theft, Robbery, Killing, BreakingIn, Blows, Rule }
+public enum CrimeKind { Theft, Robbery, Killing, BreakingIn, Blows, Rule, Arson }
 
 /// <summary>The numbers behind crime and the law.</summary>
 /// <summary>How loud somebody is when they do a thing: sneaking, as anybody walks, or at a run or in armour that rings.</summary>
@@ -8,11 +8,11 @@ public enum Stir { Soft, Plain, Loud }
 
 public static class Justice
 {
-    public static readonly string[] Names = { "theft", "robbery", "killing", "breaking in", "coming to blows", "breaking the place's own rule" };
+    public static readonly string[] Names = { "theft", "robbery", "killing", "breaking in", "coming to blows", "breaking the place's own rule", "arson" };
     /// <summary>What the town fines for each, on top of twice what was taken or what the damage costs to make good.</summary>
-    public static readonly int[] Fine = { 100, 300, 5000, 50, 100, 10 };
+    public static readonly int[] Fine = { 100, 300, 5000, 50, 100, 10, 1000 };
     /// <summary>How grave each is to those who saw it: how readily they tell, and how far the news goes. Breaking in, or a blow that did not kill, is no graver than a theft.</summary>
-    public static readonly int[] Weighs = { 0, 1, 2, 0, 0, 0 };
+    public static readonly int[] Weighs = { 0, 1, 2, 0, 0, 0, 2 };
     /// <summary>How far people see what goes on, in metres: by day, by night, and from inside a house.</summary>
     public const double SeesByDay = 28, SeesByNight = 9, HearsIndoors = 6;
     /// <summary>How far to either side of where they face somebody sees, in radians: behind them they have only their ears.</summary>

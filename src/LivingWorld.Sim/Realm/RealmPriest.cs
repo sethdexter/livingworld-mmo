@@ -16,6 +16,10 @@ public sealed partial class Realm
     public Bench? TableOf(Settler who) => _benches.Find(x => x.Keeper == who && x.Job == Job.Priest && x.Gear.Ready);
     public Structure? ChapelBy(Point at) => PlaceAt(at, 400)?.Works.FirstOrDefault(w => w.Plan == "chapel" && w.Done && Map.Distance(w.Place.At, at) < 25);
 
+    /// <summary>Whether <paramref name="who"/> stands at a priest's candle table of their own or beside a finished chapel/shrine.</summary>
+    public bool AtAltarOrShrine(Settler who, Point at) =>
+        TableOf(who) is { } t && Map.Distance(t.At, at) <= AtTheBench + 2 || TableOf(who) != null && ChapelBy(at) != null || ChapelBy(at) != null;
+
     long Offering(Bench table, Family f, double share)
     {
         long n = Math.Min(f.Coins, Math.Max(1, (long)(Places[f.Place].Market.DaysPay * share))); if (n <= 0) return 0; f.Coins -= n; table.Alms += n; return n;
@@ -32,8 +36,10 @@ public sealed partial class Realm
         _served = Day; var table = TableOf(who)!; long given = 0;
         foreach (var f in PlaceAt(at, 400)!.Families.Select(i => Families[i]).Where(f => !f.Gone && f.Members.Count > 0).Take(12))
         {
+            if (who.FaithIdPlusOne > 0 && f.FaithIdPlusOne > 0 && f.FaithIdPlusOne != who.FaithIdPlusOne) continue;
             come.AddRange(f.Members.Where(i => Souls[i].Grown(Day))); given += Offering(table, f, 0.1); Serve(f, Ware.Blessing, 1); Know(who, f.Id);
         }
+        if (Day % ServiceEvery == 0) CollectFaithTithes();
         who.CheerDue = Math.Max(0, who.CheerDue - 1); Blessed(who, table);
         return ($"You hold the service. {given:N0} is left in offerings.", come);
     }
