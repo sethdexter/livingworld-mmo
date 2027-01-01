@@ -161,7 +161,7 @@ public sealed partial class Host
         foreach (var (id, p) in _porters.ToList())
         {
             p.Gone += UnderLoad * delta; var was = p.At; p.At = TownPlan.Along(p.Way, Math.Min(p.Gone, p.Length)); if (Map.Distance(was, p.At) > 0.01) p.Facing = Math.Atan2(p.At.Y - was.Y, p.At.X - was.X);
-            bool dead = !Realm.Souls[id].Alive; if (p.Gone < p.Length && !dead) continue; _porters.Remove(id); _marksAt = 0; if (!dead) Stays(id, p.At, p.Facing); if (p.Yard.Marks.All.Contains(p.Lot)) Finish(p.Yard, p.Lot, p.Piece);
+            bool dead = !Realm.Souls[id].Alive; if (p.Gone < p.Length && !dead) continue; _porters.Remove(id); _marksAt = 0; if (p.Yard.Marks.All.Contains(p.Lot)) Finish(p.Yard, p.Lot, p.Piece);
         }
     }
 

@@ -21,6 +21,8 @@
   "inputs": "half_x and roof_y from the plan"
  },
  "materials": {
+  "wax": {"texture": "textures/chandler_beeswax.png", "metres_per_tile": 0.55},
+  "tallow": {"texture": "textures/chandler_tallow.png", "metres_per_tile": 0.55},
   "timber": {
    "texture": "textures/wall_timber_plaster_dirty.png",
    "metres_per_tile": 4.0
@@ -855,6 +857,13 @@
   }
  },
  "props": {
+  "nail_pile": {"file": "prop_nail_pile.gltf", "description": "A loose pile of hand forged square iron nails", "triangles": 648},
+  "potter_kiln": {"file": "prop_potter_kiln.gltf", "description": "Brick pottery kiln", "triangles": 144},
+  "potter_wheel": {"file": "prop_potter_wheel.gltf", "description": "Foot driven potter wheel", "triangles": 117},
+  "millstones": {"file": "prop_millstones.gltf", "description": "Millstones and grain hopper", "triangles": 168},
+  "cobbler_bench": {"file": "prop_cobbler_bench.gltf", "description": "Cobbler bench with wooden shoe lasts", "triangles": 154},
+  "joiner_bench": {"file": "prop_joiner_bench.gltf", "description": "Joiner bench with vise and plank", "triangles": 132},
+  "chandler_station": {"file": "prop_chandler_station.gltf", "description": "Chandler bench with moulds, kettle and hanging candles", "triangles": 475},
   "hollow_tree_hovel": {
    "file": "prop_hollow_tree_hovel.gltf",
    "description": "Hovel inside a huge hollow tree, 9 m tall, door between the roots on +Z, two round glowing windows; a hermit, witch or outlaw home",
@@ -44338,6 +44347,12 @@
   }
  },
  "use_spots": {
+  "potter_kiln": [{"use": "work", "clip": "knead", "pos": [0, 0, 1.5], "face": 180}],
+  "potter_wheel": [{"use": "work", "clip": "knead", "pos": [0, 0, 0.85], "face": 180}],
+  "millstones": [{"use": "work", "clip": "knead", "pos": [0, 0, 1.05], "face": 180}],
+  "cobbler_bench": [{"use": "work", "clip": "knead", "pos": [0, 0, 0.85], "face": 180}],
+  "joiner_bench": [{"use": "work", "clip": "knead", "pos": [0, 0, 0.95], "face": 180}],
+  "chandler_station": [{"use": "work", "clip": "knead", "pos": [0, 0, 0.95], "face": 180}],
   "wall_blacktimber_door": [
    {
     "use": "outside",
