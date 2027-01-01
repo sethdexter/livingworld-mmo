@@ -36,6 +36,9 @@ public sealed partial class Settlement
     Dictionary<int, int>? _follows;
     /// <summary>Whom each household does as it is told by. Those not in it follow nobody.</summary>
     internal Dictionary<int, int> Follows => _follows ??= new();
+    internal HashSet<Settler>? _exiled;
+    /// <summary>Settlers cast out of this settlement until they pay double restitution to its chest.</summary>
+    public HashSet<Settler> Exiled => _exiled ??= new();
 }
 
 public sealed partial class Realm
@@ -67,6 +70,7 @@ public sealed partial class Realm
         if (s.Leader >= 0 && (Day + s.Id) % 30 == 13 && !IsPlayed(s.Leader) && !NotThere(s.Leader)) SetsTax(s);
         if (Day % 7 == (MarketDay(s.Market) + 3) % 7) CollectsTax(s);
         if (s.Leader >= 0 && s.HouseTax > 0) SetsDownAChest(s); SeesToTheHall(s); HelpsThemselves(s);
+        ExileDay(s);
     }
 
     /// <summary>Each household thinks again whom it goes along with. A few of them settle on somebody they like or think well of, and the more do the readier the rest are.</summary>
@@ -186,4 +190,90 @@ public sealed partial class Realm
     /// <summary>Who leads a place and what they ask, as anybody there could say it. Null where nobody does.</summary>
     public string? RuleOf(int place) => place < 0 || place >= Places.Count || Places[place] is not { Leader: >= 0 } s ? null :
         $"{s.Name} does as {Souls[s.Leader].Name} says. {(s.HouseTax > 0 ? $"{InAHundred(s.HouseTax)} of what each household has coming in is asked for at its door once a week" : "Nothing is asked of the households")}{(s.SaleTax >= 0 ? $", and {InAHundred(s.SaleTax)} of every sale" : "")}.{(Keeping(s) is >= 0 and var k ? $" While they are away {Souls[k].Name} keeps it." : "")}" + string.Concat(Enum.GetValues<Right>().Where(r => s.AsksFor(r) > 0).Select(r => $" {RightPrice(s, r)}."));
+
+    // ---- village exile ----
+
+    /// <summary>Unpaid fine threshold or unanswered named crime count at which a village casts a repeat wrongdoer out.</summary>
+    public const long ExileFineThreshold = 5 * Permit;
+    public const int ExileCrimeCount = 3;
+
+    public bool IsExiled(Settler who, int place) => place >= 0 && place < Places.Count && Places[place]._exiled?.Contains(who) == true;
+
+    /// <summary>What an exiled settler must pay into the settlement's chest (settling any named wrongs there) to have exile lifted: twice their unpaid fine, or twice a trade permit.</summary>
+    public long ExileRestitution(Settler who, int place) => !IsExiled(who, place) ? 0 : Math.Max(2 * Permit, 2 * FineOn(who, place));
+
+    /// <summary>Why exile bars <paramref name="who"/> from passes, permits, beds, or stalls in <paramref name="place"/>, or null if not exiled.</summary>
+    public string? WhyExiled(Settler who, int place) => IsExiled(who, place) ? $"{Places[place].Name} has exiled you; neither pass, permit, bed, nor stall is granted to you here." : null;
+
+    /// <summary>Exile-aware pass request: refuses exiled settlers before delegating to <see cref="BuyPass"/>.</summary>
+    public Spell RequestPass(Settler who, int guard) => guard >= 0 && guard < Souls.Count && Souls[guard].Family is >= 0 and var f && WhyExiled(who, Families[f].Place) is { } no ? new(false, no) : BuyPass(who, guard);
+    /// <summary>Exile-aware permit request: refuses exiled settlers before delegating to <see cref="BuyPermit"/>.</summary>
+    public Spell RequestPermit(Settler who, int guard) => guard >= 0 && guard < Souls.Count && Souls[guard].Family is >= 0 and var f && WhyExiled(who, Families[f].Place) is { } no ? new(false, no) : BuyPermit(who, guard);
+    /// <summary>Exile-aware bed rental: refuses exiled settlers before delegating to <see cref="TakeBed"/>.</summary>
+    public bool RentBed(Settler who, int family) => family >= 0 && family < Families.Count && !IsExiled(who, Families[family].Place) && TakeBed(who, family);
+    /// <summary>Exile-aware let-bed rental: refuses exiled settlers before delegating to <see cref="TakeLetBed"/>.</summary>
+    public bool RentLetBed(Settler who, Point at, int price) => PlaceAt(at) is not { } s || !IsExiled(who, s.Id) ? TakeLetBed(who, at, price) : false;
+
+    void ApplyExileRestrictions(Settler who, Settlement s)
+    {
+        if (who.Bed >= 0 && Families[who.Bed].Place == s.Id) LeaveBed(who);
+        foreach (var b in _berths) if (b.Guest == who && PlaceAt(b.At)?.Id == s.Id) b.Guest = null;
+        foreach (var b in _booths) if (b.Keeper == who && b.Place == s.Id && (b.Stands || b.Reserved)) CloseBooth(b);
+        foreach (var p in who.Papers.Where(p => p.Pass == s.Id + 1).ToList()) who.DropPaper(p);
+        if (FineOn(who, s.Id) <= 0)
+        {
+            int witness = s.Leader >= 0 && Souls[s.Leader].Alive ? s.Leader : GuardOf(s.Id) is >= 0 and var gd ? gd : s.Families.SelectMany(f => Families[f].Members).FirstOrDefault(m => Souls[m].Alive, -1);
+            if (witness >= 0)
+            {
+                var c = new Wrong { Kind = CrimeKind.Rule, By = who, Victim = witness, Family = Souls[witness].Family, Day = Day, Place = s.Id, Look = who.Look, Value = (Permit - Justice.Fine[(int)CrimeKind.Rule]) / 2, Witnesses = new[] { witness } };
+                c.Knew.Add(witness); c.Told.Add(s.Id); c.Named.Add(s.Id); _wrongs.Add(c);
+            }
+        }
+        who.Touch();
+    }
+
+    void ExileDay(Settlement s)
+    {
+        if (!s.Living) return;
+        foreach (var who in _settlers)
+        {
+            if (IsExiled(who, s.Id)) { ApplyExileRestrictions(who, s); continue; }
+            if (s.Leader == who.Soul) continue;
+            var mine = _wrongs.Where(c => c.By == who && !c.Settled && c.Named.Contains(s.Id)).ToList();
+            if (mine.Count == 0) continue;
+            long fine = mine.Sum(c => c.Fine);
+            if (fine >= ExileFineThreshold || mine.Count >= ExileCrimeCount || mine.Exists(c => c.Kind == CrimeKind.Killing))
+            {
+                s.Exiled.Add(who); ApplyExileRestrictions(who, s);
+                Tell("rule", $"{s.Name} casts an offender out in exile until restitution is made.");
+            }
+        }
+    }
+
+    /// <summary>A played village leader pronounces exile against a settler in the settlement they lead.</summary>
+    public Spell PronounceExile(Settler leader, Settler offender, int place)
+    {
+        if (!_settlers.Contains(leader) || !_settlers.Contains(offender) || place < 0 || place >= Places.Count || Places[place] is not { Living: true } s)
+            return new(false, "There is no village here.");
+        if (LedBy(leader) != s) return new(false, $"You do not lead {s.Name}.");
+        if (offender == leader) return new(false, "Stand down first if you mean to leave.");
+        if (!s.Exiled.Add(offender)) return new(false, $"{s.Name} has cast them out already.");
+        ApplyExileRestrictions(offender, s); leader.Touch();
+        Tell("rule", $"{(PersonOf(leader)?.Name ?? "The leader")} pronounces exile from {s.Name} against an offender.");
+        return new(true, $"You pronounce exile from {s.Name}. They are wanted on sight here until restitution is paid.");
+    }
+
+    /// <summary>Pays double fine / restitution into the settlement's chest (settling any named wrongs there) to lift exile.</summary>
+    public Spell LiftExile(Settler who, int place)
+    {
+        if (!_settlers.Contains(who) || place < 0 || place >= Places.Count || Places[place] is not { Living: true } s) return new(false, "There is no village here.");
+        if (!IsExiled(who, place)) return new(false, $"You are not exiled from {s.Name}.");
+        long cost = ExileRestitution(who, place);
+        if (who.Coins < cost) return new(false, $"Lifting exile from {s.Name} asks {cost:N0} coins in restitution.");
+        var mine = _wrongs.Where(c => c.By == who && !c.Settled && c.Named.Contains(place)).ToList();
+        who.Pay(-cost); s.Treasury += Settle(mine, cost); _wrongs.RemoveAll(c => c.Settled);
+        s.Exiled.Remove(who); who.Touch();
+        Tell("rule", $"An exile pays {cost:N0} coins in restitution to {s.Name}, and is suffered back within it.");
+        return new(true, $"You pay {cost:N0} coins in restitution into the chest of {s.Name}. Your exile is lifted.");
+    }
 }
