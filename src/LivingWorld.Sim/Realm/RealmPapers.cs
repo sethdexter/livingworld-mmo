@@ -174,7 +174,7 @@ public sealed partial class Realm
     {
         int me = _settlers.IndexOf(reader); bool seen = SeesThrough(reader, p);
         string seal = p.Seal >= 0 ? $" Sealed in wax by {Called(p.Seal)}." : "";
-        return $"{(p.Hand == me && !p.Forged ? "In your own hand" : p.Writer == me ? $"In {Called(p.Hand)}'s hand, by you" : $"In {Called(p.Hand)}'s hand")}, {(Day - p.Day <= 0 ? "written today" : Day - p.Day == 1 ? "a day old" : $"{Day - p.Day} days old")}: \u201c{p.Text}\u201d" + seal + (seen && p.Writer != me ? " The hand is not quite theirs: somebody copied it." : "");
+        return $"{(p.Hand == me && !p.Forged ? "In your own hand" : p.Writer == me ? $"In {Called(p.Hand)}'s hand, by you" : $"In {Called(p.Hand)}'s hand")}, {(Day - p.Day <= 0 ? "written today" : Day - p.Day == 1 ? "a day old" : $"{Day - p.Day} days old")}: \u201c{p.Text}\u201d" + ManualLine(p) + seal + (seen && p.Writer != me ? " The hand is not quite theirs: somebody copied it." : "");
     }
 
     /// <summary>

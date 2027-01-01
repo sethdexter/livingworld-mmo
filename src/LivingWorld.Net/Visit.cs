@@ -175,7 +175,22 @@ public sealed class Visit : IDisposable
                 return;
             case Tells.Ground: Protocol.UnpackGround(Land, from.GetRemainingBytesMemory()); return;
             case Tells.Seams:
-                while (from.AvailableBytes > 0) Land.Seams[from.GetUShort()].Left = from.GetFloat();
+                while (from.AvailableBytes > 0)
+                {
+                    ushort idx = from.GetUShort();
+                    if ((idx & 0xC000) == 0xC000)
+                    {
+                        int ri = idx & 0x3FFF; var pt = new Point(from.GetFloat(), from.GetFloat());
+                        while (Land.RitualStones.Count <= ri) Land.RitualStones.Add(pt);
+                        Land.RitualStones[ri] = pt;
+                    }
+                    else if ((idx & 0x8000) != 0)
+                    {
+                        int si = idx & 0x3FFF; float state = from.GetFloat();
+                        if (state <= 0) Land.RemovedStandingStones.Add(si); else Land.RemovedStandingStones.Remove(si);
+                    }
+                    else Land.Seams[idx].Left = from.GetFloat();
+                }
                 SeamsChanged?.Invoke();
                 return;
             case Tells.Hour:
