@@ -114,7 +114,8 @@ public sealed partial class Host
     void TellBody(Guest g, bool now = false)
     {
         var b = g.Brawl; if (!now && _time < b.ToldAt + 0.1) return; var me = g.Deals.Me; double skill = me.ArmSkill(b.Arm); static float In(double v) => (float)Math.Round(v, 2);
-        var body = new Body(In(me.Health / 100.0), In(b.Fray.Breath), In(b.Fray.Opening), In(b.Fray.Costs(b.Arm)), In(Combat.Of(b.Arm).Seconds * Mastery.Pace(skill))); if (body == b.Told) return; b.Told = body; b.ToldAt = _time;
+        double bendSlow = me.MarkOf(b.Arm) is { Bend: > 0.1f } m ? 1 + 0.22 * m.Bend : 1;
+        var body = new Body(In(me.Health / 100.0), In(b.Fray.Breath), In(b.Fray.Opening), In(b.Fray.Costs(b.Arm)), In(Combat.Of(b.Arm).Seconds * Mastery.Pace(skill) * bendSlow)); if (body == b.Told) return; b.Told = body; b.ToldAt = _time;
         var w = new NetDataWriter(); w.Put((byte)Tells.Body); w.Put(body.Health); w.Put(body.Breath); w.Put(body.Opening); w.Put(body.Costs); w.Put(body.Seconds); Send(g, w);
     }
     /// <summary>Whoever has got better with what they hold is told so, whatever taught them.</summary>
@@ -171,6 +172,7 @@ public sealed partial class Host
                     case FrayNews.Swished when n.By < 0: missed = b.Fray.SwungWith; way = b.Fray.SwungToward; break;
                     case FrayNews.FoeStruck or FrayNews.FoeFelled when n.By < 0: Landed(g, n.Harm, n.What == FrayNews.FoeFelled); break;
                     case FrayNews.Slipped: Tell(g, Blow.Slipped); break;
+                    case FrayNews.EdgeChipped: g.Deals.Say("[color=#d08770]Something hidden in your weapon gives under the heavy blow, chipping the edge![/color]"); break;
                     case FrayNews.FoeKilled when IsBeast(n.Foe): if (n.By < 0) Landed(g, n.Harm, true); Killed(g, n.Foe, n.At, n.Facing, n.By); break;
                     case FrayNews.FoeKilled when n.By >= 0: Dies(n.Foe, n.At, n.Facing, true); Realm.SlainBy(n.By, n.Foe, me); g.Deals.Say($"{Realm.Souls[n.By].Name} brings the troll down."); break;
                     case FrayNews.FoeKilled: Landed(g, n.Harm, true); Slain(g, n.Foe, n.At, n.Facing); break;
@@ -214,14 +216,15 @@ public sealed partial class Host
             if (Realm.Souls[w.Id] is { Alive: true, Clan: < 0, Family: >= 0 } && (!Loose(w.Id) || g.Brawl.Rivals.ContainsKey(w.Id) || g.Brawl.Chasers.ContainsKey(w.Id)) && Ahead(g.At, toward, p, with.Reach, Combat.ArcOf(with.Arm)) && Between(g.At, p)) { least = Map.Distance(p, g.At); soul = w.Id; stood = p; turned = facing; }
         }
         if (soul >= 0) { Beats(g, soul, stood, turned, with); return; }
-        if (hit == null) { if (!young) StrikesAsleep(g, toward, with); return; } with = with with { Harm = (int)Math.Round(with.Harm * g.Brawl.Fray.Opened()) }; g.Deals.Me.Practise(with.Arm, Mastery.PerBlow); Landed(g, with.Harm);
+        if (hit == null) { if (!young) StrikesAsleep(g, toward, with); return; } double opened = g.Brawl.Fray.Opened(); with = with with { Harm = (int)Math.Round(with.Harm * opened) }; g.Deals.Me.Practise(with.Arm, Mastery.PerBlow); Landed(g, with.Harm);
+        if (opened > 1 && Upkeep.Of(with.Arm) is { } strikeGear && g.Deals.Me.StressChip(strikeGear)) g.Deals.Say("[color=#d08770]Something hidden in your weapon gives under the heavy blow![/color]");
         if (troll >= 0) { if (hit.Brawl.Fray.Meddle(troll, with, -1) is { What: FrayNews.FoeKilled } n) Slain(g, n.Foe, n.At, n.Facing); return; }
         // Whoever lay down to sleep sees nothing coming, and the blow wakes them.
         bool slept = hit.Deals.Me.RestsFrom > 0; if (slept) hit.Deals.Roused("A blow wakes you.");
         var v = hit.Brawl; bool front = !slept && Math.Abs(Turn(hit.Facing, Math.Atan2(g.At.Y - hit.At.Y, g.At.X - hit.At.X))) <= Combat.ShieldArc, parried = front && Parries(hit), caught = front && Shielded(hit);
         // A blow from where they could not see it coming, from somebody they were not fighting, puts them down at once. Armour that takes it saves them.
         bool unseen = !front && !caught && (slept || Math.Abs(Turn(hit.Facing, Math.Atan2(g.At.Y - hit.At.Y, g.At.X - hit.At.X))) > Justice.SightArc) && !Recently(g.Deals.Me, hit.Deals.Me) && !Recently(hit.Deals.Me, g.Deals.Me) && g.Deals.Stirs != Stir.Loud && with.Arm is not (Arm.Bow or Arm.Longbow);
-        if (parried) { Tell(hit, Blow.Caught); hit.Deals.Say("You turn it aside."); g.Deals.Say("They turn it aside."); return; }
+        if (parried) { Tell(hit, Blow.Caught); bool chipped = Upkeep.Of(hit.Brawl.Arm) is { } pg && hit.Deals.Me.StressChip(pg); hit.Deals.Say(chipped ? "You turn it aside, [color=#d08770]though a hidden flaw in your weapon chips under the shock![/color]" : "You turn it aside."); g.Deals.Say("They turn it aside."); return; }
         int harm = Math.Max(1, (int)Math.Round(with.Harm * Duel.PersonTakes * (caught ? Combat.ShieldLets : 1) * (!front && with.Arm == Arm.Dagger ? 2 : 1))); var me = g.Deals.Me; var them = hit.Deals.Me;
         // Whoever strikes first does wrong, whether or not anybody dies of it. Whoever strikes back does not, nor is every blow of one fight another wrong.
         if (!Recently(them, me) && g.Deals.SoughtHere(them, hit.At) is { } sought)

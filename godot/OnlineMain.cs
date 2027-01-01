@@ -131,7 +131,7 @@ public partial class OnlineMain : Node3D
         // A swing, a blow taken or work in hand does not let it go: only a page, typing or building does.
         var held = _rig.Shoulder && _visit.Page == null && !_longOpen && !_bagOpen && !Typing && !_building && !_field && _shots == null && GetWindow().HasFocus() && !Input.IsKeyPressed(Key.Alt) ? Input.MouseModeEnum.Captured : Input.MouseModeEnum.Visible; if (Input.MouseMode != held) Input.MouseMode = held;
         if (PointerLeads && !Typing && !_building && !_field && _points && GetViewport().GuiGetHoveredControl() == null) _rig.Steer(GetViewport().GetMousePosition().X / GetViewport().GetVisibleRect().Size.X * 2 - 1, (float)delta);
-        Building((float)delta); Fielding(); _rig.Goal = _me.Shown + new Vector3(0, 1.1f, 0) + Regards() + BesideTheBag(); if (_tour is { } there) _rig.Goal = there; _houses.SetPlayer(_me.Feet);
+        Building((float)delta); Fielding(); _rig.Goal = _me.Shown + new Vector3(0, 1.1f, 0) + Regards() + BesideTheBag() + BesideTheWorkbench(); if (_tour is { } there) _rig.Goal = there; _houses.SetPlayer(_me.Feet);
         double part = Math.Min(_visit.Part, 1); float hour = _frame.Hour + (float)part;
         _crowd.Draw(_frame, part, _time, Mathf.Clamp(_rig.Dist / 90f, 1, 4), -1, _rig.Eye, _visit.SecondsPerHour, _tour ?? _me.Feet, null, _extras); Seated();
         Skies(hour, (float)delta); Hearing((float)delta, hour); _rig.SetTime(hour); _rig.Cam.Far = _rig.Dist * 7 + 9000; _houses.SetTime(hour % 24, _rig.Day); _houses.Lift = _rig.Lift; Doorways(); _houses.Look(_rig.Cam, (float)delta);

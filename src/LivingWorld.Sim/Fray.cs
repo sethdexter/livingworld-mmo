@@ -203,6 +203,8 @@ public enum FrayNews
     Slipped,
     /// <summary>A blow has taught the person something: Harm is the level it brought them to with what is in hand.</summary>
     Learnt,
+    /// <summary>A concealed internal flaw gave way under a heavy blow, chipping the weapon's condition.</summary>
+    EdgeChipped,
 }
 
 public readonly record struct FrayEvent(FrayNews What, int Foe, int Harm, Point At, double Facing, int By = -1);
@@ -330,7 +332,9 @@ public sealed class Fray
             _arm = arm; if (_spring >= 0 || Breath < Costs(arm) * 0.5) return false; Tire(Costs(arm));
             double skill = _who.ArmSkill(arm); with = with with { Harm = (int)Math.Round(with.Harm * Mastery.Harm(skill)), Seconds = with.Seconds * Mastery.Pace(skill) };
         }
-        // A dull edge bites less, and every blow dulls it.
+        // Visible geometry crookedness (Bend) slows handling and swing recovery; dull edges bite less.
+        if (_who.MarkOf(arm) is { Bend: > 0.1f } bent)
+            with = with with { Seconds = with.Seconds * (1 + 0.22 * bent.Bend) };
         if (Upkeep.Of(arm) is { } gear) { with = with with { Harm = (int)Math.Round(with.Harm * _who.Keenness(gear)) }; _who.Stroke(gear); }
         _with = with; _toward = toward; _swing = 0; _landed = false;
         return true;
@@ -498,19 +502,23 @@ public sealed class Fray
                 Foe? best = null;
                 double nearest = double.MaxValue;
                 // Whoever is out of the trolls' reach has them out of their own, and no blow goes through a wall.
+                double arc = Combat.ArcOf(_with.Arm) * (1 - 0.22 * (_who.MarkOf(_with.Arm)?.Bend ?? 0f));
                 if (inReach)
                     foreach (var f in Foes)
                     {
                         double d = Map.Distance(at, f.At);
                         if (d > _with.Reach || d >= nearest || d > ArrowStopsAt) continue;
-                        if (d > 0.5 && Math.Abs(Turn(_toward, Math.Atan2(f.At.Y - at.Y, f.At.X - at.X))) > Combat.ArcOf(_with.Arm)) continue;
+                        if (d > 0.5 && Math.Abs(Turn(_toward, Math.Atan2(f.At.Y - at.Y, f.At.X - at.X))) > arc) continue;
                         if (clear != null && !clear(at, f.At)) continue;
                         best = f; nearest = d;
                     }
                 if (best == null) _news.Add(new(FrayNews.Swished, -1, 0, at, _toward));
                 else
                 {
-                    Lands(best, _with, _opening > 0 ? (int)Math.Round(_with.Harm * Combat.OpeningHarm) : _with.Harm, -1); _opening = 0;
+                    bool heavy = _opening > 0;
+                    Lands(best, _with, heavy ? (int)Math.Round(_with.Harm * Combat.OpeningHarm) : _with.Harm, -1); _opening = 0;
+                    if (heavy && Upkeep.Of(_with.Arm) is { } stressed && _who.StressChip(stressed))
+                        _news.Add(new(FrayNews.EdgeChipped, best.Id, 0, at, _toward));
                     if (Winds && _who.Practise(_with.Arm, Mastery.PerBlow) is > 0 and var level) _news.Add(new(FrayNews.Learnt, -1, level, at, _toward));
                 }
             }

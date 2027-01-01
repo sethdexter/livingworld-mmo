@@ -18,6 +18,8 @@ public sealed class Workpiece
     public required Handwork Of { get; init; } public double[] Done = Array.Empty<double>(); public double Heat, At; public bool InFire; public float Flaw; public int Blows;
     /// <summary>The bench it lies on, for anybody who comes by to see and to take. One that was taken is carried until it is worked again.</summary>
     public Point Where; public bool Carried;
+    /// <summary>Visible geometry drift or twist accumulated while drawing/cutting fast, before truing.</summary>
+    public float Bend;
 }
 
 public sealed partial class Settler
@@ -122,15 +124,45 @@ public sealed partial class Realm
         if (who.Piece is { Of.Oven: true } b) { if (!AtItsBench(who, at, b)) return NotHere; if (b.InFire) return "It is in the oven."; if (!into) return "It is not in the oven."; Warm(b, now); b.InFire = true; who.Touch(); return "In it goes. Watch the crust."; }
         if (who.Piece is not { Of.Hot: true } p) return "You have nothing to heat."; if (!AtItsBench(who, at, p)) return NotHere; Warm(p, now); p.InFire = into; who.Touch(); return into ? "It goes back in the fire." : "You draw it out on to the anvil.";
     }
-    /// <summary>One blow: on which part, and how hard (1 lightly, 2 firmly, 3 with all they have). What it does depends on how hot the piece is.</summary>
-    public string StrikePiece(Settler who, Point at, int part, int force, double now)
+    public const int AngleSteady = 0, AngleDraw = 1, AngleTrue = 2;
+
+    /// <summary>One blow: on which part, how hard (1 lightly, 2 firmly, 3 with all they have), and at what tool orientation (0 flat/steady, 1 draw/edge for speed at geometry cost, 2 true/align to straighten Bend).</summary>
+    public string StrikePiece(Settler who, Point at, int part, int force, double now, int angle = 0)
     {
         if (who.Piece is not { } p || part < 0 || part >= p.Done.Length) return "You have nothing on the bench."; if (!AtItsBench(who, at, p)) return NotHere; Warm(p, now); if (p.InFire) return p.Of.Oven ? "It is in the oven." : "It is in the fire.";
-        force = Math.Clamp(force, 1, 3); double sure = Sure(who, p.Of.Craft), low = 0.5 - 0.1 * sure, needs = p.Of.Parts[part].Needs; string said;
-        if (p.Of.Hot && p.Heat < low) { p.Done[part] += 0.3 * force; if (force == 3) { p.Flaw = Math.Min(1, p.Flaw + 0.12f); said = "It rings dull. Struck that hard and that cold, something in it gives."; } else said = "It rings dull and barely moves. It wants the fire."; }
-        else if (p.Of.Hot && p.Heat > Scorches) { p.Done[part] += force; p.Flaw = Math.Min(1, p.Flaw + 0.06f); said = "It spits sparks under the hammer. It is burning."; }
-        else { p.Done[part] += force; said = p.Of.Hot ? "It moves under the hammer." : p.Of.Craft switch { Job.Baker => "It gives under your hands.", Job.Weaver => "The threads close up.", Job.Tailor => "The needle goes through.", Job.Shoemaker => "The leather takes the shape.", _ => "The shavings curl away." }; }
-        double over = p.Done[part] - needs - 1 - sure; if (over > 0) { p.Flaw = Math.Min(1, p.Flaw + (float)((p.Of.Hot ? 0.04 : 0.15) * Math.Min(force, over))); said += p.Of.Hot ? $" The {p.Of.Parts[part].Part} is getting thin." : p.Of.Craft == Job.Baker ? $" You have worked the {p.Of.Parts[part].Part} tough." : p.Of.Craft == Job.Weaver ? $" You have pulled the {p.Of.Parts[part].Part} too tight." : $" You have cut the {p.Of.Parts[part].Part} too far."; }
+        force = Math.Clamp(force, 1, 3); angle = Math.Clamp(angle, 0, 2);
+        double sure = Sure(who, p.Of.Craft), low = 0.5 - 0.1 * sure, needs = p.Of.Parts[part].Needs; string said;
+
+        if (angle == AngleTrue)
+        {
+            if (p.Of.Hot && p.Heat < low)
+            {
+                if (force == 3) p.Flaw = Math.Min(1, p.Flaw + 0.06f);
+                p.Bend = Math.Max(0, p.Bend - 0.03f);
+                said = "It rings stiff and cold; warm it before truing the line.";
+            }
+            else
+            {
+                if (p.Of.Hot && p.Heat > Scorches) p.Flaw = Math.Min(1, p.Flaw + 0.04f);
+                p.Bend = Math.Max(0, p.Bend - (float)((0.14 + 0.12 * sure) * (0.6 + 0.2 * force)));
+                p.Done[part] += 0.25;
+                said = p.Bend <= 0.05f ? "You sight along the piece and dress its line true." : "You tap the twist down toward true.";
+            }
+            if (p.Of.Hot) p.Heat = Math.Max(0, p.Heat - 0.01);
+            p.Blows++; who.Touch(); return said;
+        }
+
+        double rate = angle == AngleDraw ? 1.35 : 1.0;
+        if (p.Of.Hot && p.Heat < low) { p.Done[part] += 0.3 * force * rate; if (force == 3) { p.Flaw = Math.Min(1, p.Flaw + 0.12f); said = "It rings dull. Struck that hard and that cold, something in it gives."; } else said = "It rings dull and barely moves. It wants the fire."; }
+        else if (p.Of.Hot && p.Heat > Scorches) { p.Done[part] += force * rate; p.Flaw = Math.Min(1, p.Flaw + 0.06f); said = "It spits sparks under the hammer. It is burning."; }
+        else { p.Done[part] += force * rate; said = p.Of.Hot ? (angle == AngleDraw ? "The edge of the hammer draws the metal out fast." : "It moves under the hammer.") : p.Of.Craft switch { Job.Baker => "It gives under your hands.", Job.Weaver => "The threads close up.", Job.Tailor => "The needle goes through.", Job.Shoemaker => "The leather takes the shape.", _ => angle == AngleDraw ? "A deep stroke pare-cuts the stock fast." : "The shavings curl away." }; }
+
+        if (angle == AngleDraw)
+            p.Bend = Math.Min(1, p.Bend + (float)((0.045 + 0.03 * force) * (1.1 - 0.55 * sure)));
+        else if (force == 3)
+            p.Bend = Math.Min(1, p.Bend + (float)(0.04 * (1 - 0.5 * sure)));
+
+        double over = p.Done[part] - needs - 1 - sure; if (over > 0) { p.Flaw = Math.Min(1, p.Flaw + (float)((p.Of.Hot ? 0.04 : 0.15) * Math.Min(force * rate, over))); said += p.Of.Hot ? $" The {p.Of.Parts[part].Part} is getting thin." : p.Of.Craft == Job.Baker ? $" You have worked the {p.Of.Parts[part].Part} tough." : p.Of.Craft == Job.Weaver ? $" You have pulled the {p.Of.Parts[part].Part} too tight." : $" You have cut the {p.Of.Parts[part].Part} too far."; }
         if (p.Of.Hot) p.Heat = Math.Max(0, p.Heat - 0.015 - 0.01 * force); p.Blows++; who.Touch(); return said;
     }
     /// <summary>
@@ -157,7 +189,7 @@ public sealed partial class Realm
             // A faulty batch comes to fewer. What they cannot carry lies by the bench.
             int all = Math.Max(1, (int)Math.Round(Math.Max(1, h.Count) * (1 - flaw))), took = who.Take(ware, all); if (all > took && ShopAt(who, at) is { } bench) bench.Stock[(int)ware] += all - took;
             return (h.Count > 1 || Callings.Making(ware) != null ? $"You have made {Counted(all, ware)}." : $"You have made a {h.Name}.") + (took < all ? " What you cannot carry lies by the bench." : "") + shown + (learnt > 0 ? " Your hand is surer at this than it was." : ""); }
-        int madeAt = PlaceAt(at)?.Id ?? -1; var mark = new Mark { Arm = h.Makes, Maker = PersonOf(who)?.Name ?? "an unknown hand", Place = madeAt, Source = madeAt, Day = Day, Flaw = flaw, Bend = (float)Math.Clamp(lacks / need * 2, 0, 1), Owner = who };
+        int madeAt = PlaceAt(at)?.Id ?? -1; var mark = new Mark { Arm = h.Makes, Maker = PersonOf(who)?.Name ?? "an unknown hand", Place = madeAt, Source = madeAt, Day = Day, Flaw = flaw, Bend = (float)Math.Clamp(p.Bend + lacks / need * 1.6, 0, 1), Owner = who };
         if (who.Owns(h.Makes) && who.RoomInBag(Bags.As(h.Makes))) { AddArm(who.Packed.Arms, who.Packed.Marks, ref who.Packed.ArmMarks, (h.Makes, 100, 0), mark); who.Touch(); } else GiveArm(who, at, h.Makes, mark);
         Blunts(who, 0.5, Callings.ToolsOf(h.Craft)[0]); int level = who.Practise(h.Craft, Mastery.PerFind * 3 * times); who.Touch();
         return (h.Hot ? "It hisses in the trough. " : "") + $"You have made a {h.Name}." + shown + (level > 0 ? " Your hand is surer at this than it was." : "") + " Look it over to see what you make of it.";
@@ -174,6 +206,8 @@ public sealed partial class Realm
         }
         else if (p.Of.Oven && p.InFire) { said.Add($"The {p.Of.Name} is in the oven, {(sure < 0.2 ? p.Heat < 0.5 ? "pale" : p.Heat < 0.8 ? "browning" : "dark" : p.Heat < 0.3 ? "pale" : p.Heat < 0.52 ? "straw-coloured" : p.Heat < 0.76 ? "golden" : p.Heat < Scorches ? "deep brown" : "blackening")}."); return said[0]; }
         else said.Add($"The {p.Of.Name} lies on the bench.");
+        if (!p.InFire && p.Bend >= 0.18f)
+            said.Add(p.Bend >= 0.45f ? "Its line sits visibly crooked." : "Its line is drifting slightly off true.");
         for (int i = 0; i < p.Done.Length; i++)
         {
             double d = p.Done[i], n = p.Of.Parts[i].Needs; string part = p.Of.Parts[i].Part; bool many = part.EndsWith('s');

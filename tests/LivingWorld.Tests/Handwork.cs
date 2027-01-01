@@ -84,6 +84,102 @@ public class HandworkAtTheAnvil
         }
         Assert.Fail("no joiner's bench stood idle anywhere");
     }
+
+    [Fact]
+    public void ShapingAnglesSeparateVisibleBendFromHiddenFlawAndStressChipsHiddenFlawsWhileCrookedSoundSteelHolds()
+    {
+        var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(200);
+        var who = r.Settle(0); r.OutfitBenches(who);
+        var smithBench = r.Benches.First(b => b.Keeper == who && b.Job == Job.Smith);
+        var spear = Realm.Handworks.First(h => h.Name == "spear");
+        var axe = Realm.Handworks.First(h => h.Name == "axe");
+        Fill(who, Ware.Ore, 12); Fill(who, Ware.Charcoal, 8); Fill(who, Ware.Hammer, 1);
+
+        // 1. Forging fast on the edge (AngleDraw) at good heat creates a visibly crooked (high Bend) yet internally sound (low Flaw) spear.
+        double t = 500;
+        r.BeginHandwork(who, smithBench.At, spear, t);
+        void Heat() { r.ToFire(who, smithBench.At, true, t); t += Math.Max(0, 0.67 - who.Piece!.Heat) / 0.07; r.ToFire(who, smithBench.At, false, t); }
+        Heat();
+        for (int part = 0; part < 2; part++)
+            while (who.Piece!.Done[part] < spear.Parts[part].Needs)
+            {
+                if (who.Piece.Heat < 0.56) Heat();
+                r.StrikePiece(who, smithBench.At, part, 2, t, Realm.AngleDraw);
+                t += 0.5;
+            }
+        Assert.True(who.Piece!.Bend > 0.25f);
+        Assert.Contains("line", r.PieceInWords(who, t));
+        // One truing blow reduces Bend; leave some visible Bend so we can verify crooked-but-sound handling in combat.
+        float bendBeforeTrue = who.Piece.Bend;
+        r.StrikePiece(who, smithBench.At, 0, 2, t, Realm.AngleTrue);
+        Assert.True(who.Piece.Bend < bendBeforeTrue);
+        // Finish first spear into main hand; then forge a clean crooked-but-sound dagger directly into main hand.
+        Heat();
+        r.FinishPiece(who, smithBench.At, t);
+        var dagger = Realm.Handworks.First(h => h.Name == "dagger");
+        Fill(who, Ware.Ore, 4); Fill(who, Ware.Charcoal, 4);
+        r.BeginHandwork(who, smithBench.At, dagger, t);
+        Heat();
+        for (int part = 0; part < 2; part++)
+            while (who.Piece!.Done[part] < dagger.Parts[part].Needs)
+            {
+                if (who.Piece.Heat < 0.56) Heat();
+                r.StrikePiece(who, smithBench.At, part, 2, t, Realm.AngleDraw);
+            }
+        Heat();
+        r.FinishPiece(who, smithBench.At, t);
+        var crookedMark = who.MarkOf(Arm.Dagger)!;
+        Assert.True(crookedMark.Bend >= 0.25f, $"Expected visible bend, got {crookedMark.Bend}");
+        Assert.True(crookedMark.Flaw < 0.15f, $"Expected sound internal steel, got {crookedMark.Flaw}");
+
+        // 2. Forging straight (AngleSteady + AngleTrue) while scorching & cold-quenching creates a straight ("polished") axe with a severe hidden Flaw.
+        r.BeginHandwork(who, smithBench.At, axe, t);
+        r.ToFire(who, smithBench.At, true, t); t += 20; r.ToFire(who, smithBench.At, false, t); // scorch in fire
+        for (int part = 0; part < 2; part++)
+            while (who.Piece!.Done[part] < axe.Parts[part].Needs)
+                r.StrikePiece(who, smithBench.At, part, 2, t, Realm.AngleSteady);
+        r.StrikePiece(who, smithBench.At, 0, 2, t, Realm.AngleTrue);
+        t += 25; // let cool too far before quenching
+        r.FinishPiece(who, smithBench.At, t);
+        var flawedMark = who.MarkOf(Arm.Axe)!;
+        Assert.True(flawedMark.Bend < 0.10f, $"Expected straight line, got {flawedMark.Bend}");
+        Assert.True(flawedMark.Flaw >= 0.45f, $"Expected severe hidden flaw, got {flawedMark.Flaw}");
+
+        // 3. In combat: crooked sound dagger swings slower due to Bend, yet NEVER chips under a heavy Opening blow.
+        var fray = new Fray(who) { Winds = true };
+        Assert.True(fray.Join(1, new Point(1.1, 0), Math.PI, Breed.Troll));
+        // Slip a troll swing to earn an Opening!
+        fray.Foes[0].Doing = FoeDoing.Swinging; fray.Foes[0].Clock = Combat.TrollSwing * Combat.TrollLandsAt - 0.02;
+        Assert.True(fray.Spring(Math.PI / 2));
+        fray.Step(0.05, new Point(0, 0), 0, false);
+        // Wait out spring, keeping Opening (> 0)
+        fray.Step(Combat.SpringSeconds, new Point(0, 0), 0, false);
+        Assert.True(fray.Opening > 0);
+
+        Assert.True(fray.Strike(Arm.Dagger, 0));
+        double baseDaggerSec = Combat.Of(Arm.Dagger).Seconds * Mastery.Pace(who.ArmSkill(Arm.Dagger));
+        Assert.True(fray.SwungWith.Seconds > baseDaggerSec * 1.04);
+        var daggerEvents = new List<FrayEvent>();
+        while (fray.Swinging) daggerEvents.AddRange(fray.Step(0.15, new Point(0, 0), 0, false));
+        Assert.Contains(daggerEvents, e => e.What is FrayNews.FoeStruck or FrayNews.FoeKilled);
+        Assert.DoesNotContain(daggerEvents, e => e.What == FrayNews.EdgeChipped);
+        Assert.True(who.Condition(Gear.Dagger) > 95f);
+
+        // 4. Straight polished axe with hidden Flaw chips sharply under an Opening power blow!
+        var fray2 = new Fray(who) { Winds = true };
+        Assert.True(fray2.Join(2, new Point(1.8, 0), Math.PI, Breed.Troll));
+        fray2.Foes[0].Doing = FoeDoing.Swinging; fray2.Foes[0].Clock = Combat.TrollSwing * Combat.TrollLandsAt - 0.02;
+        Assert.True(fray2.Spring(Math.PI / 2));
+        fray2.Step(0.05, new Point(0, 0), 0, false);
+        fray2.Step(Combat.SpringSeconds, new Point(0, 0), 0, false);
+        Assert.True(fray2.Opening > 0);
+
+        Assert.True(fray2.Strike(Arm.Axe, 0));
+        var axeEvents = new List<FrayEvent>();
+        while (fray2.Swinging) axeEvents.AddRange(fray2.Step(0.15, new Point(0, 0), 0, false));
+        Assert.Contains(axeEvents, e => e.What == FrayNews.EdgeChipped);
+        Assert.True(who.Condition(Gear.Axe) < 75f, $"Expected stress-chipped axe condition < 75, got {who.Condition(Gear.Axe)}");
+    }
 }
 
 /// <summary>What would kill a villager brings a player to the edge, is seen coming, and is counted.</summary>

@@ -14,6 +14,47 @@ namespace LivingWorld.View;
 public partial class OnlineMain
 {
     readonly List<Node3D> _pieces = new(); double _handsSince = -1; bool _handsShown;
+    bool _benchView; (float Dist, float Yaw, float Pitch, bool Shoulder) _benchViewWas;
+
+    /// <summary>Engaging a workstation with an active workpiece brings the camera closer over hands, tools, and stock while remaining live in the shared room.</summary>
+    Vector3 BesideTheWorkbench()
+    {
+        Thing? active = null;
+        if (!_bagOpen && !_longOpen && !_guide && _shots == null && _visit.Page is { } page &&
+            (page.Title.StartsWith("Your workshop") || page.Title.StartsWith("The workshop of ")))
+        {
+            active = _visit.Things.Where(t => t.Craft != Job.None && t.Lies != null && Map.Distance(new(t.X, t.Y), MyPoint) <= 3.6)
+                .OrderBy(t => Map.Distance(new(t.X, t.Y), MyPoint)).Cast<Thing?>().FirstOrDefault();
+        }
+        bool want = active != null;
+        if (want != _benchView)
+        {
+            _benchView = want;
+            if (want)
+            {
+                _benchViewWas = (_rig.GoalDist, _rig.Yaw, _rig.Pitch, _rig.Shoulder);
+                var b = active!.Value;
+                var benchPos = new Vector3(b.X, 0, -b.Y);
+                _me.Face(benchPos);
+                if (!_rig.Shoulder)
+                {
+                    _rig.Level = true;
+                    _rig.Pitch = 28;
+                    _rig.GoalDist = 3.6f;
+                    var toBench = benchPos - _me.Feet;
+                    _rig.TurnTo(Mathf.Atan2(-toBench.X, -toBench.Z) + 0.55f);
+                }
+            }
+            else if (!_bagOpen && _rig.Level)
+            {
+                _rig.Level = false;
+                (_rig.GoalDist, _, _rig.Pitch, _rig.Shoulder) = _benchViewWas;
+                _rig.TurnTo(_benchViewWas.Yaw);
+            }
+        }
+        if (!_benchView || active is not { } on) return Vector3.Zero;
+        return (new Vector3(on.X, 0, -on.Y) - _me.Feet) * 0.55f + Vector3.Down * 0.12f;
+    }
 
     /// <summary>The oven or the forge that belongs to a bench stands behind it.</summary>
     static readonly Vector3 Behind = new(0, 0, -1.7f);

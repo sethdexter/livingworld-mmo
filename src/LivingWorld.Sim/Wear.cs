@@ -69,6 +69,17 @@ public sealed partial class Settler
     /// <returns>True when this stroke is the one that dulled it, so the person can be told.</returns>
     public bool Stroke(Gear g) => Wear(g, Upkeep.PerStroke[(int)g]);
 
+    /// <summary>Under an unusually heavy blow or hard parry, a concealed internal weakness (Flaw >= 0.35) can suddenly chip or crack, whereas a visibly crooked (Bend) but well-tempered piece holds firm.</summary>
+    public bool StressChip(Gear g)
+    {
+        Widen();
+        if (g == Gear.Clothes || MarkOf(Upkeep.ArmOf(g)) is not { Flaw: >= 0.35f } mark || _condition[(int)g] <= 5f) return false;
+        float drop = 16f + 24f * mark.Flaw;
+        _condition[(int)g] = Math.Max(0, _condition[(int)g] - drop);
+        Version++;
+        return true;
+    }
+
     internal bool Wear(Gear g, float by)
     {
         Widen(); float before = _condition[(int)g]; if (g != Gear.Clothes && MarkOf(Upkeep.ArmOf(g)) is { } mark) by *= 1 + Realm.FaultWears * mark.Flaw;
