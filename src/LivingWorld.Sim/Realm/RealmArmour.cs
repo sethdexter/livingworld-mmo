@@ -52,10 +52,11 @@ public sealed partial class Realm
     /// <summary>A blow lands on them. True if their armour took it: it is the worse for that, and they are bruised and no more.</summary>
     public bool ArmourTakes(Settler who) => who.TakesOnArmour();
     /// <summary>A guard of the land wears mail, by the same rule as anybody's: it takes two blows.
-    /// shortcut: it is whole again the next day with nobody mending it; give guards a smith to go to when villagers mend armour.</summary>
+    /// Mail is only mended overnight if their settlement has a smith (otherwise it stays worn).</summary>
     public bool GuardArmourTakes(int soul)
     {
-        var p = Souls[soul]; if (p.Calling != Job.Guard) return false; if (p.ArmourDay != Day) { p.ArmourDay = Day; p.ArmourTook = 0; }
+        var p = Souls[soul]; if (p.Calling != Job.Guard) return false;
+        if (p.ArmourDay != Day && p.Family >= 0 && Families[p.Family] is { Gone: false } f && Places[f.Place].Families.Exists(i => !Families[i].Gone && Families[i].Members.Exists(m => Souls[m].Alive && Souls[m].Calling == Job.Smith))) { p.ArmourDay = Day; p.ArmourTook = 0; }
         if (p.ArmourTook >= Takes(Armour.Mail)) return false; p.ArmourTook++; return true;
     }
     /// <summary>Puts on what they made. Badly made, it takes a blow fewer.</summary>
