@@ -14,6 +14,7 @@ public sealed class Pack
     public int Robbed = -1;
     /// <summary>Where they killed today, if it was somebody's beast.</summary>
     public bool Raids; public Point Kill; internal double Carcass;
+    public int MigratedOn = -99;
 }
 
 public sealed partial class Settlement
@@ -116,6 +117,7 @@ public sealed partial class Realm
         if (best >= 0) { got += WildStock.Take(Wild.Game, best, wants * Math.Min(1.3, 1.4 * WildStock.Finds(Wild.Game, best) * (Season == 3 ? WinterHunt : 1))); p.At = Thicket(best, Day / 2) ?? p.Den; }
         if (p.Carcass <= 0 && (got < wants * 0.95 || hunger > 0.3 || Own(p.Id, Day, 219) < InPassing) && Raid(p, hunger) is > 0 and var beast) { got += Math.Min(beast, wants * 1.15); p.Carcass = Math.Max(0, beast - wants * 1.15); }
         p.Fed = Math.Clamp(p.Fed + 0.09 * (Math.Min(1.15, got / wants) - p.Fed), 0, 1);
+        if (p.Fed < 0.45 && (p.MigratedOn < 0 || Day - p.MigratedOn >= 15)) MigratePack(p);
 
         // Age, hunger, and the young of the year.
         foreach (var w in p.Wolves.ToArray())
@@ -132,6 +134,53 @@ public sealed partial class Realm
         }
     }
     static Point StretchAt(int k) => Land.Middle((k / WildStock.Side * WildStock.Cells + WildStock.Cells / 2) * Land.Side + k % WildStock.Side * WildStock.Cells + WildStock.Cells / 2);
+
+    void MigratePack(Pack p)
+    {
+        int here = WildStock.Of(p.Den); double local = 0; if (here >= 0) foreach (int k in Around(here, 2)) local += WildStock.Left(Wild.Game, k);
+        if (local >= PackNeeds * 0.5 && Season != 3) return;
+        Point? to = null; double best = local * 1.3 + 80;
+        if (here >= 0)
+            foreach (int k in Around(here, 9))
+            {
+                Point spot = Thicket(k, Day + p.Id * 17) ?? StretchAt(k);
+                double d = Map.Distance(p.Den, spot); if (d is < 1200 or > 3500 || Land.Wet(spot) || _packs.Exists(o => o != p && Map.Distance(o.Den, spot) < 1800)) continue;
+                double room = 0; foreach (int s in Around(k, 1)) room += WildStock.Left(Wild.Game, s);
+                if (room > best) { best = room; to = spot; }
+            }
+        Settlement? target = null;
+        if (to == null)
+        {
+            double nearScore = 0;
+            foreach (var s in Places)
+            {
+                if (!s.Living) continue;
+                double herds = s.Out.Sum(x => x.Head) + s.Families.Sum(i => Families[i].Herd);
+                if (herds < 1) continue;
+                Point graze = s.Out.Count > 0 ? s.Out[0].At : s.Centre;
+                double dist = Map.Distance(p.Den, graze); if (dist < 400) continue;
+                double score = (2 + herds) / (1 + dist / 2500);
+                if (score <= nearScore) continue;
+                double a = Math.Atan2(graze.Y - p.Den.Y, graze.X - p.Den.X);
+                for (int t = 0; t < 16; t++)
+                {
+                    double step = dist > 1600 ? Math.Clamp(dist - 700, 1200, 3500) : 1200 + 1800 * Own(p.Id, Day + t, 220);
+                    double ang = a + (t == 0 ? 0 : (Own(p.Id, Day + t, 221) - 0.5) * 1.8);
+                    Point cand = new(p.Den.X + step * Math.Cos(ang), p.Den.Y + step * Math.Sin(ang));
+                    int c = Land.At(cand);
+                    if (c < 0 || Land.Wet(cand) || Math.Abs(cand.X) > 7700 || Math.Abs(cand.Y) > 7700) continue;
+                    if (Map.Distance(p.Den, cand) is < 1200 or > 3500) continue;
+                    if (Places.Exists(x => x.Living && Map.Distance(x.Centre, cand) < x.Streets.Reach + 120)) continue;
+                    if (Map.Distance(s.Centre, cand) >= Ranges * 2 + s.Streets.Reach) continue;
+                    to = cand; target = s; nearScore = score; break;
+                }
+            }
+        }
+        if (to is not { } next) return;
+        p.Den = next; p.At = next; p.MigratedOn = Day;
+        var close = target ?? Places.Where(s => s.Living && Map.Distance(s.Centre, next) < 2600).OrderBy(s => Map.Distance(s.Centre, next)).FirstOrDefault();
+        if (close != null) Tell("wolves", $"Hungry wolves have come down into the country near {close.Name}, looking for meat.");
+    }
 
     /// <summary>Hungry wolves among the beasts at grass. What nobody minds is easily had. With a herder by it takes a worse hunger.</summary>
     double Raid(Pack p, double hunger)

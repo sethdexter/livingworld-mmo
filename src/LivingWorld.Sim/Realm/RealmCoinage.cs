@@ -301,6 +301,7 @@ public sealed partial class Realm
 
     public string Mines(Settler who, Point at, List<int> saw)
     {
+        if (WarlordAtMine(at) is { } held) return $"{held.Name}'s troll warlord holds this mine. Drive them off first.";
         if (SeamAt(at) is not { } seam) return "There is no ore here."; if (Strength(who, 0.25, Ware.Pick) <= 0) return "You are too exhausted."; double dug = Math.Min(RockYield(who, Job.Miner), seam.Left); seam.Left -= dug; int ore = who.Take(Ware.Ore, (int)Math.Ceiling(dug)); long silver = Math.Max(1, SilverIn(dug, seam)); who.Pocket(new() { new() { Of = Money.Silver, Count = silver } }); CoinsBrought += silver; who.Touch(); return $"You bring up {Counted(ore, Ware.Ore)}, and silver worth {silver:N0}." + Poached(who, at, Right.Ore, saw);
     }
 
