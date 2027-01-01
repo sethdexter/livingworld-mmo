@@ -60,6 +60,48 @@ public sealed partial class Realm
     /// <summary>The notice board somebody stands at, if any.</summary>
     public Structure? BoardBy(Point at, double within = 2.4) => Works.Where(w => w is { Plan: NoticeBoard, Done: true } && Map.Distance(w.Place.At, at) <= within).OrderBy(w => Map.Distance(w.Place.At, at)).FirstOrDefault();
 
+    /// <summary>A player-built notice board stands and works like a village's.</summary>
+    public Structure? AddBoard(Settler who, Point at, double turn)
+    {
+        if (PlaceAt(at, 400) is not { } s) return null;
+        var b = Start(s, NoticeBoard, -1, new Plot(at, turn * Math.PI / 180, 0));
+        b.Planks = b.NeedPlanks; b.Days = b.NeedDays; who.Touch(); return b;
+    }
+
+    public sealed class HaulOrder { public int Id; public Point To; public Ware Ware; public int Needed; public long PayEach; public int PostedBy; public int Place; }
+    List<HaulOrder>? _hauls;
+    public List<HaulOrder> Hauls => _hauls ??= new();
+
+    /// <summary>Posts a hauling order on the notice board, escrowing coins from the poster.</summary>
+    public HaulOrder? PostHaul(Settler who, int place, Point to, Ware ware, int count, long payEach)
+    {
+        long total = count * payEach;
+        if (count <= 0 || payEach <= 0 || !_settlers.Contains(who) || who.Coins < total) return null;
+        who.Pay(-total);
+        var h = new HaulOrder { Id = Hauls.Count + 1, To = to, Ware = ware, Needed = count, PayEach = payEach, PostedBy = who.Soul, Place = place };
+        Hauls.Add(h); who.Touch(); return h;
+    }
+
+    /// <summary>Delivers up to what is needed of a hauling order, paying the carrier from escrow.</summary>
+    public int DropHaul(Settler carrier, int id, int max = int.MaxValue)
+    {
+        var h = Hauls.FirstOrDefault(x => x.Id == id);
+        if (h == null || h.Needed <= 0 || !_settlers.Contains(carrier)) return 0;
+        int n = Math.Min(Math.Min(h.Needed, max), carrier.Has(h.Ware));
+        if (n <= 0 || !carrier.Spend(h.Ware, n)) return 0;
+        h.Needed -= n; carrier.Pay(n * h.PayEach); carrier.Touch();
+        if (h.Needed == 0) Hauls.Remove(h);
+        return n;
+    }
+
+    /// <summary>Cancels a hauling order and refunds any remaining escrow to the poster.</summary>
+    public bool CancelHaul(Settler who, int id)
+    {
+        var h = Hauls.FirstOrDefault(x => x.Id == id && x.PostedBy == who.Soul);
+        if (h == null) return false;
+        who.Pay(h.Needed * h.PayEach); Hauls.Remove(h); who.Touch(); return true;
+    }
+
     /// <summary>What a place holds strangers to just now, as it stands on its board for anybody to read. Nothing where nobody is afraid or no guard sees to it.</summary>
     public List<string> RulesPosted(int place)
     {
