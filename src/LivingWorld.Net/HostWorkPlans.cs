@@ -27,8 +27,9 @@ public sealed partial class Host
         if ((yard.Lots.Refusal(aim) ?? Realm.InTheWay(aim) ?? Realm.WhyNotBuild(keeper, at, Realm.IsStallPiece(piece.Piece)) ?? Realm.WhyNoWorkPlan(keeper, piece.Piece, at)) is { } why) return why; string said;
         if (Realm.IsStallPiece(piece.Piece)) { if (!Realm.StallStands(keeper, at, piece.Turn)) return "No stall could stand there."; said = "The stall stands."; }
         else if (piece.Piece == Realm.NoticeBoard) { if (Realm.AddBoard(keeper, at, piece.Turn) == null) return "No notice board could stand there."; said = "The notice board stands."; }
+        else if (piece.Piece == "writing_desk") return null;
         else if (Realm.ShopJob(keeper, piece.Piece) is { } job) { if (Realm.BeginShop(keeper, at, job) == null) return "No workshop could stand there."; said = $"{Lots.PartOf(piece.Piece)!.Label} stands as a workshop."; }
         else return null;
-        Unmark(yard, lot, piece); _yards.Version++; _marksAt = 0; return said;
+        Unmark(yard, lot, piece); _yards.Version++; _marksAt = 0; TellHomes(); return said;
     }
 }
