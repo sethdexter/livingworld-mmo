@@ -1,0 +1,45 @@
+[gd_scene format=3]
+[ext_resource type="PackedScene" path="res://kit/prop_bed.gltf" id="m0"]
+[ext_resource type="PackedScene" path="res://kit/prop_bench.gltf" id="m1"]
+[ext_resource type="PackedScene" path="res://kit/prop_candle_table.gltf" id="m2"]
+[ext_resource type="PackedScene" path="res://kit/prop_castle_manor_door.gltf" id="m3"]
+[ext_resource type="PackedScene" path="res://kit/prop_castle_manor_landing.gltf" id="m4"]
+[ext_resource type="PackedScene" path="res://kit/prop_castle_manor_window.gltf" id="m5"]
+[ext_resource type="PackedScene" path="res://kit/prop_castle_return_stair.gltf" id="m6"]
+[ext_resource type="PackedScene" path="res://kit/prop_chest_ironbound.gltf" id="m7"]
+[ext_resource type="PackedScene" path="res://kit/prop_rug_woven.gltf" id="m8"]
+[ext_resource type="PackedScene" path="res://kit/prop_table.gltf" id="m9"]
+[node name="ManorInterior" type="Node3D"]
+[node name="castle_manor_landing_0" parent="." instance=ExtResource("m4")]
+position = Vector3(0.0, 3.6, 0.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_return_stair_1" parent="." instance=ExtResource("m6")]
+position = Vector3(0.0, 3.6, 0.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_manor_door_2" parent="." instance=ExtResource("m3")]
+position = Vector3(4.0, 3.6, 2.4492935982947064e-16)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_manor_window_3" parent="." instance=ExtResource("m5")]
+position = Vector3(4.898587196589413e-16, 3.6, -4.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_manor_window_4" parent="." instance=ExtResource("m5")]
+position = Vector3(-4.0, 3.6, -7.347880794884119e-16)
+rotation = Vector3(0, 4.71238898038469, 0)
+[node name="bed_5" parent="." instance=ExtResource("m0")]
+position = Vector3(-2.7199999999999998, 3.6, 1.15)
+rotation = Vector3(0, 0.0, 0)
+[node name="chest_ironbound_6" parent="." instance=ExtResource("m7")]
+position = Vector3(-2.7199999999999998, 3.6, 2.72)
+rotation = Vector3(0, 0.0, 0)
+[node name="table_7" parent="." instance=ExtResource("m9")]
+position = Vector3(1.78, 3.6, 1.45)
+rotation = Vector3(0, 0.0, 0)
+[node name="bench_8" parent="." instance=ExtResource("m1")]
+position = Vector3(1.78, 3.6, 2.28)
+rotation = Vector3(0, 0.0, 0)
+[node name="rug_woven_9" parent="." instance=ExtResource("m8")]
+position = Vector3(0, 3.6, 0.45)
+rotation = Vector3(0, 0.0, 0)
+[node name="candle_table_10" parent="." instance=ExtResource("m2")]
+position = Vector3(-1.63, 3.6, 1.85)
+rotation = Vector3(0, 0.0, 0)

@@ -1,0 +1,48 @@
+[gd_scene format=3]
+[ext_resource type="PackedScene" path="res://kit/prop_castle_bridge.gltf" id="m0"]
+[ext_resource type="PackedScene" path="res://kit/prop_castle_manor_door.gltf" id="m1"]
+[ext_resource type="PackedScene" path="res://kit/prop_castle_manor_landing.gltf" id="m2"]
+[ext_resource type="PackedScene" path="res://kit/prop_castle_manor_window.gltf" id="m3"]
+[node name="BridgeDoors" type="Node3D"]
+[node name="castle_manor_landing_0" parent="." instance=ExtResource("m2")]
+position = Vector3(-10.0, 10.8, 8.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_manor_door_1" parent="." instance=ExtResource("m1")]
+position = Vector3(-6.0, 10.8, 8.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_manor_window_2" parent="." instance=ExtResource("m3")]
+position = Vector3(-10.0, 10.8, 4.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_manor_window_3" parent="." instance=ExtResource("m3")]
+position = Vector3(-14.0, 10.8, 7.999999999999999)
+rotation = Vector3(0, 4.71238898038469, 0)
+[node name="castle_manor_landing_4" parent="." instance=ExtResource("m2")]
+position = Vector3(10.0, 10.8, 8.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_manor_window_5" parent="." instance=ExtResource("m3")]
+position = Vector3(14.0, 10.8, 8.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_manor_window_6" parent="." instance=ExtResource("m3")]
+position = Vector3(10.0, 10.8, 4.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_manor_door_7" parent="." instance=ExtResource("m1")]
+position = Vector3(6.0, 10.8, 7.999999999999999)
+rotation = Vector3(0, 4.71238898038469, 0)
+[node name="castle_bridge_8" parent="." instance=ExtResource("m0")]
+position = Vector3(-5, 10.8, 8)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_bridge_9" parent="." instance=ExtResource("m0")]
+position = Vector3(-3, 10.8, 8)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_bridge_10" parent="." instance=ExtResource("m0")]
+position = Vector3(-1, 10.8, 8)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_bridge_11" parent="." instance=ExtResource("m0")]
+position = Vector3(1, 10.8, 8)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_bridge_12" parent="." instance=ExtResource("m0")]
+position = Vector3(3, 10.8, 8)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_bridge_13" parent="." instance=ExtResource("m0")]
+position = Vector3(5, 10.8, 8)
+rotation = Vector3(0, 0.0, 0)

@@ -1,0 +1,1322 @@
+[gd_scene format=3]
+[ext_resource type="PackedScene" path="res://kit/prop_castle_arrow.gltf" id="m0"]
+[ext_resource type="PackedScene" path="res://kit/prop_castle_balcony_open.gltf" id="m1"]
+[ext_resource type="PackedScene" path="res://kit/prop_castle_barbican.gltf" id="m2"]
+[ext_resource type="PackedScene" path="res://kit/prop_castle_bay_chapel.gltf" id="m3"]
+[ext_resource type="PackedScene" path="res://kit/prop_castle_bay_oriel.gltf" id="m4"]
+[ext_resource type="PackedScene" path="res://kit/prop_castle_bridge.gltf" id="m5"]
+[ext_resource type="PackedScene" path="res://kit/prop_castle_floor_blackoak.gltf" id="m6"]
+[ext_resource type="PackedScene" path="res://kit/prop_castle_gable.gltf" id="m7"]
+[ext_resource type="PackedScene" path="res://kit/prop_castle_hall_ashlar.gltf" id="m8"]
+[ext_resource type="PackedScene" path="res://kit/prop_castle_hall_lancet.gltf" id="m9"]
+[ext_resource type="PackedScene" path="res://kit/prop_castle_hall_twin.gltf" id="m10"]
+[ext_resource type="PackedScene" path="res://kit/prop_castle_joint_in_90.gltf" id="m11"]
+[ext_resource type="PackedScene" path="res://kit/prop_castle_joint_out_90.gltf" id="m12"]
+[ext_resource type="PackedScene" path="res://kit/prop_castle_market.gltf" id="m13"]
+[ext_resource type="PackedScene" path="res://kit/prop_castle_pinnacle.gltf" id="m14"]
+[ext_resource type="PackedScene" path="res://kit/prop_castle_roof_1.gltf" id="m15"]
+[ext_resource type="PackedScene" path="res://kit/prop_castle_roof_2.gltf" id="m16"]
+[ext_resource type="PackedScene" path="res://kit/prop_castle_roof_3.gltf" id="m17"]
+[ext_resource type="PackedScene" path="res://kit/prop_castle_rose.gltf" id="m18"]
+[ext_resource type="PackedScene" path="res://kit/prop_castle_spire.gltf" id="m19"]
+[ext_resource type="PackedScene" path="res://kit/prop_castle_spire_high.gltf" id="m20"]
+[ext_resource type="PackedScene" path="res://kit/prop_castle_timber.gltf" id="m21"]
+[ext_resource type="PackedScene" path="res://kit/prop_castle_wall.gltf" id="m22"]
+[ext_resource type="PackedScene" path="res://kit/prop_castle_wall_buttress.gltf" id="m23"]
+[ext_resource type="PackedScene" path="res://kit/prop_castle_wall_covered.gltf" id="m24"]
+[ext_resource type="PackedScene" path="res://kit/prop_castle_wall_plain.gltf" id="m25"]
+[ext_resource type="PackedScene" path="res://kit/prop_castle_wall_slit.gltf" id="m26"]
+[node name="Fork" type="Node3D"]
+[node name="castle_joint_out_90_0" parent="." instance=ExtResource("m12")]
+position = Vector3(-8.0, 0, 20.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_wall_slit_1" parent="." instance=ExtResource("m26")]
+position = Vector3(-6.0, 0, 20.0)
+rotation = Vector3(0, -0.0, 0)
+[node name="castle_wall_buttress_2" parent="." instance=ExtResource("m23")]
+position = Vector3(-4.0, 0, 20.0)
+rotation = Vector3(0, -0.0, 0)
+[node name="castle_barbican_3" parent="." instance=ExtResource("m2")]
+position = Vector3(0.0, 0, 20.0)
+rotation = Vector3(0, -0.0, 0)
+[node name="castle_wall_slit_4" parent="." instance=ExtResource("m26")]
+position = Vector3(4.0, 0, 20.0)
+rotation = Vector3(0, -0.0, 0)
+[node name="castle_wall_buttress_5" parent="." instance=ExtResource("m23")]
+position = Vector3(6.0, 0, 20.0)
+rotation = Vector3(0, -0.0, 0)
+[node name="castle_joint_out_90_6" parent="." instance=ExtResource("m12")]
+position = Vector3(8.0, 0, 20.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_wall_slit_7" parent="." instance=ExtResource("m26")]
+position = Vector3(8.0, 0, 18.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_wall_buttress_8" parent="." instance=ExtResource("m23")]
+position = Vector3(8.0, 0, 16.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_wall_covered_9" parent="." instance=ExtResource("m24")]
+position = Vector3(8.0, 0, 14.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_wall_10" parent="." instance=ExtResource("m22")]
+position = Vector3(8.0, 0, 12.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_wall_plain_11" parent="." instance=ExtResource("m25")]
+position = Vector3(8.0, 0, 10.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_joint_in_90_12" parent="." instance=ExtResource("m11")]
+position = Vector3(8.0, 0, 8.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_wall_slit_13" parent="." instance=ExtResource("m26")]
+position = Vector3(10.0, 0, 8.0)
+rotation = Vector3(0, -0.0, 0)
+[node name="castle_wall_buttress_14" parent="." instance=ExtResource("m23")]
+position = Vector3(12.0, 0, 8.0)
+rotation = Vector3(0, -0.0, 0)
+[node name="castle_wall_covered_15" parent="." instance=ExtResource("m24")]
+position = Vector3(14.0, 0, 8.0)
+rotation = Vector3(0, -0.0, 0)
+[node name="castle_wall_16" parent="." instance=ExtResource("m22")]
+position = Vector3(16.0, 0, 8.0)
+rotation = Vector3(0, -0.0, 0)
+[node name="castle_wall_plain_17" parent="." instance=ExtResource("m25")]
+position = Vector3(18.0, 0, 8.0)
+rotation = Vector3(0, -0.0, 0)
+[node name="castle_wall_slit_18" parent="." instance=ExtResource("m26")]
+position = Vector3(20.0, 0, 8.0)
+rotation = Vector3(0, -0.0, 0)
+[node name="castle_joint_out_90_19" parent="." instance=ExtResource("m12")]
+position = Vector3(22.0, 0, 8.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_wall_slit_20" parent="." instance=ExtResource("m26")]
+position = Vector3(22.0, 0, 6.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_wall_buttress_21" parent="." instance=ExtResource("m23")]
+position = Vector3(22.0, 0, 4.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_wall_covered_22" parent="." instance=ExtResource("m24")]
+position = Vector3(22.0, 0, 2.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_wall_23" parent="." instance=ExtResource("m22")]
+position = Vector3(22.0, 0, 0.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_wall_plain_24" parent="." instance=ExtResource("m25")]
+position = Vector3(22.0, 0, -2.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_wall_slit_25" parent="." instance=ExtResource("m26")]
+position = Vector3(22.0, 0, -4.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_wall_buttress_26" parent="." instance=ExtResource("m23")]
+position = Vector3(22.0, 0, -6.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_wall_covered_27" parent="." instance=ExtResource("m24")]
+position = Vector3(22.0, 0, -8.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_wall_28" parent="." instance=ExtResource("m22")]
+position = Vector3(22.0, 0, -10.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_wall_plain_29" parent="." instance=ExtResource("m25")]
+position = Vector3(22.0, 0, -12.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_joint_out_90_30" parent="." instance=ExtResource("m12")]
+position = Vector3(22.0, 0, -14.0)
+rotation = Vector3(0, -4.71238898038469, 0)
+[node name="castle_wall_slit_31" parent="." instance=ExtResource("m26")]
+position = Vector3(20.0, 0, -14.0)
+rotation = Vector3(0, -3.141592653589793, 0)
+[node name="castle_wall_buttress_32" parent="." instance=ExtResource("m23")]
+position = Vector3(18.0, 0, -14.0)
+rotation = Vector3(0, -3.141592653589793, 0)
+[node name="castle_wall_covered_33" parent="." instance=ExtResource("m24")]
+position = Vector3(16.0, 0, -14.0)
+rotation = Vector3(0, -3.141592653589793, 0)
+[node name="castle_wall_34" parent="." instance=ExtResource("m22")]
+position = Vector3(14.0, 0, -14.0)
+rotation = Vector3(0, -3.141592653589793, 0)
+[node name="castle_wall_plain_35" parent="." instance=ExtResource("m25")]
+position = Vector3(12.0, 0, -14.0)
+rotation = Vector3(0, -3.141592653589793, 0)
+[node name="castle_wall_slit_36" parent="." instance=ExtResource("m26")]
+position = Vector3(10.0, 0, -14.0)
+rotation = Vector3(0, -3.141592653589793, 0)
+[node name="castle_wall_buttress_37" parent="." instance=ExtResource("m23")]
+position = Vector3(8.0, 0, -14.0)
+rotation = Vector3(0, -3.141592653589793, 0)
+[node name="castle_wall_covered_38" parent="." instance=ExtResource("m24")]
+position = Vector3(6.0, 0, -14.0)
+rotation = Vector3(0, -3.141592653589793, 0)
+[node name="castle_wall_39" parent="." instance=ExtResource("m22")]
+position = Vector3(4.0, 0, -14.0)
+rotation = Vector3(0, -3.141592653589793, 0)
+[node name="castle_wall_plain_40" parent="." instance=ExtResource("m25")]
+position = Vector3(2.0, 0, -14.0)
+rotation = Vector3(0, -3.141592653589793, 0)
+[node name="castle_wall_slit_41" parent="." instance=ExtResource("m26")]
+position = Vector3(0.0, 0, -14.0)
+rotation = Vector3(0, -3.141592653589793, 0)
+[node name="castle_wall_buttress_42" parent="." instance=ExtResource("m23")]
+position = Vector3(-2.0, 0, -14.0)
+rotation = Vector3(0, -3.141592653589793, 0)
+[node name="castle_wall_covered_43" parent="." instance=ExtResource("m24")]
+position = Vector3(-4.0, 0, -14.0)
+rotation = Vector3(0, -3.141592653589793, 0)
+[node name="castle_wall_44" parent="." instance=ExtResource("m22")]
+position = Vector3(-6.0, 0, -14.0)
+rotation = Vector3(0, -3.141592653589793, 0)
+[node name="castle_wall_plain_45" parent="." instance=ExtResource("m25")]
+position = Vector3(-8.0, 0, -14.0)
+rotation = Vector3(0, -3.141592653589793, 0)
+[node name="castle_wall_slit_46" parent="." instance=ExtResource("m26")]
+position = Vector3(-10.0, 0, -14.0)
+rotation = Vector3(0, -3.141592653589793, 0)
+[node name="castle_wall_buttress_47" parent="." instance=ExtResource("m23")]
+position = Vector3(-12.0, 0, -14.0)
+rotation = Vector3(0, -3.141592653589793, 0)
+[node name="castle_wall_covered_48" parent="." instance=ExtResource("m24")]
+position = Vector3(-14.0, 0, -14.0)
+rotation = Vector3(0, -3.141592653589793, 0)
+[node name="castle_wall_49" parent="." instance=ExtResource("m22")]
+position = Vector3(-16.0, 0, -14.0)
+rotation = Vector3(0, -3.141592653589793, 0)
+[node name="castle_wall_plain_50" parent="." instance=ExtResource("m25")]
+position = Vector3(-18.0, 0, -14.0)
+rotation = Vector3(0, -3.141592653589793, 0)
+[node name="castle_wall_slit_51" parent="." instance=ExtResource("m26")]
+position = Vector3(-20.0, 0, -14.0)
+rotation = Vector3(0, -3.141592653589793, 0)
+[node name="castle_joint_out_90_52" parent="." instance=ExtResource("m12")]
+position = Vector3(-22.0, 0, -14.0)
+rotation = Vector3(0, -3.141592653589793, 0)
+[node name="castle_wall_slit_53" parent="." instance=ExtResource("m26")]
+position = Vector3(-22.0, 0, -12.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_wall_buttress_54" parent="." instance=ExtResource("m23")]
+position = Vector3(-22.0, 0, -10.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_wall_covered_55" parent="." instance=ExtResource("m24")]
+position = Vector3(-22.0, 0, -8.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_wall_56" parent="." instance=ExtResource("m22")]
+position = Vector3(-22.0, 0, -6.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_wall_plain_57" parent="." instance=ExtResource("m25")]
+position = Vector3(-22.0, 0, -4.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_wall_slit_58" parent="." instance=ExtResource("m26")]
+position = Vector3(-22.0, 0, -2.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_wall_buttress_59" parent="." instance=ExtResource("m23")]
+position = Vector3(-22.0, 0, 0.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_wall_covered_60" parent="." instance=ExtResource("m24")]
+position = Vector3(-22.0, 0, 2.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_wall_61" parent="." instance=ExtResource("m22")]
+position = Vector3(-22.0, 0, 4.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_wall_plain_62" parent="." instance=ExtResource("m25")]
+position = Vector3(-22.0, 0, 6.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_joint_out_90_63" parent="." instance=ExtResource("m12")]
+position = Vector3(-22.0, 0, 8.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_wall_slit_64" parent="." instance=ExtResource("m26")]
+position = Vector3(-20.0, 0, 8.0)
+rotation = Vector3(0, -0.0, 0)
+[node name="castle_wall_buttress_65" parent="." instance=ExtResource("m23")]
+position = Vector3(-18.0, 0, 8.0)
+rotation = Vector3(0, -0.0, 0)
+[node name="castle_wall_covered_66" parent="." instance=ExtResource("m24")]
+position = Vector3(-16.0, 0, 8.0)
+rotation = Vector3(0, -0.0, 0)
+[node name="castle_wall_67" parent="." instance=ExtResource("m22")]
+position = Vector3(-14.0, 0, 8.0)
+rotation = Vector3(0, -0.0, 0)
+[node name="castle_wall_plain_68" parent="." instance=ExtResource("m25")]
+position = Vector3(-12.0, 0, 8.0)
+rotation = Vector3(0, -0.0, 0)
+[node name="castle_wall_slit_69" parent="." instance=ExtResource("m26")]
+position = Vector3(-10.0, 0, 8.0)
+rotation = Vector3(0, -0.0, 0)
+[node name="castle_joint_in_90_70" parent="." instance=ExtResource("m11")]
+position = Vector3(-8.0, 0, 8.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_wall_slit_71" parent="." instance=ExtResource("m26")]
+position = Vector3(-8.0, 0, 10.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_wall_buttress_72" parent="." instance=ExtResource("m23")]
+position = Vector3(-8.0, 0, 12.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_wall_covered_73" parent="." instance=ExtResource("m24")]
+position = Vector3(-8.0, 0, 14.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_wall_74" parent="." instance=ExtResource("m22")]
+position = Vector3(-8.0, 0, 16.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_wall_plain_75" parent="." instance=ExtResource("m25")]
+position = Vector3(-8.0, 0, 18.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_twin_76" parent="." instance=ExtResource("m10")]
+position = Vector3(-6.0, 0.0, -4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_lancet_77" parent="." instance=ExtResource("m9")]
+position = Vector3(-6.0, 0.0, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_hall_twin_78" parent="." instance=ExtResource("m10")]
+position = Vector3(-6.0, 3.6, -4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_lancet_79" parent="." instance=ExtResource("m9")]
+position = Vector3(-6.0, 3.6, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_hall_twin_80" parent="." instance=ExtResource("m10")]
+position = Vector3(-6.0, 7.2, -4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_lancet_81" parent="." instance=ExtResource("m9")]
+position = Vector3(-6.0, 7.2, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_hall_twin_82" parent="." instance=ExtResource("m10")]
+position = Vector3(-6.0, 10.8, -4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_lancet_83" parent="." instance=ExtResource("m9")]
+position = Vector3(-6.0, 10.8, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_hall_twin_84" parent="." instance=ExtResource("m10")]
+position = Vector3(-6.0, 14.4, -4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_lancet_85" parent="." instance=ExtResource("m9")]
+position = Vector3(-6.0, 14.4, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_roof_1_86" parent="." instance=ExtResource("m15")]
+position = Vector3(-6.0, 18.0, -7.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_roof_2_87" parent="." instance=ExtResource("m16")]
+position = Vector3(-6.0, 18.0, -7.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_roof_3_88" parent="." instance=ExtResource("m17")]
+position = Vector3(-6.0, 18.0, -7.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_twin_89" parent="." instance=ExtResource("m10")]
+position = Vector3(-4.0, 0.0, -4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_lancet_90" parent="." instance=ExtResource("m9")]
+position = Vector3(-4.0, 0.0, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_hall_twin_91" parent="." instance=ExtResource("m10")]
+position = Vector3(-4.0, 3.6, -4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_lancet_92" parent="." instance=ExtResource("m9")]
+position = Vector3(-4.0, 3.6, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_hall_twin_93" parent="." instance=ExtResource("m10")]
+position = Vector3(-4.0, 7.2, -4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_lancet_94" parent="." instance=ExtResource("m9")]
+position = Vector3(-4.0, 7.2, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_hall_twin_95" parent="." instance=ExtResource("m10")]
+position = Vector3(-4.0, 10.8, -4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_lancet_96" parent="." instance=ExtResource("m9")]
+position = Vector3(-4.0, 10.8, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_hall_twin_97" parent="." instance=ExtResource("m10")]
+position = Vector3(-4.0, 14.4, -4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_lancet_98" parent="." instance=ExtResource("m9")]
+position = Vector3(-4.0, 14.4, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_roof_1_99" parent="." instance=ExtResource("m15")]
+position = Vector3(-4.0, 18.0, -7.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_roof_2_100" parent="." instance=ExtResource("m16")]
+position = Vector3(-4.0, 18.0, -7.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_roof_3_101" parent="." instance=ExtResource("m17")]
+position = Vector3(-4.0, 18.0, -7.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_twin_102" parent="." instance=ExtResource("m10")]
+position = Vector3(-2.0, 0.0, -4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_lancet_103" parent="." instance=ExtResource("m9")]
+position = Vector3(-2.0, 0.0, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_hall_twin_104" parent="." instance=ExtResource("m10")]
+position = Vector3(-2.0, 3.6, -4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_lancet_105" parent="." instance=ExtResource("m9")]
+position = Vector3(-2.0, 3.6, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_hall_twin_106" parent="." instance=ExtResource("m10")]
+position = Vector3(-2.0, 7.2, -4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_lancet_107" parent="." instance=ExtResource("m9")]
+position = Vector3(-2.0, 7.2, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_hall_twin_108" parent="." instance=ExtResource("m10")]
+position = Vector3(-2.0, 10.8, -4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_lancet_109" parent="." instance=ExtResource("m9")]
+position = Vector3(-2.0, 10.8, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_hall_twin_110" parent="." instance=ExtResource("m10")]
+position = Vector3(-2.0, 14.4, -4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_lancet_111" parent="." instance=ExtResource("m9")]
+position = Vector3(-2.0, 14.4, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_roof_1_112" parent="." instance=ExtResource("m15")]
+position = Vector3(-2.0, 18.0, -7.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_roof_2_113" parent="." instance=ExtResource("m16")]
+position = Vector3(-2.0, 18.0, -7.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_roof_3_114" parent="." instance=ExtResource("m17")]
+position = Vector3(-2.0, 18.0, -7.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_twin_115" parent="." instance=ExtResource("m10")]
+position = Vector3(0.0, 0.0, -4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_lancet_116" parent="." instance=ExtResource("m9")]
+position = Vector3(0.0, 0.0, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_hall_twin_117" parent="." instance=ExtResource("m10")]
+position = Vector3(0.0, 3.6, -4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_lancet_118" parent="." instance=ExtResource("m9")]
+position = Vector3(0.0, 3.6, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_hall_twin_119" parent="." instance=ExtResource("m10")]
+position = Vector3(0.0, 7.2, -4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_lancet_120" parent="." instance=ExtResource("m9")]
+position = Vector3(0.0, 7.2, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_hall_twin_121" parent="." instance=ExtResource("m10")]
+position = Vector3(0.0, 10.8, -4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_lancet_122" parent="." instance=ExtResource("m9")]
+position = Vector3(0.0, 10.8, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_hall_twin_123" parent="." instance=ExtResource("m10")]
+position = Vector3(0.0, 14.4, -4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_lancet_124" parent="." instance=ExtResource("m9")]
+position = Vector3(0.0, 14.4, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_roof_1_125" parent="." instance=ExtResource("m15")]
+position = Vector3(0.0, 18.0, -7.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_roof_2_126" parent="." instance=ExtResource("m16")]
+position = Vector3(0.0, 18.0, -7.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_roof_3_127" parent="." instance=ExtResource("m17")]
+position = Vector3(0.0, 18.0, -7.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_twin_128" parent="." instance=ExtResource("m10")]
+position = Vector3(2.0, 0.0, -4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_lancet_129" parent="." instance=ExtResource("m9")]
+position = Vector3(2.0, 0.0, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_hall_twin_130" parent="." instance=ExtResource("m10")]
+position = Vector3(2.0, 3.6, -4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_lancet_131" parent="." instance=ExtResource("m9")]
+position = Vector3(2.0, 3.6, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_hall_twin_132" parent="." instance=ExtResource("m10")]
+position = Vector3(2.0, 7.2, -4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_lancet_133" parent="." instance=ExtResource("m9")]
+position = Vector3(2.0, 7.2, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_hall_twin_134" parent="." instance=ExtResource("m10")]
+position = Vector3(2.0, 10.8, -4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_lancet_135" parent="." instance=ExtResource("m9")]
+position = Vector3(2.0, 10.8, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_hall_twin_136" parent="." instance=ExtResource("m10")]
+position = Vector3(2.0, 14.4, -4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_lancet_137" parent="." instance=ExtResource("m9")]
+position = Vector3(2.0, 14.4, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_roof_1_138" parent="." instance=ExtResource("m15")]
+position = Vector3(2.0, 18.0, -7.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_roof_2_139" parent="." instance=ExtResource("m16")]
+position = Vector3(2.0, 18.0, -7.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_roof_3_140" parent="." instance=ExtResource("m17")]
+position = Vector3(2.0, 18.0, -7.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_twin_141" parent="." instance=ExtResource("m10")]
+position = Vector3(4.0, 0.0, -4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_lancet_142" parent="." instance=ExtResource("m9")]
+position = Vector3(4.0, 0.0, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_hall_twin_143" parent="." instance=ExtResource("m10")]
+position = Vector3(4.0, 3.6, -4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_lancet_144" parent="." instance=ExtResource("m9")]
+position = Vector3(4.0, 3.6, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_hall_twin_145" parent="." instance=ExtResource("m10")]
+position = Vector3(4.0, 7.2, -4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_lancet_146" parent="." instance=ExtResource("m9")]
+position = Vector3(4.0, 7.2, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_hall_twin_147" parent="." instance=ExtResource("m10")]
+position = Vector3(4.0, 10.8, -4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_lancet_148" parent="." instance=ExtResource("m9")]
+position = Vector3(4.0, 10.8, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_hall_twin_149" parent="." instance=ExtResource("m10")]
+position = Vector3(4.0, 14.4, -4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_lancet_150" parent="." instance=ExtResource("m9")]
+position = Vector3(4.0, 14.4, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_roof_1_151" parent="." instance=ExtResource("m15")]
+position = Vector3(4.0, 18.0, -7.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_roof_2_152" parent="." instance=ExtResource("m16")]
+position = Vector3(4.0, 18.0, -7.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_roof_3_153" parent="." instance=ExtResource("m17")]
+position = Vector3(4.0, 18.0, -7.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_twin_154" parent="." instance=ExtResource("m10")]
+position = Vector3(6.0, 0.0, -4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_lancet_155" parent="." instance=ExtResource("m9")]
+position = Vector3(6.0, 0.0, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_hall_twin_156" parent="." instance=ExtResource("m10")]
+position = Vector3(6.0, 3.6, -4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_lancet_157" parent="." instance=ExtResource("m9")]
+position = Vector3(6.0, 3.6, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_hall_twin_158" parent="." instance=ExtResource("m10")]
+position = Vector3(6.0, 7.2, -4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_lancet_159" parent="." instance=ExtResource("m9")]
+position = Vector3(6.0, 7.2, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_hall_twin_160" parent="." instance=ExtResource("m10")]
+position = Vector3(6.0, 10.8, -4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_lancet_161" parent="." instance=ExtResource("m9")]
+position = Vector3(6.0, 10.8, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_hall_twin_162" parent="." instance=ExtResource("m10")]
+position = Vector3(6.0, 14.4, -4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_lancet_163" parent="." instance=ExtResource("m9")]
+position = Vector3(6.0, 14.4, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_roof_1_164" parent="." instance=ExtResource("m15")]
+position = Vector3(6.0, 18.0, -7.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_roof_2_165" parent="." instance=ExtResource("m16")]
+position = Vector3(6.0, 18.0, -7.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_roof_3_166" parent="." instance=ExtResource("m17")]
+position = Vector3(6.0, 18.0, -7.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_gable_167" parent="." instance=ExtResource("m7")]
+position = Vector3(-7.0, 18.0, -7.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_ashlar_168" parent="." instance=ExtResource("m8")]
+position = Vector3(-7.0, 0.0, -9.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_ashlar_169" parent="." instance=ExtResource("m8")]
+position = Vector3(-7.0, 3.6, -9.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_ashlar_170" parent="." instance=ExtResource("m8")]
+position = Vector3(-7.0, 7.2, -9.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_ashlar_171" parent="." instance=ExtResource("m8")]
+position = Vector3(-7.0, 10.8, -9.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_ashlar_172" parent="." instance=ExtResource("m8")]
+position = Vector3(-7.0, 14.4, -9.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_ashlar_173" parent="." instance=ExtResource("m8")]
+position = Vector3(-7.0, 0.0, -7.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_ashlar_174" parent="." instance=ExtResource("m8")]
+position = Vector3(-7.0, 3.6, -7.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_ashlar_175" parent="." instance=ExtResource("m8")]
+position = Vector3(-7.0, 7.2, -7.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_ashlar_176" parent="." instance=ExtResource("m8")]
+position = Vector3(-7.0, 10.8, -7.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_ashlar_177" parent="." instance=ExtResource("m8")]
+position = Vector3(-7.0, 14.4, -7.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_ashlar_178" parent="." instance=ExtResource("m8")]
+position = Vector3(-7.0, 0.0, -5.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_ashlar_179" parent="." instance=ExtResource("m8")]
+position = Vector3(-7.0, 3.6, -5.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_ashlar_180" parent="." instance=ExtResource("m8")]
+position = Vector3(-7.0, 7.2, -5.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_ashlar_181" parent="." instance=ExtResource("m8")]
+position = Vector3(-7.0, 10.8, -5.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_ashlar_182" parent="." instance=ExtResource("m8")]
+position = Vector3(-7.0, 14.4, -5.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_spire_high_183" parent="." instance=ExtResource("m20")]
+position = Vector3(-7.0, 0, -9.5)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_balcony_open_184" parent="." instance=ExtResource("m1")]
+position = Vector3(-1.0, 3.6, -3.12)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_gable_185" parent="." instance=ExtResource("m7")]
+position = Vector3(7.0, 18.0, -7.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_ashlar_186" parent="." instance=ExtResource("m8")]
+position = Vector3(7.0, 0.0, -9.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_ashlar_187" parent="." instance=ExtResource("m8")]
+position = Vector3(7.0, 3.6, -9.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_ashlar_188" parent="." instance=ExtResource("m8")]
+position = Vector3(7.0, 7.2, -9.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_ashlar_189" parent="." instance=ExtResource("m8")]
+position = Vector3(7.0, 10.8, -9.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_ashlar_190" parent="." instance=ExtResource("m8")]
+position = Vector3(7.0, 14.4, -9.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_ashlar_191" parent="." instance=ExtResource("m8")]
+position = Vector3(7.0, 0.0, -7.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_ashlar_192" parent="." instance=ExtResource("m8")]
+position = Vector3(7.0, 3.6, -7.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_ashlar_193" parent="." instance=ExtResource("m8")]
+position = Vector3(7.0, 7.2, -7.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_ashlar_194" parent="." instance=ExtResource("m8")]
+position = Vector3(7.0, 10.8, -7.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_ashlar_195" parent="." instance=ExtResource("m8")]
+position = Vector3(7.0, 14.4, -7.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_ashlar_196" parent="." instance=ExtResource("m8")]
+position = Vector3(7.0, 0.0, -5.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_ashlar_197" parent="." instance=ExtResource("m8")]
+position = Vector3(7.0, 3.6, -5.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_ashlar_198" parent="." instance=ExtResource("m8")]
+position = Vector3(7.0, 7.2, -5.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_ashlar_199" parent="." instance=ExtResource("m8")]
+position = Vector3(7.0, 10.8, -5.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_ashlar_200" parent="." instance=ExtResource("m8")]
+position = Vector3(7.0, 14.4, -5.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_spire_high_201" parent="." instance=ExtResource("m20")]
+position = Vector3(7.0, 0, -9.5)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_balcony_open_202" parent="." instance=ExtResource("m1")]
+position = Vector3(1.0, 3.6, -3.12)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_bay_chapel_203" parent="." instance=ExtResource("m3")]
+position = Vector3(0.0, 14.4, -5.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_twin_204" parent="." instance=ExtResource("m10")]
+position = Vector3(-12.0, 0.0, 3.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_lancet_205" parent="." instance=ExtResource("m9")]
+position = Vector3(-18.0, 0.0, 3.0)
+rotation = Vector3(0, 4.71238898038469, 0)
+[node name="castle_hall_twin_206" parent="." instance=ExtResource("m10")]
+position = Vector3(-12.0, 3.6, 3.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_lancet_207" parent="." instance=ExtResource("m9")]
+position = Vector3(-18.0, 3.6, 3.0)
+rotation = Vector3(0, 4.71238898038469, 0)
+[node name="castle_roof_1_208" parent="." instance=ExtResource("m15")]
+position = Vector3(-15.0, 7.2, 3.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_roof_2_209" parent="." instance=ExtResource("m16")]
+position = Vector3(-15.0, 7.2, 3.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_roof_3_210" parent="." instance=ExtResource("m17")]
+position = Vector3(-15.0, 7.2, 3.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_twin_211" parent="." instance=ExtResource("m10")]
+position = Vector3(-12.0, 0.0, 1.0000000000000002)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_lancet_212" parent="." instance=ExtResource("m9")]
+position = Vector3(-18.0, 0.0, 0.9999999999999998)
+rotation = Vector3(0, 4.71238898038469, 0)
+[node name="castle_hall_twin_213" parent="." instance=ExtResource("m10")]
+position = Vector3(-12.0, 3.6, 1.0000000000000002)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_lancet_214" parent="." instance=ExtResource("m9")]
+position = Vector3(-18.0, 3.6, 0.9999999999999998)
+rotation = Vector3(0, 4.71238898038469, 0)
+[node name="castle_roof_1_215" parent="." instance=ExtResource("m15")]
+position = Vector3(-15.0, 7.2, 1.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_roof_2_216" parent="." instance=ExtResource("m16")]
+position = Vector3(-15.0, 7.2, 1.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_roof_3_217" parent="." instance=ExtResource("m17")]
+position = Vector3(-15.0, 7.2, 1.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_twin_218" parent="." instance=ExtResource("m10")]
+position = Vector3(-12.0, 0.0, -0.9999999999999998)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_lancet_219" parent="." instance=ExtResource("m9")]
+position = Vector3(-18.0, 0.0, -1.0000000000000002)
+rotation = Vector3(0, 4.71238898038469, 0)
+[node name="castle_hall_twin_220" parent="." instance=ExtResource("m10")]
+position = Vector3(-12.0, 3.6, -0.9999999999999998)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_lancet_221" parent="." instance=ExtResource("m9")]
+position = Vector3(-18.0, 3.6, -1.0000000000000002)
+rotation = Vector3(0, 4.71238898038469, 0)
+[node name="castle_roof_1_222" parent="." instance=ExtResource("m15")]
+position = Vector3(-15.0, 7.2, -1.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_roof_2_223" parent="." instance=ExtResource("m16")]
+position = Vector3(-15.0, 7.2, -1.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_roof_3_224" parent="." instance=ExtResource("m17")]
+position = Vector3(-15.0, 7.2, -1.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_twin_225" parent="." instance=ExtResource("m10")]
+position = Vector3(-12.0, 0.0, -3.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_lancet_226" parent="." instance=ExtResource("m9")]
+position = Vector3(-18.0, 0.0, -3.0)
+rotation = Vector3(0, 4.71238898038469, 0)
+[node name="castle_hall_twin_227" parent="." instance=ExtResource("m10")]
+position = Vector3(-12.0, 3.6, -3.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_lancet_228" parent="." instance=ExtResource("m9")]
+position = Vector3(-18.0, 3.6, -3.0)
+rotation = Vector3(0, 4.71238898038469, 0)
+[node name="castle_roof_1_229" parent="." instance=ExtResource("m15")]
+position = Vector3(-15.0, 7.2, -3.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_roof_2_230" parent="." instance=ExtResource("m16")]
+position = Vector3(-15.0, 7.2, -3.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_roof_3_231" parent="." instance=ExtResource("m17")]
+position = Vector3(-15.0, 7.2, -3.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_twin_232" parent="." instance=ExtResource("m10")]
+position = Vector3(-12.0, 0.0, -5.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_lancet_233" parent="." instance=ExtResource("m9")]
+position = Vector3(-18.0, 0.0, -5.0)
+rotation = Vector3(0, 4.71238898038469, 0)
+[node name="castle_hall_twin_234" parent="." instance=ExtResource("m10")]
+position = Vector3(-12.0, 3.6, -5.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_lancet_235" parent="." instance=ExtResource("m9")]
+position = Vector3(-18.0, 3.6, -5.0)
+rotation = Vector3(0, 4.71238898038469, 0)
+[node name="castle_roof_1_236" parent="." instance=ExtResource("m15")]
+position = Vector3(-15.0, 7.2, -5.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_roof_2_237" parent="." instance=ExtResource("m16")]
+position = Vector3(-15.0, 7.2, -5.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_roof_3_238" parent="." instance=ExtResource("m17")]
+position = Vector3(-15.0, 7.2, -5.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_twin_239" parent="." instance=ExtResource("m10")]
+position = Vector3(-12.0, 0.0, -7.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_lancet_240" parent="." instance=ExtResource("m9")]
+position = Vector3(-18.0, 0.0, -7.0)
+rotation = Vector3(0, 4.71238898038469, 0)
+[node name="castle_hall_twin_241" parent="." instance=ExtResource("m10")]
+position = Vector3(-12.0, 3.6, -7.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_lancet_242" parent="." instance=ExtResource("m9")]
+position = Vector3(-18.0, 3.6, -7.0)
+rotation = Vector3(0, 4.71238898038469, 0)
+[node name="castle_roof_1_243" parent="." instance=ExtResource("m15")]
+position = Vector3(-15.0, 7.2, -7.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_roof_2_244" parent="." instance=ExtResource("m16")]
+position = Vector3(-15.0, 7.2, -7.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_roof_3_245" parent="." instance=ExtResource("m17")]
+position = Vector3(-15.0, 7.2, -7.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_twin_246" parent="." instance=ExtResource("m10")]
+position = Vector3(-12.0, 0.0, -9.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_lancet_247" parent="." instance=ExtResource("m9")]
+position = Vector3(-18.0, 0.0, -9.0)
+rotation = Vector3(0, 4.71238898038469, 0)
+[node name="castle_hall_twin_248" parent="." instance=ExtResource("m10")]
+position = Vector3(-12.0, 3.6, -9.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_lancet_249" parent="." instance=ExtResource("m9")]
+position = Vector3(-18.0, 3.6, -9.0)
+rotation = Vector3(0, 4.71238898038469, 0)
+[node name="castle_roof_1_250" parent="." instance=ExtResource("m15")]
+position = Vector3(-15.0, 7.2, -9.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_roof_2_251" parent="." instance=ExtResource("m16")]
+position = Vector3(-15.0, 7.2, -9.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_roof_3_252" parent="." instance=ExtResource("m17")]
+position = Vector3(-15.0, 7.2, -9.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_gable_253" parent="." instance=ExtResource("m7")]
+position = Vector3(-15.0, 7.2, 4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_ashlar_254" parent="." instance=ExtResource("m8")]
+position = Vector3(-17.0, 0.0, 4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_ashlar_255" parent="." instance=ExtResource("m8")]
+position = Vector3(-17.0, 3.6, 4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_ashlar_256" parent="." instance=ExtResource("m8")]
+position = Vector3(-15.0, 0.0, 4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_ashlar_257" parent="." instance=ExtResource("m8")]
+position = Vector3(-15.0, 3.6, 4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_ashlar_258" parent="." instance=ExtResource("m8")]
+position = Vector3(-13.0, 0.0, 4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_ashlar_259" parent="." instance=ExtResource("m8")]
+position = Vector3(-13.0, 3.6, 4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_spire_260" parent="." instance=ExtResource("m19")]
+position = Vector3(-17.5, 0, 4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_balcony_open_261" parent="." instance=ExtResource("m1")]
+position = Vector3(-11.120000000000001, 3.6, -1.9999999999999998)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_gable_262" parent="." instance=ExtResource("m7")]
+position = Vector3(-15.0, 7.2, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_hall_ashlar_263" parent="." instance=ExtResource("m8")]
+position = Vector3(-17.0, 0.0, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_hall_ashlar_264" parent="." instance=ExtResource("m8")]
+position = Vector3(-17.0, 3.6, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_hall_ashlar_265" parent="." instance=ExtResource("m8")]
+position = Vector3(-15.0, 0.0, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_hall_ashlar_266" parent="." instance=ExtResource("m8")]
+position = Vector3(-15.0, 3.6, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_hall_ashlar_267" parent="." instance=ExtResource("m8")]
+position = Vector3(-13.0, 0.0, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_hall_ashlar_268" parent="." instance=ExtResource("m8")]
+position = Vector3(-13.0, 3.6, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_spire_269" parent="." instance=ExtResource("m19")]
+position = Vector3(-17.5, 0, -10.0)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_balcony_open_270" parent="." instance=ExtResource("m1")]
+position = Vector3(-11.120000000000001, 3.6, -3.9999999999999996)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_bay_chapel_271" parent="." instance=ExtResource("m3")]
+position = Vector3(-13.0, 3.6, -3.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_twin_272" parent="." instance=ExtResource("m10")]
+position = Vector3(12.0, 0.0, -9.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_lancet_273" parent="." instance=ExtResource("m9")]
+position = Vector3(18.0, 0.0, -9.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_twin_274" parent="." instance=ExtResource("m10")]
+position = Vector3(12.0, 3.6, -9.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_lancet_275" parent="." instance=ExtResource("m9")]
+position = Vector3(18.0, 3.6, -9.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_twin_276" parent="." instance=ExtResource("m10")]
+position = Vector3(12.0, 7.2, -9.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_lancet_277" parent="." instance=ExtResource("m9")]
+position = Vector3(18.0, 7.2, -9.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_twin_278" parent="." instance=ExtResource("m10")]
+position = Vector3(12.0, 10.8, -9.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_lancet_279" parent="." instance=ExtResource("m9")]
+position = Vector3(18.0, 10.8, -9.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_roof_1_280" parent="." instance=ExtResource("m15")]
+position = Vector3(15.0, 14.4, -9.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_roof_2_281" parent="." instance=ExtResource("m16")]
+position = Vector3(15.0, 14.4, -9.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_roof_3_282" parent="." instance=ExtResource("m17")]
+position = Vector3(15.0, 14.4, -9.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_twin_283" parent="." instance=ExtResource("m10")]
+position = Vector3(12.0, 0.0, -7.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_lancet_284" parent="." instance=ExtResource("m9")]
+position = Vector3(18.0, 0.0, -7.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_twin_285" parent="." instance=ExtResource("m10")]
+position = Vector3(12.0, 3.6, -7.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_lancet_286" parent="." instance=ExtResource("m9")]
+position = Vector3(18.0, 3.6, -7.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_twin_287" parent="." instance=ExtResource("m10")]
+position = Vector3(12.0, 7.2, -7.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_lancet_288" parent="." instance=ExtResource("m9")]
+position = Vector3(18.0, 7.2, -7.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_twin_289" parent="." instance=ExtResource("m10")]
+position = Vector3(12.0, 10.8, -7.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_lancet_290" parent="." instance=ExtResource("m9")]
+position = Vector3(18.0, 10.8, -7.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_roof_1_291" parent="." instance=ExtResource("m15")]
+position = Vector3(15.0, 14.4, -7.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_roof_2_292" parent="." instance=ExtResource("m16")]
+position = Vector3(15.0, 14.4, -7.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_roof_3_293" parent="." instance=ExtResource("m17")]
+position = Vector3(15.0, 14.4, -7.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_twin_294" parent="." instance=ExtResource("m10")]
+position = Vector3(12.0, 0.0, -5.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_lancet_295" parent="." instance=ExtResource("m9")]
+position = Vector3(18.0, 0.0, -5.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_twin_296" parent="." instance=ExtResource("m10")]
+position = Vector3(12.0, 3.6, -5.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_lancet_297" parent="." instance=ExtResource("m9")]
+position = Vector3(18.0, 3.6, -5.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_twin_298" parent="." instance=ExtResource("m10")]
+position = Vector3(12.0, 7.2, -5.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_lancet_299" parent="." instance=ExtResource("m9")]
+position = Vector3(18.0, 7.2, -5.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_twin_300" parent="." instance=ExtResource("m10")]
+position = Vector3(12.0, 10.8, -5.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_lancet_301" parent="." instance=ExtResource("m9")]
+position = Vector3(18.0, 10.8, -5.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_roof_1_302" parent="." instance=ExtResource("m15")]
+position = Vector3(15.0, 14.4, -5.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_roof_2_303" parent="." instance=ExtResource("m16")]
+position = Vector3(15.0, 14.4, -5.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_roof_3_304" parent="." instance=ExtResource("m17")]
+position = Vector3(15.0, 14.4, -5.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_twin_305" parent="." instance=ExtResource("m10")]
+position = Vector3(12.0, 0.0, -3.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_lancet_306" parent="." instance=ExtResource("m9")]
+position = Vector3(18.0, 0.0, -3.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_twin_307" parent="." instance=ExtResource("m10")]
+position = Vector3(12.0, 3.6, -3.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_lancet_308" parent="." instance=ExtResource("m9")]
+position = Vector3(18.0, 3.6, -3.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_twin_309" parent="." instance=ExtResource("m10")]
+position = Vector3(12.0, 7.2, -3.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_lancet_310" parent="." instance=ExtResource("m9")]
+position = Vector3(18.0, 7.2, -3.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_twin_311" parent="." instance=ExtResource("m10")]
+position = Vector3(12.0, 10.8, -3.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_lancet_312" parent="." instance=ExtResource("m9")]
+position = Vector3(18.0, 10.8, -3.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_roof_1_313" parent="." instance=ExtResource("m15")]
+position = Vector3(15.0, 14.4, -3.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_roof_2_314" parent="." instance=ExtResource("m16")]
+position = Vector3(15.0, 14.4, -3.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_roof_3_315" parent="." instance=ExtResource("m17")]
+position = Vector3(15.0, 14.4, -3.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_twin_316" parent="." instance=ExtResource("m10")]
+position = Vector3(12.0, 0.0, -0.9999999999999998)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_lancet_317" parent="." instance=ExtResource("m9")]
+position = Vector3(18.0, 0.0, -1.0000000000000002)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_twin_318" parent="." instance=ExtResource("m10")]
+position = Vector3(12.0, 3.6, -0.9999999999999998)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_lancet_319" parent="." instance=ExtResource("m9")]
+position = Vector3(18.0, 3.6, -1.0000000000000002)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_twin_320" parent="." instance=ExtResource("m10")]
+position = Vector3(12.0, 7.2, -0.9999999999999998)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_lancet_321" parent="." instance=ExtResource("m9")]
+position = Vector3(18.0, 7.2, -1.0000000000000002)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_twin_322" parent="." instance=ExtResource("m10")]
+position = Vector3(12.0, 10.8, -0.9999999999999998)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_lancet_323" parent="." instance=ExtResource("m9")]
+position = Vector3(18.0, 10.8, -1.0000000000000002)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_roof_1_324" parent="." instance=ExtResource("m15")]
+position = Vector3(15.0, 14.4, -1.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_roof_2_325" parent="." instance=ExtResource("m16")]
+position = Vector3(15.0, 14.4, -1.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_roof_3_326" parent="." instance=ExtResource("m17")]
+position = Vector3(15.0, 14.4, -1.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_twin_327" parent="." instance=ExtResource("m10")]
+position = Vector3(12.0, 0.0, 1.0000000000000002)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_lancet_328" parent="." instance=ExtResource("m9")]
+position = Vector3(18.0, 0.0, 0.9999999999999998)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_twin_329" parent="." instance=ExtResource("m10")]
+position = Vector3(12.0, 3.6, 1.0000000000000002)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_lancet_330" parent="." instance=ExtResource("m9")]
+position = Vector3(18.0, 3.6, 0.9999999999999998)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_twin_331" parent="." instance=ExtResource("m10")]
+position = Vector3(12.0, 7.2, 1.0000000000000002)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_lancet_332" parent="." instance=ExtResource("m9")]
+position = Vector3(18.0, 7.2, 0.9999999999999998)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_twin_333" parent="." instance=ExtResource("m10")]
+position = Vector3(12.0, 10.8, 1.0000000000000002)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_lancet_334" parent="." instance=ExtResource("m9")]
+position = Vector3(18.0, 10.8, 0.9999999999999998)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_roof_1_335" parent="." instance=ExtResource("m15")]
+position = Vector3(15.0, 14.4, 1.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_roof_2_336" parent="." instance=ExtResource("m16")]
+position = Vector3(15.0, 14.4, 1.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_roof_3_337" parent="." instance=ExtResource("m17")]
+position = Vector3(15.0, 14.4, 1.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_twin_338" parent="." instance=ExtResource("m10")]
+position = Vector3(12.0, 0.0, 3.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_lancet_339" parent="." instance=ExtResource("m9")]
+position = Vector3(18.0, 0.0, 3.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_twin_340" parent="." instance=ExtResource("m10")]
+position = Vector3(12.0, 3.6, 3.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_lancet_341" parent="." instance=ExtResource("m9")]
+position = Vector3(18.0, 3.6, 3.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_twin_342" parent="." instance=ExtResource("m10")]
+position = Vector3(12.0, 7.2, 3.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_lancet_343" parent="." instance=ExtResource("m9")]
+position = Vector3(18.0, 7.2, 3.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_hall_twin_344" parent="." instance=ExtResource("m10")]
+position = Vector3(12.0, 10.8, 3.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_hall_lancet_345" parent="." instance=ExtResource("m9")]
+position = Vector3(18.0, 10.8, 3.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_roof_1_346" parent="." instance=ExtResource("m15")]
+position = Vector3(15.0, 14.4, 3.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_roof_2_347" parent="." instance=ExtResource("m16")]
+position = Vector3(15.0, 14.4, 3.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_roof_3_348" parent="." instance=ExtResource("m17")]
+position = Vector3(15.0, 14.4, 3.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_gable_349" parent="." instance=ExtResource("m7")]
+position = Vector3(15.0, 14.4, -10.0)
+rotation = Vector3(0, -3.141592653589793, 0)
+[node name="castle_hall_ashlar_350" parent="." instance=ExtResource("m8")]
+position = Vector3(17.0, 0.0, -10.0)
+rotation = Vector3(0, -3.141592653589793, 0)
+[node name="castle_hall_ashlar_351" parent="." instance=ExtResource("m8")]
+position = Vector3(17.0, 3.6, -10.0)
+rotation = Vector3(0, -3.141592653589793, 0)
+[node name="castle_hall_ashlar_352" parent="." instance=ExtResource("m8")]
+position = Vector3(17.0, 7.2, -10.0)
+rotation = Vector3(0, -3.141592653589793, 0)
+[node name="castle_hall_ashlar_353" parent="." instance=ExtResource("m8")]
+position = Vector3(17.0, 10.8, -10.0)
+rotation = Vector3(0, -3.141592653589793, 0)
+[node name="castle_hall_ashlar_354" parent="." instance=ExtResource("m8")]
+position = Vector3(15.0, 0.0, -10.0)
+rotation = Vector3(0, -3.141592653589793, 0)
+[node name="castle_hall_ashlar_355" parent="." instance=ExtResource("m8")]
+position = Vector3(15.0, 3.6, -10.0)
+rotation = Vector3(0, -3.141592653589793, 0)
+[node name="castle_hall_ashlar_356" parent="." instance=ExtResource("m8")]
+position = Vector3(15.0, 7.2, -10.0)
+rotation = Vector3(0, -3.141592653589793, 0)
+[node name="castle_hall_ashlar_357" parent="." instance=ExtResource("m8")]
+position = Vector3(15.0, 10.8, -10.0)
+rotation = Vector3(0, -3.141592653589793, 0)
+[node name="castle_hall_ashlar_358" parent="." instance=ExtResource("m8")]
+position = Vector3(13.0, 0.0, -10.0)
+rotation = Vector3(0, -3.141592653589793, 0)
+[node name="castle_hall_ashlar_359" parent="." instance=ExtResource("m8")]
+position = Vector3(13.0, 3.6, -10.0)
+rotation = Vector3(0, -3.141592653589793, 0)
+[node name="castle_hall_ashlar_360" parent="." instance=ExtResource("m8")]
+position = Vector3(13.0, 7.2, -10.0)
+rotation = Vector3(0, -3.141592653589793, 0)
+[node name="castle_hall_ashlar_361" parent="." instance=ExtResource("m8")]
+position = Vector3(13.0, 10.8, -10.0)
+rotation = Vector3(0, -3.141592653589793, 0)
+[node name="castle_spire_high_362" parent="." instance=ExtResource("m20")]
+position = Vector3(17.5, 0, -10.0)
+rotation = Vector3(0, -3.141592653589793, 0)
+[node name="castle_balcony_open_363" parent="." instance=ExtResource("m1")]
+position = Vector3(11.120000000000001, 3.6, -3.9999999999999996)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_gable_364" parent="." instance=ExtResource("m7")]
+position = Vector3(15.0, 14.4, 4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_ashlar_365" parent="." instance=ExtResource("m8")]
+position = Vector3(17.0, 0.0, 4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_ashlar_366" parent="." instance=ExtResource("m8")]
+position = Vector3(17.0, 3.6, 4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_ashlar_367" parent="." instance=ExtResource("m8")]
+position = Vector3(17.0, 7.2, 4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_ashlar_368" parent="." instance=ExtResource("m8")]
+position = Vector3(17.0, 10.8, 4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_ashlar_369" parent="." instance=ExtResource("m8")]
+position = Vector3(15.0, 0.0, 4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_ashlar_370" parent="." instance=ExtResource("m8")]
+position = Vector3(15.0, 3.6, 4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_ashlar_371" parent="." instance=ExtResource("m8")]
+position = Vector3(15.0, 7.2, 4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_ashlar_372" parent="." instance=ExtResource("m8")]
+position = Vector3(15.0, 10.8, 4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_ashlar_373" parent="." instance=ExtResource("m8")]
+position = Vector3(13.0, 0.0, 4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_ashlar_374" parent="." instance=ExtResource("m8")]
+position = Vector3(13.0, 3.6, 4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_ashlar_375" parent="." instance=ExtResource("m8")]
+position = Vector3(13.0, 7.2, 4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_hall_ashlar_376" parent="." instance=ExtResource("m8")]
+position = Vector3(13.0, 10.8, 4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_spire_high_377" parent="." instance=ExtResource("m20")]
+position = Vector3(17.5, 0, 4.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_balcony_open_378" parent="." instance=ExtResource("m1")]
+position = Vector3(11.120000000000001, 3.6, -1.9999999999999998)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_bay_oriel_379" parent="." instance=ExtResource("m4")]
+position = Vector3(13.0, 10.8, -3.0)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_rose_380" parent="." instance=ExtResource("m18")]
+position = Vector3(-6, 0.0, 8)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_arrow_381" parent="." instance=ExtResource("m0")]
+position = Vector3(-7, 0.0, 9)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_rose_382" parent="." instance=ExtResource("m18")]
+position = Vector3(-4, 0.0, 8)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_arrow_383" parent="." instance=ExtResource("m0")]
+position = Vector3(-7, 0.0, 11)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_rose_384" parent="." instance=ExtResource("m18")]
+position = Vector3(-6, 0.0, 12)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_arrow_385" parent="." instance=ExtResource("m0")]
+position = Vector3(-3, 0.0, 9)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_rose_386" parent="." instance=ExtResource("m18")]
+position = Vector3(-4, 0.0, 12)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_arrow_387" parent="." instance=ExtResource("m0")]
+position = Vector3(-3, 0.0, 11)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_timber_388" parent="." instance=ExtResource("m21")]
+position = Vector3(-6, 3.6, 8)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_arrow_389" parent="." instance=ExtResource("m0")]
+position = Vector3(-7, 3.6, 9)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_timber_390" parent="." instance=ExtResource("m21")]
+position = Vector3(-4, 3.6, 8)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_arrow_391" parent="." instance=ExtResource("m0")]
+position = Vector3(-7, 3.6, 11)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_timber_392" parent="." instance=ExtResource("m21")]
+position = Vector3(-6, 3.6, 12)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_arrow_393" parent="." instance=ExtResource("m0")]
+position = Vector3(-3, 3.6, 9)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_timber_394" parent="." instance=ExtResource("m21")]
+position = Vector3(-4, 3.6, 12)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_arrow_395" parent="." instance=ExtResource("m0")]
+position = Vector3(-3, 3.6, 11)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_floor_blackoak_396" parent="." instance=ExtResource("m6")]
+position = Vector3(-6, 7.2, 9)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_floor_blackoak_397" parent="." instance=ExtResource("m6")]
+position = Vector3(-6, 7.2, 11)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_floor_blackoak_398" parent="." instance=ExtResource("m6")]
+position = Vector3(-4, 7.2, 9)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_floor_blackoak_399" parent="." instance=ExtResource("m6")]
+position = Vector3(-4, 7.2, 11)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_pinnacle_400" parent="." instance=ExtResource("m14")]
+position = Vector3(-5, 7.2, 10)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_rose_401" parent="." instance=ExtResource("m18")]
+position = Vector3(4, 0.0, 8)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_arrow_402" parent="." instance=ExtResource("m0")]
+position = Vector3(3, 0.0, 9)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_rose_403" parent="." instance=ExtResource("m18")]
+position = Vector3(6, 0.0, 8)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_arrow_404" parent="." instance=ExtResource("m0")]
+position = Vector3(3, 0.0, 11)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_rose_405" parent="." instance=ExtResource("m18")]
+position = Vector3(4, 0.0, 12)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_arrow_406" parent="." instance=ExtResource("m0")]
+position = Vector3(7, 0.0, 9)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_rose_407" parent="." instance=ExtResource("m18")]
+position = Vector3(6, 0.0, 12)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_arrow_408" parent="." instance=ExtResource("m0")]
+position = Vector3(7, 0.0, 11)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_timber_409" parent="." instance=ExtResource("m21")]
+position = Vector3(4, 3.6, 8)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_arrow_410" parent="." instance=ExtResource("m0")]
+position = Vector3(3, 3.6, 9)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_timber_411" parent="." instance=ExtResource("m21")]
+position = Vector3(6, 3.6, 8)
+rotation = Vector3(0, 3.141592653589793, 0)
+[node name="castle_arrow_412" parent="." instance=ExtResource("m0")]
+position = Vector3(3, 3.6, 11)
+rotation = Vector3(0, -1.5707963267948966, 0)
+[node name="castle_timber_413" parent="." instance=ExtResource("m21")]
+position = Vector3(4, 3.6, 12)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_arrow_414" parent="." instance=ExtResource("m0")]
+position = Vector3(7, 3.6, 9)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_timber_415" parent="." instance=ExtResource("m21")]
+position = Vector3(6, 3.6, 12)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_arrow_416" parent="." instance=ExtResource("m0")]
+position = Vector3(7, 3.6, 11)
+rotation = Vector3(0, 1.5707963267948966, 0)
+[node name="castle_floor_blackoak_417" parent="." instance=ExtResource("m6")]
+position = Vector3(4, 7.2, 9)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_floor_blackoak_418" parent="." instance=ExtResource("m6")]
+position = Vector3(4, 7.2, 11)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_floor_blackoak_419" parent="." instance=ExtResource("m6")]
+position = Vector3(6, 7.2, 9)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_floor_blackoak_420" parent="." instance=ExtResource("m6")]
+position = Vector3(6, 7.2, 11)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_pinnacle_421" parent="." instance=ExtResource("m14")]
+position = Vector3(5, 7.2, 10)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_bridge_422" parent="." instance=ExtResource("m5")]
+position = Vector3(-2.0, 7.2, 10.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_bridge_423" parent="." instance=ExtResource("m5")]
+position = Vector3(0.0, 7.2, 10.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_bridge_424" parent="." instance=ExtResource("m5")]
+position = Vector3(2.0, 7.2, 10.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_market_425" parent="." instance=ExtResource("m13")]
+position = Vector3(-5.0, 0, 1.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_market_426" parent="." instance=ExtResource("m13")]
+position = Vector3(-3.0, 0, 1.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_market_427" parent="." instance=ExtResource("m13")]
+position = Vector3(-1.0, 0, 1.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_market_428" parent="." instance=ExtResource("m13")]
+position = Vector3(1.0, 0, 1.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_market_429" parent="." instance=ExtResource("m13")]
+position = Vector3(3.0, 0, 1.0)
+rotation = Vector3(0, 0.0, 0)
+[node name="castle_market_430" parent="." instance=ExtResource("m13")]
+position = Vector3(5.0, 0, 1.0)
+rotation = Vector3(0, 0.0, 0)

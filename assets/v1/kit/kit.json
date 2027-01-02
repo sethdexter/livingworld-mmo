@@ -21,8 +21,14 @@
   "inputs": "half_x and roof_y from the plan"
  },
  "materials": {
-  "wax": {"texture": "textures/chandler_beeswax.png", "metres_per_tile": 0.55},
-  "tallow": {"texture": "textures/chandler_tallow.png", "metres_per_tile": 0.55},
+  "wax": {
+   "texture": "textures/chandler_beeswax.png",
+   "metres_per_tile": 0.55
+  },
+  "tallow": {
+   "texture": "textures/chandler_tallow.png",
+   "metres_per_tile": 0.55
+  },
   "timber": {
    "texture": "textures/wall_timber_plaster_dirty.png",
    "metres_per_tile": 4.0
@@ -857,13 +863,41 @@
   }
  },
  "props": {
-  "nail_pile": {"file": "prop_nail_pile.gltf", "description": "A loose pile of hand forged square iron nails", "triangles": 648},
-  "potter_kiln": {"file": "prop_potter_kiln.gltf", "description": "Brick pottery kiln", "triangles": 144},
-  "potter_wheel": {"file": "prop_potter_wheel.gltf", "description": "Foot driven potter wheel", "triangles": 117},
-  "millstones": {"file": "prop_millstones.gltf", "description": "Millstones and grain hopper", "triangles": 168},
-  "cobbler_bench": {"file": "prop_cobbler_bench.gltf", "description": "Cobbler bench with wooden shoe lasts", "triangles": 154},
-  "joiner_bench": {"file": "prop_joiner_bench.gltf", "description": "Joiner bench with vise and plank", "triangles": 132},
-  "chandler_station": {"file": "prop_chandler_station.gltf", "description": "Chandler bench with moulds, kettle and hanging candles", "triangles": 475},
+  "nail_pile": {
+   "file": "prop_nail_pile.gltf",
+   "description": "A loose pile of hand forged square iron nails",
+   "triangles": 648
+  },
+  "potter_kiln": {
+   "file": "prop_potter_kiln.gltf",
+   "description": "Brick pottery kiln",
+   "triangles": 144
+  },
+  "potter_wheel": {
+   "file": "prop_potter_wheel.gltf",
+   "description": "Foot driven potter wheel",
+   "triangles": 117
+  },
+  "millstones": {
+   "file": "prop_millstones.gltf",
+   "description": "Millstones and grain hopper",
+   "triangles": 168
+  },
+  "cobbler_bench": {
+   "file": "prop_cobbler_bench.gltf",
+   "description": "Cobbler bench with wooden shoe lasts",
+   "triangles": 154
+  },
+  "joiner_bench": {
+   "file": "prop_joiner_bench.gltf",
+   "description": "Joiner bench with vise and plank",
+   "triangles": 132
+  },
+  "chandler_station": {
+   "file": "prop_chandler_station.gltf",
+   "description": "Chandler bench with moulds, kettle and hanging candles",
+   "triangles": 475
+  },
   "hollow_tree_hovel": {
    "file": "prop_hollow_tree_hovel.gltf",
    "description": "Hovel inside a huge hollow tree, 9 m tall, door between the roots on +Z, two round glowing windows; a hermit, witch or outlaw home",
@@ -1878,6 +1912,431 @@
    "file": "prop_castle_ruin.gltf",
    "description": "Broken 2 m castle wall with fallen stones",
    "triangles": 504
+  },
+  "castle_wall_plain": {
+   "file": "prop_castle_wall_plain.gltf",
+   "description": "2 m castle wall, 3.6 m walk, plain",
+   "triangles": 756
+  },
+  "castle_wall_slit": {
+   "file": "prop_castle_wall_slit.gltf",
+   "description": "2 m castle wall, 3.6 m walk, slit",
+   "triangles": 812
+  },
+  "castle_wall_buttress": {
+   "file": "prop_castle_wall_buttress.gltf",
+   "description": "2 m castle wall, 3.6 m walk, buttress",
+   "triangles": 1148
+  },
+  "castle_wall_postern": {
+   "file": "prop_castle_wall_postern.gltf",
+   "description": "2 m castle wall, 3.6 m walk, postern",
+   "triangles": 728
+  },
+  "castle_wall_covered": {
+   "file": "prop_castle_wall_covered.gltf",
+   "description": "2 m castle wall, 3.6 m walk, covered",
+   "triangles": 932
+  },
+  "castle_wall_breach": {
+   "file": "prop_castle_wall_breach.gltf",
+   "description": "2 m castle wall, 3.6 m walk, breach",
+   "triangles": 644
+  },
+  "castle_hall_ashlar": {
+   "file": "prop_castle_hall_ashlar.gltf",
+   "description": "Castle hall ashlar",
+   "triangles": 588
+  },
+  "castle_hall_lancet": {
+   "file": "prop_castle_hall_lancet.gltf",
+   "description": "Castle hall lancet",
+   "triangles": 684
+  },
+  "castle_hall_twin": {
+   "file": "prop_castle_hall_twin.gltf",
+   "description": "Castle hall twin",
+   "triangles": 700
+  },
+  "castle_hall_door": {
+   "file": "prop_castle_hall_door.gltf",
+   "description": "Castle hall door",
+   "triangles": 504
+  },
+  "castle_hall_arcade": {
+   "file": "prop_castle_hall_arcade.gltf",
+   "description": "Castle hall arcade",
+   "triangles": 560
+  },
+  "castle_hall_banner": {
+   "file": "prop_castle_hall_banner.gltf",
+   "description": "Castle hall banner",
+   "triangles": 776
+  },
+  "castle_hall_fireplace": {
+   "file": "prop_castle_hall_fireplace.gltf",
+   "description": "Castle hall fireplace",
+   "triangles": 704
+  },
+  "castle_floor_cliff": {
+   "file": "prop_castle_floor_cliff.gltf",
+   "description": "Castle floor cliff",
+   "triangles": 12
+  },
+  "castle_floor_blackoak": {
+   "file": "prop_castle_floor_blackoak.gltf",
+   "description": "Castle floor blackoak",
+   "triangles": 12
+  },
+  "castle_roof_1": {
+   "file": "prop_castle_roof_1.gltf",
+   "description": "Castle roof 1",
+   "triangles": 40
+  },
+  "castle_roof_2": {
+   "file": "prop_castle_roof_2.gltf",
+   "description": "Castle roof 2",
+   "triangles": 16
+  },
+  "castle_roof_3": {
+   "file": "prop_castle_roof_3.gltf",
+   "description": "Castle roof 3",
+   "triangles": 16
+  },
+  "castle_gable": {
+   "file": "prop_castle_gable.gltf",
+   "description": "Castle gable",
+   "triangles": 728
+  },
+  "castle_chimney": {
+   "file": "prop_castle_chimney.gltf",
+   "description": "Castle chimney",
+   "triangles": 376
+  },
+  "castle_dais": {
+   "file": "prop_castle_dais.gltf",
+   "description": "Castle dais",
+   "triangles": 24
+  },
+  "castle_throne": {
+   "file": "prop_castle_throne.gltf",
+   "description": "Castle throne",
+   "triangles": 132
+  },
+  "castle_canopy": {
+   "file": "prop_castle_canopy.gltf",
+   "description": "Castle canopy",
+   "triangles": 84
+  },
+  "castle_pier": {
+   "file": "prop_castle_pier.gltf",
+   "description": "Castle pier",
+   "triangles": 252
+  },
+  "castle_paving": {
+   "file": "prop_castle_paving.gltf",
+   "description": "Castle paving",
+   "triangles": 336
+  },
+  "castle_plinth": {
+   "file": "prop_castle_plinth.gltf",
+   "description": "Castle plinth",
+   "triangles": 84
+  },
+  "castle_coping": {
+   "file": "prop_castle_coping.gltf",
+   "description": "Castle coping",
+   "triangles": 56
+  },
+  "castle_corner": {
+   "file": "prop_castle_corner.gltf",
+   "description": "Castle corner",
+   "triangles": 364
+  },
+  "castle_watch": {
+   "file": "prop_castle_watch.gltf",
+   "description": "Castle watch",
+   "triangles": 4992
+  },
+  "castle_gallery": {
+   "file": "prop_castle_gallery.gltf",
+   "description": "Castle gallery",
+   "triangles": 84
+  },
+  "castle_spire": {
+   "file": "prop_castle_spire.gltf",
+   "description": "Castle spire",
+   "triangles": 6634
+  },
+  "castle_spire_high": {
+   "file": "prop_castle_spire_high.gltf",
+   "description": "Castle spire high",
+   "triangles": 8794
+  },
+  "castle_spire_small": {
+   "file": "prop_castle_spire_small.gltf",
+   "description": "Castle spire small",
+   "triangles": 4474
+  },
+  "castle_skywalk": {
+   "file": "prop_castle_skywalk.gltf",
+   "description": "Castle skywalk",
+   "triangles": 206
+  },
+  "castle_parapet": {
+   "file": "prop_castle_parapet.gltf",
+   "description": "Castle parapet",
+   "triangles": 196
+  },
+  "castle_balcony": {
+   "file": "prop_castle_balcony.gltf",
+   "description": "Castle balcony",
+   "triangles": 460
+  },
+  "castle_balcony_open": {
+   "file": "prop_castle_balcony_open.gltf",
+   "description": "Castle balcony open",
+   "triangles": 156
+  },
+  "castle_garden": {
+   "file": "prop_castle_garden.gltf",
+   "description": "Castle garden",
+   "triangles": 176
+  },
+  "castle_joint_in_30": {
+   "file": "prop_castle_joint_in_30.gltf",
+   "description": "castle joint in 30",
+   "triangles": 1512
+  },
+  "castle_joint_out_30": {
+   "file": "prop_castle_joint_out_30.gltf",
+   "description": "castle joint out 30",
+   "triangles": 1484
+  },
+  "castle_joint_in_45": {
+   "file": "prop_castle_joint_in_45.gltf",
+   "description": "castle joint in 45",
+   "triangles": 1596
+  },
+  "castle_joint_out_45": {
+   "file": "prop_castle_joint_out_45.gltf",
+   "description": "castle joint out 45",
+   "triangles": 1624
+  },
+  "castle_joint_in_60": {
+   "file": "prop_castle_joint_in_60.gltf",
+   "description": "castle joint in 60",
+   "triangles": 1540
+  },
+  "castle_joint_out_60": {
+   "file": "prop_castle_joint_out_60.gltf",
+   "description": "castle joint out 60",
+   "triangles": 1652
+  },
+  "castle_joint_in_90": {
+   "file": "prop_castle_joint_in_90.gltf",
+   "description": "castle joint in 90",
+   "triangles": 1596
+  },
+  "castle_joint_out_90": {
+   "file": "prop_castle_joint_out_90.gltf",
+   "description": "castle joint out 90",
+   "triangles": 1596
+  },
+  "castle_joint_in_120": {
+   "file": "prop_castle_joint_in_120.gltf",
+   "description": "castle joint in 120",
+   "triangles": 1624
+  },
+  "castle_joint_out_120": {
+   "file": "prop_castle_joint_out_120.gltf",
+   "description": "castle joint out 120",
+   "triangles": 1624
+  },
+  "castle_bay_oriel": {
+   "file": "prop_castle_bay_oriel.gltf",
+   "description": "castle bay oriel",
+   "triangles": 1994
+  },
+  "castle_bay_loggia": {
+   "file": "prop_castle_bay_loggia.gltf",
+   "description": "castle bay loggia",
+   "triangles": 554
+  },
+  "castle_bay_chapel": {
+   "file": "prop_castle_bay_chapel.gltf",
+   "description": "castle bay chapel",
+   "triangles": 2050
+  },
+  "castle_cloister": {
+   "file": "prop_castle_cloister.gltf",
+   "description": "castle cloister",
+   "triangles": 548
+  },
+  "castle_bridge": {
+   "file": "prop_castle_bridge.gltf",
+   "description": "castle bridge",
+   "triangles": 196
+  },
+  "castle_market": {
+   "file": "prop_castle_market.gltf",
+   "description": "castle market",
+   "triangles": 100
+  },
+  "castle_hoarding": {
+   "file": "prop_castle_hoarding.gltf",
+   "description": "castle hoarding",
+   "triangles": 220
+  },
+  "castle_bell": {
+   "file": "prop_castle_bell.gltf",
+   "description": "castle bell",
+   "triangles": 456
+  },
+  "castle_beacon": {
+   "file": "prop_castle_beacon.gltf",
+   "description": "castle beacon",
+   "triangles": 444
+  },
+  "castle_lantern": {
+   "file": "prop_castle_lantern.gltf",
+   "description": "castle lantern",
+   "triangles": 396
+  },
+  "castle_pinnacle": {
+   "file": "prop_castle_pinnacle.gltf",
+   "description": "castle pinnacle",
+   "triangles": 372
+  },
+  "castle_barbican": {
+   "file": "prop_castle_barbican.gltf",
+   "description": "castle barbican",
+   "triangles": 2268
+  },
+  "castle_portcullis": {
+   "file": "prop_castle_portcullis.gltf",
+   "description": "castle portcullis",
+   "triangles": 2504
+  },
+  "castle_procession": {
+   "file": "prop_castle_procession.gltf",
+   "description": "castle procession",
+   "triangles": 2236
+  },
+  "castle_rose": {
+   "file": "prop_castle_rose.gltf",
+   "description": "castle rose",
+   "triangles": 636
+  },
+  "castle_shutter": {
+   "file": "prop_castle_shutter.gltf",
+   "description": "castle shutter",
+   "triangles": 700
+  },
+  "castle_timber": {
+   "file": "prop_castle_timber.gltf",
+   "description": "castle timber",
+   "triangles": 732
+  },
+  "castle_arrow": {
+   "file": "prop_castle_arrow.gltf",
+   "description": "castle arrow",
+   "triangles": 616
+  },
+  "castle_balustrade": {
+   "file": "prop_castle_balustrade.gltf",
+   "description": "castle balustrade",
+   "triangles": 440
+  },
+  "castle_return_stair": {
+   "file": "prop_castle_return_stair.gltf",
+   "description": "castle return stair",
+   "triangles": 252
+  },
+  "castle_manor_door": {
+   "file": "prop_castle_manor_door.gltf",
+   "description": "castle manor door",
+   "triangles": 2428
+  },
+  "castle_manor_window": {
+   "file": "prop_castle_manor_window.gltf",
+   "description": "castle manor window",
+   "triangles": 2736
+  },
+  "castle_manor_base": {
+   "file": "prop_castle_manor_base.gltf",
+   "description": "castle manor base",
+   "triangles": 4
+  },
+  "castle_manor_landing": {
+   "file": "prop_castle_manor_landing.gltf",
+   "description": "castle manor landing",
+   "triangles": 64
+  },
+  "castle_manor_cap": {
+   "file": "prop_castle_manor_cap.gltf",
+   "description": "castle manor cap",
+   "triangles": 72
+  },
+  "castle_octant_door": {
+   "file": "prop_castle_octant_door.gltf",
+   "description": "castle octant door",
+   "triangles": 1196
+  },
+  "castle_octant_window": {
+   "file": "prop_castle_octant_window.gltf",
+   "description": "castle octant window",
+   "triangles": 1364
+  },
+  "castle_octant_base": {
+   "file": "prop_castle_octant_base.gltf",
+   "description": "castle octant base",
+   "triangles": 12
+  },
+  "castle_octant_landing": {
+   "file": "prop_castle_octant_landing.gltf",
+   "description": "castle octant landing",
+   "triangles": 76
+  },
+  "castle_octant_cap": {
+   "file": "prop_castle_octant_cap.gltf",
+   "description": "castle octant cap",
+   "triangles": 108
+  },
+  "castle_rotunda_door": {
+   "file": "prop_castle_rotunda_door.gltf",
+   "description": "castle rotunda door",
+   "triangles": 636
+  },
+  "castle_rotunda_window": {
+   "file": "prop_castle_rotunda_window.gltf",
+   "description": "castle rotunda window",
+   "triangles": 720
+  },
+  "castle_rotunda_base": {
+   "file": "prop_castle_rotunda_base.gltf",
+   "description": "castle rotunda base",
+   "triangles": 28
+  },
+  "castle_rotunda_landing": {
+   "file": "prop_castle_rotunda_landing.gltf",
+   "description": "castle rotunda landing",
+   "triangles": 96
+  },
+  "castle_rotunda_cap": {
+   "file": "prop_castle_rotunda_cap.gltf",
+   "description": "castle rotunda cap",
+   "triangles": 180
+  },
+  "castle_open_span": {
+   "file": "prop_castle_open_span.gltf",
+   "description": "castle open span",
+   "triangles": 180
+  },
+  "castle_bridge_half": {
+   "file": "prop_castle_bridge_half.gltf",
+   "description": "castle bridge half",
+   "triangles": 196
   }
  },
  "plans": {
@@ -44347,12 +44806,78 @@
   }
  },
  "use_spots": {
-  "potter_kiln": [{"use": "work", "clip": "knead", "pos": [0, 0, 1.5], "face": 180}],
-  "potter_wheel": [{"use": "work", "clip": "knead", "pos": [0, 0, 0.85], "face": 180}],
-  "millstones": [{"use": "work", "clip": "knead", "pos": [0, 0, 1.05], "face": 180}],
-  "cobbler_bench": [{"use": "work", "clip": "knead", "pos": [0, 0, 0.85], "face": 180}],
-  "joiner_bench": [{"use": "work", "clip": "knead", "pos": [0, 0, 0.95], "face": 180}],
-  "chandler_station": [{"use": "work", "clip": "knead", "pos": [0, 0, 0.95], "face": 180}],
+  "potter_kiln": [
+   {
+    "use": "work",
+    "clip": "knead",
+    "pos": [
+     0,
+     0,
+     1.5
+    ],
+    "face": 180
+   }
+  ],
+  "potter_wheel": [
+   {
+    "use": "work",
+    "clip": "knead",
+    "pos": [
+     0,
+     0,
+     0.85
+    ],
+    "face": 180
+   }
+  ],
+  "millstones": [
+   {
+    "use": "work",
+    "clip": "knead",
+    "pos": [
+     0,
+     0,
+     1.05
+    ],
+    "face": 180
+   }
+  ],
+  "cobbler_bench": [
+   {
+    "use": "work",
+    "clip": "knead",
+    "pos": [
+     0,
+     0,
+     0.85
+    ],
+    "face": 180
+   }
+  ],
+  "joiner_bench": [
+   {
+    "use": "work",
+    "clip": "knead",
+    "pos": [
+     0,
+     0,
+     0.95
+    ],
+    "face": 180
+   }
+  ],
+  "chandler_station": [
+   {
+    "use": "work",
+    "clip": "knead",
+    "pos": [
+     0,
+     0,
+     0.95
+    ],
+    "face": 180
+   }
+  ],
   "wall_blacktimber_door": [
    {
     "use": "outside",
