@@ -826,6 +826,8 @@ public sealed partial class RealmFrames
         f.Counters = _counters.Where(c => c.At.Family >= 0 && _beings.TryGetValue(c.Who, out var b) && b.Works && !b.Hidden && b.Going == null && Map.Distance(b.At, c.At.At) < 2)
             .Select(c => c.At).Concat(Realm.Booths.Where(b => b.Stands && b.Plot != null).Select(PlayerCounter))
             .Select(c => c with { On = Realm.OnShow(c.Family) }).ToArray();
+        f.Carts = Standing();
+        f.Bodies = _bodies.Where(b => b.UntilHour < f.Day * 24 + f.Hour + 14).ToArray();
     }
     /// <summary>The same for a land just read back whose fields have moved.</summary>
     internal void LayAfresh(Frame shown, Frame? ahead) { Sown(shown.Day); foreach (var f in new[] { shown, ahead }) if (f != null) { f.Fields = _still.Fields; f.Commons = _still.Commons; } }
