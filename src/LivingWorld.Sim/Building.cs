@@ -218,7 +218,7 @@ public sealed class Lots
         new("wagon_covered", "Covered wagon", "Street", Fit.Loose, Role.Thing, Planks: 14),
         new("boat_rowing", "Rowing boat", "Street", Fit.Loose, Role.Thing, Planks: 10),
         new("notice_board", "Notice board", "Street", Fit.Loose, Role.Thing, Planks: 3),
-        new("camp_tent", "Tent", "Street", Fit.Loose, Role.Thing),      // of cloth or hides and poles, by the realm's own rule
+        new("camp_tent", "Tent", "Street", Fit.Loose, Role.Thing, Of: Ware.Cloth, Many: 3),      // of cloth or hides and poles, by the realm's own rule
         new("hanging_sign", "Hanging sign", "Street", Fit.Edge, Role.Ledge, Planks: 1, Lift: 2.5f),
         new("sign_loaf", "Sign with a loaf", "Street", Fit.Edge, Role.Ledge, Planks: 1, Lift: 2.5f),
         new("sign_hammer", "Sign with a hammer", "Street", Fit.Edge, Role.Ledge, Planks: 1, Lift: 2.5f),
@@ -258,6 +258,7 @@ public sealed class Lots
         new("bar_counter", "Bar", "Work", Fit.Loose, Role.Thing, Planks: 14, Of: Ware.Pot, Many: 8),      // as an innkeeper's kit (Callings); written out, for the two must not wait on each other as the game starts
         new("writing_desk", "Writing desk", "Work", Fit.Loose, Role.Thing, Planks: 4),
         new("candle_table", "Candle table", "Work", Fit.Loose, Role.Thing, Planks: 3),
+        new("trough", "Water trough", "Work", Fit.Loose, Role.Thing, Planks: 3),
         new("chest_ironbound", "Ironbound chest", "Work", Fit.Loose, Role.Thing, Planks: 4),
         new("market_scales", "Scales", "Work", Fit.Loose, Role.Thing, Planks: 2, Blocks: 1),
         new("log_pile", "Log pile", "Work", Fit.Loose, Role.Thing, Of: Ware.Log, Many: 6),

@@ -225,8 +225,9 @@ public sealed partial class Streets
             Pitch by; bool shares = false; Pitch pitch;
             if (_all.Count == 0 || rng.Chance(_all.Count < 12 ? 0.35 : 0.04))
             {
-                // Along the four street lines out from the square, facing the street.
-                double a = rng.Next(4) * (Math.PI / 2), r = SquareAt(a) + 4 + 16 * rng.Unit();
+                // Along the four street lines out from the square, facing the street, blending per-town compactness with per-placement jitter.
+                double compact = 0.5 + 0.5 * World.Own(_seed, 7, 13), place = 0.75 + 0.25 * rng.Unit();
+                double a = rng.Next(4) * (Math.PI / 2), r = SquareAt(a) + (2 + 2 * compact * place) + (6 + 10 * compact * place) * rng.Unit();
                 var at = new Point(Centre.X + r * Math.Cos(a), Centre.Y + r * Math.Sin(a));
                 pitch = new Pitch(new Plot(at, a + Math.PI, r), wide >= Architect.Widest ? -wide / 2 : -2 + rng.Next(Architect.Widest - wide + 1), wide, deep);
             }

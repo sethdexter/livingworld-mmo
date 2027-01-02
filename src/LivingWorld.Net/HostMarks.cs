@@ -137,6 +137,7 @@ public sealed partial class Host
         }
         var by = MarksBy(g.At); if (by.Count == 0) return null; var (y, lot, piece) = by[0]; var part = Lots.PartOf(piece.Piece)!; var lacks = Lacking(y, lot, piece); int planks = lacks.Planks, coming = Coming(y, lot, piece); var rows = new List<Line>();
         rows.Add(new($"It takes {part.Takes}. {(!lacks.None ? $"{lacks.Said} still to bring." : "All of it is seen to.")}{(coming > 0 ? $" {Labour.Count(Stuff.Plank, coming)} on the way here." : "")} Anybody may bring some, a load at a time."));
+        if (lacks.None && coming == 0 && Finish(y, lot, piece) is { } blocked) rows.Add(new($"[color=#d08770]{blocked}[/color]"));
         if (planks > 0) rows.Add(OfferFor(g, planks) is { } o ? new($"{Realm.Souls[o.Who].Name} would fetch {Labour.Count(Stuff.Plank, o.Planks)} from the {Realm.NameOf(Realm.Families[o.From])} family and carry them here for [color=#e3a857]{o.Price:N0}[/color], timber and all.", new Knob($"mark:send:{o.Who}:{o.Planks}:{o.Price}", "Pay them to", g.Deals.Me.Coins >= o.Price)) : new("Nobody near has planks to sell and time to carry them just now."));
         if (g.Who == y.Keeper || y.By.GetValueOrDefault((lot.X, lot.Z, piece), -1) == g.Who) { var knobs = new List<Knob> { new("mark:rub", "Rub this out", true) }; if (g.Who == y.Keeper) knobs.Add(new("mark:all", "Rub out all of yours here", true)); rows.Add(new("What was brought stays lying here.", knobs.ToArray())); }
         return new(part.Label + ", marked out", $"{g.Deals.Me.Coins:N0} coins on you.", rows.ToArray());
